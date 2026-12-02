@@ -70,3 +70,51 @@ jobs:
         uses: gitleaks/gitleaks-action@e0c47f4f8be36e29cdc102c57e68cb5cbf0e8d1e # v3.0.0
         env:
           GITHUB_TOKEN: ${{ github.token }}
+
+  # T40: el verificador de paquetes debe aceptar el `npm` real del zip oficial de Node
+  # (sin falsos «no confiable»). Descarga el zip de nodejs.org, comprueba su SHA-256 contra
+  # SHASUMS256.txt, lo descomprime en una carpeta nueva y corre el test de integración.
+  node-zip-npm:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - name: Clonar el repositorio
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Instalar Node (requerido por package.json)
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+
+      - name: Elegir la versión de Node cuyo npm está en la tabla
+        id: pick
+        run: node scripts/known-tools/pick-node-zip.mjs 24
+
+      - name: Descargar el zip oficial y comprobar su SHA-256
+        shell: pwsh
+        env:
+          NODE_VERSION: ${{ steps.pick.outputs.version }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $base = "https://nodejs.org/dist/$env:NODE_VERSION"
+          $zipName = "node-$env:NODE_VERSION-win-x64.zip"
+          $dest = Join-Path $env:RUNNER_TEMP 'node-zip'
+          New-Item -ItemType Directory -Path $dest | Out-Null
+          Invoke-WebRequest -Uri "$base/$zipName" -OutFile (Join-Path $dest $zipName)
+          Invoke-WebRequest -Uri "$base/SHASUMS256.txt" -OutFile (Join-Path $dest 'SHASUMS256.txt')
+          $line = Get-Content (Join-Path $dest 'SHASUMS256.txt') | Where-Object { $_ -match "  $([regex]::Escape($zipName))$" }
+          if (@($line).Count -ne 1) { throw "SHASUMS256.txt no tiene una línea única para $zipName" }
+          $expected = ($line -split '\s+')[0].ToLowerInvariant()
+          $actual = (Get-FileHash -Algorithm SHA256 (Join-Path $dest $zipName)).Hash.ToLowerInvariant()
+          if ($actual -ne $expected) { throw "SHA-256 distinto: esperado $expected, obtenido $actual" }
+          Write-Host "SHA-256 correcto: $actual"
+          $out = Join-Path $env:RUNNER_TEMP 'node-extracted'
+          Expand-Archive -Path (Join-Path $dest $zipName) -DestinationPath $out
+          "SPACEWISE_NODE_ZIP_DIR=$(Join-Path $out "node-$env:NODE_VERSION-win-x64")" | Out-File -Append -Encoding utf8 $env:GITHUB_ENV
+
+      - name: Test de integración del verificador contra el npm del zip
+        env:
+          SPACEWISE_NODE_ZIP_REQUIRE_VERIFIED: '1'
+        run: cargo test -p spacewise-cleaner --test node_zip_npm -- --nocapture

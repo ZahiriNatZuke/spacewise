@@ -13,3 +13,19 @@ path = "src/main.rs"
 
 [lints]
 workspace = true
+
+[dependencies]
+spacewise-scanner = { workspace = true }
+clap = { workspace = true, features = ["derive"] }
+serde = { workspace = true, features = ["derive"] }
+serde_json = { workspace = true }
+
+[target.'cfg(windows)'.dependencies]
+windows = { workspace = true, features = [
+  "Win32_Foundation",
+  "Win32_System_ProcessStatus",
+  "Win32_System_Threading",
+] }
+
+[dev-dependencies]
+spacewise-testkit = { workspace = true }

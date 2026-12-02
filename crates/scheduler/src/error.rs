@@ -24,6 +24,20 @@ pub enum SchedulerError {
         /// System message for the HRESULT.
         message: String,
     },
+    /// The user's Spacewise folder already exists and its owner is neither the user, SYSTEM nor
+    /// Administrators: someone else may have planted it, so it is not used (T23 B3).
+    #[error(
+        "the Task Scheduler folder `\\{folder}` is owned by {owner}, not by the current user, SYSTEM or Administrators; it is not used"
+    )]
+    UntrustedFolder {
+        /// Folder path without the leading backslash.
+        folder: String,
+        /// Owner SID (or SDDL alias) found.
+        owner: String,
+    },
+    /// The SID of the current user could not be read.
+    #[error("cannot read the current user's SID: {0}")]
+    UserSid(String),
     /// The Task Scheduler is only available on Windows.
     #[error("the task scheduler is only available on Windows")]
     Unsupported,

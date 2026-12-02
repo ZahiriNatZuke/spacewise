@@ -8,10 +8,9 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use spacewise_cleaner::scheduled_store::{Brake, TaskMode};
-use spacewise_scheduler::fake::FakeScheduler;
+use spacewise_scheduler::fake::{FakeScheduler, OWN_FOLDER};
 use spacewise_scheduler::{
-    InstancesPolicy, LogonType, RunLevel, SPACEWISE_FOLDER, Schedule, TaskDefinition,
-    TaskScheduler, Weekday,
+    InstancesPolicy, LogonType, RunLevel, Schedule, TaskDefinition, TaskScheduler, Weekday,
 };
 
 use super::fixture;
@@ -66,7 +65,7 @@ fn weekly(id: &str, cli: &str) -> TaskDefinition {
 }
 
 // REQ-067, REQ-068, REQ-071: creating with defaults stores a "solo escanear" task and registers
-// the full Windows definition pointing at the installed CLI with only `--task <id>`.
+// the full Windows definition pointing at the installed CLI with only `clean --task <id>`.
 #[test]
 fn create_with_defaults_registers_the_full_definition() {
     let mut f = fixture();
@@ -85,12 +84,12 @@ fn create_with_defaults_registers_the_full_definition() {
 
     let registered = fake.get(&created.id).unwrap().expect("task registered");
     assert_eq!(registered.command, PathBuf::from(CLI));
-    assert_eq!(registered.arguments, format!("--task {}", created.id));
+    assert_eq!(registered.arguments, format!("clean --task {}", created.id));
     assert_eq!(registered.logon_type, LogonType::InteractiveToken);
     assert_eq!(registered.run_level, RunLevel::LeastPrivilege);
     assert_eq!(registered.multiple_instances, InstancesPolicy::IgnoreNew);
     assert!(registered.hidden && registered.start_when_available);
-    assert_eq!(fake.names(SPACEWISE_FOLDER), vec![created.id.clone()]);
+    assert_eq!(fake.names(OWN_FOLDER), vec![created.id.clone()]);
 
     let listed = list_scheduled_impl(&f.state).expect("list");
     assert_eq!(listed, vec![created]);
@@ -193,7 +192,7 @@ fn invalid_arguments_are_rejected_and_nothing_is_written() {
             "{name}"
         );
     }
-    assert!(fake.names(SPACEWISE_FOLDER).is_empty());
+    assert!(fake.names(OWN_FOLDER).is_empty());
     assert!(list_scheduled_impl(&f.state).expect("list").is_empty());
     for bad_id in ["", "../x", "a b", &"a".repeat(65), "tarea\n"] {
         assert_eq!(
@@ -254,7 +253,7 @@ fn delete_removes_both_halves_and_leaves_foreign_tasks() {
     let created = create_scheduled_impl(&f.state, &input()).expect("create");
 
     delete_scheduled_impl(&f.state, &created.id).expect("delete");
-    assert!(fake.names(SPACEWISE_FOLDER).is_empty());
+    assert!(fake.names(OWN_FOLDER).is_empty());
     assert!(list_scheduled_impl(&f.state).unwrap().is_empty());
     assert!(fake.raw("Otra", "ajena").is_some());
 }
@@ -301,14 +300,14 @@ fn without_the_installed_cli_the_commands_are_unsupported() {
         code(delete_scheduled_impl(&f.state, "x")),
         ErrorCode::UnsupportedInPortable
     );
-    assert!(fake.names(SPACEWISE_FOLDER).is_empty());
+    assert!(fake.names(OWN_FOLDER).is_empty());
 }
 
 // REQ-070: at start-up an old CLI path is corrected and a foreign task is not touched.
 #[test]
 fn startup_corrects_the_cli_path_and_ignores_foreign_tasks() {
     let fake = FakeScheduler::new();
-    fake.plant(SPACEWISE_FOLDER, &weekly("vieja", OLD_CLI));
+    fake.plant(OWN_FOLDER, &weekly("vieja", OLD_CLI));
     fake.plant("Otra", &weekly("ajena", OLD_CLI));
 
     let report = correct_at_startup(&fake, Some(Path::new(CLI))).expect("report");
@@ -326,4 +325,160 @@ fn startup_without_cli_or_with_a_bad_path_does_not_fail() {
     let fake = FakeScheduler::new();
     assert!(correct_at_startup(&fake, None).is_none());
     assert!(correct_at_startup(&fake, Some(Path::new("relativa.exe"))).is_none());
+}
+
+// ---- T23 B2: the installed CLI comes from `InstallLocation`, never from the running exe ----
+
+/// Probe double: final paths are looked up in a map (a junction maps to its target), anything
+/// else cannot be opened.
+struct FakeProbe {
+    location: Option<String>,
+    exe_dir: PathBuf,
+    finals: Vec<(PathBuf, PathBuf)>,
+    files: Vec<PathBuf>,
+}
+
+impl crate::scheduled_ipc::InstallProbe for FakeProbe {
+    fn install_location(&self) -> Option<String> {
+        self.location.clone()
+    }
+    fn exe_dir(&self) -> Option<PathBuf> {
+        Some(self.exe_dir.clone())
+    }
+    fn final_path(&self, dir: &Path) -> Option<PathBuf> {
+        self.finals
+            .iter()
+            .find(|(from, _)| from == dir)
+            .map(|(_, to)| to.clone())
+    }
+    fn is_file(&self, path: &Path) -> bool {
+        self.files.iter().any(|f| f == path)
+    }
+}
+
+const INSTALLED_DIR: &str = r"C:\Users\usuario\AppData\Local\Spacewise";
+
+fn installed_probe() -> FakeProbe {
+    FakeProbe {
+        location: Some(format!("\"{INSTALLED_DIR}\"")),
+        exe_dir: PathBuf::from(INSTALLED_DIR),
+        finals: vec![(
+            PathBuf::from(INSTALLED_DIR),
+            PathBuf::from(format!(r"\\?\{INSTALLED_DIR}")),
+        )],
+        files: vec![Path::new(INSTALLED_DIR).join("spacewise-cli.exe")],
+    }
+}
+
+#[test]
+fn installed_cli_comes_from_install_location_when_the_exe_runs_there() {
+    let cli = crate::scheduled_ipc::installed_cli_with(&installed_probe());
+    assert_eq!(
+        cli,
+        Some(Path::new(INSTALLED_DIR).join("spacewise-cli.exe"))
+    );
+
+    // Trailing separator and another case in the registry, a junction for the exe folder.
+    let mut probe = installed_probe();
+    probe.location = Some(format!("\"{}\\\"", INSTALLED_DIR.to_uppercase()));
+    let upper = PathBuf::from(INSTALLED_DIR.to_uppercase());
+    probe.finals.push((
+        upper.clone(),
+        PathBuf::from(format!(r"\\?\{INSTALLED_DIR}")),
+    ));
+    probe.files.push(upper.join("spacewise-cli.exe"));
+    probe.exe_dir = PathBuf::from(r"C:\Atajo\Spacewise");
+    probe.finals.push((
+        PathBuf::from(r"C:\Atajo\Spacewise"),
+        PathBuf::from(format!(r"\\?\{INSTALLED_DIR}\")),
+    ));
+    assert_eq!(
+        crate::scheduled_ipc::installed_cli_with(&probe),
+        Some(upper.join("spacewise-cli.exe"))
+    );
+}
+
+#[test]
+fn an_exe_outside_install_location_gets_no_cli() {
+    // A portable or copied app next to its own `spacewise-cli.exe`.
+    let mut probe = installed_probe();
+    let copy = PathBuf::from(r"C:\Users\usuario\Downloads\Spacewise");
+    probe.exe_dir = copy.clone();
+    probe.finals.push((copy.clone(), copy.clone()));
+    probe.files.push(copy.join("spacewise-cli.exe"));
+    assert_eq!(crate::scheduled_ipc::installed_cli_with(&probe), None);
+}
+
+#[test]
+fn without_the_uninstall_key_there_is_no_cli() {
+    let mut probe = installed_probe();
+    probe.location = None;
+    assert_eq!(crate::scheduled_ipc::installed_cli_with(&probe), None);
+    probe.location = Some("\"\"".to_owned());
+    assert_eq!(crate::scheduled_ipc::installed_cli_with(&probe), None);
+}
+
+#[test]
+fn an_unopenable_folder_or_a_missing_cli_gets_no_cli() {
+    let mut probe = installed_probe();
+    probe.files.clear();
+    assert_eq!(crate::scheduled_ipc::installed_cli_with(&probe), None);
+    let mut probe = installed_probe();
+    probe.finals.clear();
+    assert_eq!(crate::scheduled_ipc::installed_cli_with(&probe), None);
+}
+
+// Without the installed CLI nothing is corrected at start-up and the commands are refused.
+#[test]
+fn a_portable_copy_corrects_nothing_and_is_unsupported() {
+    let fake = FakeScheduler::new();
+    fake.plant(OWN_FOLDER, &weekly("vieja", OLD_CLI));
+    let mut probe = installed_probe();
+    probe.exe_dir = PathBuf::from(r"D:\Portable");
+    probe
+        .finals
+        .push((PathBuf::from(r"D:\Portable"), PathBuf::from(r"D:\Portable")));
+    let cli = crate::scheduled_ipc::installed_cli_with(&probe);
+    assert!(correct_at_startup(&fake, cli.as_deref()).is_none());
+    assert!(
+        fake.raw(OWN_FOLDER, "vieja")
+            .unwrap()
+            .contains("Spacewise-old")
+    );
+}
+
+// ---- T23 B5: the start-up correction waits for the write lock of the IPC commands ----
+
+#[test]
+fn startup_correction_waits_for_the_write_lock() {
+    let fake = Arc::new(FakeScheduler::new());
+    fake.plant(OWN_FOLDER, &weekly("vieja", OLD_CLI));
+    let guard = crate::scheduled_ipc::lock_writes();
+    let worker = {
+        let fake = Arc::clone(&fake);
+        std::thread::spawn(move || correct_at_startup(fake.as_ref(), Some(Path::new(CLI))))
+    };
+    std::thread::sleep(std::time::Duration::from_millis(300));
+    assert!(
+        fake.raw(OWN_FOLDER, "vieja")
+            .unwrap()
+            .contains("Spacewise-old"),
+        "the correction ran while the lock was held"
+    );
+    drop(guard);
+    let report = worker.join().unwrap().expect("report");
+    assert_eq!(report.corrected, vec!["vieja".to_owned()]);
+}
+
+// The real probe opens a folder and returns its final path; a missing folder gives `None`.
+#[test]
+fn system_probe_reads_the_final_path_of_a_folder() {
+    use crate::scheduled_ipc::{InstallProbe, SystemInstall};
+    let dir = tempfile::tempdir().unwrap();
+    let inner = dir.path().join("Carpeta Instalada");
+    std::fs::create_dir(&inner).unwrap();
+    let found = SystemInstall.final_path(&inner).expect("final path");
+    assert!(found.to_string_lossy().starts_with(r"\\?\"), "{found:?}");
+    assert!(found.ends_with("Carpeta Instalada"), "{found:?}");
+    assert!(SystemInstall.final_path(&inner.join("no-existe")).is_none());
 }

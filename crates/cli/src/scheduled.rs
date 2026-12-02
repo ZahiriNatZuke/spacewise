@@ -13,6 +13,7 @@ use spacewise_cleaner::lock::{CleanupGuard, TryAcquire};
 use spacewise_cleaner::oplog::{OpRecord, utc_now};
 use spacewise_cleaner::scheduled_store::{
     Outcome, RuleBytes, ScheduledStore, ScheduledTask, StoreError, TaskMode, TaskResult,
+    is_valid_task_id,
 };
 use spacewise_cleaner::unattended::{History, select};
 use spacewise_rules::load::load_embedded;
@@ -74,6 +75,37 @@ pub fn run_task(task_id: &str, svc: &Services<'_>) -> TaskResult {
     }
     drop(guard);
     finish(&store, svc, result)
+}
+
+/// The task id of a `--task <id>` / `--task=<id>` argument, when it is a valid id. Used only when
+/// the command line could not be parsed, to leave a trace for that task (T23 B1).
+#[must_use]
+pub fn task_id_in(args: &[String]) -> Option<&str> {
+    args.windows(2)
+        .find(|pair| pair[0] == "--task")
+        .map(|pair| pair[1].as_str())
+        .or_else(|| args.iter().find_map(|a| a.strip_prefix("--task=")))
+        .filter(|id| is_valid_task_id(id))
+}
+
+/// A scheduled run that died on its command line (before [`run_task`]): saves an `Invalid` result
+/// with the usage error, so the app shows why the task did nothing (T23 B1). The CLI runs with
+/// no console when the Task Scheduler launches it, so stderr alone would be lost.
+///
+/// # Errors
+/// The result file cannot be written.
+pub fn record_usage_failure(
+    store: &ScheduledStore,
+    task_id: &str,
+    message: &str,
+) -> Result<(), StoreError> {
+    let mut result = TaskResult::new(task_id, &utc_now(), TaskMode::ScanOnly, Outcome::Invalid);
+    let first_line = message.lines().find(|l| !l.trim().is_empty()).unwrap_or("");
+    result.reason = Some(format!(
+        "usage error of spacewise-cli: {}",
+        first_line.trim()
+    ));
+    store.write_result(&result).map(|_| ())
 }
 
 fn finish(store: &ScheduledStore, svc: &Services<'_>, mut result: TaskResult) -> TaskResult {

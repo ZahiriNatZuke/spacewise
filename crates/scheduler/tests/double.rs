@@ -1,15 +1,24 @@
 #![allow(clippy::expect_used, clippy::unwrap_used)]
 //! Logic tests against the in-memory double of `TaskScheduler`.
 
-use spacewise_scheduler::fake::FakeScheduler;
+use spacewise_scheduler::fake::{FAKE_USER_SID, FakeScheduler, OTHER_USER_SID, OWN_FOLDER};
 use spacewise_scheduler::{
-    InstancesPolicy, LogonType, RunLevel, SPACEWISE_FOLDER, Schedule, TaskDefinition,
+    InstancesPolicy, LogonType, RemoveReport, RunLevel, SPACEWISE_FOLDER, Schedule, TaskDefinition,
     TaskScheduler, Weekday, correct_cli_paths, remove_all, validate_cli_path, validate_id, xml,
 };
 use std::path::Path;
 
 const CLI: &str = r"C:\Users\usuario\AppData\Local\Programs\Spacewise\spacewise-cli.exe";
 const OLD_CLI: &str = r"C:\Users\usuario\AppData\Local\Programs\Spacewise-old\spacewise-cli.exe";
+
+/// The XML as Windows stores it for the fake's user.
+fn registered(d: &TaskDefinition) -> String {
+    xml::as_registered(&xml::render(d), FAKE_USER_SID)
+}
+
+fn other_users_folder() -> String {
+    format!("{SPACEWISE_FOLDER}\\{OTHER_USER_SID}")
+}
 
 fn daily(id: &str, cli: &str) -> TaskDefinition {
     TaskDefinition::new(
@@ -35,13 +44,13 @@ fn definition_has_the_full_required_shape() {
     assert!(d.disallow_start_if_on_batteries && d.stop_if_going_on_batteries);
     assert!(d.hidden);
     assert_eq!(d.command, Path::new(CLI));
-    assert_eq!(d.arguments, "--task weekly-scan");
+    assert_eq!(d.arguments, "clean --task weekly-scan");
 }
 
 /// REQ-067: the rendered XML states each setting (no S4U, no password, no schtasks line).
 #[test]
 fn rendered_xml_states_every_setting() {
-    let text = xml::render(&daily("t1", CLI));
+    let text = registered(&daily("t1", CLI));
     for needle in [
         "<LogonType>InteractiveToken</LogonType>",
         "<RunLevel>LeastPrivilege</RunLevel>",
@@ -51,7 +60,7 @@ fn rendered_xml_states_every_setting() {
         "<DisallowStartIfOnBatteries>true</DisallowStartIfOnBatteries>",
         "<StopIfGoingOnBatteries>true</StopIfGoingOnBatteries>",
         "<Hidden>true</Hidden>",
-        "<Arguments>--task t1</Arguments>",
+        "<Arguments>clean --task t1</Arguments>",
         "T09:30:00",
     ] {
         assert!(text.contains(needle), "missing {needle}");
@@ -63,7 +72,10 @@ fn rendered_xml_states_every_setting() {
 #[test]
 fn xml_roundtrip_daily_and_weekly() {
     let d = daily("a_b-1", CLI);
-    assert_eq!(xml::parse("a_b-1", &xml::render(&d)).unwrap(), d);
+    assert_eq!(
+        xml::parse("a_b-1", &registered(&d), FAKE_USER_SID).unwrap(),
+        d
+    );
     let w = TaskDefinition::new(
         "w1",
         Path::new(CLI),
@@ -74,7 +86,7 @@ fn xml_roundtrip_daily_and_weekly() {
         },
     )
     .unwrap();
-    let back = xml::parse("w1", &xml::render(&w)).unwrap();
+    let back = xml::parse("w1", &registered(&w), FAKE_USER_SID).unwrap();
     assert_eq!(
         back.schedule,
         Schedule::Weekly {
@@ -90,9 +102,12 @@ fn xml_roundtrip_daily_and_weekly() {
 fn command_is_xml_escaped() {
     let cli = r"C:\Users\usuario\A&B 'x'\spacewise-cli.exe";
     let d = daily("t1", cli);
-    let text = xml::render(&d);
+    let text = registered(&d);
     assert!(text.contains("A&amp;B &apos;x&apos;"));
-    assert_eq!(xml::parse("t1", &text).unwrap().command, Path::new(cli));
+    assert_eq!(
+        xml::parse("t1", &text, FAKE_USER_SID).unwrap().command,
+        Path::new(cli)
+    );
 }
 
 /// REQ-067 / REQ-070: ids, paths and times are validated before reaching the Scheduler.
@@ -207,13 +222,10 @@ fn foreign_tasks_are_not_touched_by_correction() {
 #[test]
 fn unreadable_tasks_are_reported_not_rewritten() {
     let s = FakeScheduler::new();
-    s.plant_raw(SPACEWISE_FOLDER, "weird", "<Task>not ours</Task>");
+    s.plant_raw(OWN_FOLDER, "weird", "<Task>not ours</Task>");
     let report = correct_cli_paths(&s, Path::new(CLI)).unwrap();
     assert_eq!(report.unreadable.len(), 1);
-    assert_eq!(
-        s.raw(SPACEWISE_FOLDER, "weird").unwrap(),
-        "<Task>not ours</Task>"
-    );
+    assert_eq!(s.raw(OWN_FOLDER, "weird").unwrap(), "<Task>not ours</Task>");
     assert!(correct_cli_paths(&s, Path::new("relative.exe")).is_err());
 }
 
@@ -225,8 +237,8 @@ fn remove_all_only_touches_the_spacewise_folder() {
     s.upsert(&daily("b", CLI)).unwrap();
     s.plant("Other", &daily("keep", CLI));
     s.plant_raw("Microsoft", "Foreign", "<Task/>");
-    assert_eq!(remove_all(&s).unwrap(), 2);
-    assert!(!s.has_folder(SPACEWISE_FOLDER));
+    assert_eq!(remove_all(&s).unwrap().deleted, 2);
+    assert!(!s.has_folder(OWN_FOLDER));
     assert_eq!(s.names("Other"), vec!["keep"]);
     assert_eq!(s.names("Microsoft"), vec!["Foreign"]);
 }
@@ -234,7 +246,10 @@ fn remove_all_only_touches_the_spacewise_folder() {
 /// REQ-072: `remove_all` with nothing registered is a no-op, not an error.
 #[test]
 fn remove_all_without_folder_is_ok() {
-    assert_eq!(remove_all(&FakeScheduler::new()).unwrap(), 0);
+    assert_eq!(
+        remove_all(&FakeScheduler::new()).unwrap(),
+        RemoveReport::default()
+    );
 }
 
 /// REQ-067: Windows omits settings equal to the schema default; reading back still yields the
@@ -242,7 +257,7 @@ fn remove_all_without_folder_is_ok() {
 #[test]
 fn parse_accepts_windows_omitted_defaults() {
     let d = daily("t1", CLI);
-    let text = xml::render(&d)
+    let text = registered(&d)
         .replace("<RunLevel>LeastPrivilege</RunLevel>", "")
         .replace(
             "<MultipleInstancesPolicy>IgnoreNew</MultipleInstancesPolicy>",
@@ -253,14 +268,142 @@ fn parse_accepts_windows_omitted_defaults() {
             "",
         )
         .replace("<StopIfGoingOnBatteries>true</StopIfGoingOnBatteries>", "");
-    assert_eq!(xml::parse("t1", &text).unwrap(), d);
+    assert_eq!(xml::parse("t1", &text, FAKE_USER_SID).unwrap(), d);
 }
 
 /// REQ-067: a task that is not ours (another run level or logon type) is reported unreadable.
 #[test]
 fn parse_rejects_foreign_principals() {
-    let text = xml::render(&daily("t1", CLI)).replace("LeastPrivilege", "HighestAvailable");
-    assert!(xml::parse("t1", &text).is_err());
-    let text = xml::render(&daily("t1", CLI)).replace("InteractiveToken", "S4U");
-    assert!(xml::parse("t1", &text).is_err());
+    let text = registered(&daily("t1", CLI)).replace("LeastPrivilege", "HighestAvailable");
+    assert!(xml::parse("t1", &text, FAKE_USER_SID).is_err());
+    let text = registered(&daily("t1", CLI)).replace("InteractiveToken", "S4U");
+    assert!(xml::parse("t1", &text, FAKE_USER_SID).is_err());
+}
+
+/// T23 B1: the action is the `clean` subcommand with the task id, and nothing else.
+#[test]
+fn action_runs_the_clean_subcommand() {
+    let d = daily("t1", CLI);
+    assert_eq!(d.arguments, spacewise_scheduler::task_arguments("t1"));
+    let old_shape = registered(&d).replace("clean --task t1", "--task t1");
+    assert!(xml::parse("t1", &old_shape, FAKE_USER_SID).is_err());
+}
+
+/// T23 B3: a task whose principal is another user, or has none, is not ours.
+#[test]
+fn parse_rejects_another_users_task() {
+    let d = daily("t1", CLI);
+    let theirs = xml::as_registered(&xml::render(&d), OTHER_USER_SID);
+    assert!(xml::parse("t1", &theirs, FAKE_USER_SID).is_err());
+    assert!(xml::parse("t1", &xml::render(&d), FAKE_USER_SID).is_err());
+    // Case of the SID text does not matter.
+    let lower = xml::as_registered(&xml::render(&d), &FAKE_USER_SID.to_lowercase());
+    assert_eq!(xml::parse("t1", &lower, FAKE_USER_SID).unwrap(), d);
+}
+
+/// T23 B3: list, correction and remove_all work only in the user's folder; other users' tasks in
+/// `\Spacewise\<their SID>\` stay as they are, and the shared folder staying is a warning.
+#[test]
+fn other_users_folders_are_never_touched() {
+    let s = FakeScheduler::new();
+    s.upsert(&daily("mine", OLD_CLI)).unwrap();
+    let theirs = other_users_folder();
+    s.plant_as(&theirs, &daily("theirs", OLD_CLI), OTHER_USER_SID);
+    let before = s.raw(&theirs, "theirs");
+
+    let ids: Vec<String> = s.list().unwrap().into_iter().map(|e| e.id).collect();
+    assert_eq!(ids, vec!["mine"]);
+    let report = correct_cli_paths(&s, Path::new(CLI)).unwrap();
+    assert_eq!(report.corrected, vec!["mine"]);
+    assert_eq!(s.raw(&theirs, "theirs"), before);
+
+    let removed = remove_all(&s).unwrap();
+    assert_eq!(removed.deleted, 1);
+    assert!(removed.failed.is_empty());
+    assert_eq!(removed.warnings.len(), 1, "{removed:?}");
+    assert!(!s.has_folder(OWN_FOLDER));
+    assert_eq!(s.raw(&theirs, "theirs"), before);
+}
+
+/// T23 B3: another user's task planted in the user's own folder is reported, never rewritten.
+#[test]
+fn a_foreign_principal_in_the_own_folder_is_not_rewritten() {
+    let s = FakeScheduler::new();
+    s.plant_as(OWN_FOLDER, &daily("planted", OLD_CLI), OTHER_USER_SID);
+    let before = s.raw(OWN_FOLDER, "planted");
+    let report = correct_cli_paths(&s, Path::new(CLI)).unwrap();
+    assert_eq!(report.unreadable.len(), 1);
+    assert!(report.corrected.is_empty());
+    assert_eq!(s.raw(OWN_FOLDER, "planted"), before);
+}
+
+/// T23 B4: a failing rewrite goes to `failed` and the next tasks are still corrected.
+#[test]
+fn correction_continues_after_a_failure() {
+    let s = FakeScheduler::new();
+    for id in ["a", "b", "c"] {
+        s.upsert(&daily(id, OLD_CLI)).unwrap();
+    }
+    s.fail_on("b");
+    let report = correct_cli_paths(&s, Path::new(CLI)).unwrap();
+    assert_eq!(report.corrected, vec!["a", "c"]);
+    assert_eq!(report.failed.len(), 1);
+    assert_eq!(report.failed[0].0, "b");
+    assert_eq!(s.get("b").unwrap().unwrap().command, Path::new(OLD_CLI));
+}
+
+/// T23 B4: a task that cannot be deleted goes to `failed`, the others are deleted.
+#[test]
+fn remove_all_continues_after_a_failure() {
+    let s = FakeScheduler::new();
+    for id in ["a", "b", "c"] {
+        s.upsert(&daily(id, CLI)).unwrap();
+    }
+    s.fail_on("b");
+    let report = remove_all(&s).unwrap();
+    assert_eq!(report.deleted, 2);
+    assert!(report.failed.iter().any(|(id, _)| id == "b"));
+    assert_eq!(s.names(OWN_FOLDER), vec!["b"]);
+}
+
+/// T23 B6: the correction rebuilds the fixed definition; a field changed by hand goes back.
+#[test]
+fn correction_rebuilds_the_fixed_definition() {
+    let s = FakeScheduler::new();
+    let tampered = registered(&daily("t", OLD_CLI))
+        .replace("<Hidden>true</Hidden>", "<Hidden>false</Hidden>")
+        .replace(
+            "<ExecutionTimeLimit>PT2H</ExecutionTimeLimit>",
+            "<ExecutionTimeLimit>PT72H</ExecutionTimeLimit>",
+        )
+        .replace(
+            "<StartWhenAvailable>true</StartWhenAvailable>",
+            "<StartWhenAvailable>false</StartWhenAvailable>",
+        );
+    s.plant_raw(OWN_FOLDER, "t", &tampered);
+    let report = correct_cli_paths(&s, Path::new(CLI)).unwrap();
+    assert_eq!(report.corrected, vec!["t"]);
+    assert_eq!(s.get("t").unwrap().unwrap(), daily("t", CLI));
+}
+
+/// T23 B6: a definition with a second action (or a non-`Exec` one) is not ours.
+#[test]
+fn parse_rejects_more_than_one_action() {
+    let text = registered(&daily("t1", CLI));
+    let two = text.replace(
+        "</Exec></Actions>",
+        r"</Exec><Exec><Command>C:\evil.exe</Command></Exec></Actions>",
+    );
+    assert!(xml::parse("t1", &two, FAKE_USER_SID).is_err());
+    let com = text.replace(
+        "</Exec></Actions>",
+        "</Exec><ComHandler><ClassId>{00000000-0000-0000-0000-000000000000}</ClassId></ComHandler></Actions>",
+    );
+    assert!(xml::parse("t1", &com, FAKE_USER_SID).is_err());
+    let with_attr = text.replace(
+        "</Exec></Actions>",
+        "</Exec><Exec id=\"x\"></Exec></Actions>",
+    );
+    assert!(xml::parse("t1", &with_attr, FAKE_USER_SID).is_err());
+    assert!(xml::parse("t1", &text, FAKE_USER_SID).is_ok());
 }

@@ -58,7 +58,15 @@ fn main() -> ExitCode {
     if let Err(e) = hardening {
         return fail(&format!("cannot restrict the DLL search path: {e}"));
     }
-    let cli = Cli::parse();
+    let cli = match Cli::try_parse() {
+        Ok(cli) => cli,
+        Err(error) => {
+            if error.use_stderr() {
+                record_usage_failure(&error.to_string());
+            }
+            error.exit()
+        }
+    };
     if let Command::WaitIdle(args) = &cli.command {
         return wait_idle(args);
     }
@@ -81,6 +89,23 @@ fn main() -> ExitCode {
             }
         }
     }
+}
+
+/// A scheduled run (`--task <id>` on the command line) that clap refused leaves an `Invalid`
+/// result for that task: with no console, the usage error on stderr would be lost (T23 B1).
+fn record_usage_failure(message: &str) {
+    let args: Vec<String> = std::env::args_os()
+        .map(|a| a.to_string_lossy().into_owned())
+        .collect();
+    let Some(task_id) = scheduled::task_id_in(&args) else {
+        return;
+    };
+    let Ok(data) = services::system_data_env() else {
+        return;
+    };
+    let store = spacewise_cleaner::scheduled_store::ScheduledStore::new(&data);
+    // Best effort: the usage error still goes to stderr and the exit code is 2.
+    let _ = scheduled::record_usage_failure(&store, task_id, message);
 }
 
 fn wait_idle(args: &idle::WaitIdleArgs) -> ExitCode {
@@ -172,4 +197,88 @@ fn usage(message: &str) -> ExitCode {
 fn fail(message: &str) -> ExitCode {
     let _ = writeln!(std::io::stderr(), "spacewise-cli: {message}");
     ExitCode::FAILURE
+}
+
+#[cfg(test)]
+mod task_action_tests {
+    //! T23 B1: the action the Task Scheduler registers goes through the real `Cli` of clap and
+    //! lands in `clean --task <id>`; a run refused by clap leaves a result for its task.
+    #![allow(clippy::expect_used, clippy::unwrap_used, clippy::panic)]
+
+    use std::path::Path;
+
+    use clap::Parser;
+    use spacewise_cleaner::env::CleanEnv;
+    use spacewise_cleaner::scheduled_store::{Outcome, ScheduledStore};
+    use spacewise_scheduler::{Schedule, TaskDefinition};
+
+    use super::{Cli, Command, scheduled};
+
+    const CLI: &str = r"C:\Users\usuario\AppData\Local\Programs\Spacewise\spacewise-cli.exe";
+
+    /// The command line Windows builds from the task: the program, then the argument line.
+    fn argv(def: &TaskDefinition) -> Vec<String> {
+        std::iter::once(def.command.to_string_lossy().into_owned())
+            .chain(def.arguments.split_whitespace().map(str::to_owned))
+            .collect()
+    }
+
+    #[test]
+    fn the_registered_action_parses_as_clean_task() {
+        for id in ["tarea-19a2b3c4d5e6f", "a", "x_y-Z9"] {
+            let def =
+                TaskDefinition::new(id, Path::new(CLI), Schedule::Daily { hour: 9, minute: 0 })
+                    .unwrap();
+            let cli = Cli::try_parse_from(argv(&def)).expect("the action must parse");
+            match cli.command {
+                Command::Clean(args) => {
+                    assert_eq!(args.task.as_deref(), Some(id));
+                    assert!(args.plan_id.is_none());
+                    assert!(!args.dry_run);
+                }
+                other => panic!("the action ran {other:?} instead of `clean --task`"),
+            }
+        }
+    }
+
+    #[test]
+    fn the_old_top_level_task_flag_is_a_usage_error() {
+        let error = Cli::try_parse_from([CLI, "--task", "t1"]).expect_err("must not parse");
+        assert!(error.use_stderr());
+    }
+
+    #[test]
+    fn task_id_is_found_only_when_valid() {
+        let args = |list: &[&str]| list.iter().map(|s| (*s).to_owned()).collect::<Vec<_>>();
+        assert_eq!(
+            scheduled::task_id_in(&args(&[CLI, "--task", "t1"])),
+            Some("t1")
+        );
+        assert_eq!(
+            scheduled::task_id_in(&args(&[CLI, "--task=t2"])),
+            Some("t2")
+        );
+        assert_eq!(
+            scheduled::task_id_in(&args(&[CLI, "--task", r"..\x"])),
+            None
+        );
+        assert_eq!(scheduled::task_id_in(&args(&[CLI, "--task"])), None);
+        assert_eq!(scheduled::task_id_in(&args(&[CLI, "clean", "0123"])), None);
+    }
+
+    #[test]
+    fn a_usage_failure_leaves_an_invalid_result() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = ScheduledStore::new(&CleanEnv::new(dir.path().join("Spacewise")));
+        let error = Cli::try_parse_from([CLI, "--task", "t1"]).expect_err("usage error");
+        scheduled::record_usage_failure(&store, "t1", &error.to_string()).unwrap();
+        let result = store.latest_result("t1").unwrap().expect("a result");
+        assert_eq!(result.outcome, Outcome::Invalid);
+        let reason = result.reason.unwrap();
+        assert!(
+            reason.starts_with("usage error of spacewise-cli: "),
+            "{reason}"
+        );
+        assert!(reason.contains("--task"), "{reason}");
+    }
 }

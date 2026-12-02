@@ -4,8 +4,8 @@
 //! allows. Reading back understands the shape this crate writes, as re-serialized by Windows.
 
 use crate::definition::{
-    InstancesPolicy, LogonType, RunLevel, Schedule, TaskDefinition, Weekday, validate_cli_path,
-    validate_id,
+    InstancesPolicy, LogonType, RunLevel, Schedule, TaskDefinition, Weekday, task_arguments,
+    validate_cli_path, validate_id,
 };
 use crate::error::{Result, SchedulerError};
 use std::path::PathBuf;
@@ -112,6 +112,20 @@ pub fn render(def: &TaskDefinition) -> String {
     )
 }
 
+/// The XML as Windows stores it after registration for `user_sid`: the principal gains a
+/// `<UserId>` with the SID. The double of the scheduler and the tests use it.
+#[must_use]
+pub fn as_registered(xml: &str, user_sid: &str) -> String {
+    xml.replacen(
+        "<Principal id=\"Author\">",
+        &format!(
+            "<Principal id=\"Author\"><UserId>{}</UserId>",
+            escape(user_sid)
+        ),
+        1,
+    )
+}
+
 /// Text of the first `<tag ...>text</tag>` in `xml` (whitespace trimmed).
 fn tag_text<'a>(xml: &'a str, tag: &str) -> Option<&'a str> {
     let open = format!("<{tag}>");
@@ -136,11 +150,42 @@ fn required<'a>(xml: &'a str, tag: &str) -> Result<&'a str> {
     tag_text(xml, tag).ok_or_else(|| SchedulerError::Unreadable(format!("missing `{tag}`")))
 }
 
-/// Reads a definition back. `id` is the task name; it must match the `--task <id>` argument
-/// shape this crate writes.
-pub fn parse(id: &str, xml: &str) -> Result<TaskDefinition> {
+/// How many times an element `<tag>` or `<tag ...>` opens in `xml`.
+fn count_open(xml: &str, tag: &str) -> usize {
+    xml.matches(&format!("<{tag}>")).count() + xml.matches(&format!("<{tag} ")).count()
+}
+
+/// Reads a definition back. `id` is the task name; it must match the `clean --task <id>`
+/// argument shape this crate writes. `user_sid` is the current user: a task whose principal is
+/// someone else is not ours and is reported unreadable (T23 B3).
+pub fn parse(id: &str, xml: &str, user_sid: &str) -> Result<TaskDefinition> {
     validate_id(id).map_err(|e| SchedulerError::Unreadable(e.to_string()))?;
     let unreadable = |e: SchedulerError| SchedulerError::Unreadable(e.to_string());
+    // Windows writes the principal as the SID of the user the task was registered for.
+    match tag_text(xml, "UserId") {
+        Some(user) if user.eq_ignore_ascii_case(user_sid) => {}
+        Some(_) => {
+            return Err(SchedulerError::Unreadable(
+                "the task belongs to another user".into(),
+            ));
+        }
+        None => return Err(SchedulerError::Unreadable("missing `UserId`".into())),
+    }
+    // Exactly one action, and it is an `Exec`: a second one would run unseen (T23 B6).
+    if count_open(xml, "Exec") != 1
+        || ["ComHandler", "SendEmail", "ShowMessage"]
+            .iter()
+            .any(|tag| count_open(xml, tag) > 0)
+    {
+        return Err(SchedulerError::Unreadable(
+            "the task must have exactly one `Exec` action".into(),
+        ));
+    }
+    if count_open(xml, "Principal") != 1 {
+        return Err(SchedulerError::Unreadable(
+            "the task must have exactly one principal".into(),
+        ));
+    }
     if required(xml, "LogonType")? != "InteractiveToken" {
         return Err(SchedulerError::Unreadable("unsupported LogonType".into()));
     }
@@ -183,9 +228,9 @@ pub fn parse(id: &str, xml: &str) -> Result<TaskDefinition> {
     let command = PathBuf::from(unescape(required(xml, "Command")?));
     validate_cli_path(&command).map_err(unreadable)?;
     let arguments = unescape(required(xml, "Arguments")?);
-    if arguments != format!("--task {id}") {
+    if arguments != task_arguments(id) {
         return Err(SchedulerError::Unreadable(
-            "arguments are not `--task <id>`".into(),
+            "arguments are not `clean --task <id>`".into(),
         ));
     }
     Ok(TaskDefinition {

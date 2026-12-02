@@ -2,10 +2,11 @@
 //! tasks and read the latest result of a run.
 //!
 //! A task has two halves that this module keeps in step: its definition (`tasks.json`, read by
-//! `spacewise-cli --task <id>`, REQ-062) and its entry in the Windows Task Scheduler folder
-//! `\Spacewise\` (`crates/scheduler`, REQ-067). The UI sends a drive letter, never a path, and
-//! never the path of the CLI (REQ-057): the action always points at the installed
-//! `spacewise-cli.exe` that sits next to this executable.
+//! `spacewise-cli clean --task <id>`, REQ-062) and its entry in the user's Task Scheduler folder
+//! `\Spacewise\<SID>\` (`crates/scheduler`, REQ-067). The UI sends a drive letter, never a path,
+//! and never the path of the CLI (REQ-057): the action always points at
+//! `InstallLocation\spacewise-cli.exe` of the `HKCU` uninstall key, and only when this executable
+//! runs from that folder ([`installed_cli_with`]).
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -198,15 +199,108 @@ fn scheduler_error(error: SchedulerError) -> IpcError {
 
 // ---- helpers ------------------------------------------------------------------------------------
 
-/// Path of the installed CLI: `spacewise-cli.exe` next to this executable, when it is there.
-///
-/// Until the portable mode exists (T42, REQ-079) this stands in for «instalada»: without the CLI
-/// there is nothing to schedule and the commands answer `UnsupportedInPortable`.
+/// Uninstall key the Tauri NSIS installer writes under `HKCU` for a per-user install: its name
+/// is the `productName` of `tauri.conf.json` (`Spacewise`).
+pub const UNINSTALL_KEY: &str = r"Software\Microsoft\Windows\CurrentVersion\Uninstall\Spacewise";
+/// Value of [`UNINSTALL_KEY`] with the install folder (written quoted by the installer).
+pub const INSTALL_LOCATION_VALUE: &str = "InstallLocation";
+
+/// What [`installed_cli_with`] needs from the system, injectable for tests.
+pub trait InstallProbe {
+    /// `InstallLocation` of [`UNINSTALL_KEY`] in `HKCU`, as stored (read-only). `None` when the
+    /// key or the value is missing or cannot be read.
+    fn install_location(&self) -> Option<String>;
+    /// Folder of the running executable.
+    fn exe_dir(&self) -> Option<PathBuf>;
+    /// Final path of an existing folder (`GetFinalPathNameByHandleW`), `None` when it cannot be
+    /// opened.
+    fn final_path(&self, dir: &Path) -> Option<PathBuf>;
+    /// Whether `path` is an existing regular file.
+    fn is_file(&self, path: &Path) -> bool;
+}
+
+/// The real system: `HKCU` registry, `current_exe` and the file system.
+pub struct SystemInstall;
+
+impl InstallProbe for SystemInstall {
+    fn install_location(&self) -> Option<String> {
+        crate::ffi::registry_string(
+            crate::ffi::HKEY_CURRENT_USER,
+            UNINSTALL_KEY,
+            INSTALL_LOCATION_VALUE,
+        )
+    }
+
+    fn exe_dir(&self) -> Option<PathBuf> {
+        std::env::current_exe()
+            .ok()?
+            .parent()
+            .map(Path::to_path_buf)
+    }
+
+    fn final_path(&self, dir: &Path) -> Option<PathBuf> {
+        use std::os::windows::fs::OpenOptionsExt;
+        /// `FILE_FLAG_BACKUP_SEMANTICS`: needed to open a folder.
+        const BACKUP_SEMANTICS: u32 = 0x0200_0000;
+        /// `FILE_READ_ATTRIBUTES | SYNCHRONIZE`.
+        const READ_ATTRIBUTES: u32 = 0x0080 | 0x0010_0000;
+        let file = std::fs::OpenOptions::new()
+            .access_mode(READ_ATTRIBUTES)
+            .share_mode(0x7)
+            .custom_flags(BACKUP_SEMANTICS)
+            .open(dir)
+            .ok()?;
+        spacewise_cleaner::ffi::final_path::final_path(&file).ok()
+    }
+
+    fn is_file(&self, path: &Path) -> bool {
+        path.is_file()
+    }
+}
+
+/// `InstallLocation` without spaces, surrounding quotes and trailing separators.
+fn clean_location(raw: &str) -> Option<&str> {
+    let text = raw.trim();
+    let text = text
+        .strip_prefix('"')
+        .and_then(|t| t.strip_suffix('"'))
+        .unwrap_or(text);
+    let text = text.trim_end_matches(['\\', '/']);
+    (!text.is_empty()).then_some(text)
+}
+
+/// Comparable form of a final path: no `\\?\` prefix, backslashes, no trailing separator,
+/// lowercase (Windows compares paths without case).
+fn comparable(path: &Path) -> String {
+    let text = path.to_string_lossy().replace('/', "\\");
+    let text = text.strip_prefix(r"\\?\").unwrap_or(&text);
+    text.trim_end_matches('\\').to_lowercase()
+}
+
+/// Path of the installed CLI, decided on the safe side (REQ-070, REQ-079; `spec.md` «Sin tareas
+/// programadas»): `InstallLocation` of the `HKCU` uninstall key must exist and, normalized with
+/// `GetFinalPathNameByHandleW`, equal the folder of this executable (case-insensitive). Then the
+/// action is `InstallLocation\spacewise-cli.exe`, never the path of the running process. A
+/// missing or unreadable key, a different folder (a portable or copied app) or a missing CLI
+/// give `None`: no task is corrected and the commands answer `UnsupportedInPortable`.
+#[must_use]
+pub fn installed_cli_with(probe: &dyn InstallProbe) -> Option<PathBuf> {
+    let raw = probe.install_location()?;
+    let location = PathBuf::from(clean_location(&raw)?);
+    let installed = probe.final_path(&location)?;
+    let running = probe.final_path(&probe.exe_dir()?)?;
+    if comparable(&installed) != comparable(&running) {
+        tracing::info!("el ejecutable no está en la carpeta instalada: sin tareas programadas");
+        return None;
+    }
+    let cli = location.join(CLI_FILE_NAME);
+    (validate_cli_path(&cli).is_ok() && probe.is_file(&cli)).then_some(cli)
+}
+
+/// [`installed_cli_with`] over the real system.
 #[must_use]
 pub fn installed_cli() -> Option<PathBuf> {
-    let exe = std::env::current_exe().ok()?;
-    let cli = exe.parent()?.join(CLI_FILE_NAME);
-    (cli.is_file() && validate_cli_path(&cli).is_ok()).then_some(cli)
+    installed_cli_with(&SystemInstall)
 }
 
 fn cli_path(state: &AppState) -> IpcResult<&Path> {
@@ -220,7 +314,7 @@ fn store(state: &AppState) -> ScheduledStore {
     ScheduledStore::new(&CleanEnv::new(state.data_dir.root()))
 }
 
-fn lock_writes() -> std::sync::MutexGuard<'static, ()> {
+pub(crate) fn lock_writes() -> std::sync::MutexGuard<'static, ()> {
     WRITE_LOCK
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner)
@@ -420,21 +514,27 @@ pub fn get_scheduled_result_impl(state: &AppState, task_id: &str) -> IpcResult<O
 }
 
 /// Start-up (REQ-070): rewrites the action of every Spacewise task that points at another CLI.
-/// A failure goes to the log and never stops the app.
+/// It holds the same write lock as the IPC commands, so it never undoes an edit made at the same
+/// time (T23 B5). A failure goes to the log and never stops the app.
 pub fn correct_at_startup(
     scheduler: &dyn TaskScheduler,
     installed_cli: Option<&Path>,
 ) -> Option<PathCorrection> {
     let Some(cli) = installed_cli else {
-        tracing::debug!("sin spacewise-cli.exe junto al ejecutable: no se revisan las tareas");
+        tracing::debug!("la app no es la instalada: no se revisan las tareas");
         return None;
     };
+    let _guard = lock_writes();
     match correct_cli_paths(scheduler, cli) {
         Ok(report) => {
-            if !report.corrected.is_empty() || !report.unreadable.is_empty() {
+            if !report.corrected.is_empty()
+                || !report.unreadable.is_empty()
+                || !report.failed.is_empty()
+            {
                 tracing::info!(
                     corregidas = report.corrected.len(),
                     ilegibles = report.unreadable.len(),
+                    fallidas = report.failed.len(),
                     "ruta del CLI revisada en las tareas programadas"
                 );
             }

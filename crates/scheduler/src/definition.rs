@@ -121,7 +121,7 @@ pub struct TaskDefinition {
     pub id: String,
     /// Absolute path of the installed `spacewise-cli.exe`.
     pub command: PathBuf,
-    /// The only argument line: `--task <id>`.
+    /// The only argument line: `clean --task <id>` (see [`task_arguments`]).
     pub arguments: String,
     /// When the task runs.
     pub schedule: Schedule,
@@ -152,7 +152,7 @@ impl TaskDefinition {
         Ok(Self {
             id: id.to_owned(),
             command: command.to_path_buf(),
-            arguments: format!("--task {id}"),
+            arguments: task_arguments(id),
             schedule,
             logon_type: LogonType::InteractiveToken,
             run_level: RunLevel::LeastPrivilege,
@@ -164,14 +164,13 @@ impl TaskDefinition {
             hidden: true,
         })
     }
+}
 
-    /// Returns a copy that runs `command` instead (REQ-070 path correction).
-    pub fn with_command(&self, command: &Path) -> Result<Self> {
-        validate_cli_path(command)?;
-        let mut next = self.clone();
-        next.command = command.to_path_buf();
-        Ok(next)
-    }
+/// The argument line of the task action: the `clean` subcommand of `spacewise-cli` with only the
+/// task id (REQ-067). Rebuilt from the id, never copied from a registered task.
+#[must_use]
+pub fn task_arguments(id: &str) -> String {
+    format!("clean --task {id}")
 }
 
 /// Task ids are 1 to 64 ASCII letters, digits, `-` or `_`.

@@ -118,7 +118,7 @@ Los comandos pesados (builds, tests, `tsc`, installs, navegador headless) van de
   - Depends on: T1, T3
   - Agent: Opus `medium` (núcleo del motor: concurrencia, FFI de Win32 y seguridad frente a reparse points).
 
-- [ ] T7 — Tamaños: lógico y en disco, comprimidos y sparse, hardlinks por `FileId`, archivos de nube (REQ-007, REQ-008, REQ-009, REQ-010)
+- [x] T7 — Tamaños: lógico y en disco, comprimidos y sparse, hardlinks por `FileId`, archivos de nube (REQ-007, REQ-008, REQ-009, REQ-010)
   - Files or modules: `crates/scanner/src/sizing.rs`, `crates/scanner/src/hardlinks.rs` (atribución determinista: primera ruta en orden ordinal), `crates/scanner/src/cloud.rs`, `crates/scanner/tests/sizing_*.rs`.
   - Verification: tests de REQ-007 (1 byte y 10 MiB frente a `GetCompressedFileSizeW`), REQ-008 (50 MiB con 4 hardlinks suma 50 MiB, las demás rutas 0 B con marca `Hardlink`, misma atribución en dos escaneos), REQ-009 (sparse de 1 GiB con 1 MiB escrito; comprimido con `FSCTL_SET_COMPRESSION`, ±1 clúster), REQ-010 (clasificación por atributos con valores simulados; ningún `CreateFileW` sobre archivos de nube); volumen sin `FileId` estable → sin deduplicar y bandera `HardlinksNotDeduplicated`. **Plan B** si el `AllocationSize` de la enumeración no cuadra con `GetCompressedFileSizeW` en los comprimidos: se consulta `GetCompressedFileSizeW` solo para los archivos con `FILE_ATTRIBUTE_COMPRESSED` o `SPARSE_FILE` y se anota el coste en T9.
   - Depends on: T6

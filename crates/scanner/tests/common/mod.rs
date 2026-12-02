@@ -60,3 +60,32 @@ pub fn parents_consistent(r: &ScanResult) -> bool {
         .skip(1)
         .all(|(i, e)| (e.parent as usize) < i && r.entries[e.parent as usize].is_dir())
 }
+
+/// A scan together with its computed sizes.
+pub struct Scanned {
+    pub scan: ScanResult,
+    pub report: spacewise_scanner::sizing::SizeReport,
+}
+
+impl Scanned {
+    /// Index of the only entry with this name.
+    pub fn index_of(&self, name: &str) -> usize {
+        let v: Vec<usize> = self
+            .scan
+            .entries
+            .iter()
+            .enumerate()
+            .skip(1)
+            .filter(|(_, e)| e.name_os() == name)
+            .map(|(i, _)| i)
+            .collect();
+        assert_eq!(v.len(), 1, "expected one entry named {name}");
+        v[0]
+    }
+}
+
+pub fn scanned(root: &Path) -> Scanned {
+    let scan = scan_default(root);
+    let report = spacewise_scanner::sizing::compute(&scan);
+    Scanned { scan, report }
+}

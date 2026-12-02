@@ -77,6 +77,12 @@ el árbol, 2026-12-02 15:40 hora de Uruguay:
 - **Puerta T9 resuelta**: tiempos y memoria dentro de meta sin el fallback `NtQueryDirectoryFile`. Pendiente solo la
   pasada en frío tras reiniciar (C: < 5 min, D: < 2 min), que se repite en T39.
 
+## Comprobaciones manuales
+
+- 2026-12-02 15:27 (hora de Uruguay), REQ-067: el usuario lanzó `spacewise-cli.exe scan <carpeta> --top 3` desde una
+  terminal, sin redirección, con el binario de subsistema `windows` del commit `02ec34c`; imprimió el JSON completo
+  (60 110 entradas, `target` 12,8 GB como hijo mayor). `AttachConsole(ATTACH_PARENT_PROCESS)` funciona.
+
 ## Deviations and residual risk
 
 - Record skipped checks, known limitations, and why the evidence is still sufficient or not.

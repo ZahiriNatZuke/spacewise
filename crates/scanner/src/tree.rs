@@ -230,33 +230,31 @@ impl Tree {
         entries.truncate(NO_NODE as usize);
         let links = hardlinks::attribute(&entries, &names, volume_serial);
         let mut dups = links.duplicates.iter().peekable();
-        // `into_iter().map().collect()` over a smaller target type reuses
-        // the allocation of `entries`: no second buffer next to it.
-        let mut nodes: Vec<Node> = entries
-            .into_iter()
-            .enumerate()
-            .map(|(i, e)| {
-                let mut size = sizing::entry_size(&e);
-                let dup = dups.next_if(|&&d| d as usize == i).is_some();
-                if dup {
-                    size.logical = 0;
-                    size.on_disk = 0;
-                }
-                let mut node = Node::EMPTY;
-                node.name_off = e.name_off;
-                node.name_len = e.name_len;
-                node.flags = node_flags(&e, size.flags);
-                if dup {
-                    node.flags = node.flags.with(NodeFlags::HARDLINK);
-                }
-                node.logical = size.logical;
-                node.on_disk = size.on_disk;
-                if e.parent != NO_PARENT && (e.parent as usize) < i {
-                    node.parent = e.parent;
-                }
-                node
-            })
-            .collect();
+        // The raw blocks are freed as they drain, so the raw list and the
+        // nodes are never both fully alive; the nodes are reserved up front
+        // (untouched pages cost no memory) so they never move.
+        let mut nodes: Vec<Node> = Vec::with_capacity(entries.len());
+        nodes.extend(entries.drain_all().enumerate().map(|(i, e)| {
+            let mut size = sizing::entry_size(&e);
+            let dup = dups.next_if(|&&d| d as usize == i).is_some();
+            if dup {
+                size.logical = 0;
+                size.on_disk = 0;
+            }
+            let mut node = Node::EMPTY;
+            node.name_off = e.name_off;
+            node.name_len = e.name_len;
+            node.flags = node_flags(&e, size.flags);
+            if dup {
+                node.flags = node.flags.with(NodeFlags::HARDLINK);
+            }
+            node.logical = size.logical;
+            node.on_disk = size.on_disk;
+            if e.parent != NO_PARENT && (e.parent as usize) < i {
+                node.parent = e.parent;
+            }
+            node
+        }));
         drop(links);
         // Descending, so each parent's child list ends up in entry order.
         for i in (1..nodes.len()).rev() {

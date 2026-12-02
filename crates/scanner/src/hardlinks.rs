@@ -7,6 +7,7 @@
 //! attribute the same path regardless of the order the parallel walk found
 //! them in. The others are returned as duplicates and count 0 bytes.
 
+use crate::chunked::Entries;
 use crate::cloud;
 use crate::entry::{EntryId, NO_PARENT, RawEntry};
 use crate::names::NameArena;
@@ -48,7 +49,7 @@ fn candidate(e: &RawEntry) -> bool {
 /// twice, 16 slots per file, at most 32 MiB in total) keep the sort below from holding 16 bytes
 /// per file of the whole volume: only the (few) entries whose slot was hit
 /// twice get a key, which includes every real duplicate.
-fn repeated_candidates(entries: &[RawEntry]) -> Vec<(u64, u32)> {
+fn repeated_candidates(entries: &Entries) -> Vec<(u64, u32)> {
     let bits = (entries.len().max(1) * 16)
         .next_power_of_two()
         .trailing_zeros()
@@ -82,7 +83,7 @@ fn repeated_candidates(entries: &[RawEntry]) -> Vec<(u64, u32)> {
 }
 
 /// Path components of `id` from the root down.
-fn components<'a>(entries: &[RawEntry], names: &'a NameArena, id: EntryId) -> Vec<&'a [u16]> {
+fn components<'a>(entries: &Entries, names: &'a NameArena, id: EntryId) -> Vec<&'a [u16]> {
     let mut v = Vec::new();
     let mut cur = id;
     while cur != NO_PARENT {
@@ -99,7 +100,7 @@ fn components<'a>(entries: &[RawEntry], names: &'a NameArena, id: EntryId) -> Ve
 /// Finds the hardlink duplicates of a scan. `volume_serial` is
 /// [`crate::walk::ScanResult::volume_serial`].
 #[must_use]
-pub fn attribute(entries: &[RawEntry], names: &NameArena, volume_serial: Option<u64>) -> Hardlinks {
+pub fn attribute(entries: &Entries, names: &NameArena, volume_serial: Option<u64>) -> Hardlinks {
     if volume_serial.is_none() {
         return Hardlinks {
             duplicates: Vec::new(),
@@ -127,7 +128,7 @@ pub fn attribute(entries: &[RawEntry], names: &NameArena, volume_serial: Option<
 }
 
 /// Splits one fold-bucket by real `FileId` and marks all but the first path.
-fn group(entries: &[RawEntry], names: &NameArena, bucket: &[(u64, u32)], out: &mut Vec<EntryId>) {
+fn group(entries: &Entries, names: &NameArena, bucket: &[(u64, u32)], out: &mut Vec<EntryId>) {
     let mut ids: Vec<EntryId> = bucket.iter().map(|k| k.1).collect();
     ids.sort_unstable_by_key(|&i| entries[i as usize].file_id());
     let mut s = 0;

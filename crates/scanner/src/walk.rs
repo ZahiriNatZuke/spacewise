@@ -23,6 +23,7 @@ use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 use std::time::{Duration, Instant};
 
 use crate::cancel::CancelToken;
+use crate::chunked::Entries;
 use crate::entry::{
     EntryId, EntryStatus, Layout, NO_PARENT, RawEntry, TruncateReason, parse_records,
 };
@@ -82,7 +83,7 @@ impl Default for ScanConfig {
 #[derive(Debug, Default)]
 pub struct ScanResult {
     /// All listed entries.
-    pub entries: Vec<RawEntry>,
+    pub entries: Entries,
     /// Names of the entries (each entry holds its offset and length).
     pub names: NameArena,
     /// Target of each name-surrogate reparse point that could be read.
@@ -143,7 +144,7 @@ struct Shared<'a> {
 
 /// Everything the walk has found so far.
 struct Store {
-    entries: Vec<RawEntry>,
+    entries: Entries,
     names: NameArena,
 }
 
@@ -234,7 +235,7 @@ pub fn scan(
         cancel,
         reporter: Reporter::new(progress, clock, config.progress_interval),
         store: Mutex::new(Store {
-            entries: vec![root_entry],
+            entries: std::iter::once(root_entry).collect(),
             names,
         }),
         targets: Mutex::new(targets),
@@ -256,11 +257,15 @@ pub fn scan(
 
     let cancelled = cancel.is_cancelled();
     shared.reporter.emit(true, cancelled);
-    let Store { entries, mut names } = shared
+    let Store {
+        mut entries,
+        mut names,
+    } = shared
         .store
         .into_inner()
         .unwrap_or_else(PoisonError::into_inner);
     names.shrink_to_fit();
+    entries.shrink_to_fit();
     Ok(ScanResult {
         entries,
         names,
@@ -522,7 +527,7 @@ fn publish<'s>(scope: &rayon::Scope<'s>, sh: &'s Shared<'s>, task: &DirTask, bat
                 me.status = EntryStatus::Truncated(TruncateReason::TooManyEntries);
             }
         }
-        all.extend(local);
+        all.extend_vec(local);
         base
     };
     let id_of = |i: usize| EntryId::try_from(base + i).unwrap_or(NO_PARENT);

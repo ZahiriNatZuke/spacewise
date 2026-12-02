@@ -130,7 +130,7 @@ Los comandos pesados (builds, tests, `tsc`, installs, navegador headless) van de
   - Depends on: T7
   - Agent: Sonnet `medium`.
 
-- [ ] T9 — **Puerta de rendimiento**: CLI `spacewise-cli bench` y medida en el C: real, solo lectura, antes de la UI (REQ-040, REQ-041, REQ-042, REQ-043)
+- [x] T9 — **Puerta de rendimiento**: CLI `spacewise-cli bench` y medida en el C: real, solo lectura, antes de la UI (REQ-040, REQ-041, REQ-042, REQ-043)
   - Files or modules: `crates/cli/src/main.rs` y `crates/cli/src/bench.rs` (binario `spacewise-cli`; T9 solo crea el subcomando `bench`, T18 añade `scan`, `plan` y `clean`; `bench` imprime en JSON tiempo, entradas, `PeakWorkingSetSize` y la marca del primer evento de progreso; sin ninguna operación de escritura), `verification.md` (resultado de la puerta).
   - Verification: `spacewise-cli bench <ruta>` sobre un árbol temporal imprime los cuatro campos; después, con la máquina tranquila y `pesado.sh`, tres ejecuciones sobre el C: y el D: reales (caliente; la fría se repite en T39) contra 5 min/2 min/2 min, 1 GB y 3 s. **Puerta de seguir o parar**: si C: no llega a la meta, se implementa el fallback sin admin `NtQueryDirectoryFile` con buffer grande (≥ 256 KB) y ajuste del número de hilos, y se vuelve a medir; si aun así no llega, **la tarea se para** y la sesión principal renegocia la meta con el usuario (adelantar la lectura de la MFT exige admin y choca con REQ-036). Las fases de UI no empiezan hasta que la puerta esté resuelta.
   - Depends on: T8

@@ -6,6 +6,7 @@
 //! the compressed and sparse cases need no extra call; the opt-in plan B is
 //! [`crate::ffi::size::compressed_file_size`].
 
+use crate::chunked::Entries;
 use crate::cloud;
 use crate::entry::{NO_PARENT, RawEntry};
 use crate::hardlinks;
@@ -115,7 +116,7 @@ pub fn compute(scan: &ScanResult) -> SizeReport {
 /// Per-entry `(logical, on_disk)` including the subtree. Relies on parents
 /// coming before their children, which the walk guarantees.
 #[must_use]
-pub fn subtree_totals(entries: &[RawEntry], report: &SizeReport) -> Vec<(u64, u64)> {
+pub fn subtree_totals(entries: &Entries, report: &SizeReport) -> Vec<(u64, u64)> {
     let mut totals: Vec<(u64, u64)> = report
         .sizes
         .iter()

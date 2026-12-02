@@ -64,6 +64,19 @@ misma máquina, 2026-12-02 15:20 hora de Uruguay:
 - REQ-041: la mediana (865 MiB) **pasa**, pero una pasada de tres supera 1 GB. Probable causa: la duplicación de
   capacidad del `Vec` de entradas durante el recorrido (copia transitoria). Se trocea la lista para quitar ese pico.
 
+Tras trocear la lista de entradas en bloques fijos (sin copia al crecer) y consumirla bloque a bloque al construir
+el árbol, 2026-12-02 15:40 hora de Uruguay:
+
+| Unidad | Pasada | Entradas | Total | Pico de memoria | Árbol | Primer progreso |
+| --- | --- | --- | --- | --- | --- | --- |
+| C: | 1 | 6 983 188 | 13,9 s | 817 MiB | 510 MiB | 7 ms |
+| C: | 2 | 6 983 188 | 13,1 s | 817 MiB | 510 MiB | 3 ms |
+| C: | 3 | 6 983 188 | 13,4 s | 818 MiB | 510 MiB | 3 ms |
+
+- REQ-041: **pasa** en las tres pasadas (máximo 818 MiB < 1 GB; WebView2 se mide en la UI).
+- **Puerta T9 resuelta**: tiempos y memoria dentro de meta sin el fallback `NtQueryDirectoryFile`. Pendiente solo la
+  pasada en frío tras reiniciar (C: < 5 min, D: < 2 min), que se repite en T39.
+
 ## Deviations and residual risk
 
 - Record skipped checks, known limitations, and why the evidence is still sufficient or not.

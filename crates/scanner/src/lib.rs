@@ -2,6 +2,7 @@
 
 pub mod cancel;
 pub mod categorize;
+pub mod chunked;
 pub mod cloud;
 pub mod entry;
 pub mod ffi;

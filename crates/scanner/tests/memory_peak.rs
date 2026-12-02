@@ -10,6 +10,7 @@ mod common;
 #[path = "ffi/counting_alloc.rs"]
 mod counting_alloc;
 
+use spacewise_scanner::chunked::Entries;
 use spacewise_scanner::entry::{NO_PARENT, RawEntry};
 use spacewise_scanner::names::NameArena;
 use spacewise_scanner::reparse::ATTR_DIRECTORY;
@@ -20,14 +21,15 @@ use spacewise_testkit::tree::SyntheticTree;
 #[global_allocator]
 static ALLOC: counting_alloc::Counting = counting_alloc::Counting;
 
-const SYNTHETIC_ENTRIES: usize = 200_000;
+/// Crosses several block and name-chunk growths.
+const SYNTHETIC_ENTRIES: usize = 400_000;
 const DIR_FANOUT: usize = 10;
 const ATTR_ARCHIVE: u32 = 0x20;
 
 /// Directories of ten files, hardlink pairs among the files, 15-unit names.
 fn synthetic_scan(entries: usize) -> ScanResult {
     let mut names = NameArena::new();
-    let mut all: Vec<RawEntry> = Vec::with_capacity(entries);
+    let mut all = Entries::new();
     let (off, len) = names
         .push(&r"C:\".encode_utf16().collect::<Vec<_>>())
         .unwrap();
@@ -79,9 +81,16 @@ fn memory_per_entry_stays_under_the_ceiling() {
     assert_eq!(NODE_BYTES, 40);
 
     // (b) Raw result -> compact tree, in place.
+    let before = counting_alloc::live();
+    counting_alloc::reset_peak();
     let scan = synthetic_scan(SYNTHETIC_ENTRIES);
     let n = scan.entries.len();
     let raw_bytes = counting_alloc::live();
+    // Filling the list (what the walk does) must not copy the whole block
+    // on growth: a doubling `Vec` held ~170 B/entry here (old and new block).
+    let per_entry_fill = (counting_alloc::peak() - before) / n;
+    println!("fill: peak {per_entry_fill} B/entry");
+    assert!(per_entry_fill <= 135, "fill peak {per_entry_fill} B/entry");
     counting_alloc::reset_peak();
     let tree = Tree::from_scan(scan);
     let extra_peak = counting_alloc::peak() - raw_bytes;
@@ -95,10 +104,10 @@ fn memory_per_entry_stays_under_the_ceiling() {
         "from_scan: raw {per_entry_raw} B/entry, peak {per_entry_during} B/entry, \
          tree {per_entry_tree} B/entry"
     );
-    // The raw list is consumed in place: the tree never adds a second
-    // buffer next to it (the prefilter of the hardlinks is a small extra).
+    // Raw blocks drain into nodes reserved once (counted whole here, though
+    // untouched pages cost nothing): no copy of either list.
     assert!(
-        per_entry_during <= 130,
+        per_entry_during <= 150,
         "from_scan peak {per_entry_during} B/entry"
     );
     assert!(per_entry_tree <= 100, "tree {per_entry_tree} B/entry");

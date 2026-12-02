@@ -8,7 +8,13 @@
 //!
 //! Every comparison is on normalized paths ([`crate::normalize`]) and fails closed: a path that
 //! cannot be normalized (for example an alternate data stream) counts as protected.
+//!
+//! The list is precise where whole-tree protection would block the caches the seed cleans
+//! (REQ-050): browser profiles protect the entries with personal data, not the cache folders;
+//! Store app packages protect their state folders, not `LocalCache` or `TempState`; and
+//! `Program Files` keeps a few exact cache paths of the seed carved out ([`Rule::Except`]).
 
+use crate::matcher::{PatternMatcher, Piece};
 use crate::normalize::{
     NoShortNames, NormalizedPath, ShortNames, UnicodeUpCase, UpCase, normalize,
 };
@@ -83,7 +89,77 @@ pub enum Rule {
     AnyPair(&'static str, &'static str),
     /// A direct child of a drive root with this name, on any drive (for example `D:\Pictures`).
     DriveRootChild(&'static str),
+    /// Below `base` (a template without wildcards), every path that matches one of the relative
+    /// `tails`, and everything below it. A tail is a `\`-separated list of components where `*`
+    /// matches zero or more characters inside one component (for example `*\Cookies*`).
+    ///
+    /// These entries are checked on each path ([`ProtectedSet::is_protected`]) but are not
+    /// roots: they do not make `base` an ancestor of protected data in
+    /// [`ProtectedSet::covers_protected`], so a rule may target a cache folder next to them
+    /// (`User Data\*\Cache`) while every item it reaches is still checked against them.
+    Glob {
+        base: &'static str,
+        tails: &'static [&'static str],
+    },
+    /// An exact cache path carved out of a broader [`Rule::Tree`] above it (template). It never
+    /// lifts the component rules (`.git`, `steamapps\common`...), glob entries, or a tree that
+    /// lies at or below the exception itself.
+    Except(&'static str),
 }
+
+/// Entries of a Chromium profile store (`User Data`) that hold personal data: sessions,
+/// passwords, history, site storage, settings and extensions. Cache folders (`Cache`,
+/// `Code Cache`, `GPUCache`, `Service Worker\CacheStorage`...) are not listed on purpose.
+const CHROMIUM_SENSITIVE: &[&str] = &[
+    // Top level of `User Data`: holds the key that encrypts cookies and passwords.
+    "Local State",
+    "*\\Cookies*",
+    "*\\Network",
+    "*\\Login Data*",
+    "*\\History*",
+    "*\\Archived History*",
+    "*\\Visited Links",
+    "*\\Top Sites*",
+    "*\\Shortcuts*",
+    "*\\Favicons*",
+    "*\\Web Data*",
+    "*\\Account Web Data*",
+    "*\\Affiliation Database*",
+    "*\\Trust Tokens*",
+    "*\\Bookmarks*",
+    "*\\Preferences",
+    "*\\Secure Preferences",
+    "*\\Sessions",
+    "*\\Current Session",
+    "*\\Current Tabs",
+    "*\\Last Session",
+    "*\\Last Tabs",
+    "*\\Local Storage",
+    "*\\Session Storage",
+    "*\\IndexedDB",
+    "*\\databases",
+    "*\\File System",
+    "*\\Storage",
+    "*\\Extension*",
+    "*\\* Extension Settings",
+    "*\\Sync Data",
+    "*\\Sync App Settings",
+    "*\\Web Applications",
+    "*\\Collections",
+    "*\\Wallet*",
+    "*\\Service Worker\\Database",
+];
+
+/// State folders of every Store app package (`%LOCALAPPDATA%\Packages\<app>`), plus the whole
+/// WhatsApp package (session and chats). `LocalCache` and `TempState` are left out on purpose.
+const PACKAGES_SENSITIVE: &[&str] = &[
+    "*\\LocalState",
+    "*\\RoamingState",
+    "*\\Settings",
+    "*\\AC",
+    "*\\SystemAppData",
+    "5319275A.WhatsAppDesktop_*",
+];
 
 /// The compiled list: union of research-state-of-art 4.1 and the private disk inventory 6.
 /// Order is irrelevant. Do not add a way to change it at run time.
@@ -98,6 +174,10 @@ pub const PROTECTED_RULES: &[Rule] = &[
     Rule::Tree("%ProgramData%\\Microsoft\\Windows\\Start Menu"),
     Rule::Tree("%ProgramData%\\Microsoft\\Crypto"),
     Rule::Tree("%ProgramFiles%\\WindowsApps"),
+    // Exact cache paths of the seed inside `Program Files (x86)` (steam-shadercache and the
+    // literal pattern of steam-downloading). `steamapps\common` stays protected.
+    Rule::Except("%ProgramFiles(x86)%\\Steam\\steamapps\\shadercache"),
+    Rule::Except("%ProgramFiles(x86)%\\Steam\\steamapps\\downloading"),
     Rule::Tree("%SystemDrive%\\Recovery"),
     Rule::Tree("%SystemDrive%\\Boot"),
     Rule::Tree("%SystemDrive%\\System Volume Information"),
@@ -122,11 +202,23 @@ pub const PROTECTED_RULES: &[Rule] = &[
     Rule::Tree("%APPDATA%\\Microsoft\\Credentials"),
     Rule::Tree("%APPDATA%\\Microsoft\\Protect"),
     Rule::Tree("%LOCALAPPDATA%\\Microsoft\\Credentials"),
-    Rule::Tree("%LOCALAPPDATA%\\Packages"),
-    // Browser sessions and passwords (whole profile store: conservative).
-    Rule::Tree("%LOCALAPPDATA%\\Google\\Chrome\\User Data"),
-    Rule::Tree("%LOCALAPPDATA%\\Microsoft\\Edge\\User Data"),
-    // Messaging sessions.
+    // Store apps: state folders of every package, not their caches.
+    Rule::Glob {
+        base: "%LOCALAPPDATA%\\Packages",
+        tails: PACKAGES_SENSITIVE,
+    },
+    // Browser sessions, passwords, history and site data (not the cache folders).
+    Rule::Glob {
+        base: "%LOCALAPPDATA%\\Google\\Chrome\\User Data",
+        tails: CHROMIUM_SENSITIVE,
+    },
+    Rule::Glob {
+        base: "%LOCALAPPDATA%\\Microsoft\\Edge\\User Data",
+        tails: CHROMIUM_SENSITIVE,
+    },
+    // Messaging sessions. The WhatsApp package is also a root (its family name is fixed), so a
+    // rule rooted at `Packages` is reported as containing protected data.
+    Rule::Tree("%LOCALAPPDATA%\\Packages\\5319275A.WhatsAppDesktop_cv1g1gvanyjgm"),
     Rule::Tree("%APPDATA%\\Telegram Desktop\\tdata"),
     // Cloud folders (REQ-033): resolved from the environment; registered sync roots are added
     // when the set is built.
@@ -151,6 +243,8 @@ pub const PROTECTED_RULES: &[Rule] = &[
 /// A protected set built for this machine.
 pub struct ProtectedSet {
     roots: Vec<NormalizedPath>,
+    exceptions: Vec<NormalizedPath>,
+    globs: Vec<PatternMatcher>,
     components: Vec<String>,
     prefixes: Vec<String>,
     pairs: Vec<(String, String)>,
@@ -203,6 +297,8 @@ impl ProtectedSet {
     ) -> Self {
         let mut set = Self {
             roots: Vec::new(),
+            exceptions: Vec::new(),
+            globs: Vec::new(),
             components: Vec::new(),
             prefixes: Vec::new(),
             pairs: Vec::new(),
@@ -223,6 +319,18 @@ impl ProtectedSet {
                     set.pairs.push((set.upcase.upper(a), set.upcase.upper(b)));
                 }
                 Rule::DriveRootChild(c) => set.drive_children.push(set.upcase.upper(c)),
+                Rule::Glob { base, tails } => match expand_template(base, env) {
+                    Some(path) => set.add_globs(&path, tails),
+                    None => set.unresolved.push(base),
+                },
+                Rule::Except(template) => match expand_template(template, env) {
+                    Some(path) => {
+                        if let Ok(p) = normalize(&path, set.upcase.as_ref(), set.short.as_ref()) {
+                            set.exceptions.push(p);
+                        }
+                    }
+                    None => set.unresolved.push(template),
+                },
             }
         }
         for root in sync.sync_roots() {
@@ -241,6 +349,36 @@ impl ProtectedSet {
                 self.roots.push(p);
             }
         }
+    }
+
+    fn add_globs(&mut self, base: &str, tails: &[&str]) {
+        let Ok(base) = normalize(base, self.upcase.as_ref(), self.short.as_ref()) else {
+            return;
+        };
+        if base.depth() == 0 {
+            return;
+        }
+        for tail in tails {
+            let rest: Vec<Vec<Piece>> = tail
+                .split('\\')
+                .filter(|c| !c.is_empty())
+                .map(|c| glob_pieces(&self.upcase.upper(c)))
+                .collect();
+            if !rest.is_empty() {
+                self.globs.push(PatternMatcher::new(base.clone(), rest));
+            }
+        }
+    }
+
+    /// True when a tree root protects `p` and no exception below that root carves it out.
+    fn tree_protects(&self, p: &NormalizedPath) -> bool {
+        self.roots.iter().any(|r| {
+            p.starts_with(r)
+                && !self
+                    .exceptions
+                    .iter()
+                    .any(|e| p.starts_with(e) && e.starts_with(r) && e.depth() > r.depth())
+        })
     }
 
     /// Normalized roots in the set (resolved templates plus sync roots).
@@ -267,7 +405,7 @@ impl ProtectedSet {
     /// Same as [`Self::is_protected`] for an already normalized path.
     #[must_use]
     pub fn is_protected_normalized(&self, p: &NormalizedPath) -> bool {
-        if self.roots.iter().any(|r| p.starts_with(r)) {
+        if self.tree_protects(p) || self.globs.iter().any(|g| g.is_within(p)) {
             return true;
         }
         let comps: Vec<&str> = p.as_str().split('\\').filter(|c| !c.is_empty()).collect();
@@ -302,6 +440,20 @@ impl ProtectedSet {
             Err(_) => true,
         }
     }
+}
+
+/// Splits one upper-cased glob component on `*`.
+fn glob_pieces(component: &str) -> Vec<Piece> {
+    let mut pieces = Vec::new();
+    for (i, lit) in component.split('*').enumerate() {
+        if i > 0 {
+            pieces.push(Piece::Star);
+        }
+        if !lit.is_empty() {
+            pieces.push(Piece::Lit(lit.to_owned()));
+        }
+    }
+    pieces
 }
 
 /// Expands `%VAR%` tokens. `None` when any variable is missing or empty.
@@ -458,12 +610,14 @@ mod tests {
     #[test]
     fn list_has_no_literal_user_profile_paths() {
         for rule in PROTECTED_RULES {
-            if let Rule::Tree(t) = rule {
-                assert!(
-                    !t.to_ascii_lowercase().contains(r"c:\users"),
-                    "literal path: {t}"
-                );
-            }
+            let t = match rule {
+                Rule::Tree(t) | Rule::Except(t) | Rule::Glob { base: t, .. } => t,
+                _ => continue,
+            };
+            assert!(
+                !t.to_ascii_lowercase().contains(r"c:\users"),
+                "literal path: {t}"
+            );
         }
     }
 }

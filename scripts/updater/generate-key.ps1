@@ -26,7 +26,7 @@ if ((Test-Path -LiteralPath $keyFile) -or (Test-Path -LiteralPath $pwdFile)) {
 }
 New-Item -ItemType Directory -Force -Path $SecretsDir | Out-Null
 
-# Contrasena aleatoria de 32 bytes, solo en memoria y en una variable de entorno del proceso hijo.
+# Contrasena aleatoria de 32 bytes, solo en memoria.
 $bytes = New-Object byte[] 32
 [System.Security.Cryptography.RandomNumberGenerator]::Fill($bytes)
 $password = [Convert]::ToBase64String($bytes)
@@ -35,9 +35,10 @@ $tmp = Join-Path ([System.IO.Path]::GetTempPath()) ("spacewise-updater-" + [guid
 New-Item -ItemType Directory -Path $tmp | Out-Null
 try {
     $privatePath = Join-Path $tmp 'updater.key'
-    $env:TAURI_SIGNING_PRIVATE_KEY_PASSWORD = $password
-    # La contrasena viaja por entorno, no por la linea de comandos.
-    & pnpm tauri signer generate --write-keys $privatePath --force 2>&1 | Out-Null
+    # `tauri signer generate` no lee la contrasena del entorno: sin `-p` la pide por teclado y se queda
+    # esperando. Va en `-p` desde una variable (nunca literal en el comando) y con `--ci` para no preguntar
+    # nada. Queda visible unos instantes en la linea de comandos del proceso, solo para el mismo usuario.
+    & pnpm tauri signer generate --ci -p $password --write-keys $privatePath --force 2>&1 | Out-Null
     if ($LASTEXITCODE -ne 0) { throw "tauri signer generate fallo con codigo $LASTEXITCODE" }
 
     $private = (Get-Content -LiteralPath $privatePath -Raw).Trim()
@@ -50,7 +51,6 @@ try {
         Set-Content -LiteralPath $pwdFile -Encoding ascii
 }
 finally {
-    Remove-Item Env:\TAURI_SIGNING_PRIVATE_KEY_PASSWORD -ErrorAction SilentlyContinue
     Remove-Item -LiteralPath $tmp -Recurse -Force -ErrorAction SilentlyContinue
     $password = $null
     $private = $null

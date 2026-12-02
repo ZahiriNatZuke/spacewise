@@ -5,6 +5,7 @@ pub mod command;
 pub mod decide;
 pub mod delete;
 pub mod dry_run;
+pub mod engine;
 pub mod env;
 pub mod ffi;
 pub mod lock;

@@ -468,6 +468,17 @@ pub enum CommandError {
     /// The verifier did not approve the tool.
     #[error("tool is not verified: {0:?}")]
     NotVerified(VerificationStatus),
+    /// The hash of what would launch differs from the one the preview showed (REQ-076, T17).
+    #[error("the tool changed since the preview: not launched")]
+    HashChanged {
+        /// SHA-256 saved in the stored plan.
+        planned: Option<String>,
+        /// SHA-256 found now.
+        found: Option<String>,
+    },
+    /// The launch relies on a manual approval and this run does not accept one (unattended).
+    #[error("manual approval is not valid in an unattended run")]
+    ManualApprovalNotAllowed,
     /// An ancestor folder holds configuration the tool would pick up.
     #[error("skipped: {0}")]
     Blocked(Blocked),
@@ -503,6 +514,17 @@ impl Default for RunConfig {
             output_cap: 64 * 1024,
         }
     }
+}
+
+/// What a stored plan expects at launch time (T17).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RunExpectation {
+    /// SHA-256 the preview showed (`None` when it showed none). The launch compares it with
+    /// the one the verifier computes now and does not start the process if they differ.
+    pub sha256: Option<String>,
+    /// A launch that rests on a manual approval of an unknown version is valid. Never in an
+    /// unattended run (REQ-076).
+    pub allow_manual_approval: bool,
 }
 
 /// What the preview shows (REQ-024).
@@ -683,12 +705,48 @@ impl<'a> Runner<'a> {
     /// Rejected program, bad argument, tool missing, not verified, blocked by an ancestor
     /// folder, environment failure or process failure.
     pub fn run(&self, program: &str, argv: &[String]) -> Result<RunOutcome, CommandError> {
+        self.run_inner(program, argv, None)
+    }
+
+    /// Like [`Runner::run`], for a stored plan: the process only starts when the verifier's
+    /// SHA-256 now equals `expect.sha256` (the one the preview showed) and a manual approval is
+    /// accepted only when `expect.allow_manual_approval` (REQ-076, T17).
+    ///
+    /// # Errors
+    /// Those of [`Runner::run`], plus [`CommandError::HashChanged`] and
+    /// [`CommandError::ManualApprovalNotAllowed`].
+    pub fn run_expecting(
+        &self,
+        program: &str,
+        argv: &[String],
+        expect: &RunExpectation,
+    ) -> Result<RunOutcome, CommandError> {
+        self.run_inner(program, argv, Some(expect))
+    }
+
+    fn run_inner(
+        &self,
+        program: &str,
+        argv: &[String],
+        expect: Option<&RunExpectation>,
+    ) -> Result<RunOutcome, CommandError> {
         let tool = parse_program(program)?;
         validate_argv(argv)?;
         let resolved = self.resolver.resolve(tool).map_err(CommandError::Guide)?;
         let verification = self.verifier.verify(&resolved);
         if !verification.status.allows_run() {
             return Err(CommandError::NotVerified(verification.status));
+        }
+        if let Some(expect) = expect {
+            if verification.sha256 != expect.sha256 {
+                return Err(CommandError::HashChanged {
+                    planned: expect.sha256.clone(),
+                    found: verification.sha256.clone(),
+                });
+            }
+            if verification.approved_by_user && !expect.allow_manual_approval {
+                return Err(CommandError::ManualApprovalNotAllowed);
+            }
         }
         let resolved = verification.target(&resolved).clone();
         if matches!(resolved.form, LaunchForm::NodeScript { .. }) && resolved.script.is_none() {

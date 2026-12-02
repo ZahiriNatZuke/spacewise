@@ -1,0 +1,377 @@
+//! The only way to run a stored plan (REQ-026, REQ-027, REQ-029, REQ-034, REQ-078, T17).
+//!
+//! [`Cleaner::confirm`] takes a plan id and the ids of the chosen candidates (and, for
+//! REQ-050, which of them go to permanent delete): never a path, a pattern or a command.
+//! Everything else comes from the stored plan and from the embedded seed. Order inside
+//! `confirm`: the request is checked against the plan, then the cleanup mutex is taken without
+//! waiting (`Busy` touches nothing), and only then does anything run, item by item, each one
+//! revalidated by T14/T15 right before it acts.
+
+use std::collections::BTreeSet;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+
+use crate::command::{CommandError, RunExpectation, RunOutcome, Runner};
+use crate::decide::{Order, Requested};
+use crate::delete::{CleanOutcome, clean_item};
+use crate::dry_run::{CleanReport, ItemReport, ItemResult};
+use crate::lock::{CleanupGuard, CleanupLock, LockError, TryAcquire};
+use crate::oplog::{OpAction, OpLog, OpRecord};
+use crate::plan::{PlanId, PlanStore, PlannedAction, PlannedCommand, PlannedItem};
+use crate::recycle::Recycler;
+use crate::recycle_bin::RecycleBin;
+use crate::revalidate::{Context, Expected};
+
+/// Cooperative cancellation: the item in progress finishes, the rest does not start.
+#[derive(Debug, Clone, Default)]
+pub struct CancelToken(Arc<AtomicBool>);
+
+impl CancelToken {
+    /// A token that is not cancelled.
+    #[must_use]
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Asks the run to stop after the current item.
+    pub fn cancel(&self) {
+        self.0.store(true, Ordering::SeqCst);
+    }
+
+    /// Cancellation was requested.
+    #[must_use]
+    pub fn is_cancelled(&self) -> bool {
+        self.0.load(Ordering::SeqCst)
+    }
+}
+
+/// What does the work on one item. Production: [`SystemExecutor`]; tests use doubles.
+pub trait Executor {
+    /// Cleans a file or folder item (T14 revalidation, T15 action).
+    fn clean_file(&self, item: &PlannedItem, order: &Order<'_>) -> CleanOutcome;
+
+    /// Runs the command of a plan item (T16/T40), comparing the hash to the stored one.
+    ///
+    /// # Errors
+    /// The command was not launched or failed to run.
+    fn run_command(
+        &self,
+        command: &PlannedCommand,
+        expect: &RunExpectation,
+    ) -> Result<RunOutcome, CommandError>;
+}
+
+/// The real executor: revalidates each file item, sends it to the Recycle Bin or deletes it on
+/// the revalidated handle, and runs commands through the verified [`Runner`].
+pub struct SystemExecutor<'a> {
+    /// Protected list, normalization and volume classes (production: `ProtectedSet::build_system()`,
+    /// `SystemUpCase`, `SystemShortNames`, `SystemVolumes`).
+    pub ctx: &'a Context<'a>,
+    /// The Recycle Bin thread.
+    pub recycler: &'a Recycler,
+    /// The command runner; without one every command item is not launched.
+    pub runner: Option<&'a Runner<'a>>,
+}
+
+impl Executor for SystemExecutor<'_> {
+    fn clean_file(&self, item: &PlannedItem, order: &Order<'_>) -> CleanOutcome {
+        let Some(identity) = item.identity else {
+            return CleanOutcome::Skipped(crate::decide::SkipReason::IdentityChanged);
+        };
+        let expected = Expected {
+            path: &item.path,
+            rule_root: &item.rule_root,
+            identity,
+            is_link: item.is_link,
+        };
+        clean_item(self.ctx, &expected, order, self.recycler)
+    }
+
+    fn run_command(
+        &self,
+        command: &PlannedCommand,
+        expect: &RunExpectation,
+    ) -> Result<RunOutcome, CommandError> {
+        match self.runner {
+            Some(runner) => runner.run_expecting(&command.program, &command.argv, expect),
+            None => Err(CommandError::Rejected(command.program.clone())),
+        }
+    }
+}
+
+/// The order that arrives from the UI. It has no field that holds a path, a pattern, a flag of
+/// a rule or a command.
+#[derive(Debug, Clone, Copy)]
+pub struct ConfirmRequest<'a> {
+    /// Id of the stored plan.
+    pub plan_id: &'a str,
+    /// Chosen candidates.
+    pub candidate_ids: &'a [u32],
+    /// Chosen candidates that go to permanent delete (REQ-050); a subset of `candidate_ids`.
+    pub permanent_ids: &'a [u32],
+    /// The backend set this after the native second confirmation of REQ-050 (T20).
+    pub permanent_confirmed: bool,
+    /// Report what would happen, change nothing and launch nothing (REQ-027).
+    pub dry_run: bool,
+    /// Unattended run: no permanent delete and no manual approval of a tool (REQ-067, REQ-076).
+    pub unattended: bool,
+}
+
+/// Why the request is refused before anything runs.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum RejectedRequest {
+    /// No stored plan has that id (or it was already confirmed).
+    UnknownPlan,
+    /// A candidate id is not in the stored plan.
+    UnknownCandidate(u32),
+    /// A permanent id is not among the chosen candidates.
+    PermanentNotSelected(u32),
+    /// The seed does not offer permanent delete for that candidate (REQ-050).
+    PermanentNotOffered(u32),
+    /// An unattended run never deletes for good.
+    PermanentInUnattended,
+    /// No candidate was chosen.
+    EmptySelection,
+}
+
+/// Why `confirm` did not run.
+#[derive(Debug)]
+pub enum ConfirmError {
+    /// Refused: the order does not match the stored plan. Nothing was touched or logged.
+    Rejected(RejectedRequest),
+    /// Another cleanup holds the mutex (REQ-078). Nothing was touched or logged and the plan
+    /// stays stored.
+    Busy,
+    /// The mutex could not be used.
+    Lock(LockError),
+}
+
+/// Why the Recycle Bin was not emptied.
+#[derive(Debug)]
+pub enum EmptyBinError {
+    /// The separate confirmation (REQ-029) was not given.
+    NotConfirmed,
+    /// Another cleanup holds the mutex.
+    Busy,
+    /// The mutex could not be used.
+    Lock(LockError),
+    /// The shell failed; `HRESULT`.
+    Failed(i32),
+}
+
+/// What emptying the bin freed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct EmptiedBin {
+    /// Bytes the bin held before.
+    pub bytes: u64,
+    /// Items the bin held before.
+    pub items: u64,
+}
+
+/// The engine: plans, mutex, log and executor.
+pub struct Cleaner<'a> {
+    /// Stored plans.
+    pub plans: PlanStore,
+    lock: &'a CleanupLock,
+    log: &'a OpLog,
+    executor: &'a dyn Executor,
+}
+
+impl<'a> Cleaner<'a> {
+    /// An engine over the given mutex, log and executor.
+    #[must_use]
+    pub fn new(lock: &'a CleanupLock, log: &'a OpLog, executor: &'a dyn Executor) -> Self {
+        Self {
+            plans: PlanStore::new(),
+            lock,
+            log,
+            executor,
+        }
+    }
+
+    fn validate(
+        plan: &crate::plan::CleanupPlan,
+        request: &ConfirmRequest<'_>,
+    ) -> Result<(BTreeSet<u32>, BTreeSet<u32>), RejectedRequest> {
+        let chosen: BTreeSet<u32> = request.candidate_ids.iter().copied().collect();
+        if chosen.is_empty() {
+            return Err(RejectedRequest::EmptySelection);
+        }
+        for id in &chosen {
+            if plan.items.get(*id as usize).is_none() {
+                return Err(RejectedRequest::UnknownCandidate(*id));
+            }
+        }
+        let permanent: BTreeSet<u32> = request.permanent_ids.iter().copied().collect();
+        for id in &permanent {
+            if !chosen.contains(id) {
+                return Err(RejectedRequest::PermanentNotSelected(*id));
+            }
+            if !plan
+                .items
+                .get(*id as usize)
+                .is_some_and(|i| i.permanent_allowed)
+            {
+                return Err(RejectedRequest::PermanentNotOffered(*id));
+            }
+        }
+        if request.unattended && !permanent.is_empty() {
+            return Err(RejectedRequest::PermanentInUnattended);
+        }
+        Ok((chosen, permanent))
+    }
+
+    /// Runs (or, with `dry_run`, only reports) the chosen candidates of a stored plan.
+    ///
+    /// # Errors
+    /// [`ConfirmError::Rejected`] when the order does not match the plan, [`ConfirmError::Busy`]
+    /// when another cleanup is running, [`ConfirmError::Lock`] when the mutex fails.
+    pub fn confirm(
+        &self,
+        request: &ConfirmRequest<'_>,
+        cancel: &CancelToken,
+    ) -> Result<CleanReport, ConfirmError> {
+        let id = PlanId::from_ui(request.plan_id);
+        let plan = self
+            .plans
+            .get(&id)
+            .ok_or(ConfirmError::Rejected(RejectedRequest::UnknownPlan))?;
+        let (chosen, permanent) = Self::validate(&plan, request).map_err(ConfirmError::Rejected)?;
+
+        let guard = match self.lock.try_acquire().map_err(ConfirmError::Lock)? {
+            TryAcquire::Acquired(g) => g,
+            TryAcquire::Busy => return Err(ConfirmError::Busy),
+        };
+        // A real run consumes the plan; a dry-run leaves it for the real one.
+        let plan = if request.dry_run {
+            plan
+        } else {
+            self.plans
+                .take(&id)
+                .ok_or(ConfirmError::Rejected(RejectedRequest::UnknownPlan))?
+        };
+
+        let mut report = CleanReport {
+            plan_id: id,
+            dry_run: request.dry_run,
+            items: Vec::new(),
+            cancelled: false,
+            lock_was_abandoned: guard.was_abandoned(),
+            log_errors: 0,
+        };
+        if guard.was_abandoned() {
+            self.write(
+                &guard,
+                &OpRecord::note(
+                    "mutex_abandoned",
+                    Some("the previous cleanup died without releasing the mutex".to_owned()),
+                ),
+                &mut report.log_errors,
+            );
+        }
+
+        for item in plan.items.iter().filter(|i| chosen.contains(&i.id)) {
+            let wants_permanent = permanent.contains(&item.id);
+            let action = if wants_permanent {
+                PlannedAction::PermanentDelete
+            } else {
+                item.default_action()
+            };
+            if cancel.is_cancelled() {
+                report.cancelled = true;
+                report
+                    .items
+                    .push(ItemReport::new(item, action, ItemResult::NotStarted));
+                continue;
+            }
+            let result = if request.dry_run {
+                ItemResult::DryRun
+            } else {
+                self.execute(item, wants_permanent, request)
+            };
+            let line = ItemReport::new(item, action, result);
+            self.write(
+                &guard,
+                &line.to_record(request.dry_run),
+                &mut report.log_errors,
+            );
+            report.items.push(line);
+        }
+        if report.cancelled {
+            let not_started = report
+                .items
+                .iter()
+                .filter(|i| i.result == ItemResult::NotStarted)
+                .count();
+            let mut note = OpRecord::note("cancelled", Some(format!("not_started={not_started}")));
+            note.dry_run = request.dry_run;
+            self.write(&guard, &note, &mut report.log_errors);
+        }
+        Ok(report)
+    }
+
+    fn execute(
+        &self,
+        item: &PlannedItem,
+        wants_permanent: bool,
+        request: &ConfirmRequest<'_>,
+    ) -> ItemResult {
+        if let Some(command) = &item.command {
+            let expect = RunExpectation {
+                sha256: command.sha256.clone(),
+                allow_manual_approval: !request.unattended,
+            };
+            return ItemResult::from_command(self.executor.run_command(command, &expect));
+        }
+        let order = Order {
+            rule_id: &item.rule_id,
+            requested: if wants_permanent {
+                Requested::PermanentDelete
+            } else {
+                Requested::Recycle
+            },
+            permanent_confirmed: wants_permanent && request.permanent_confirmed,
+        };
+        ItemResult::from_clean(self.executor.clean_file(item, &order))
+    }
+
+    fn write(&self, guard: &CleanupGuard<'_>, record: &OpRecord, errors: &mut u32) {
+        if self.log.append(guard, record).is_err() {
+            *errors += 1;
+        }
+    }
+
+    /// Empties the Recycle Bin as its own step with its own confirmation (REQ-029). It takes
+    /// the cleanup mutex like any cleanup and logs the operation.
+    ///
+    /// # Errors
+    /// [`EmptyBinError`].
+    pub fn empty_recycle_bin(
+        &self,
+        bin: &dyn RecycleBin,
+        confirmed: bool,
+    ) -> Result<EmptiedBin, EmptyBinError> {
+        if !confirmed {
+            return Err(EmptyBinError::NotConfirmed);
+        }
+        let guard = match self.lock.try_acquire().map_err(EmptyBinError::Lock)? {
+            TryAcquire::Acquired(g) => g,
+            TryAcquire::Busy => return Err(EmptyBinError::Busy),
+        };
+        let before = bin.query().ok();
+        let (bytes, items) = before.map_or((0, 0), |b| (b.bytes, b.items));
+        let mut record = OpRecord::note("emptied", Some(format!("items={items}")));
+        record.action = OpAction::EmptyRecycleBin;
+        record.size = bytes;
+        let outcome = bin.empty();
+        if let Err(code) = outcome {
+            record.result = "failed".to_owned();
+            record.detail = Some(format!("hresult={code}"));
+        }
+        let mut ignored = 0;
+        self.write(&guard, &record, &mut ignored);
+        outcome
+            .map(|()| EmptiedBin { bytes, items })
+            .map_err(EmptyBinError::Failed)
+    }
+}

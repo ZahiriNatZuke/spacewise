@@ -82,7 +82,7 @@ fn ms(d: Duration) -> f64 {
 }
 
 /// `C:` alone means "current dir of C:" for Win32; make it the drive root.
-fn normalize_target(raw: &str) -> PathBuf {
+pub(crate) fn normalize_target(raw: &str) -> PathBuf {
     let b = raw.as_bytes();
     if b.len() == 2 && b[0].is_ascii_alphabetic() && b[1] == b':' {
         PathBuf::from(format!("{raw}\\"))
@@ -91,7 +91,7 @@ fn normalize_target(raw: &str) -> PathBuf {
     }
 }
 
-fn drive_letter(path: &Path) -> Option<char> {
+pub(crate) fn drive_letter(path: &Path) -> Option<char> {
     let abs = std::path::absolute(path).ok()?;
     let s = abs.to_string_lossy().into_owned();
     let mut chars = s.chars();

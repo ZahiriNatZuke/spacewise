@@ -72,3 +72,13 @@ Pendiente para otras tareas:
 - T42: el CLI rechaza `tasks` y `clean --task` en la portable; `installed_cli_with` puede pasar a un crate compartido.
 - T39 (manual): con dos cuentas estándar, que la segunda pueda crear su subcarpeta dentro de un `\Spacewise\` creado
   por la primera, y que no pueda tocar la de la otra.
+## Ronda 2 (confirmación, 2026-12-02)
+
+A1, A2, A4, A5 y B1-B6 confirmados cerrados (A3 aceptado). **Ningún bloqueante abierto: T23 pasa.** B3 queda
+pendiente de la prueba manual con dos cuentas (T39): herencia `OICI` en las tareas y `<UserId>` guardado como SID.
+
+| # | Gravedad | Dónde | Qué falla | REQ | Vuelve a | Estado |
+|---|---|---|---|---|---|---|
+| C1 | Media (depende del instalador) | `src-tauri/src/scheduled_ipc.rs:287-298` | `installed_cli_with` no comprueba que la carpeta de instalación y `spacewise-cli.exe` estén cerrados a escritura para otros usuarios (instalación en `D:\Apps\...` hereda «Usuarios autentificados: Modificar»). | REQ-059, REQ-070 | T22, T35 | abierto |
+| C2 | Baja | `src-tauri/src/scheduled_ipc.rs:296` | La acción se forma con `InstallLocation` crudo, no con la ruta final comprobada. | REQ-070 | T22 | abierto |
+| C3 | Baja | `src-tauri/src/ipc/app.rs:87-95` | `hub.is_running()` se mira antes de tomar el mutex. | REQ-049 | T21 | abierto |

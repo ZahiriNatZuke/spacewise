@@ -233,13 +233,13 @@ Los comandos pesados (builds, tests, `tsc`, installs, navegador headless) van de
   - Depends on: T18, T21
   - Agent: Sonnet `medium` (COM con definición ya decidida).
 
-- [ ] T23 — Checkpoint de seguridad del motor, del IPC y de la programación (REQ-055, REQ-056, REQ-057, REQ-059, REQ-061, REQ-064, REQ-067, REQ-070)
+- [x] T23 — Checkpoint de seguridad del motor, del IPC y de la programación (REQ-055, REQ-056, REQ-057, REQ-059, REQ-061, REQ-064, REQ-067, REQ-070)
   - Files or modules: solo lectura de `src-tauri/`, `crates/scheduler/`, `src/ipc/` y del modelo de amenazas; los hallazgos vuelven a T20–T22.
   - Verification: `personal-security-reviewer` contra `docs/security/threat-model.md` sin hallazgos bloqueantes abiertos (IPC, capabilities, CSP, ajustes, instancia única, DLL, tareas programadas y ruta del CLI); el modelo de amenazas se actualiza con lo aprendido; la UI (T28) no empieza con un hallazgo bloqueante abierto.
   - Depends on: T20, T21, T22
   - Agent: `personal-security-reviewer` (Opus `medium`, seguridad).
 
-- [ ] T24 — Actualizaciones desde GitHub Releases: clave del updater, firma, sin downgrade, solo HTTPS, pregunta antes de instalar e interruptor en Ajustes (REQ-046, REQ-048, REQ-052, REQ-058)
+- [x] T24 — Actualizaciones desde GitHub Releases: clave del updater, firma, sin downgrade, solo HTTPS, pregunta antes de instalar e interruptor en Ajustes (REQ-046, REQ-048, REQ-052, REQ-058)
   - Files or modules: `scripts/updater/` (generación de la clave con `tauri signer generate`; privada cifrada con DPAPI en `~\.claude\secrets\_shared\` y como secreto cifrado del repo para CI; pública en `tauri.conf.json`), `src-tauri/src/updater.rs` (`tauri-plugin-updater`, endpoint `https://github.com/<owner>/spacewise/releases/latest/download/latest.json`, sin cabeceras ni identificadores del equipo; rechaza versiones iguales o anteriores y URL que no sean `https://` de GitHub), integración con `settings.rs` (campo `updates_enabled`, por defecto `true`).
   - Verification: test con un servidor local simulado (pregunta antes de instalar; rechazo → nada descargado; apagado → cero peticiones; fallo de red → sin error bloqueante; versión anterior → no se ofrece; URL `http://` u otro dominio → rechazada); manual: actualización servida en local con un byte cambiado → rechazada (REQ-046); Gitleaks sin la clave privada.
   - Depends on: T21

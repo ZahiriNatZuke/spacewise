@@ -53,8 +53,7 @@ describe('client calls invoke with the exact name and arguments', () => {
     ['getSettings', (c) => c.getSettings(), 'get_settings', undefined],
     [
       'setSettings',
-      (c) =>
-        c.setSettings({ version: 2, markers: { Projects: 'D:\\Dev' }, updates_enabled: true }),
+      (c) => c.setSettings({ version: 2, markers: { Projects: 'D:\\Dev' }, updates_enabled: true }),
       'set_settings',
       {
         settings: { version: 2, markers: { Projects: 'D:\\Dev' }, updates_enabled: true },

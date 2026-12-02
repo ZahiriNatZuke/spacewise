@@ -1,3 +1,23 @@
 //! Spacewise scheduler crate: Windows Task Scheduler (`ITaskService`) without Tauri.
+//!
+//! Tasks run `spacewise-cli.exe --task <id>` as the current user (REQ-067, REQ-070); nothing
+//! stays resident (REQ-072). The `TaskScheduler` trait has a real COM implementation
+//! ([`ComTaskScheduler`]) and an in-memory double ([`fake::FakeScheduler`]).
 
+pub mod definition;
+pub mod error;
+pub mod fake;
 pub mod ffi;
+pub mod real;
+pub mod scheduler;
+pub mod xml;
+
+pub use definition::{
+    CLI_FILE_NAME, EXECUTION_TIME_LIMIT, InstancesPolicy, LogonType, RunLevel, Schedule,
+    TaskDefinition, Weekday, validate_cli_path, validate_id,
+};
+pub use error::{Result, SchedulerError};
+pub use real::{ComTaskScheduler, TEST_FOLDER_PREFIX};
+pub use scheduler::{
+    PathCorrection, SPACEWISE_FOLDER, TaskEntry, TaskScheduler, correct_cli_paths, remove_all,
+};

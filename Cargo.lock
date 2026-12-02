@@ -2925,6 +2925,7 @@ dependencies = [
 name = "spacewise-cleaner"
 version = "0.1.0"
 dependencies = [
+ "serde_json",
  "spacewise-rules",
  "spacewise-testkit",
  "tempfile",
@@ -2953,6 +2954,8 @@ name = "spacewise-scanner"
 version = "0.1.0"
 dependencies = [
  "rayon",
+ "serde",
+ "serde_json",
  "spacewise-testkit",
 ]
 

@@ -124,7 +124,7 @@ Los comandos pesados (builds, tests, `tsc`, installs, navegador headless) van de
   - Depends on: T6
   - Agent: Sonnet `medium`.
 
-- [ ] T8 — Modelo de árbol compacto (arena de nombres, índices `u32`), poda, categorías y serialización hacia la UI (REQ-011, REQ-012, REQ-013, REQ-014, REQ-041)
+- [x] T8 — Modelo de árbol compacto (arena de nombres, índices `u32`), poda, categorías y serialización hacia la UI (REQ-011, REQ-012, REQ-013, REQ-014, REQ-041)
   - Files or modules: `crates/scanner/src/tree.rs` (nodos en `Vec` con índices `u32` y nombres en una arena de `u16`), `crates/scanner/src/prune.rs`, `crates/scanner/src/categorize.rs` (Sistema, Aplicaciones, Juegos, Desarrollo, Archivos personales, Temporales y cachés, Nube, Otros, Sistema y no contabilizado, Libre), `crates/scanner/src/view.rs` (DTO `serde` hacia la UI), tests.
   - Verification: test de REQ-012 (1 GiB con 200 hijos pequeños y 3 grandes → 3 + «otros» con recuento y suma), REQ-013 (500 hijos grandes → 40 + «otros»), REQ-011 (agregador con datos simulados: categorías + libre = capacidad; diferencia → «Sistema y no contabilizado»), snapshot del JSON del DTO; test de tamaño: 1 M nodos sintéticos ocupan < 200 MB.
   - Depends on: T7

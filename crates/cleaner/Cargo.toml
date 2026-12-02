@@ -12,6 +12,7 @@ workspace = true
 
 [dependencies]
 spacewise-rules = { workspace = true }
+spacewise-scanner = { workspace = true }
 serde_json = { workspace = true }
 thiserror = { workspace = true }
 

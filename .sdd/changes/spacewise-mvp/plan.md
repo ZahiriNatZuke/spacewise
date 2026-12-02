@@ -164,10 +164,11 @@ Los comandos pesados (builds, tests, `tsc`, installs, navegador headless) van de
 
 ### Fase 3 — Limpiador (`crates/cleaner`)
 
-- [ ] T14 — Revalidación y decisión justo antes de cada elemento (REQ-030, REQ-031, REQ-032, REQ-033, REQ-050)
+- [x] T14 — Revalidación y decisión justo antes de cada elemento (REQ-030, REQ-031, REQ-032, REQ-033, REQ-050)
   - Files or modules: `crates/cleaner/src/revalidate.rs` (handle con `FILE_FLAG_OPEN_REPARSE_POINT`, `GetFinalPathNameByHandleW` normalizada con `rules::normalize`, ningún componente reparse, `(VolumeSerial, FileId)` igual al de la vista previa, mismo volumen que la raíz de la regla y de clase `Fixed` (T5) en el momento de borrar, dentro de la raíz, fuera de la lista protegida), `crates/cleaner/src/decide.rs` (función pura que decide `Recycle`/`PermanentDelete`/`Skip(motivo)`/`Rejected` con la regla buscada por id en el seed incrustado), `crates/cleaner/src/walk_delete.rs` (nunca entra en junctions/symlinks; salta nube; una carpeta con descendientes de nube se recorre y no se recicla entera; `InUse`), `crates/cleaner/src/ffi/` (único `unsafe` del crate), tests con `testkit` y la guarda de sandbox.
   - Verification: tests de REQ-030 (el motor rechaza cada ruta de la lista; con la función de decisión, sin intentar borrar rutas reales), REQ-031 (carpeta candidata sustituida por un junction → se salta y el destino queda intacto; archivo sustituido por otro con otro `FileId` → se salta; carpeta montada de otro volumen bajo la raíz → se salta; volumen de clase `Removable` simulado → `Rejected` y árbol intacto), REQ-032 (junction interno hacia carpeta externa → la externa sigue completa), REQ-033 (atributos de nube simulados → intactos y registrados como saltados; carpeta con un descendiente de nube → solo se borran los locales), REQ-050 (orden de borrado definitivo para regla `revisar` → `Rejected`, árbol intacto).
   - Depends on: T3, T10, T11, T13
+  - Nota (2026-12-02): los dos tests de `walk_delete.rs` (descendiente de nube en REQ-033 y recorrido completo con junction interno en REQ-032) pasan a T15, que es quien escribe ese fichero.
   - Agent: Opus `medium` (camino destructivo y crítico para la seguridad).
 
 - [ ] T15 — Papelera con `IFileOperation` sin borrado silencioso y borrado definitivo sobre el mismo handle (REQ-028, REQ-031, REQ-050)

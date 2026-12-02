@@ -4,6 +4,7 @@
 
 pub mod acl;
 pub mod cng;
+pub mod file_info;
 pub mod final_path;
 pub mod process;
 pub mod trust;

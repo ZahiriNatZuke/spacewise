@@ -29,11 +29,11 @@ Veredicto: **sin bloqueantes de seguridad**; A1 deja el updater sin funcionar y 
 
 | # | Gravedad | Dónde | Qué falla | REQ | Vuelve a | Estado |
 |---|---|---|---|---|---|---|
-| A1 | Importante (falla cerrado) | `src-tauri/src/updater_ipc.rs:161, 198` | Funciones síncronas con `#[tauri::command(async)]` llaman a `async_runtime::block_on` dentro de tokio: panic «Cannot start a runtime from within a runtime» en cada llamada; los tests usan `Fake`. | REQ-046, REQ-052, REQ-061 | T24 | abierto |
-| A2 | Importante | `src-tauri/src/ipc/app.rs:86-100` | `delete_local_data` no mira `is_busy` ni toma el mutex de limpieza: borra `operations\`, aprobaciones y `scheduled\` a mitad de una limpieza. | REQ-034, REQ-049, REQ-078 | T21 | abierto |
+| A1 | Importante (falla cerrado) | `src-tauri/src/updater_ipc.rs:161, 198` | Funciones síncronas con `#[tauri::command(async)]` llaman a `async_runtime::block_on` dentro de tokio: panic «Cannot start a runtime from within a runtime» en cada llamada; los tests usan `Fake`. | REQ-046, REQ-052, REQ-061 | T24 | cerrado (`2d9a836`) |
+| A2 | Importante | `src-tauri/src/ipc/app.rs:86-100` | `delete_local_data` no mira `is_busy` ni toma el mutex de limpieza: borra `operations\`, aprobaciones y `scheduled\` a mitad de una limpieza. | REQ-034, REQ-049, REQ-078 | T21 | cerrado (`2d9a836`) |
 | A3 | Menor | `src-tauri/src/updater.rs:64-97`, `updater_ipc.rs:170-176` | Las redirecciones de la descarga no se filtran por dominio; la integridad la da minisign. | REQ-048, REQ-058 | T24 | aceptado: se corrige el plan y el modelo de amenazas |
-| A4 | Menor | `src-tauri/src/ffi/dialogs.rs:103-113, 204` | Diálogos nativos sin ventana dueña: pueden quedar detrás y no son modales. | REQ-050, REQ-076 | T20 | abierto |
-| A5 | Menor (doc) | `src-tauri/src/ipc/guard.rs:4-5` | El comentario dice `panic = "abort"`; el perfil tiene `unwind`, del que depende REQ-061. | REQ-061 | T20 | abierto |
+| A4 | Menor | `src-tauri/src/ffi/dialogs.rs:103-113, 204` | Diálogos nativos sin ventana dueña: pueden quedar detrás y no son modales. | REQ-050, REQ-076 | T20 | cerrado (`2d9a836`) |
+| A5 | Menor (doc) | `src-tauri/src/ipc/guard.rs:4-5` | El comentario dice `panic = "abort"`; el perfil tiene `unwind`, del que depende REQ-061. | REQ-061 | T20 | cerrado (`2d9a836`) |
 
 Correcto: ningún comando recibe rutas, URLs ni flags; errores cerrados; ajustes con `deny_unknown_fields` y límites;
 capabilities mínimas sin permisos de plugin; CSP estricta; navegación cerrada; updater con endpoint fijo, sin downgrade,
@@ -44,3 +44,12 @@ tareas: `/DEPENDENTLOADFLAG` y `/DELAYLOAD` (T35), DLL y DACL en portable (T42).
 Para el modelo de amenazas: redirecciones sin filtrar (la garantía es la firma); `delete_local_data` sin diálogo
 nativo (riesgo residual, serializado con el mutex); notas de versión como texto no confiable en T28; no usar
 `block_on` en comandos `async`; la protección de panics depende de `panic = "unwind"`; flags de enlazado pendientes de T35.
+### Cierre de la parte A (`2d9a836`)
+
+- A1: comandos `async fn`, `UpdateBackend` async, diálogo en `spawn_blocking`, `fenced()` convierte un panic de la
+  tarea en `Internal`; test con `PluginBackend` real dentro de tokio (endpoint local que se rechaza) y test que prohíbe
+  `block_on(` en producción.
+- A2: `Busy` con análisis o limpieza en curso; borrado dentro de `with_mutex`. `scheduled\` se sigue borrando: el spec
+  no pide conservarlo, y una tarea sin definición termina `Invalid` sin tocar nada.
+- A4: `owner_window()` busca la ventana visible sin dueño del proceso (sin tocar `state.rs`/`main.rs`).
+- A5: comentario corregido y test que exige `panic = "unwind"` en `[profile.release]`.

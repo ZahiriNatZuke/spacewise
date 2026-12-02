@@ -258,7 +258,7 @@ Los comandos pesados (builds, tests, `tsc`, installs, navegador headless) van de
   - Depends on: T25
   - Agent: Sonnet `medium`.
 
-- [ ] T27 — `DESIGN.md` y tokens con `impeccable-documenter` (REQ-054)
+- [x] T27 — `DESIGN.md` y tokens con `impeccable-documenter` (REQ-054)
   - Files or modules: `design/DESIGN.md` y su sidecar, `src/styles/tokens.css` (variables CSS de color, tipografía, espaciado, radios, movimiento, para claro y oscuro), `src/assets/fonts/` (fuentes autoalojadas con su licencia).
   - Verification: `design/APPROVED` existe; tokens que cubren todo lo que piden las maquetas; ningún color ni tamaño literal fuera de `tokens.css` (regla de lint de T28).
   - Depends on: T25, T26

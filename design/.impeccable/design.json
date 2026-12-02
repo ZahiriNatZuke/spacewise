@@ -1,0 +1,127 @@
+{
+  "schemaVersion": 2,
+  "generatedAt": "2026-12-02T00:00:00-03:00",
+  "title": "Design System: spacewise",
+  "extensions": {
+    "colorMeta": {
+      "steel-bg": { "role": "neutral", "displayName": "Acero galvanizado", "canonical": "#E9ECEA", "dark": "#121617" },
+      "surface": { "role": "neutral", "displayName": "Superficie", "canonical": "#F7F8F6", "dark": "#1A1F20" },
+      "ink": { "role": "neutral", "displayName": "Tinta", "canonical": "#161B1D", "dark": "#E6EAE8" },
+      "hull-green": { "role": "secondary", "displayName": "Verde casco", "canonical": "#173A33", "dark": "#0E2723" },
+      "crane-yellow": { "role": "primary", "displayName": "Amarillo grúa", "canonical": "#F2B200", "dark": "#F5BE1F" },
+      "focus-blue": { "role": "neutral", "displayName": "Foco", "canonical": "#0B6BCB", "dark": "#6CB4FF" },
+      "danger-red": { "role": "neutral", "displayName": "Peligro", "canonical": "#B42318", "dark": "#FF7A6B" },
+      "cat-games": { "role": "tertiary", "displayName": "Juegos (rojo contenedor)", "canonical": "#EC4647", "dark": "#EB6263" },
+      "cat-apps": { "role": "tertiary", "displayName": "Aplicaciones (cobalto)", "canonical": "#1F6DCA", "dark": "#338CED" },
+      "cat-system": { "role": "tertiary", "displayName": "Sistema (naranja)", "canonical": "#F47230", "dark": "#E76624" },
+      "cat-dev": { "role": "tertiary", "displayName": "Desarrollo (verde agua)", "canonical": "#00B894", "dark": "#00A888" },
+      "cat-other": { "role": "tertiary", "displayName": "Otros (ocre)", "canonical": "#AB8632", "dark": "#BD9536" },
+      "cat-cache": { "role": "tertiary", "displayName": "Temporales y cachés (rosa garanza)", "canonical": "#EE7FAC", "dark": "#E24D8B" },
+      "cat-personal": { "role": "tertiary", "displayName": "Archivos personales (verde señal)", "canonical": "#008A17", "dark": "#0AAC23" },
+      "cat-cloud": { "role": "tertiary", "displayName": "Nube (celeste)", "canonical": "#3398C2", "dark": "#37A4D5" }
+    },
+    "typographyMeta": {
+      "display": { "displayName": "Display", "purpose": "Título de pantalla, uno por vista." },
+      "headline": { "displayName": "Headline", "purpose": "Títulos de sección y de diálogo." },
+      "title": { "displayName": "Title", "purpose": "Nombres de fila, disco y categoría." },
+      "body": { "displayName": "Body", "purpose": "Texto de interfaz." },
+      "label": { "displayName": "Label", "purpose": "Cabeceras de tabla, escala, etiquetas en segmentos." },
+      "figure": { "displayName": "Figure", "purpose": "Tamaños y sumas, ancho estrecho y cifras tabulares." }
+    },
+    "shadows": [
+      { "name": "float", "value": "0 8px 24px rgba(16,24,22,0.18), 0 1px 3px rgba(16,24,22,0.12)", "purpose": "Solo diálogos, menús y tooltip. Oscuro: ver design/tokens.json." },
+      { "name": "pill", "value": "0 1px 2px rgba(0,0,0,0.12)", "purpose": "Pieza activa del control segmentado." }
+    ],
+    "motion": [
+      { "name": "ease-out", "value": "cubic-bezier(0.22, 1, 0.36, 1)", "purpose": "Única curva del sistema." },
+      { "name": "stow", "value": "420ms, 30ms de desfase por segmento", "purpose": "La barra se estiba al terminar un escaneo (scaleX); costillas al final." },
+      { "name": "hover", "value": "120ms", "purpose": "Cambio de fondo y borde." },
+      { "name": "press", "value": "80ms", "purpose": "scale(0.98) en botones." },
+      { "name": "dialog", "value": "160ms entrada, 120ms salida", "purpose": "Desde escala 0.97 con opacidad." },
+      { "name": "level-change", "value": "240ms", "purpose": "Cambio de nivel del explorador." },
+      { "name": "reduced", "value": "80ms", "purpose": "Con reducir animaciones: solo fundido o cambio directo." }
+    ],
+    "breakpoints": []
+  },
+  "components": [
+    {
+      "name": "Primary Button",
+      "kind": "button",
+      "refersTo": "button-primary",
+      "description": "Acción principal de la vista; una sola por pantalla.",
+      "html": "<button class=\"ds-btn-primary\">Revisar limpieza</button>",
+      "css": ".ds-btn-primary { height: 36px; padding: 0 18px; border: 0; border-radius: 4px; background: #F2B200; color: #161B1D; font: 650 13px/1 Archivo, 'Segoe UI Variable Text', sans-serif; transition: background 120ms cubic-bezier(0.22,1,0.36,1), transform 80ms cubic-bezier(0.22,1,0.36,1); } .ds-btn-primary:hover { background: #FFC21A; } .ds-btn-primary:active { transform: scale(0.98); } .ds-btn-primary:focus-visible { outline: 2px solid #0B6BCB; outline-offset: 2px; }"
+    },
+    {
+      "name": "Secondary Button",
+      "kind": "button",
+      "refersTo": "button-secondary",
+      "description": "Acciones de apoyo sobre superficie.",
+      "html": "<button class=\"ds-btn-secondary\">Copiar rutas</button>",
+      "css": ".ds-btn-secondary { height: 32px; padding: 0 14px; border: 1px solid #B9C0BD; border-radius: 4px; background: #F7F8F6; color: #161B1D; font: 550 13px/1 Archivo, 'Segoe UI Variable Text', sans-serif; transition: background 120ms cubic-bezier(0.22,1,0.36,1); } .ds-btn-secondary:hover { background: #EFF1EF; border-color: #5F696C; } .ds-btn-secondary:active { transform: scale(0.98); } .ds-btn-secondary:focus-visible { outline: 2px solid #0B6BCB; outline-offset: 2px; }"
+    },
+    {
+      "name": "Danger Button",
+      "kind": "button",
+      "refersTo": "button-danger",
+      "description": "Solo borrado definitivo.",
+      "html": "<button class=\"ds-btn-danger\">Borrar definitivamente</button>",
+      "css": ".ds-btn-danger { height: 36px; padding: 0 18px; border: 0; border-radius: 4px; background: #B42318; color: #FFFFFF; font: 650 13px/1 Archivo, 'Segoe UI Variable Text', sans-serif; } .ds-btn-danger:hover { filter: brightness(1.08); } .ds-btn-danger:focus-visible { outline: 2px solid #0B6BCB; outline-offset: 2px; }"
+    },
+    {
+      "name": "Stow Bar",
+      "kind": "custom",
+      "refersTo": "stow-bar",
+      "description": "La barra de estiba con costillas cada 10 GB; el resto se atenúa al señalar un segmento.",
+      "html": "<div class=\"ds-stow\"><i style=\"flex:30;background:#EC4647\"></i><i style=\"flex:25;background:#1F6DCA\"></i><i style=\"flex:20;background:#F47230\"></i><i style=\"flex:15;background:#00B894\"></i><i style=\"flex:10;background:#DFE3E1\"></i></div>",
+      "css": ".ds-stow { position: relative; display: flex; height: 56px; background: #DFE3E1; box-shadow: inset 0 0 0 1px #D3D8D6; } .ds-stow i { display: block; height: 100%; box-shadow: inset 2px 0 0 #F7F8F6; transition: opacity 160ms cubic-bezier(0.22,1,0.36,1); } .ds-stow::after { content: ''; position: absolute; inset: 0; pointer-events: none; background-image: repeating-linear-gradient(90deg, transparent 0 calc(10% - 1px), rgba(22,27,29,0.35) calc(10% - 1px) 10%); } .ds-stow:hover i { opacity: 0.35; } .ds-stow i:hover { opacity: 1; }"
+    },
+    {
+      "name": "Manifest Row",
+      "kind": "custom",
+      "refersTo": "manifest-row",
+      "description": "Fila del manifiesto: marca de categoría, nombre, estado en celda fija y tamaño tabular a la derecha.",
+      "html": "<table class=\"ds-man\"><tbody><tr><td><span class=\"ds-sw\"></span>Cachés de aplicaciones</td><td class=\"ds-st\">Seguro</td><td class=\"ds-r\">12,4 GB</td></tr></tbody></table>",
+      "css": ".ds-man { width: 100%; border-collapse: collapse; background: #F7F8F6; box-shadow: 0 0 0 1px #D3D8D6; font: 400 14px/1.45 Archivo, sans-serif; color: #161B1D; } .ds-man td { height: 44px; padding: 0 12px; border-bottom: 1px solid #D3D8D6; } .ds-man tr:hover { background: #EFF1EF; } .ds-sw { display: inline-block; width: 4px; height: 22px; margin-right: 10px; vertical-align: middle; background: #EE7FAC; } .ds-st { color: #1B7A3A; font-size: 13px; white-space: nowrap; } .ds-r { text-align: right; font: 600 14px Archivo, sans-serif; font-stretch: 82%; font-variant-numeric: tabular-nums; }"
+    },
+    {
+      "name": "Confirm Dialog",
+      "kind": "card",
+      "refersTo": "dialog",
+      "description": "Confirmación con la lista exacta de rutas; única superficie con sombra.",
+      "html": "<div class=\"ds-dlg\"><h2>Limpiar 3 elementos</h2><p>Recuperas 18,2 GB.</p><footer><button>Cancelar</button><button>Limpiar</button></footer></div>",
+      "css": ".ds-dlg { width: 460px; border: 1px solid #B9C0BD; border-radius: 6px; background: #F7F8F6; color: #4C5659; box-shadow: 0 8px 24px rgba(16,24,22,0.18), 0 1px 3px rgba(16,24,22,0.12); font: 400 13px/1.45 Archivo, sans-serif; } .ds-dlg h2 { margin: 0; padding: 20px 22px 0; font: 650 18px/1.3 Archivo, sans-serif; font-stretch: 92%; color: #161B1D; } .ds-dlg p { margin: 0; padding: 10px 22px 18px; } .ds-dlg footer { display: flex; justify-content: flex-end; gap: 8px; padding: 12px 22px; border-top: 1px solid #D3D8D6; background: #EFF1EF; border-radius: 0 0 6px 6px; }"
+    }
+  ],
+  "narrative": {
+    "northStar": "El manifiesto de carga",
+    "overview": "El disco es una carga que se puede medir y declarar: cada GB va estibado en su categoría, se cuenta a simple vista y nada sale del barco sin manifiesto. App de trabajo de Windows 11 con cuatro aportes del mundo: tipografía, paleta, densidad y la barra de estiba con costillas. Sobrio y técnico, acero neutro, riel verde casco, un único amarillo grúa para la acción.",
+    "keyCharacteristics": [
+      "Color en cuarentena: el color de categoría vive solo dentro de gráficos y sus muestras.",
+      "Acción en amarillo grúa y nada más lleva ese amarillo.",
+      "Cero sombras decorativas; separación por filete de 1 px y espacio.",
+      "Una familia tipográfica con dos voces (ancho normal y estrecho).",
+      "La distinción nunca depende solo del color."
+    ],
+    "rules": [
+      { "name": "The Crane Yellow Rule", "body": "El amarillo grúa solo marca acción o selección activa. No entra en gráficos.", "section": "colors" },
+      { "name": "The Quarantine Rule", "body": "Los colores de categoría no salen de los gráficos, sus muestras y la fina marca de color de una fila del manifiesto.", "section": "colors" },
+      { "name": "The No Violet Rule", "body": "Ni morados ni azul-violeta, ni degradados.", "section": "colors" },
+      { "name": "The Tabular Rule", "body": "Toda cifra lleva tabular-nums y va alineada a la derecha en tablas.", "section": "typography" },
+      { "name": "The Five Steps Rule", "body": "La jerarquía sale de los cinco tamaños (12/13/14/18/26) y del ancho de la letra.", "section": "typography" },
+      { "name": "The Flat Cargo Rule", "body": "Los gráficos y la barra no llevan sombra, degradado ni desenfoque; solo lo que flota sobre la interfaz.", "section": "elevation" }
+    ],
+    "dos": [
+      "Do usar el amarillo grúa solo en la acción principal y en la marca de sección activa.",
+      "Do mantener el orden de slots de categoría y no repintar si falta una.",
+      "Do repartir el color de una carpeta por sus subcarpetas.",
+      "Do mostrar al menos 3 niveles bajo la raíz visible en anillos y mosaico."
+    ],
+    "donts": [
+      "Don't meter colores de categoría en cromo, botones ni texto.",
+      "Don't usar morados, degradados, glassmorphism ni radios grandes.",
+      "Don't poner sombras en tarjetas, barra o gráficos.",
+      "Don't crear tamaños de letra fuera de la escala 12 / 13 / 14 / 18 / 26."
+    ]
+  }
+}

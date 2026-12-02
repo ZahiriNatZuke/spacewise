@@ -6,7 +6,7 @@
 //! permanent delete is offered. Nothing protected enters, and no candidate is ever built from
 //! data that comes from outside the rule.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 use spacewise_scanner::tree::{NodeId, Tree};
 use spacewise_scanner::volumes::VolumeClass;
@@ -37,6 +37,10 @@ pub struct Candidate {
     /// REQ-050, decided from the embedded seed by rule id.
     pub permanent_delete_allowed: bool,
     pub estimate: Estimate,
+    /// Index (in [`CandidateReport::candidates`]) of the closest candidate that holds this one.
+    /// Both show their own size, but a file in both frees space once: the totals of the report
+    /// and of a selection count it for the outer one only (REQ-021).
+    pub nested_in: Option<usize>,
 }
 
 impl Candidate {
@@ -63,6 +67,55 @@ pub struct CandidateReport {
     pub disabled: Vec<DisabledRule>,
 }
 
+impl CandidateReport {
+    /// Space the app can really free by running every executable candidate. A candidate nested
+    /// in another executable one adds nothing (its files are already in the outer one).
+    #[must_use]
+    pub fn total_freeable_bytes(&self) -> u64 {
+        self.counted_bytes(|i| self.candidates[i].actionability == Actionability::Executable)
+    }
+
+    /// Space freed by cleaning the candidates at `selected` (indices into
+    /// [`CandidateReport::candidates`]; unknown indices are ignored). A file that lies in two
+    /// selected candidates counts once: the outer one wins and the inner one adds 0. With only
+    /// the inner one selected, it adds its own size. Hardlinks are checked per candidate, so a
+    /// link shared between two selected sibling candidates is conservatively counted as shared;
+    /// use [`crate::estimate::estimate_selection_total`] for the exact figure of a selection.
+    #[must_use]
+    pub fn selection_freeable_bytes(&self, selected: &[usize]) -> u64 {
+        let set: HashSet<usize> = selected
+            .iter()
+            .copied()
+            .filter(|&i| i < self.candidates.len())
+            .collect();
+        self.counted_bytes(|i| set.contains(&i))
+    }
+
+    fn counted_bytes(&self, picked: impl Fn(usize) -> bool) -> u64 {
+        let mut total = 0u64;
+        for index in 0..self.candidates.len() {
+            if !picked(index) {
+                continue;
+            }
+            let mut current = self.candidates[index].nested_in;
+            let mut covered = false;
+            // The chain is acyclic by construction; the bound only guards against bad data.
+            for _ in 0..=self.candidates.len() {
+                let Some(outer) = current else { break };
+                if picked(outer) {
+                    covered = true;
+                    break;
+                }
+                current = self.candidates.get(outer).and_then(|c| c.nested_in);
+            }
+            if !covered {
+                total = total.saturating_add(self.candidates[index].estimate.on_disk);
+            }
+        }
+        total
+    }
+}
+
 /// Everything [`build_candidates`] reads.
 pub struct CandidateInputs<'a, 'r> {
     pub rules: &'a RuleSet,
@@ -80,8 +133,8 @@ pub struct CandidateInputs<'a, 'r> {
 pub fn build_candidates(inputs: &CandidateInputs<'_, '_>) -> CandidateReport {
     let mut report = CandidateReport::default();
     let mut seen: HashSet<(String, NodeId)> = HashSet::new();
-    // (rule index in `pending`, node) in discovery order, estimated together afterwards.
-    let mut pending: Vec<(Candidate, NodeId)> = Vec::new();
+    // Candidates in discovery order, with whether they are only shown over a protected path.
+    let mut pending: Vec<(Candidate, bool)> = Vec::new();
 
     for entry in &inputs.rules.entries {
         let rule = match entry {
@@ -94,8 +147,17 @@ pub fn build_candidates(inputs: &CandidateInputs<'_, '_>) -> CandidateReport {
                 continue;
             }
         };
+        // REQ-022/REQ-030: a rule the app can never run (informative or guide-only) is shown even
+        // over a protected path; an executable rule never is.
+        let actionability = policy::classify(rule, inputs.volume);
+        let view_only = actionability != Actionability::Executable;
         for pattern in &rule.path_patterns {
-            let matcher = match inputs.resolver.resolve(pattern) {
+            let resolved = if view_only {
+                inputs.resolver.resolve_display_only(pattern)
+            } else {
+                inputs.resolver.resolve(pattern)
+            };
+            let matcher = match resolved {
                 Ok(m) => m,
                 Err(reason) => {
                     report.disabled.push(DisabledRule {
@@ -110,8 +172,9 @@ pub fn build_candidates(inputs: &CandidateInputs<'_, '_>) -> CandidateReport {
                     continue;
                 }
                 let path = inputs.tree.path(node);
-                if inputs.protected.is_protected(&path) || inputs.protected.covers_protected(&path)
-                {
+                let on_protected = inputs.protected.is_protected(&path)
+                    || inputs.protected.covers_protected(&path);
+                if on_protected && !view_only {
                     continue;
                 }
                 let name = inputs.tree.name_lossy(node);
@@ -135,31 +198,80 @@ pub fn build_candidates(inputs: &CandidateInputs<'_, '_>) -> CandidateReport {
                         risk: rule.risk,
                         method: rule.method,
                         regenerates: rule.regenerates,
-                        actionability: policy::classify(rule, inputs.volume),
-                        preselected: policy::is_preselected(rule, inputs.volume),
-                        permanent_delete_allowed: policy::permanent_delete_allowed(
-                            &rule.id,
-                            inputs.volume,
-                        ),
+                        actionability,
+                        // Whatever is not executable is never selected nor deleted for good.
+                        preselected: !view_only && policy::is_preselected(rule, inputs.volume),
+                        permanent_delete_allowed: !view_only
+                            && policy::permanent_delete_allowed(&rule.id, inputs.volume),
                         estimate: Estimate::default(),
+                        nested_in: None,
                     },
-                    node,
+                    on_protected,
                 ));
             }
         }
     }
 
-    let roots: Vec<NodeId> = pending.iter().map(|(_, node)| *node).collect();
-    let estimates = estimate::estimate_selection(inputs.tree, &roots, inputs.links);
-    report.candidates = pending
-        .into_iter()
-        .zip(estimates)
-        .map(|((mut candidate, _), estimate)| {
-            candidate.estimate = estimate;
-            candidate
+    // Closest candidate that holds each one (by discovery index).
+    let mut by_node: HashMap<NodeId, Vec<usize>> = HashMap::new();
+    for (index, (candidate, _)) in pending.iter().enumerate() {
+        by_node.entry(candidate.node).or_default().push(index);
+    }
+    let container: Vec<Option<usize>> = pending
+        .iter()
+        .enumerate()
+        .map(|(index, (candidate, _))| {
+            // The same node under an earlier rule holds this one first.
+            let same = by_node
+                .get(&candidate.node)
+                .and_then(|v| v.iter().copied().find(|&j| j < index));
+            if same.is_some() {
+                return same;
+            }
+            let mut up = inputs.tree.parent(candidate.node);
+            while let Some(node) = up {
+                if let Some(first) = by_node.get(&node).and_then(|v| v.first()) {
+                    return Some(*first);
+                }
+                up = inputs.tree.parent(node);
+            }
+            None
         })
         .collect();
-    report.candidates.sort_by(|a, b| {
+
+    // Outermost candidates are estimated together (a hardlink between them counts when all its
+    // links are selected); nested ones on their own, so every candidate shows its own size.
+    let joint: Vec<usize> = (0..pending.len())
+        .filter(|&i| container[i].is_none() && !pending[i].1)
+        .collect();
+    let roots: Vec<NodeId> = joint.iter().map(|&i| pending[i].0.node).collect();
+    let mut estimates = vec![Estimate::default(); pending.len()];
+    for (&i, estimate) in joint.iter().zip(estimate::estimate_selection(
+        inputs.tree,
+        &roots,
+        inputs.links,
+    )) {
+        estimates[i] = estimate;
+    }
+    for (i, (candidate, on_protected)) in pending.iter().enumerate() {
+        if *on_protected {
+            // Over a protected path nothing of the system is opened: size from the tree only.
+            estimates[i] = estimate::estimate_from_tree(inputs.tree, candidate.node);
+        } else if container[i].is_some() {
+            estimates[i] = estimate::estimate_one(inputs.tree, candidate.node, inputs.links);
+        }
+    }
+
+    let mut ordered: Vec<(usize, Candidate)> = pending
+        .into_iter()
+        .zip(estimates)
+        .enumerate()
+        .map(|(i, ((mut candidate, _), estimate))| {
+            candidate.estimate = estimate;
+            (i, candidate)
+        })
+        .collect();
+    ordered.sort_by(|(_, a), (_, b)| {
         b.estimate
             .on_disk
             .cmp(&a.estimate.on_disk)
@@ -167,5 +279,16 @@ pub fn build_candidates(inputs: &CandidateInputs<'_, '_>) -> CandidateReport {
             .then_with(|| a.rule_id.cmp(&b.rule_id))
             .then_with(|| a.path.cmp(&b.path))
     });
+    let mut final_index = vec![0usize; ordered.len()];
+    for (position, (i, _)) in ordered.iter().enumerate() {
+        final_index[*i] = position;
+    }
+    report.candidates = ordered
+        .into_iter()
+        .map(|(i, mut candidate)| {
+            candidate.nested_in = container[i].map(|outer| final_index[outer]);
+            candidate
+        })
+        .collect();
     report
 }

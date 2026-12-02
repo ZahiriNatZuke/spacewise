@@ -44,6 +44,9 @@ pub struct Estimate {
     pub cloud_files: u64,
     /// Files that could not be opened: counted as 0, the conservative answer.
     pub unreadable_files: u64,
+    /// Counted from the tree alone, without opening any file: hardlinks were not checked, so
+    /// the figure is an estimate (informative candidates over system folders).
+    pub from_tree_only: bool,
 }
 
 impl Estimate {
@@ -65,16 +68,33 @@ fn ordinal_cmp(a: &str, b: &str) -> std::cmp::Ordering {
     a.encode_utf16().cmp(b.encode_utf16())
 }
 
+fn depth(tree: &Tree, node: NodeId) -> usize {
+    let mut depth = 0;
+    let mut current = node;
+    while let Some(parent) = tree.parent(current) {
+        depth += 1;
+        current = parent;
+    }
+    depth
+}
+
 /// Estimates every root of a selection at once; the result has one entry per root, in order.
 /// The hardlinks of a file count as inside the selection when all of them lie below some root
-/// of `roots`. A file below two nested roots belongs to the first one.
+/// of `roots`. A file below two nested roots belongs to the outer one (and to the first of two equal roots),
+/// so the sum of the entries never counts a file twice.
 #[must_use]
 pub fn estimate_selection(tree: &Tree, roots: &[NodeId], source: &dyn LinkSource) -> Vec<Estimate> {
     let mut out = vec![Estimate::default(); roots.len()];
     let mut seen: std::collections::HashSet<NodeId> = std::collections::HashSet::new();
     let mut linked: HashMap<(u32, u64), (u32, Vec<FileItem>)> = HashMap::new();
 
-    for (index, &root) in roots.iter().enumerate() {
+    // Shallower roots first, so a file below two nested roots is attributed to the outer one no
+    // matter the order of `roots` (the total never depends on it).
+    let mut order: Vec<usize> = (0..roots.len()).collect();
+    order.sort_by_key(|&i| (depth(tree, roots[i]), i));
+
+    for index in order {
+        let root = roots[index];
         let mut stack = vec![root];
         while let Some(id) = stack.pop() {
             if !tree.contains(id) || !seen.insert(id) {
@@ -143,4 +163,53 @@ pub fn estimate_one(tree: &Tree, root: NodeId, source: &dyn LinkSource) -> Estim
         .into_iter()
         .next()
         .unwrap_or_default()
+}
+
+/// Sum of a whole selection: nested roots never count a file twice, so with an outer and an inner
+/// root the total is the outer one.
+#[must_use]
+pub fn estimate_selection_total(
+    tree: &Tree,
+    roots: &[NodeId],
+    source: &dyn LinkSource,
+) -> Estimate {
+    estimate_selection(tree, roots, source)
+        .into_iter()
+        .fold(Estimate::default(), |mut total, e| {
+            total.on_disk = total.on_disk.saturating_add(e.on_disk);
+            total.logical = total.logical.saturating_add(e.logical);
+            total.files = total.files.saturating_add(e.files);
+            total.shared_files = total.shared_files.saturating_add(e.shared_files);
+            total.shared_on_disk = total.shared_on_disk.saturating_add(e.shared_on_disk);
+            total.cloud_files = total.cloud_files.saturating_add(e.cloud_files);
+            total.unreadable_files = total.unreadable_files.saturating_add(e.unreadable_files);
+            total
+        })
+}
+
+/// Estimate of a root from the tree alone: the on-disk size of its files, cloud-only ones as 0.
+/// No file is opened and hardlinks are not checked (`from_tree_only` is set), so nothing of the
+/// system is touched; used for candidates the app only shows.
+#[must_use]
+pub fn estimate_from_tree(tree: &Tree, root: NodeId) -> Estimate {
+    let mut est = Estimate {
+        from_tree_only: true,
+        ..Estimate::default()
+    };
+    let mut stack = vec![root];
+    while let Some(id) = stack.pop() {
+        if !tree.contains(id) {
+            continue;
+        }
+        if tree.is_dir(id) {
+            stack.extend(tree.children(id));
+        } else if tree.flags(id).contains(NodeFlags::CLOUD_ONLY) {
+            est.cloud_files += 1;
+        } else {
+            est.files += 1;
+            est.on_disk = est.on_disk.saturating_add(tree.on_disk(id));
+            est.logical = est.logical.saturating_add(tree.logical(id));
+        }
+    }
+    est
 }

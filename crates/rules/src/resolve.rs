@@ -276,7 +276,15 @@ impl<'a> Resolver<'a> {
     }
 
     /// Shared safety checks for a root (`allow_drive_root` is only for `{DriveD}`).
-    fn check_root(&self, root: &NormalizedPath, allow_drive_root: bool) -> Result<(), RootProblem> {
+    ///
+    /// `allow_inside_protected` is only for rules that can never run (`resolve_display_only`): a
+    /// root inside a protected path is tolerated, every other check still applies.
+    fn check_root(
+        &self,
+        root: &NormalizedPath,
+        allow_drive_root: bool,
+        allow_inside_protected: bool,
+    ) -> Result<(), RootProblem> {
         if !allow_drive_root && root.depth() == 0 {
             return Err(RootProblem::DriveRoot);
         }
@@ -284,10 +292,14 @@ impl<'a> Resolver<'a> {
         if profile.starts_with(root) {
             return Err(RootProblem::ProfileOrParent);
         }
-        if self.protected.is_protected_normalized(root) {
+        let inside = self.protected.is_protected_normalized(root);
+        if inside && !allow_inside_protected {
             return Err(RootProblem::InsideProtected);
         }
-        if self.protected.covers_protected(root.as_str()) {
+        // A display-only root that is itself protected (the folder, or a folder with protected
+        // sub-folders such as `C:\$Recycle.Bin`) is the case being allowed; a root that is only
+        // an ancestor of protected paths is still rejected.
+        if !inside && self.protected.covers_protected(root.as_str()) {
             return Err(RootProblem::AncestorOfProtected);
         }
         Ok(())
@@ -308,7 +320,7 @@ impl<'a> Resolver<'a> {
         // cache folders are carved out with exceptions. So `{SteamLibrary}` alone may sit inside
         // a protected zone: every pattern root built from it goes through `check_root` again and
         // only that final root decides. Every other marker and problem still disables the rule.
-        match self.check_root(&root, marker == Marker::DriveD) {
+        match self.check_root(&root, marker == Marker::DriveD, false) {
             Ok(()) => {}
             Err(RootProblem::InsideProtected) if marker == Marker::SteamLibrary => {}
             Err(problem) => return Err(unsafe_marker(problem)),
@@ -333,6 +345,30 @@ impl<'a> Resolver<'a> {
     /// A [`DisabledReason`] when the pattern is invalid, a variable or marker is missing, empty
     /// or unsafe, or the resulting root is not acceptable.
     pub fn resolve(&self, pattern_text: &str) -> Result<PatternMatcher, DisabledReason> {
+        self.resolve_inner(pattern_text, false)
+    }
+
+    /// Like [`Resolver::resolve`], but a root inside a protected path is accepted (REQ-022: the
+    /// informative and guide-only rules are shown with their size even over system folders).
+    ///
+    /// Only for rules whose actionability is not executable: the caller must never build an
+    /// executable candidate from the result. A drive root, the user profile, an ancestor of a
+    /// protected path and every variable or marker problem still disable the pattern.
+    ///
+    /// # Errors
+    /// The same [`DisabledReason`]s as [`Resolver::resolve`], except `InsideProtected`.
+    pub fn resolve_display_only(
+        &self,
+        pattern_text: &str,
+    ) -> Result<PatternMatcher, DisabledReason> {
+        self.resolve_inner(pattern_text, true)
+    }
+
+    fn resolve_inner(
+        &self,
+        pattern_text: &str,
+        allow_inside_protected: bool,
+    ) -> Result<PatternMatcher, DisabledReason> {
         let tokens = pattern::parse(pattern_text)
             .map_err(|e| DisabledReason::InvalidPattern(e.to_string()))?;
         let mut pieces: Vec<Piece> = Vec::new();
@@ -365,10 +401,14 @@ impl<'a> Resolver<'a> {
                 }
             }
         }
-        self.build(&pieces)
+        self.build(&pieces, allow_inside_protected)
     }
 
-    fn build(&self, pieces: &[Piece]) -> Result<PatternMatcher, DisabledReason> {
+    fn build(
+        &self,
+        pieces: &[Piece],
+        allow_inside_protected: bool,
+    ) -> Result<PatternMatcher, DisabledReason> {
         let star_at = pieces.iter().position(|p| matches!(p, Piece::Star));
         let head = star_at.map_or(pieces, |i| &pieces[..i]);
         let prefix: String = head
@@ -404,7 +444,7 @@ impl<'a> Resolver<'a> {
         let root = self
             .normalize(root_text)
             .map_err(DisabledReason::UnsafeRoot)?;
-        self.check_root(&root, false)
+        self.check_root(&root, false, allow_inside_protected)
             .map_err(DisabledReason::UnsafeRoot)?;
         Ok(PatternMatcher::new(root, rest))
     }

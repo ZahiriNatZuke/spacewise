@@ -7,7 +7,9 @@ use std::collections::{BTreeSet, HashMap};
 
 use spacewise_rules::candidates::{Candidate, CandidateInputs, CandidateReport, build_candidates};
 use spacewise_rules::detect::Probe;
-use spacewise_rules::estimate::{LinkSource, estimate_one, estimate_selection};
+use spacewise_rules::estimate::{
+    LinkSource, estimate_one, estimate_selection, estimate_selection_total,
+};
 use spacewise_rules::ffi::links::LinkInfo;
 use spacewise_rules::load::{load_embedded, load_seed_str};
 use spacewise_rules::normalize::{UnicodeUpCase, normalize_basic};
@@ -674,4 +676,220 @@ mod windows_files {
         assert_eq!(both[0].shared_files + both[1].shared_files, 0);
         assert_eq!(both[0].on_disk + both[1].on_disk, 100 * MIB);
     }
+}
+
+// ---- REQ-022 / REQ-030: informative rules over protected paths ----------------------------
+
+/// A link source that fails the test if any file is asked about.
+struct NoLinksAllowed;
+
+impl LinkSource for NoLinksAllowed {
+    fn link_info(&self, path: &str) -> Option<LinkInfo> {
+        panic!("a file was opened: {path}");
+    }
+}
+
+fn system_tree() -> Tree {
+    let mut b = Builder::new(r"C:\");
+    b.file(r"Windows\Temp\a.tmp", 40 * MIB);
+    b.file(r"Windows\SoftwareDistribution\Download\a.cab", 30 * MIB);
+    b.file(r"Windows\Prefetch\a.pf", 3 * MIB);
+    b.file(r"Windows\WinSxS\a.dll", 20 * MIB);
+    b.file(r"$Recycle.Bin\S-1\a.bin", 5 * MIB);
+    b.file(r"hiberfil.sys", 8 * 1024 * MIB);
+    b.finish()
+}
+
+#[test]
+fn req022_informative_rules_over_protected_paths_are_shown_as_informative() {
+    let report = run_with(None, &system_tree(), VolumeClass::Fixed, &NoLinksAllowed);
+    for (rule, size) in [
+        ("windows-temp", 40 * MIB),
+        ("windows-update-cache", 30 * MIB),
+        ("prefetch", 3 * MIB),
+        ("winsxs", 20 * MIB),
+        ("recycle-bin", 5 * MIB),
+        ("hiberfil", 8 * 1024 * MIB),
+    ] {
+        let found = find(&report, rule);
+        assert_eq!(
+            found.len(),
+            1,
+            "{rule} must produce a candidate; disabled: {:?}",
+            report
+                .disabled
+                .iter()
+                .filter(|d| d.id == rule)
+                .collect::<Vec<_>>()
+        );
+        let c = found[0];
+        assert!(
+            matches!(
+                c.actionability,
+                Actionability::Informative(_) | Actionability::Guide
+            ),
+            "{rule}: {:?}",
+            c.actionability
+        );
+        assert!(!c.preselected, "{rule}");
+        assert!(!c.permanent_delete_allowed, "{rule}");
+        assert_eq!(c.freeable_bytes(), size, "{rule}");
+        assert!(
+            c.estimate.from_tree_only,
+            "{rule}: size comes from the tree"
+        );
+        assert!(
+            !report
+                .disabled
+                .iter()
+                .any(|d| d.id == rule && d.reason.contains("protegida")),
+            "{rule} must not be disabled as protected"
+        );
+    }
+    assert_eq!(
+        find(&report, "recycle-bin")[0].actionability,
+        Actionability::Guide
+    );
+    // The report never counts them as space the app frees.
+    assert_eq!(report.total_freeable_bytes(), 0);
+}
+
+#[test]
+fn req030_protected_never_becomes_executable() {
+    let seed = r#"[
+      {"id":"exec-in-windows","name_es":"n","name_en":"n","category":"temp",
+       "path_patterns":["%SystemRoot%\\Temp"],
+       "risk":"seguro","method":"delete","requires_admin":false,"regenerates":true},
+      {"id":"exec-in-downloads","name_es":"n","name_en":"n","category":"temp",
+       "path_patterns":["%USERPROFILE%\\Downloads"],
+       "risk":"revisar","method":"recycle","requires_admin":false,"regenerates":false},
+      {"id":"info-in-windows","name_es":"n","name_en":"n","category":"temp",
+       "path_patterns":["%SystemRoot%\\Temp"],
+       "risk":"seguro","method":"delete","requires_admin":true,"regenerates":true}
+    ]"#;
+    let mut b = Builder::new(r"C:\");
+    b.file(r"Windows\Temp\a.tmp", MIB);
+    b.file(r"Users\usuario\Downloads\a.exe", MIB);
+    let report = run_with(Some(seed), &b.finish(), VolumeClass::Fixed, &NoLinksAllowed);
+    // Executable rules over a protected root stay disabled and give no candidate.
+    assert!(find(&report, "exec-in-windows").is_empty());
+    assert!(find(&report, "exec-in-downloads").is_empty());
+    for id in ["exec-in-windows", "exec-in-downloads"] {
+        assert!(
+            report
+                .disabled
+                .iter()
+                .any(|d| d.id == id && d.reason.contains("protegida")),
+            "{id}"
+        );
+    }
+    // The informative one over the same folder is shown, and only as informative.
+    let info = find(&report, "info-in-windows");
+    assert_eq!(info.len(), 1);
+    assert_eq!(
+        info[0].actionability,
+        Actionability::Informative(InformativeReason::RequiresAdmin)
+    );
+    assert!(!info[0].preselected && !info[0].permanent_delete_allowed);
+}
+
+#[test]
+fn req030_candidates_over_protected_paths_never_allow_permanent_delete_on_a_fixed_volume() {
+    let mut b = Builder::new(r"C:\");
+    b.file(r"Windows\Logs\CBS\a.log", 9 * MIB);
+    b.file(r"Windows\Temp\a.tmp", MIB);
+    let report = run_with(None, &b.finish(), VolumeClass::Fixed, &NoLinksAllowed);
+    assert!(!report.candidates.is_empty());
+    for c in &report.candidates {
+        assert_ne!(c.actionability, Actionability::Executable, "{}", c.rule_id);
+        assert!(!c.permanent_delete_allowed, "{}", c.rule_id);
+        assert!(!c.preselected, "{}", c.rule_id);
+    }
+}
+
+#[test]
+fn req022_display_only_rules_do_not_relax_the_other_root_checks() {
+    // An ancestor of a protected path, or the profile, stays disabled even for an informative rule.
+    let seed = r#"[
+      {"id":"info-ancestor","name_es":"n","name_en":"n","category":"temp",
+       "path_patterns":["%LOCALAPPDATA%\\Packages\\*\\LocalState\\x.bin"],
+       "risk":"revisar","method":"command","command":"x","guide_only":true,
+       "requires_admin":true,"regenerates":false},
+      {"id":"info-profile","name_es":"n","name_en":"n","category":"temp",
+       "path_patterns":["%USERPROFILE%"],
+       "risk":"revisar","method":"command","command":"x","guide_only":true,
+       "requires_admin":true,"regenerates":false}
+    ]"#;
+    let mut b = Builder::new(r"C:\");
+    b.file(
+        r"Users\usuario\AppData\Local\Packages\p\LocalState\x.bin",
+        MIB,
+    );
+    let report = run_with(Some(seed), &b.finish(), VolumeClass::Fixed, &NoLinksAllowed);
+    assert!(report.candidates.is_empty());
+    for id in ["info-ancestor", "info-profile"] {
+        assert!(report.disabled.iter().any(|d| d.id == id), "{id}");
+    }
+}
+
+// ---- REQ-021: nested candidates ----------------------------------------------------------
+
+fn nested_tree() -> Tree {
+    let mut b = Builder::new(r"C:\");
+    b.file(&format!(r"{LOCAL}\Temp\own.tmp"), 10 * MIB);
+    b.file(&format!(r"{LOCAL}\Temp\wsl-crashes\a.dmp"), 30 * MIB);
+    b.finish()
+}
+
+fn index_of(report: &CandidateReport, rule: &str) -> usize {
+    report
+        .candidates
+        .iter()
+        .position(|c| c.rule_id == rule)
+        .unwrap()
+}
+
+#[test]
+fn req021_nested_candidates_show_their_own_size_and_name_their_container() {
+    let report = run(&nested_tree(), VolumeClass::Fixed);
+    let outer = index_of(&report, "user-temp");
+    let inner = index_of(&report, "wsl-crashes");
+    assert_eq!(report.candidates[outer].freeable_bytes(), 40 * MIB);
+    assert_eq!(report.candidates[inner].freeable_bytes(), 30 * MIB);
+    assert_eq!(report.candidates[outer].nested_in, None);
+    assert_eq!(report.candidates[inner].nested_in, Some(outer));
+}
+
+#[test]
+fn req021_a_file_in_two_selected_candidates_counts_once() {
+    let report = run(&nested_tree(), VolumeClass::Fixed);
+    let outer = index_of(&report, "user-temp");
+    let inner = index_of(&report, "wsl-crashes");
+    assert_eq!(report.selection_freeable_bytes(&[outer, inner]), 40 * MIB);
+    assert_eq!(report.selection_freeable_bytes(&[inner, outer]), 40 * MIB);
+    assert_eq!(report.selection_freeable_bytes(&[outer]), 40 * MIB);
+    assert_eq!(report.selection_freeable_bytes(&[inner]), 30 * MIB);
+    assert_eq!(report.selection_freeable_bytes(&[]), 0);
+    assert_eq!(report.total_freeable_bytes(), 40 * MIB);
+}
+
+#[test]
+fn req021_estimate_selection_counts_nested_roots_once_in_any_order() {
+    let tree = nested_tree();
+    let report = run(&tree, VolumeClass::Fixed);
+    let outer = report.candidates[index_of(&report, "user-temp")].node;
+    let inner = report.candidates[index_of(&report, "wsl-crashes")].node;
+    let links = FakeLinks::default();
+    for roots in [[outer, inner], [inner, outer]] {
+        let total = estimate_selection_total(&tree, &roots, &links);
+        assert_eq!(total.on_disk, 40 * MIB);
+    }
+    let both = estimate_selection(&tree, &[inner, outer], &links);
+    assert_eq!(
+        both[0].on_disk, 0,
+        "the inner root adds nothing next to the outer one"
+    );
+    assert_eq!(both[1].on_disk, 40 * MIB);
+    let alone = estimate_selection_total(&tree, &[inner], &links);
+    assert_eq!(alone.on_disk, 30 * MIB);
 }

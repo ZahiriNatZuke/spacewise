@@ -171,7 +171,7 @@ Los comandos pesados (builds, tests, `tsc`, installs, navegador headless) van de
   - Nota (2026-12-02): los dos tests de `walk_delete.rs` (descendiente de nube en REQ-033 y recorrido completo con junction interno en REQ-032) pasan a T15, que es quien escribe ese fichero.
   - Agent: Opus `medium` (camino destructivo y crítico para la seguridad).
 
-- [ ] T15 — Papelera con `IFileOperation` sin borrado silencioso y borrado definitivo sobre el mismo handle (REQ-028, REQ-031, REQ-050)
+- [x] T15 — Papelera con `IFileOperation` sin borrado silencioso y borrado definitivo sobre el mismo handle (REQ-028, REQ-031, REQ-050)
   - Files or modules: `crates/cleaner/src/recycle.rs` (COM en hilo STA propio con cola; `FOFX_RECYCLEONDELETE` + `IFileOperationProgressSink` que cancela el elemento si Windows va a borrarlo para siempre por superar la cuota, o `FOF_WANTNUKEWARNING` con «no» automático → `NotRecycled`), `crates/cleaner/src/delete.rs` (borrado definitivo de archivos con `FileDispositionInfoEx` + `FILE_DISPOSITION_FLAG_POSIX_SEMANTICS` sobre el handle revalidado; carpetas con recorrido propio de `walk_delete`; rechaza con `Rejected` si la decisión no es `PermanentDelete`), tests.
   - Verification: tests de REQ-028 (archivo enviado aparece en la Papelera; fallo de reciclado simulado → `NotRecycled` y el archivo sigue; el `IFileOperationProgressSink` recibe el aviso de «demasiado grande para la Papelera» simulado → cancela el elemento y queda `NotRecycled`; la prueba real con un VHD y la cuota al mínimo pide admin y va siempre a la prueba manual de T39), REQ-031 (el handle usado para borrar es el revalidado), REQ-050 (`Rejected` sin tocar el árbol).
   - Depends on: T14

@@ -1,7 +1,10 @@
-//! Spacewise testkit crate.
+//! Spacewise testkit crate: synthetic NTFS trees, sandbox guard and simulated environment.
+//!
+//! Everything here operates strictly inside a `TempDir`; nothing touches the real user profile.
 
-#![forbid(unsafe_code)]
+#![deny(unsafe_code)]
 
 pub mod env;
+mod ffi;
 pub mod sandbox;
 pub mod tree;

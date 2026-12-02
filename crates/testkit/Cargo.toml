@@ -9,3 +9,10 @@ publish = false
 
 [lints]
 workspace = true
+
+[features]
+# Activates the sandbox guard in consumer crates tests (cleaner, src-tauri, cli).
+sandbox = []
+
+[dependencies]
+tempfile = { workspace = true }

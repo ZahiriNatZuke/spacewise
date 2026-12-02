@@ -1,0 +1,7 @@
+name: ci
+on: [push]
+jobs:
+  test:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@1111111111111111111111111111111111111111

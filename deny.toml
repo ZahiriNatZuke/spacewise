@@ -1,0 +1,35 @@
+# Configuración de cargo-deny (cadena de suministro de crates, REQ-051 / REQ-063).
+# Uso: cargo deny check   (en CI: `cargo deny check advisories licenses sources bans`)
+
+[graph]
+all-features = true
+
+[advisories]
+# Sin excepciones. Una excepción nueva exige entrada con motivo y fecha de revisión.
+ignore = []
+
+[licenses]
+# Solo licencias compatibles con distribuir Spacewise bajo MIT.
+allow = [
+    "MIT",
+    "Apache-2.0",
+    "Apache-2.0 WITH LLVM-exception",
+    "BSD-2-Clause",
+    "BSD-3-Clause",
+    "ISC",
+    "Unicode-3.0",
+    "Zlib",
+]
+confidence-threshold = 0.9
+
+[bans]
+multiple-versions = "warn"
+wildcards = "deny"
+highlight = "all"
+
+[sources]
+# Solo crates.io: ni git ni registros alternativos.
+unknown-registry = "deny"
+unknown-git = "deny"
+allow-registry = ["https://github.com/rust-lang/crates.io-index"]
+allow-git = []

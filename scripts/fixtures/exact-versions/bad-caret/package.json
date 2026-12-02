@@ -1,0 +1,4 @@
+{
+  "name": "fixture-bad-caret",
+  "dependencies": { "react": "^19.3.1" }
+}

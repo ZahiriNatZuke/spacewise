@@ -16,7 +16,8 @@
     "test": "vitest run --maxWorkers=2",
     "lint": "eslint . --max-warnings 0",
     "format": "prettier --check .",
-    "typecheck": "tsc -b --noEmit"
+    "typecheck": "tsc -b --noEmit",
+    "check:scripts": "node scripts/fixtures/run.mjs && node scripts/check-exact-versions.mjs && node scripts/check-i18n-keys.mjs && node scripts/check-personal-paths.mjs && node scripts/check-workflows.mjs && node scripts/check-unsafe.mjs"
   },
   "dependencies": {
     "react": "19.3.1",

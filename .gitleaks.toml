@@ -1,0 +1,16 @@
+# Configuración de Gitleaks (escaneo de secretos, REQ-051).
+# Parte de las reglas por defecto de Gitleaks y añade excepciones acotadas.
+
+title = "Spacewise gitleaks"
+
+[extend]
+useDefault = true
+
+[allowlist]
+description = "Ficheros que no contienen secretos reales"
+paths = [
+    '''scripts/fixtures/''',   # fixtures de los check-*.mjs (datos falsos a propósito)
+    '''(^|/)Cargo\.lock$''',   # hashes de dependencias, no son credenciales
+    '''(^|/)pnpm-lock\.yaml$''',
+    '''(^|/)package-lock\.json$''',
+]

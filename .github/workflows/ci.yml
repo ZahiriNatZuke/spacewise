@@ -1,0 +1,72 @@
+name: ci
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  checks:
+    runs-on: windows-latest
+    timeout-minutes: 60
+    steps:
+      - name: Clonar el repositorio
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Instalar Node (requerido por package.json)
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+
+      - name: Instalar pnpm (versión fijada en packageManager)
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+
+      - name: Instalar dependencias con lockfile congelado
+        run: pnpm install --frozen-lockfile
+
+      - name: Comprobar versiones exactas, i18n, datos personales, workflows y unsafe
+        run: pnpm check:scripts
+
+      - name: Comprobar formato de Rust
+        run: cargo fmt --all -- --check
+
+      - name: Clippy sin unwrap ni expect
+        run: cargo clippy --workspace --all-targets -- -D warnings -D clippy::unwrap_used -D clippy::expect_used
+
+      - name: Lint, formato y tipos del frontend
+        run: |
+          pnpm lint
+          pnpm format
+          pnpm typecheck
+
+      - name: Instalar Chromium para Playwright
+        run: pnpm exec playwright install --with-deps chromium
+
+      - name: Pruebas de Rust
+        run: cargo test --workspace
+
+      - name: Pruebas del frontend
+        run: pnpm test
+
+      - name: Auditoría de crates (cargo-deny)
+        uses: taiki-e/install-action@43dc658ea8a4fa76c68a84c0acd17c34169b6e2a # v2.90.12
+        with:
+          tool: cargo-deny
+      - run: cargo deny check advisories licenses sources bans
+
+      - name: Auditoría de paquetes npm
+        run: pnpm audit --audit-level=moderate
+
+      - name: Escaneo de secretos (gitleaks)
+        uses: gitleaks/gitleaks-action@e0c47f4f8be36e29cdc102c57e68cb5cbf0e8d1e # v3.0.0
+        env:
+          GITHUB_TOKEN: ${{ github.token }}

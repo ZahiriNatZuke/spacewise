@@ -26,3 +26,7 @@ windows = { workspace = true, features = [
   "Win32_Storage_FileSystem",
   "Win32_System_Registry",
 ] }
+
+[dev-dependencies]
+spacewise-testkit = { workspace = true, features = ["sandbox"] }
+tempfile = { workspace = true }

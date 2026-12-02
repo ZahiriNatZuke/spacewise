@@ -1,1 +1,431 @@
-//! TODO(Tn): filled in by the task that owns this module.
+//! Resolution of variables and markers in rule patterns, and validation of the resulting root
+//! (REQ-020).
+//!
+//! A pattern becomes a [`PatternMatcher`]: a fixed absolute root plus wildcard components. The
+//! root must be absolute, must not be a drive root, must not be the user profile or one of its
+//! parents, must not lie inside a protected path and must not be an ancestor of one
+//! ([`ProtectedSet`], T10). A missing or empty variable, or an unresolved marker, disables the
+//! rule with a reason and never widens the root.
+
+use std::collections::BTreeMap;
+use std::fmt;
+
+use crate::detect::{Probe, detect_markers};
+use crate::matcher::{PatternMatcher, Piece};
+use crate::normalize::{
+    NoShortNames, NormalizedPath, ShortNames, UnicodeUpCase, UpCase, normalize,
+};
+use crate::pattern::{self, Marker, Token};
+use crate::protected::{EnvSource, ProtectedSet};
+
+/// Why a resolved root is not acceptable.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum RootProblem {
+    /// Not an absolute path that can be normalized (text of the error).
+    Invalid(String),
+    /// A drive root such as `C:\` (or a bare UNC share).
+    DriveRoot,
+    /// The user profile or one of its parents.
+    ProfileOrParent,
+    /// `USERPROFILE` is missing, so the profile check cannot be done (fail closed).
+    ProfileUnknown,
+    /// Inside a protected path.
+    InsideProtected,
+    /// An ancestor of a protected path.
+    AncestorOfProtected,
+}
+
+impl RootProblem {
+    fn explain(&self) -> String {
+        match self {
+            Self::Invalid(e) => format!("no es una ruta absoluta válida ({e})"),
+            Self::DriveRoot => "es la raíz de una unidad".to_owned(),
+            Self::ProfileOrParent => {
+                "es la carpeta del usuario o una carpeta que la contiene".to_owned()
+            }
+            Self::ProfileUnknown => {
+                "no se pudo comprobar la carpeta del usuario (falta USERPROFILE)".to_owned()
+            }
+            Self::InsideProtected => "está dentro de una ruta protegida".to_owned(),
+            Self::AncestorOfProtected => "contiene una ruta protegida".to_owned(),
+        }
+    }
+}
+
+/// Why a rule pattern is disabled.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum DisabledReason {
+    InvalidPattern(String),
+    /// Environment variable missing or empty.
+    UnresolvedVariable(String),
+    /// Marker with neither a configured nor a detected value.
+    UnresolvedMarker(Marker),
+    /// Marker value points to a folder that does not exist (any more).
+    MarkerPathMissing {
+        marker: Marker,
+        path: String,
+    },
+    /// `{DriveD}` must be a drive root.
+    MarkerNotDriveRoot {
+        marker: Marker,
+        path: String,
+    },
+    UnsafeMarker {
+        marker: Marker,
+        problem: RootProblem,
+    },
+    UnsafeRoot(RootProblem),
+}
+
+impl DisabledReason {
+    /// Spanish explanation of why the rule is off.
+    #[must_use]
+    pub fn explain(&self) -> String {
+        match self {
+            Self::InvalidPattern(e) => format!("El patrón de ruta no es válido: {e}."),
+            Self::UnresolvedVariable(v) => {
+                format!("La variable de entorno %{v}% no existe o está vacía.")
+            }
+            Self::UnresolvedMarker(m) => format!("El marcador {m} no tiene valor."),
+            Self::MarkerPathMissing { marker, path } => {
+                format!("El marcador {marker} apunta a «{path}», que ya no existe.")
+            }
+            Self::MarkerNotDriveRoot { marker, path } => {
+                format!("El marcador {marker} debe ser una unidad (por ejemplo D:\\), no «{path}».")
+            }
+            Self::UnsafeMarker { marker, problem } => {
+                format!("El valor de {marker} no es seguro: {}.", problem.explain())
+            }
+            Self::UnsafeRoot(problem) => {
+                format!("La ruta de la regla no es segura: {}.", problem.explain())
+            }
+        }
+    }
+
+    /// Spanish hint on how to turn the rule on.
+    #[must_use]
+    pub fn how_to_enable(&self) -> String {
+        match self {
+            Self::InvalidPattern(_) | Self::UnsafeRoot(_) => {
+                "Esta regla no se puede activar desde Ajustes: la ruta de la regla no es utilizable."
+                    .to_owned()
+            }
+            Self::UnresolvedVariable(v) => {
+                format!("Define la variable de entorno {v} con una carpeta válida y reinicia la aplicación.")
+            }
+            Self::UnresolvedMarker(m)
+            | Self::MarkerPathMissing { marker: m, .. }
+            | Self::MarkerNotDriveRoot { marker: m, .. }
+            | Self::UnsafeMarker { marker: m, .. } => format!(
+                "Abre Ajustes y escribe en {m} una carpeta existente y segura; la regla se activa al guardar."
+            ),
+        }
+    }
+}
+
+impl fmt::Display for DisabledReason {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(&self.explain())
+    }
+}
+
+/// Marker values the user configured in Settings. They win over detected ones.
+#[derive(Debug, Clone, Default)]
+pub struct MarkerSettings {
+    configured: BTreeMap<Marker, String>,
+}
+
+impl MarkerSettings {
+    #[must_use]
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Sets (or, with a blank value, clears) the configured value of a marker.
+    pub fn set(&mut self, marker: Marker, value: &str) {
+        if value.trim().is_empty() {
+            self.configured.remove(&marker);
+        } else {
+            self.configured.insert(marker, value.trim().to_owned());
+        }
+    }
+}
+
+/// Where the effective value of a marker comes from.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum MarkerSource {
+    Configured,
+    Detected,
+}
+
+/// State of one marker, for the Settings screen.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct MarkerInfo {
+    pub marker: Marker,
+    pub source: Option<MarkerSource>,
+    pub value: Option<String>,
+    /// `Ok` when rules that use it are enabled.
+    pub status: Result<(), DisabledReason>,
+}
+
+/// Resolves patterns against an injected environment.
+pub struct Resolver<'a> {
+    env: &'a dyn EnvSource,
+    protected: &'a ProtectedSet,
+    probe: &'a dyn Probe,
+    upcase: Box<dyn UpCase + Send + Sync>,
+    short: Box<dyn ShortNames + Send + Sync>,
+    profile: Option<NormalizedPath>,
+    markers: BTreeMap<Marker, MarkerInfo>,
+}
+
+impl<'a> Resolver<'a> {
+    /// Resolver with the portable normalizers (no 8.3 expansion).
+    #[must_use]
+    pub fn new(
+        env: &'a dyn EnvSource,
+        protected: &'a ProtectedSet,
+        probe: &'a dyn Probe,
+        settings: &MarkerSettings,
+    ) -> Self {
+        Self::with_normalizers(
+            env,
+            protected,
+            probe,
+            settings,
+            Box::new(UnicodeUpCase),
+            Box::new(NoShortNames),
+        )
+    }
+
+    /// Resolver for the running system (real environment, file system and Windows tables).
+    #[cfg(windows)]
+    #[must_use]
+    pub fn system(
+        protected: &'a ProtectedSet,
+        settings: &MarkerSettings,
+        env: &'a crate::protected::ProcessEnv,
+        probe: &'a crate::detect::RealProbe,
+    ) -> Self {
+        use crate::ffi::system::{SystemShortNames, SystemUpCase};
+        Self::with_normalizers(
+            env,
+            protected,
+            probe,
+            settings,
+            Box::new(SystemUpCase),
+            Box::new(SystemShortNames),
+        )
+    }
+
+    #[must_use]
+    pub fn with_normalizers(
+        env: &'a dyn EnvSource,
+        protected: &'a ProtectedSet,
+        probe: &'a dyn Probe,
+        settings: &MarkerSettings,
+        upcase: Box<dyn UpCase + Send + Sync>,
+        short: Box<dyn ShortNames + Send + Sync>,
+    ) -> Self {
+        let profile = env
+            .var("USERPROFILE")
+            .filter(|v| !v.trim().is_empty())
+            .and_then(|v| normalize(&v, upcase.as_ref(), short.as_ref()).ok());
+        let mut resolver = Self {
+            env,
+            protected,
+            probe,
+            upcase,
+            short,
+            profile,
+            markers: BTreeMap::new(),
+        };
+        let detected = detect_markers(env, probe);
+        for marker in Marker::ALL {
+            let (source, value) = match (settings.configured.get(&marker), detected.get(&marker)) {
+                (Some(v), _) => (Some(MarkerSource::Configured), Some(v.clone())),
+                (None, Some(v)) => (Some(MarkerSource::Detected), Some(v.clone())),
+                (None, None) => (None, None),
+            };
+            let status = match &value {
+                Some(v) => resolver.check_marker(marker, v),
+                None => Err(DisabledReason::UnresolvedMarker(marker)),
+            };
+            resolver.markers.insert(
+                marker,
+                MarkerInfo {
+                    marker,
+                    source,
+                    value: status.as_ref().ok().cloned().or(value),
+                    status: status.map(|_| ()),
+                },
+            );
+        }
+        resolver
+    }
+
+    /// State of every marker: effective value, origin and whether it is usable.
+    #[must_use]
+    pub fn markers(&self) -> Vec<MarkerInfo> {
+        self.markers.values().cloned().collect()
+    }
+
+    fn normalize(&self, text: &str) -> Result<NormalizedPath, RootProblem> {
+        normalize(text, self.upcase.as_ref(), self.short.as_ref())
+            .map_err(|e| RootProblem::Invalid(e.to_string()))
+    }
+
+    /// Shared safety checks for a root (`allow_drive_root` is only for `{DriveD}`).
+    fn check_root(&self, root: &NormalizedPath, allow_drive_root: bool) -> Result<(), RootProblem> {
+        if !allow_drive_root && root.depth() == 0 {
+            return Err(RootProblem::DriveRoot);
+        }
+        let profile = self.profile.as_ref().ok_or(RootProblem::ProfileUnknown)?;
+        if profile.starts_with(root) {
+            return Err(RootProblem::ProfileOrParent);
+        }
+        if self.protected.is_protected_normalized(root) {
+            return Err(RootProblem::InsideProtected);
+        }
+        if self.protected.covers_protected(root.as_str()) {
+            return Err(RootProblem::AncestorOfProtected);
+        }
+        Ok(())
+    }
+
+    fn check_marker(&self, marker: Marker, value: &str) -> Result<String, DisabledReason> {
+        let unsafe_marker = |problem| DisabledReason::UnsafeMarker { marker, problem };
+        let trimmed = value.trim().trim_end_matches(['\\', '/']);
+        let root = self.normalize(trimmed).map_err(unsafe_marker)?;
+        let is_drive = root.depth() == 0 && !root.as_str().starts_with("\\\\");
+        if marker == Marker::DriveD && !is_drive {
+            return Err(DisabledReason::MarkerNotDriveRoot {
+                marker,
+                path: value.trim().to_owned(),
+            });
+        }
+        self.check_root(&root, marker == Marker::DriveD)
+            .map_err(unsafe_marker)?;
+        let probe_path = if is_drive {
+            format!("{}\\", root.as_str())
+        } else {
+            trimmed.to_owned()
+        };
+        if !self.probe.dir_exists(&probe_path) {
+            return Err(DisabledReason::MarkerPathMissing {
+                marker,
+                path: trimmed.to_owned(),
+            });
+        }
+        Ok(trimmed.to_owned())
+    }
+
+    /// Expands one pattern.
+    ///
+    /// # Errors
+    /// A [`DisabledReason`] when the pattern is invalid, a variable or marker is missing, empty
+    /// or unsafe, or the resulting root is not acceptable.
+    pub fn resolve(&self, pattern_text: &str) -> Result<PatternMatcher, DisabledReason> {
+        let tokens = pattern::parse(pattern_text)
+            .map_err(|e| DisabledReason::InvalidPattern(e.to_string()))?;
+        let mut pieces: Vec<Piece> = Vec::new();
+        for token in tokens {
+            match token {
+                Token::Lit(s) => pieces.push(Piece::Lit(s)),
+                Token::Star => pieces.push(Piece::Star),
+                Token::Env(name) => {
+                    let value = self
+                        .env
+                        .var(&name)
+                        .map(|v| v.trim().trim_end_matches(['\\', '/']).to_owned())
+                        .filter(|v| !v.is_empty())
+                        .ok_or(DisabledReason::UnresolvedVariable(name))?;
+                    pieces.push(Piece::Lit(value));
+                }
+                Token::Marker(marker) => {
+                    let info = self
+                        .markers
+                        .get(&marker)
+                        .ok_or(DisabledReason::UnresolvedMarker(marker))?;
+                    if let Err(reason) = &info.status {
+                        return Err(reason.clone());
+                    }
+                    let value = info
+                        .value
+                        .clone()
+                        .ok_or(DisabledReason::UnresolvedMarker(marker))?;
+                    pieces.push(Piece::Lit(value));
+                }
+            }
+        }
+        self.build(&pieces)
+    }
+
+    fn build(&self, pieces: &[Piece]) -> Result<PatternMatcher, DisabledReason> {
+        let star_at = pieces.iter().position(|p| matches!(p, Piece::Star));
+        let head = star_at.map_or(pieces, |i| &pieces[..i]);
+        let prefix: String = head
+            .iter()
+            .filter_map(|p| match p {
+                Piece::Lit(s) => Some(s.as_str()),
+                Piece::Star => None,
+            })
+            .collect();
+        let (root_text, tail): (&str, Vec<Piece>) = match star_at {
+            None => (prefix.as_str(), Vec::new()),
+            Some(i) => {
+                let (root, partial) = match prefix.rfind(['\\', '/']) {
+                    Some(cut) => (&prefix[..cut], &prefix[cut + 1..]),
+                    None => ("", prefix.as_str()),
+                };
+                let mut tail = vec![Piece::Lit(partial.to_owned())];
+                tail.extend_from_slice(&pieces[i..]);
+                (root, tail)
+            }
+        };
+        let rest = self.split_components(&tail);
+        let dotted = |c: &str| c == "." || c == "..";
+        if root_text.split(['\\', '/']).any(dotted)
+            || rest
+                .iter()
+                .any(|c| matches!(c.as_slice(), [Piece::Lit(s)] if dotted(s)))
+        {
+            return Err(DisabledReason::InvalidPattern(
+                "`.` and `..` components are not allowed".to_owned(),
+            ));
+        }
+        let root = self
+            .normalize(root_text)
+            .map_err(DisabledReason::UnsafeRoot)?;
+        self.check_root(&root, false)
+            .map_err(DisabledReason::UnsafeRoot)?;
+        Ok(PatternMatcher::new(root, rest))
+    }
+
+    fn split_components(&self, pieces: &[Piece]) -> Vec<Vec<Piece>> {
+        let mut comps: Vec<Vec<Piece>> = Vec::new();
+        let mut current: Vec<Piece> = Vec::new();
+        for piece in pieces {
+            match piece {
+                Piece::Star => current.push(Piece::Star),
+                Piece::Lit(s) => {
+                    let mut segments = s.split(['\\', '/']);
+                    if let Some(first) = segments.next()
+                        && !first.is_empty()
+                    {
+                        current.push(Piece::Lit(self.upcase.upper(first)));
+                    }
+                    for seg in segments {
+                        comps.push(std::mem::take(&mut current));
+                        if !seg.is_empty() {
+                            current.push(Piece::Lit(self.upcase.upper(seg)));
+                        }
+                    }
+                }
+            }
+        }
+        comps.push(current);
+        comps.retain(|c| !c.is_empty());
+        comps
+    }
+}

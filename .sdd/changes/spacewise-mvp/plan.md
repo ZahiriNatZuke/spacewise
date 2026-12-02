@@ -394,9 +394,9 @@ añadirla (REQ-047).
 | `tracing`, `tracing-subscriber` | crate | T21 | log de diagnóstico local (rotación de 10 MB propia) | `tracing` 0.1.44 y `tracing-subscriber` 0.3.23: mínimo 0,93 / 0,93 (calidad), resto ≥ 0,98 (2026-12-02) |
 | `clap` | crate | T9, T18 | argumentos de `spacewise-cli` | `clap` 4.6.10: mínimo 0,93 (calidad), resto ≥ 0,99 (2026-12-02) |
 | `tauri`, `tauri-build` | crate | T1, T20 | app de escritorio | `tauri` 2.13.0 y `tauri-build` 2.8.0: mínimo 0,80 (cadena de suministro) / 0,93 (calidad), resto ≥ 0,96 (2026-12-02) |
-| `tauri-plugin-updater` | crate | T24 | actualizaciones firmadas desde GitHub Releases | sin versión aún (la última consultada es 2.9.0): mínimo 0,88 (cadena de suministro), resto ≥ 1,00 (2026-12-02) |
-| `tauri-plugin-process` | crate | T24 | reiniciar tras instalar una actualización | sin versión aún (la última consultada es 2.3.0): mínimo 0,89 (cadena de suministro), resto ≥ 1,00 (2026-12-02) |
-| `tauri-plugin-single-instance` | crate | T21 | instancia única | sin versión aún (la última consultada es 2.3.2): mínimo 0,93 (calidad), resto ≥ 0,99 (2026-12-02) |
+| `tauri-plugin-updater` | crate | T24 | actualizaciones firmadas desde GitHub Releases | `tauri-plugin-updater` 2.14.1 con `default-features = false` y `native-tls` (Schannel): mínimo 0,85 (cadena de suministro), resto ≥ 1,00 (2026-12-02). Con su TLS por defecto (`rustls`) entraba `ring` 0.17.14 con 0,47 de cadena de suministro; con `native-tls` no entra, y OpenSSL y `vcpkg` (0,46) solo están en el lock para otros sistemas, no se compilan en Windows |
+| `tauri-plugin-process` | crate | T24 | reiniciar tras instalar una actualización | `tauri-plugin-process` 2.4.0: mínimo 0,89 (cadena de suministro), resto ≥ 1,00 (2026-12-02) |
+| `tauri-plugin-single-instance` | crate | T21 | instancia única | `tauri-plugin-single-instance` 2.3.2: mínimo 0,93 (calidad), resto ≥ 0,99; transitivas nuevas ≥ 0,81 (2026-12-02) |
 | `tempfile` | crate (dev) | T3 | árboles sintéticos en directorio temporal (vía `testkit`) | `tempfile` 3.27.0: mínimo 0,93 (calidad), resto ≥ 0,98 (2026-12-02) |
 | `react`, `react-dom` | npm | T1, T28 | UI | `react` 19.3.1 y `react-dom` 19.3.1: mínimo 0,83 (calidad) / 0,92 (calidad), resto ≥ 0,97 (2026-12-02) |
 | `@tauri-apps/api` | npm | T20 | puente IPC | sin versión aún (la última consultada es 2.13.0): mínimo 0,89 (calidad), resto ≥ 0,97 (2026-12-02) |

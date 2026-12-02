@@ -37,9 +37,14 @@ function listFiles(dir) {
   } catch {
     names = walk(dir, '');
   }
-  return names
-    .map((p) => p.replaceAll('\\', '/'))
-    .filter((p) => !p.startsWith('scripts/fixtures/'));
+  return (
+    names
+      .map((p) => p.replaceAll('\\', '/'))
+      .filter((p) => !p.startsWith('scripts/fixtures/'))
+      // Ejecutables auxiliares de test (p. ej. el `fake-tool` de T16): programas aparte que solo se
+      // compilan en los tests y no forman parte del producto, así que REQ-061 no los alcanza.
+      .filter((p) => !/^crates\/[^/]+\/tests\/fixtures\//.test(p))
+  );
 }
 
 function isFfi(path) {

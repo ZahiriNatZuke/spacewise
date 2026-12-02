@@ -1,1 +1,232 @@
-//! TODO(Tn): filled in by the task that owns this module.
+//! Rule model and seed validation (T11, REQ-019, REQ-062).
+//!
+//! This module is compiled twice from one source: as part of the crate and, through
+//! `#[path]`, inside `build.rs`, so the build-time and the start-up validation can never
+//! diverge. It must therefore depend only on `serde` and `serde_json`, and report errors as
+//! plain strings.
+
+use serde::{Deserialize, Serialize};
+
+/// Maximum size of the seed file, in bytes (REQ-062).
+pub const MAX_SEED_BYTES: usize = 1024 * 1024;
+/// Maximum number of rules in the seed (REQ-062).
+pub const MAX_RULES: usize = 500;
+/// Maximum length of a rule id.
+pub const MAX_ID_LEN: usize = 64;
+/// Maximum length of a localized name.
+pub const MAX_NAME_LEN: usize = 160;
+/// Maximum length of the category label.
+pub const MAX_CATEGORY_LEN: usize = 64;
+/// Maximum length of the notes text.
+pub const MAX_NOTES_LEN: usize = 2000;
+/// Maximum length of the informative `command` text.
+pub const MAX_COMMAND_LEN: usize = 256;
+/// Maximum number of path patterns per rule.
+pub const MAX_PATH_PATTERNS: usize = 16;
+/// Maximum length of one path pattern.
+pub const MAX_PATTERN_LEN: usize = 260;
+/// Maximum number of arguments in `argv`.
+pub const MAX_ARGV_ITEMS: usize = 16;
+/// Maximum length of one `argv` item.
+pub const MAX_ARGV_ITEM_LEN: usize = 128;
+
+/// Risk level of a rule (`seguro` / `revisar` / `peligroso` in the seed).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Risk {
+    #[serde(rename = "seguro")]
+    Safe,
+    #[serde(rename = "revisar")]
+    Review,
+    #[serde(rename = "peligroso")]
+    Dangerous,
+}
+
+/// How a rule frees space.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Method {
+    /// Run an allow-listed tool with a fixed `argv`, or only show a guide.
+    Command,
+    /// Delete the matched folders.
+    Delete,
+    /// Send the matched folders to the Recycle Bin.
+    Recycle,
+}
+
+/// Canonical allow-list of external tools a rule may run. There is no `ng`: the Angular
+/// cache is deleted as a folder. T16 consumes this list.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum ToolId {
+    #[serde(rename = "uv")]
+    Uv,
+    #[serde(rename = "npm")]
+    Npm,
+    #[serde(rename = "pnpm")]
+    Pnpm,
+    #[serde(rename = "yarn")]
+    Yarn,
+    #[serde(rename = "pip")]
+    Pip,
+    #[serde(rename = "dotnet")]
+    Dotnet,
+    #[serde(rename = "cargo-cache")]
+    CargoCache,
+}
+
+/// One rule of the seed. Unknown fields (for example `cwd_levels_up`) are rejected.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Rule {
+    pub id: String,
+    pub name_es: String,
+    pub name_en: String,
+    pub category: String,
+    pub path_patterns: Vec<String>,
+    pub risk: Risk,
+    pub method: Method,
+    /// Human-readable command line, informative only (guide and preview). It is never
+    /// executed nor parsed: what runs is `program` + `argv`.
+    #[serde(default)]
+    pub command: Option<String>,
+    /// Allow-listed tool to run (only with `method = command`, never with `guide_only`).
+    #[serde(default)]
+    pub program: Option<ToolId>,
+    /// Fixed arguments for `program`.
+    #[serde(default)]
+    pub argv: Option<Vec<String>>,
+    /// The rule only shows a guide; the app never runs anything for it.
+    #[serde(default)]
+    pub guide_only: bool,
+    pub requires_admin: bool,
+    pub regenerates: bool,
+    #[serde(default)]
+    pub notes: Option<String>,
+}
+
+/// A rule that failed validation, with the reason.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Rejected {
+    /// Rule id, or `<index N>` when it has none.
+    pub id: String,
+    pub reason: String,
+}
+
+fn check_len(field: &str, value: &str, max: usize) -> Result<(), String> {
+    if value.trim().is_empty() {
+        return Err(format!("`{field}` is empty"));
+    }
+    if value.chars().count() > max {
+        return Err(format!("`{field}` is longer than {max} characters"));
+    }
+    if value.chars().any(char::is_control) {
+        return Err(format!("`{field}` has control characters"));
+    }
+    Ok(())
+}
+
+/// Checks one already-parsed rule against the schema limits and the command contract.
+pub fn validate_rule(rule: &Rule) -> Result<(), String> {
+    let id_ok = !rule.id.is_empty()
+        && rule.id.len() <= MAX_ID_LEN
+        && rule
+            .id
+            .bytes()
+            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-');
+    if !id_ok {
+        return Err(format!(
+            "`id` must be 1-{MAX_ID_LEN} characters of a-z, 0-9 and `-`"
+        ));
+    }
+    check_len("name_es", &rule.name_es, MAX_NAME_LEN)?;
+    check_len("name_en", &rule.name_en, MAX_NAME_LEN)?;
+    check_len("category", &rule.category, MAX_CATEGORY_LEN)?;
+    if rule.path_patterns.is_empty() || rule.path_patterns.len() > MAX_PATH_PATTERNS {
+        return Err(format!(
+            "`path_patterns` must have 1-{MAX_PATH_PATTERNS} items"
+        ));
+    }
+    for pattern in &rule.path_patterns {
+        check_len("path_patterns item", pattern, MAX_PATTERN_LEN)?;
+    }
+    if let Some(command) = &rule.command {
+        check_len("command", command, MAX_COMMAND_LEN)?;
+    }
+    if let Some(notes) = &rule.notes
+        && notes.chars().count() > MAX_NOTES_LEN
+    {
+        return Err(format!("`notes` is longer than {MAX_NOTES_LEN} characters"));
+    }
+    validate_method(rule)
+}
+
+fn validate_method(rule: &Rule) -> Result<(), String> {
+    if rule.method != Method::Command {
+        if rule.program.is_some() || rule.argv.is_some() || rule.guide_only {
+            return Err(
+                "`program`, `argv` and `guide_only` are only valid with method `command`"
+                    .to_owned(),
+            );
+        }
+        return Ok(());
+    }
+    let has_exec = rule.program.is_some() || rule.argv.is_some();
+    match (rule.guide_only, has_exec) {
+        (true, true) => Err("`guide_only` cannot be combined with `program`/`argv`".to_owned()),
+        (true, false) => Ok(()),
+        (false, false) => {
+            Err("method `command` needs `program` + `argv`, or `guide_only: true`".to_owned())
+        }
+        (false, true) => {
+            let (Some(_), Some(argv)) = (rule.program, rule.argv.as_ref()) else {
+                return Err("method `command` needs both `program` and `argv`".to_owned());
+            };
+            if argv.is_empty() || argv.len() > MAX_ARGV_ITEMS {
+                return Err(format!("`argv` must have 1-{MAX_ARGV_ITEMS} items"));
+            }
+            for item in argv {
+                check_len("argv item", item, MAX_ARGV_ITEM_LEN)?;
+            }
+            Ok(())
+        }
+    }
+}
+
+/// Parses and validates a whole seed. A seed that is too large, not a JSON array or with
+/// more than [`MAX_RULES`] rules is rejected as a whole (`Err`); otherwise each rule gets its
+/// own result, in file order, so one broken rule does not hide the rest.
+pub fn parse_seed(text: &str) -> Result<Vec<Result<Rule, Rejected>>, String> {
+    if text.len() > MAX_SEED_BYTES {
+        return Err(format!(
+            "seed is {} bytes, the limit is {MAX_SEED_BYTES}",
+            text.len()
+        ));
+    }
+    let values: Vec<serde_json::Value> = serde_json::from_str(text)
+        .map_err(|e| format!("seed is not a JSON array of rules: {e}"))?;
+    if values.len() > MAX_RULES {
+        return Err(format!(
+            "seed has {} rules, the limit is {MAX_RULES}",
+            values.len()
+        ));
+    }
+    let mut seen = std::collections::HashSet::new();
+    let mut out = Vec::with_capacity(values.len());
+    for (index, value) in values.into_iter().enumerate() {
+        let id = value
+            .get("id")
+            .and_then(serde_json::Value::as_str)
+            .map_or_else(|| format!("<index {index}>"), str::to_owned);
+        let result = serde_json::from_value::<Rule>(value)
+            .map_err(|e| e.to_string())
+            .and_then(|rule| validate_rule(&rule).map(|()| rule))
+            .and_then(|rule| {
+                if seen.insert(rule.id.clone()) {
+                    Ok(rule)
+                } else {
+                    Err("duplicate `id`".to_owned())
+                }
+            });
+        out.push(result.map_err(|reason| Rejected { id, reason }));
+    }
+    Ok(out)
+}

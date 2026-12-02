@@ -1,0 +1,32 @@
+{
+  "version": 1,
+  "source": "T26 (REQ-014, REQ-017, REQ-054); validada con la skill dataviz (validate_palette.js)",
+  "surfaces": {
+    "light": { "chart": "#F7F8F6", "background": "#E9ECEA", "ink": "#161B1D", "ink2": "#4C5659" },
+    "dark": { "chart": "#1A1F20", "background": "#121617", "ink": "#E6EAE8", "ink2": "#A3ADAF" }
+  },
+  "barOrder": ["games", "apps", "system", "dev", "other", "cache", "personal", "cloud"],
+  "categories": {
+    "games":    { "label": "Juegos",              "slot": 1, "light": "#EC4647", "dark": "#EB6263", "labelInk": { "light": "#161B1D", "dark": "#121617" } },
+    "apps":     { "label": "Aplicaciones",        "slot": 2, "light": "#1F6DCA", "dark": "#338CED", "labelInk": { "light": "#FFFFFF", "dark": "#121617" } },
+    "system":   { "label": "Sistema",             "slot": 3, "light": "#F47230", "dark": "#E76624", "labelInk": { "light": "#161B1D", "dark": "#121617" } },
+    "dev":      { "label": "Desarrollo",          "slot": 4, "light": "#00B894", "dark": "#00A888", "labelInk": { "light": "#161B1D", "dark": "#121617" } },
+    "other":    { "label": "Otros",               "slot": 5, "light": "#AB8632", "dark": "#BD9536", "labelInk": { "light": "#161B1D", "dark": "#121617" } },
+    "cache":    { "label": "Temporales y cachés", "slot": 6, "light": "#EE7FAC", "dark": "#E24D8B", "labelInk": { "light": "#161B1D", "dark": "#121617" } },
+    "personal": { "label": "Archivos personales", "slot": 7, "light": "#008A17", "dark": "#0AAC23", "labelInk": { "light": "#FFFFFF", "dark": "#121617" } },
+    "cloud":    { "label": "Nube",                "slot": 8, "light": "#3398C2", "dark": "#37A4D5", "labelInk": { "light": "#161B1D", "dark": "#121617" } }
+  },
+  "nonCategorical": {
+    "unaccounted": { "label": "Sistema y no contabilizado", "fill": "hatch-45deg-steel", "light": { "base": "#5E6A6E", "hatchOn": "#E9ECEA" }, "dark": { "base": "#8C979A", "hatchOn": "#121617" } },
+    "free":        { "label": "Libre", "fill": "empty-channel", "light": { "stroke": "#788387" }, "dark": { "stroke": "#6B7679" } },
+    "protected":   { "label": "Zona protegida", "overlay": "hatch-135deg-lock", "light": "#4C5659", "dark": "#A3ADAF" }
+  },
+  "status": {
+    "ok":     { "label": "Seguro", "light": "#1B7A3A", "dark": "#4CC27A", "icon": "check" },
+    "warn":   { "label": "Revisar", "light": "#8A5A00", "dark": "#E3A63A", "icon": "triangle" },
+    "danger": { "label": "Riesgo / borrado definitivo", "light": "#B42318", "dark": "#FF7A6B", "icon": "octagon" }
+  },
+  "focus": { "light": "#0B6BCB", "dark": "#6CB4FF" },
+  "gapPx": 2,
+  "dimOpacity": 0.35
+}

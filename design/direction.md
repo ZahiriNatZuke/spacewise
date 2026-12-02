@@ -52,6 +52,12 @@ FINISH — unreviewed and undocumented is unfinished; this build ends with the f
 
 Categorías (claro / oscuro): Sistema `#5E6E7A`/`#8C9BA6` · Aplicaciones `#2E6DB4`/`#6FA6E6` · Juegos `#C0472B`/`#EE7B5E` · Desarrollo `#1F8A70`/`#4CC4A3` · Cachés y temporales `#C2457A`/`#EC7FAE` · Documentos y medios `#7A9A3A`/`#A9C764` · Nube `#2B97BE`/`#6CCBEA` · Otros `#9A8A78`/`#BDAE9C` · Sistema y no contabilizado: acero rayado · Libre: canal vacío con filete. Sin morados ni azul-violeta; la distinción no depende solo del color (leyenda con nombre y cifra, rayado para lo protegido).
 
+> **Ajuste de accesibilidad aprobado por el usuario el 2026-12-02 (T26).** La paleta base de categorías no pasaba
+> el validador de `dataviz` (Sistema y Otros sin croma suficiente; pares casi iguales en oscuro). La paleta vigente
+> de los gráficos es la de `design/dataviz.md` y `design/palette.json`: Sistema pasa de acero a naranja (el acero
+> queda para «no contabilizado», con rayado), Otros de taupe a ocre, Juegos de óxido a rojo y Archivos personales
+> de oliva a verde. Siguen sin morados, el amarillo grúa solo para acciones y el rayado de protegido.
+
 ## Movimiento
 
 Una sola coreografía: al terminar un escaneo, la barra se **estiba** de izquierda a derecha (segmentos que crecen con `transform: scaleX`, 420 ms, `cubic-bezier(0.22, 1, 0.36, 1)`, 30 ms de desfase entre segmentos) y las costillas aparecen al final. Lo demás es respuesta inmediata: hover 120 ms, pulsación con `scale(0.98)` 80 ms, despliegue de una fila 180 ms con altura y opacidad, cambio de nivel del explorador 240 ms (el bloque elegido crece a la vista nueva). Diálogos: aparecen desde su escala 0,97 con opacidad, 160 ms; salen más rápido (120 ms). Nada rebota y nada anima en bucle salvo la franja de progreso del escaneo.

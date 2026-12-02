@@ -105,14 +105,17 @@ impl SyntheticTree {
     pub fn junction(&self, rel: &str, target: &Path) -> io::Result<PathBuf> {
         let p = self.path(rel);
         make_parent(&p)?;
+        // `mklink` reads a `/` inside a path as a switch, so both paths go with `\` only.
+        let link = backslashed(&p);
+        let dest = backslashed(target);
         run(
             &system_exe("cmd.exe"),
             &[
                 "/C".as_ref(),
                 "mklink".as_ref(),
                 "/J".as_ref(),
-                p.as_os_str(),
-                target.as_os_str(),
+                link.as_os_str(),
+                dest.as_os_str(),
             ],
         )?;
         Ok(p)
@@ -350,6 +353,14 @@ mod tests {
     }
 
     #[test]
+    fn junction_accepts_forward_slashes() {
+        let t = SyntheticTree::new().unwrap();
+        let target = t.dir("a/real").unwrap();
+        let j = t.junction("b/link", &target).unwrap();
+        assert_eq!(classify(&j).unwrap(), NodeKind::Junction);
+    }
+
+    #[test]
     fn symlink_is_recognised_when_privilege_allows() {
         let t = SyntheticTree::new().unwrap();
         let target = t.dir("real").unwrap();
@@ -421,4 +432,9 @@ mod tests {
         let p = t.cloud_placeholder("cloud.docx", b"x").unwrap();
         assert_eq!(classify(&p).unwrap(), NodeKind::CloudPlaceholder);
     }
+}
+
+/// Rewrites every `/` of a path as `\`, for tools such as `mklink` that parse `/` as a switch.
+fn backslashed(p: &Path) -> PathBuf {
+    PathBuf::from(p.as_os_str().to_string_lossy().replace('/', "\\"))
 }

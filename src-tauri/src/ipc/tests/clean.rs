@@ -702,7 +702,15 @@ fn req050_the_real_engine_deletes_for_good_only_what_was_confirmed() {
     assert_eq!(report.items.len(), 1, "{report:?}");
     assert_eq!(report.items[0].result, "freed", "{report:?}");
     assert!(report.freed_bytes >= 150_000);
-    assert!(!cx.tree.path(CRASH).exists(), "the confirmed item is gone");
+    // REQ-028/REQ-030 (T19 H2): `crashdumps` has no wildcard, so its candidate is the rule root:
+    // the contents go, the folder itself stays.
+    let crash_dir = cx.tree.path(CRASH);
+    assert!(crash_dir.is_dir(), "the rule root stays");
+    assert_eq!(
+        std::fs::read_dir(&crash_dir).expect("read root").count(),
+        0,
+        "the confirmed contents are gone"
+    );
     assert!(
         cx.tree.path(&format!(r"{D3D}\c.bin")).exists(),
         "the other item stays"

@@ -374,14 +374,17 @@ Explorador de Windows.
 - **REQ-050** — El borrado definitivo (sin pasar por la Papelera) solo se ofrece para los candidatos de reglas
   accionables de método `delete` o `recycle` con `risk` = `seguro` y `regenerates` = `true` (las de método
   `command` nunca lo ofrecen: borra la propia herramienta), nunca está preseleccionado y exige doble confirmación: un primer
-  diálogo que lista lo que se borrará para siempre y su tamaño, y un segundo que pide una acción explícita
-  distinta del primer clic (por ejemplo, marcar «Entiendo que no se puede deshacer» y pulsar «Borrar
-  definitivamente»). Cualquier otro candidato va siempre a la Papelera, y el motor de limpieza rechaza una orden
+  diálogo de la app que lista lo que se borrará para siempre y su tamaño, y un segundo que pide una acción explícita
+  distinta del primer clic (marcar «Entiendo que no se puede deshacer» y pulsar «Borrar definitivamente»). Esa
+  segunda confirmación es un diálogo nativo de Windows (`TaskDialogIndirect`) que abre el backend en Rust cuando
+  `run_cleanup` llega con `permanent_ids` no vacío, con el número de elementos y el tamaño sacados del plan
+  guardado, la casilla de verificación del propio diálogo y «Cancelar» como botón por defecto; el código de la
+  interfaz no puede pulsarlo, y sin esa confirmación nativa el motor no borra nada de forma definitiva. Cualquier otro candidato va siempre a la Papelera, y el motor de limpieza rechaza una orden
   de borrado definitivo para una regla que no cumpla esas dos condiciones aunque le llegue desde la UI: el motor
   busca la regla por su id en el seed incrustado en el binario y decide con esos datos, nunca con un flag que
   venga por IPC.
-  - Request: "seguridad imprescindible"; decisión D2 del 2026-12-02; derived: el flag de borrado definitivo no puede venir de la UI (plan-review-1, B1); derived: el test debe fijar el recuento de reglas que lo admiten y excluir las `command` (plan-review-2, hallazgo 12)
-  - Verify: test del motor con el seed real (recuento revalidado con script el 2026-12-02): exactamente 14 reglas accionables `delete`/`recycle` con `seguro` + `regenerates` aceptan `PermanentDelete` (`angular-cache`, `d3d-shader-cache`, `nvidia-dxcache`, `wsl-crashes`, `user-temp`, `crashdumps`, `thumbcache`, `chrome-cache`, `edge-cache`, `vscode-cache`, `chat-app-caches`, `spotify-cache`, `steam-shadercache`, `node-modules-projects`), las 5 `command` ejecutables con `seguro` + `regenerates` no lo ofrecen, y el resto devuelve `Rejected` sin tocar el árbol de prueba + test de componente: la opción no aparece en candidatos `revisar` y el segundo diálogo no se puede confirmar sin la casilla
+  - Request: "seguridad imprescindible"; decisión D2 del 2026-12-02; derived: el flag de borrado definitivo no puede venir de la UI (plan-review-1, B1); derived: el test debe fijar el recuento de reglas que lo admiten y excluir las `command` (plan-review-2, hallazgo 12); derived: decisión del usuario del 2026-12-02: la confirmación que protege va en un diálogo nativo de Windows que la UI no puede pulsar (modelo de amenazas, F1-6)
+  - Verify: test del motor con el seed real (recuento revalidado con script el 2026-12-02): exactamente 14 reglas accionables `delete`/`recycle` con `seguro` + `regenerates` aceptan `PermanentDelete` (`angular-cache`, `d3d-shader-cache`, `nvidia-dxcache`, `wsl-crashes`, `user-temp`, `crashdumps`, `thumbcache`, `chrome-cache`, `edge-cache`, `vscode-cache`, `chat-app-caches`, `spotify-cache`, `steam-shadercache`, `node-modules-projects`), las 5 `command` ejecutables con `seguro` + `regenerates` no lo ofrecen, y el resto devuelve `Rejected` sin tocar el árbol de prueba + test del backend con un doble del diálogo nativo: `run_cleanup` con `permanent_ids` y el doble devolviendo «Cancelar» o sin la casilla → nada se borra de forma definitiva; con la casilla y «Borrar definitivamente» → se borra + test de componente: la opción no aparece en candidatos `revisar`
 
 - **REQ-051** — El proyecto es código abierto con licencia MIT en un repo público de GitHub: el repo lleva
   `LICENSE` (MIT), los manifiestos (`Cargo.toml` de cada crate y `package.json`) declaran `MIT`, y el repo no
@@ -725,10 +728,12 @@ Cita del usuario: «se podría chequear que el .cmd es el correcto con alguna ve
   manual, «versión desconocida» pide confirmación mostrando la ruta, el SHA-256 y el motivo, y la decisión se
   guarda solo para ese hash; en modo desatendido se salta con aviso. La confirmación llega por un comando IPC
   propio, `confirm_unknown_tool(plan_id, tool_id)`, que solo lleva esos dos ids: el backend toma la ruta y el hash
-  del plan guardado y nunca de la UI. «No confiable» nunca se ejecuta y se avisa en los dos modos. El estado, el
+  del plan guardado y nunca de la UI, y abre un diálogo nativo de Windows (`TaskDialogIndirect`, «Cancelar» por
+  defecto) con la ruta, el SHA-256 y el motivo; la decisión solo se guarda si el usuario acepta en ese diálogo,
+  que el código de la interfaz no puede pulsar. «No confiable» nunca se ejecuta y se avisa en los dos modos. El estado, el
   motivo y el hash quedan en el registro de operaciones.
-  - Request: "se podría chequear que el .cmd es el correcto con alguna verificación del sha o la firma"; derived: decisión de la sesión principal del 2026-12-02 (plan-review-2, hallazgo 10); derived: faltaba el comando IPC de confirmación y no debe llevar rutas ni hashes (plan-review-2, hallazgo 9)
-  - Verify: test del ejecutor con un doble del verificador para los tres estados en modo manual y desatendido: «verificada» se lanza; «versión desconocida» (por versión fuera de la tabla y por revocación no comprobable) pide confirmación en manual (con ruta, hash y motivo) y se salta en desatendido; «no confiable» nunca se lanza; la línea del registro trae estado, motivo y hash + test del comando IPC `confirm_unknown_tool` con un `plan_id` o un `tool_id` ajenos → `Rejected`, y con ids válidos guarda la aprobación con el hash del plan + review de que el tipo del comando no tiene campos de ruta ni de hash + test de componente de la vista previa con los tres estados
+  - Request: "se podría chequear que el .cmd es el correcto con alguna verificación del sha o la firma"; derived: decisión de la sesión principal del 2026-12-02 (plan-review-2, hallazgo 10); derived: faltaba el comando IPC de confirmación y no debe llevar rutas ni hashes (plan-review-2, hallazgo 9); derived: decisión del usuario del 2026-12-02: la confirmación que protege va en un diálogo nativo de Windows que la UI no puede pulsar (modelo de amenazas, F1-6)
+  - Verify: test del ejecutor con un doble del verificador para los tres estados en modo manual y desatendido: «verificada» se lanza; «versión desconocida» (por versión fuera de la tabla y por revocación no comprobable) pide confirmación en manual (con ruta, hash y motivo) y se salta en desatendido; «no confiable» nunca se lanza; la línea del registro trae estado, motivo y hash + test del comando IPC `confirm_unknown_tool` con un `plan_id` o un `tool_id` ajenos → `Rejected`, y con ids válidos guarda la aprobación con el hash del plan + review de que el tipo del comando no tiene campos de ruta ni de hash + test de componente de la vista previa con los tres estados + test del backend con un doble del diálogo nativo: `confirm_unknown_tool` con el doble devolviendo «Cancelar» → la decisión no se guarda y la herramienta no se lanza
 
 - **REQ-077** — El proceso de una herramienta externa no hereda el entorno, la carpeta de trabajo ni la
   configuración de proyecto del proceso que lo lanza. El entorno se construye desde cero con una lista blanca por

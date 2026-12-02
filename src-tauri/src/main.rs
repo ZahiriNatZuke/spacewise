@@ -15,6 +15,7 @@ mod settings;
 mod single_instance;
 mod state;
 mod updater;
+mod updater_ipc;
 mod webview2;
 mod window;
 
@@ -46,6 +47,9 @@ fn main() {
     let result = tauri::Builder::default()
         // The single-instance plugin goes first: a second copy only focuses the first one.
         .plugin(single_instance::plugin())
+        // Updates (REQ-046): the request is made by Rust; the capability gives the UI no plugin command.
+        .plugin(updater::updater_plugin())
+        .plugin(updater::process_plugin())
         .invoke_handler(tauri::generate_handler![
             ipc::commands::list_drives,
             ipc::commands::start_scan,
@@ -69,6 +73,8 @@ fn main() {
             scheduled_ipc::update_scheduled,
             scheduled_ipc::delete_scheduled,
             scheduled_ipc::get_scheduled_result,
+            updater_ipc::check_for_update,
+            updater_ipc::install_update,
         ])
         .setup(|app| {
             // After the plugin has had its say: only the first instance touches the data folder.

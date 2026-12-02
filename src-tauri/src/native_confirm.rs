@@ -165,6 +165,25 @@ pub fn confirm_empty_bin(
     answer.primary
 }
 
+/// Asks before an update is downloaded and installed (REQ-052). The version and the notes come
+/// from the checked offer, never from the UI. Only the primary button counts.
+#[must_use]
+pub fn confirm_update(dialog: &dyn NativeDialog, version: &str, notes: &str) -> bool {
+    let notes: String = notes.chars().take(2000).collect();
+    let answer = dialog.show(&DialogSpec {
+        title: TITLE.to_owned(),
+        instruction: format!("Hay una versión nueva: {version}"),
+        content: "Se descargará de GitHub, se comprobará su firma y se instalará. Spacewise se \
+                  cerrará durante la instalación."
+            .to_owned(),
+        details: (!notes.trim().is_empty()).then_some(notes),
+        checkbox: None,
+        primary: "Descargar e instalar".to_owned(),
+        cancel: CANCEL.to_owned(),
+    });
+    answer.primary
+}
+
 /// Doubles for the tests: no real dialog is ever opened.
 #[cfg(test)]
 #[allow(clippy::expect_used, clippy::unwrap_used)]

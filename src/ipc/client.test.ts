@@ -33,7 +33,7 @@ describe('command names', () => {
     const block = /COMMAND_NAMES: &\[&str\] = &\[([^\]]*)\]/.exec(commandsRs);
     expect(block).not.toBeNull();
     const names = [...(block?.[1] ?? '').matchAll(/"([a-z_]+)"/g)].map((m) => m[1]);
-    expect(names).toHaveLength(22);
+    expect(names).toHaveLength(24);
     expect([...COMMANDS]).toEqual(names);
   });
 });
@@ -53,10 +53,15 @@ describe('client calls invoke with the exact name and arguments', () => {
     ['getSettings', (c) => c.getSettings(), 'get_settings', undefined],
     [
       'setSettings',
-      (c) => c.setSettings({ version: 1, markers: { Projects: 'D:\\Dev' } }),
+      (c) =>
+        c.setSettings({ version: 2, markers: { Projects: 'D:\\Dev' }, updates_enabled: true }),
       'set_settings',
-      { settings: { version: 1, markers: { Projects: 'D:\\Dev' } } },
+      {
+        settings: { version: 2, markers: { Projects: 'D:\\Dev' }, updates_enabled: true },
+      },
     ],
+    ['checkForUpdate', (c) => c.checkForUpdate(), 'check_for_update', undefined],
+    ['installUpdate', (c) => c.installUpdate(), 'install_update', undefined],
     ['deleteLocalData', (c) => c.deleteLocalData(), 'delete_local_data', undefined],
     [
       'buildPreview',

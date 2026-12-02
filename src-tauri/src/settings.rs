@@ -22,7 +22,7 @@ use spacewise_rules::resolve::{MarkerSettings, Resolver};
 /// Largest settings file that is parsed (REQ-062).
 pub const MAX_SETTINGS_BYTES: u64 = 256 * 1024;
 /// Format version this build reads and writes.
-pub const CURRENT_VERSION: u32 = 1;
+pub const CURRENT_VERSION: u32 = 2;
 /// Longest accepted marker value, in characters.
 const MAX_MARKER_CHARS: usize = 1024;
 
@@ -33,6 +33,9 @@ pub struct Settings {
     pub version: u32,
     /// Marker name (`Projects`, `DriveD`, `SteamLibrary`) to the path the user configured.
     pub markers: BTreeMap<String, String>,
+    /// Check for updates at start and offer them (REQ-052). Added in format version 2: a version 1
+    /// file has no such field and is read as `true`. Off means no network request (REQ-048).
+    pub updates_enabled: bool,
 }
 
 impl Default for Settings {
@@ -40,6 +43,7 @@ impl Default for Settings {
         Self {
             version: CURRENT_VERSION,
             markers: BTreeMap::new(),
+            updates_enabled: true,
         }
     }
 }
@@ -205,8 +209,11 @@ fn try_load(path: &Path, ctx: &ValidationContext) -> Result<Option<LoadOutcome>,
             true,
         )));
     }
-    let settings: Settings =
+    let mut settings: Settings =
         serde_json::from_value(value).map_err(|e| SettingsError::Invalid(e.to_string()))?;
+    // Migration by `version`: an older file is read with the defaults of the fields it lacks and
+    // goes on as the current version (it is rewritten on the next save).
+    settings.version = CURRENT_VERSION;
     validate(&settings, ctx)?;
     Ok(Some(LoadOutcome {
         settings,
@@ -360,6 +367,43 @@ mod tests {
             Err(SettingsError::ReadOnly)
         );
         assert_eq!(fs::read(&path).unwrap(), body);
+    }
+
+    // REQ-052: updates are on by default.
+    #[test]
+    fn updates_are_enabled_by_default() {
+        assert!(Settings::default().updates_enabled);
+    }
+
+    // Migration 1 -> 2: a file without `updates_enabled` loads with it on and as version 2; a file
+    // that switched it off keeps it off (REQ-048).
+    #[test]
+    fn version_one_file_migrates_with_updates_on() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = write(dir.path(), br#"{"version":1,"markers":{}}"#);
+        let out = load(&path, &ctx());
+        assert_eq!(out.rejected, None);
+        assert!(!out.read_only);
+        assert!(out.settings.updates_enabled);
+        assert_eq!(out.settings.version, CURRENT_VERSION);
+
+        let path = write(
+            dir.path(),
+            br#"{"version":2,"markers":{},"updates_enabled":false}"#,
+        );
+        assert!(!load(&path, &ctx()).settings.updates_enabled);
+    }
+
+    #[test]
+    fn updates_switch_survives_a_save_and_reload() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("settings.json");
+        let s = Settings {
+            updates_enabled: false,
+            ..Settings::default()
+        };
+        save(&path, &s, &ctx(), false).unwrap();
+        assert!(!load(&path, &ctx()).settings.updates_enabled);
     }
 
     #[test]

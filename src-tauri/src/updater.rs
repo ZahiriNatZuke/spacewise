@@ -14,7 +14,7 @@
 //! - a network failure is reported as an outcome, never as a blocking error (REQ-052).
 #![allow(
     dead_code,
-    reason = "T20 wires the update check into the app start and IPC"
+    reason = "the traits and `run` are the tested model; the app uses `offer_from_parts` and the plugin"
 )]
 
 use std::cmp::Ordering;
@@ -255,6 +255,36 @@ pub fn evaluate_manifest(
     }))
 }
 
+/// Applies the same rules as [`evaluate_manifest`] to a release the updater plugin already
+/// parsed: never an equal or older version, HTTPS on a GitHub domain, a signature present. The
+/// plugin verifies the signature itself before installing (REQ-046); this is the second fence.
+///
+/// # Errors
+/// Any `UpdateError`; `Ok(None)` means the installed version is up to date (or newer).
+pub fn offer_from_parts(
+    current: &Version,
+    version: &str,
+    notes: Option<&str>,
+    package_url: &str,
+    signature: &str,
+) -> Result<Option<UpdateOffer>, UpdateError> {
+    if Version::parse(version)? <= *current {
+        return Ok(None);
+    }
+    validate_url(package_url)?;
+    if signature.trim().is_empty() {
+        return Err(UpdateError::BadManifest(
+            "falta la firma del paquete".to_owned(),
+        ));
+    }
+    Ok(Some(UpdateOffer {
+        version: version.to_owned(),
+        notes: notes.unwrap_or_default().to_owned(),
+        package_url: package_url.to_owned(),
+        signature: signature.to_owned(),
+    }))
+}
+
 /// Fetches the manifest. The real one is the updater plugin; tests use a double.
 pub trait Transport {
     /// # Errors
@@ -335,15 +365,15 @@ pub fn run(
     }
 }
 
-/// The updater plugin, built but not registered: T20 passes it to `tauri::Builder::plugin` at
-/// start. It reads the endpoint and the public key from `tauri.conf.json` (`plugins.updater`).
+/// The updater plugin, registered in `main.rs`. The commands are in `updater_ipc.rs`. It reads
+/// the endpoint and the public key from `tauri.conf.json` (`plugins.updater`).
 #[must_use]
 pub fn updater_plugin<R: tauri::Runtime>()
 -> tauri::plugin::TauriPlugin<R, tauri_plugin_updater::Config> {
     tauri_plugin_updater::Builder::new().build()
 }
 
-/// The process plugin (`relaunch` after an installed update), built but not registered.
+/// The process plugin, registered in `main.rs` (no permission in the capability: the UI cannot use it).
 #[must_use]
 pub fn process_plugin<R: tauri::Runtime>() -> tauri::plugin::TauriPlugin<R> {
     tauri_plugin_process::init()

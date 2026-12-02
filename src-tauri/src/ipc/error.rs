@@ -85,6 +85,13 @@ impl IpcError {
         )
     }
 
+    pub fn unsupported_in_portable_update() -> Self {
+        Self::new(
+            ErrorCode::UnsupportedInPortable,
+            "la versión portable no instala actualizaciones: descarga la nueva desde la página de versiones",
+        )
+    }
+
     pub fn internal() -> Self {
         Self::new(
             ErrorCode::Internal,

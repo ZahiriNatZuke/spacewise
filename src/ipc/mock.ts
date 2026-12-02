@@ -24,6 +24,7 @@ import {
   type ScheduledInput,
   type Settings,
   type SettingsDto,
+  type UpdateInfoDto,
   type TaskResultDto,
 } from './types';
 
@@ -61,6 +62,8 @@ export interface MockControls {
   setPortable(portable: boolean): void;
   /** Sets what `getScheduledResult` returns for a task (`null` clears it). */
   setScheduledResult(taskId: string, result: TaskResultDto | null): void;
+  /** The version `checkForUpdate` finds on the simulated release (`null`: up to date). */
+  setAvailableUpdate(version: string | null): void;
   /** Every command call so far, in order. */
   calls(): readonly MockCall[];
 }
@@ -263,7 +266,8 @@ export function createMockIpc(options: MockOptions = {}): MockIpc {
   let currentScan = 0;
   let readableScan = 0;
   let planCounter = 0;
-  let settings: Settings = { version: 1, markers: {} };
+  let settings: Settings = { version: 2, markers: {}, updates_enabled: true };
+  let availableUpdate: string | null = null;
 
   const enter = (command: CommandName, args: Record<string, unknown> = {}): void => {
     calls.push({ command, args });
@@ -459,7 +463,14 @@ export function createMockIpc(options: MockOptions = {}): MockIpc {
       if (Object.keys(next.markers).length > 16) {
         throw new IpcError('InvalidArgument', 'demasiados marcadores');
       }
-      settings = { version: next.version, markers: { ...next.markers } };
+      if (typeof next.updates_enabled !== 'boolean') {
+        throw new IpcError('InvalidArgument', 'ajuste de actualizaciones no válido');
+      }
+      settings = {
+        version: next.version,
+        markers: { ...next.markers },
+        updates_enabled: next.updates_enabled,
+      };
       return Promise.resolve({ settings, read_only: false, rejected: null });
     },
     deleteLocalData() {
@@ -637,6 +648,45 @@ export function createMockIpc(options: MockOptions = {}): MockIpc {
       const result = taskResults.get(taskId);
       return Promise.resolve(result ? structuredClone(result) : null);
     },
+    checkForUpdate() {
+      enter('check_for_update');
+      const base: UpdateInfoDto = {
+        status: 'up_to_date',
+        version: null,
+        notes: null,
+        portable,
+        releases_url: null,
+        message: null,
+      };
+      // Switch off: no "request" is made, like the real command (REQ-048).
+      if (!settings.updates_enabled) return Promise.resolve({ ...base, status: 'disabled' });
+      if (availableUpdate === null) return Promise.resolve(base);
+      return Promise.resolve({
+        ...base,
+        status: 'available',
+        version: availableUpdate,
+        notes: 'Novedades de prueba',
+        releases_url: portable ? 'https://github.com/ZahiriNatZuke/spacewise/releases' : null,
+      });
+    },
+    installUpdate() {
+      enter('install_update');
+      if (!settings.updates_enabled) {
+        throw new IpcError('Rejected', 'las actualizaciones están apagadas en Ajustes');
+      }
+      if (portable) {
+        throw new IpcError(
+          'UnsupportedInPortable',
+          'la versión portable no instala actualizaciones: descarga la nueva desde la página de versiones',
+        );
+      }
+      if (availableUpdate === null) {
+        throw new IpcError('Rejected', 'no hay una versión nueva para instalar');
+      }
+      if (dialog === 'cancel') throw new IpcError('Cancelled', 'actualización cancelada');
+      availableUpdate = null;
+      return Promise.resolve();
+    },
     onScanProgress(handler) {
       progressListeners.add(handler);
       return Promise.resolve(() => {
@@ -678,6 +728,9 @@ export function createMockIpc(options: MockOptions = {}): MockIpc {
     },
     setPortable(value) {
       portable = value;
+    },
+    setAvailableUpdate(version) {
+      availableUpdate = version;
     },
     setScheduledResult(taskId, result) {
       if (result) taskResults.set(taskId, result);

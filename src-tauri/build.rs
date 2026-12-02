@@ -24,6 +24,8 @@ const COMMANDS: &[&str] = &[
     "update_scheduled",
     "delete_scheduled",
     "get_scheduled_result",
+    "check_for_update",
+    "install_update",
 ];
 
 fn main() {

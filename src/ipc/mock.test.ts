@@ -198,9 +198,60 @@ describe('mock cleanup flow', () => {
 describe('mock settings', () => {
   it('stores what it is given', async () => {
     const { api } = createMockIpc();
-    const dto = await api.setSettings({ version: 1, markers: { Projects: 'D:\\Dev' } });
+    const dto = await api.setSettings({
+      version: 2,
+      markers: { Projects: 'D:\\Dev' },
+      updates_enabled: true,
+    });
     expect(dto.settings.markers).toEqual({ Projects: 'D:\\Dev' });
     expect((await api.getSettings()).settings).toEqual(dto.settings);
+  });
+
+  it('starts with updates on', async () => {
+    const { api } = createMockIpc();
+    expect((await api.getSettings()).settings.updates_enabled).toBe(true);
+  });
+});
+
+describe('mock updates', () => {
+  const off = (api: ReturnType<typeof createMockIpc>['api']) =>
+    api.setSettings({ version: 2, markers: {}, updates_enabled: false });
+
+  it('reports a new version and installs only after the dialog says yes', async () => {
+    const { api, controls } = createMockIpc();
+    expect((await api.checkForUpdate()).status).toBe('up_to_date');
+    controls.setAvailableUpdate('0.2.0');
+    const info = await api.checkForUpdate();
+    expect(info).toMatchObject({ status: 'available', version: '0.2.0', releases_url: null });
+    controls.setDialogAnswer('cancel');
+    await expect(api.installUpdate()).rejects.toMatchObject({ code: 'Cancelled' });
+    controls.setDialogAnswer('accept');
+    await api.installUpdate();
+    expect((await api.checkForUpdate()).status).toBe('up_to_date');
+  });
+
+  it('with the switch off says disabled and refuses to install', async () => {
+    const { api, controls } = createMockIpc();
+    controls.setAvailableUpdate('0.2.0');
+    await off(api);
+    expect((await api.checkForUpdate()).status).toBe('disabled');
+    await expect(api.installUpdate()).rejects.toMatchObject({ code: 'Rejected' });
+  });
+
+  it('the portable build only warns with the releases link', async () => {
+    const { api, controls } = createMockIpc();
+    controls.setPortable(true);
+    controls.setAvailableUpdate('0.2.0');
+    const info = await api.checkForUpdate();
+    expect(info.portable).toBe(true);
+    expect(info.releases_url).toBe('https://github.com/ZahiriNatZuke/spacewise/releases');
+    await expect(api.installUpdate()).rejects.toMatchObject({ code: 'UnsupportedInPortable' });
+  });
+
+  it('rejects a settings object without a boolean switch', async () => {
+    const { api } = createMockIpc();
+    const bad = { version: 2, markers: {} } as unknown as Parameters<typeof api.setSettings>[0];
+    await expect(api.setSettings(bad)).rejects.toMatchObject({ code: 'InvalidArgument' });
   });
 });
 

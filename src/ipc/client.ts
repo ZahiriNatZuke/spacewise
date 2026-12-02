@@ -36,6 +36,8 @@ export const COMMANDS = [
   'update_scheduled',
   'delete_scheduled',
   'get_scheduled_result',
+  'check_for_update',
+  'install_update',
 ] as const;
 
 export type CommandName = (typeof COMMANDS)[number];
@@ -89,6 +91,8 @@ export function createClient(): IpcApi {
     updateScheduled: (taskId, input) => call('update_scheduled', { taskId, input }),
     deleteScheduled: (taskId) => call('delete_scheduled', { taskId }),
     getScheduledResult: (taskId) => call('get_scheduled_result', { taskId }),
+    checkForUpdate: () => call('check_for_update'),
+    installUpdate: () => call('install_update'),
     onScanProgress: (handler) =>
       listen<ProgressEvent>(PROGRESS_EVENT, (e) => {
         handler(e.payload);

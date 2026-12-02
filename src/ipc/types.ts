@@ -147,10 +147,12 @@ export interface RecommendationsPage {
   rules_note?: string;
 }
 
-/** Settings file contents: marker name to the path the user configured. */
+/** Settings file contents (format version 2): markers and the update switch. */
 export interface Settings {
   version: number;
   markers: Record<string, string>;
+  /** Check for updates at start (REQ-052); off means no network request (REQ-048). */
+  updates_enabled: boolean;
 }
 
 export interface SettingsDto {
@@ -357,6 +359,24 @@ export interface IpcApi {
   updateScheduled(taskId: string, input: ScheduledInput): Promise<ScheduledDto>;
   deleteScheduled(taskId: string): Promise<void>;
   getScheduledResult(taskId: string): Promise<TaskResultDto | null>;
+  /** Asks GitHub Releases (Rust makes the request) unless the Settings switch is off (REQ-052). */
+  checkForUpdate(): Promise<UpdateInfoDto>;
+  /** Asks in a native dialog, then downloads and installs; `Cancelled` if the user says no. */
+  installUpdate(): Promise<void>;
   onScanProgress(handler: (event: ProgressEvent) => void): Promise<Unlisten>;
   onScanFinished(handler: (event: FinishedEvent) => void): Promise<Unlisten>;
+}
+
+/** What `check_for_update` found (`UpdateInfoDto` in updater_ipc.rs). `failed` is not an error. */
+export type UpdateStatus = 'disabled' | 'up_to_date' | 'available' | 'failed';
+
+export interface UpdateInfoDto {
+  status: UpdateStatus;
+  version: string | null;
+  notes: string | null;
+  /** The portable build only warns: it never installs (REQ-079). */
+  portable: boolean;
+  /** Compiled link to the releases page, only for the portable build with an update. */
+  releases_url: string | null;
+  message: string | null;
 }

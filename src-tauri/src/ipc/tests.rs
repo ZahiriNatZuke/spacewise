@@ -492,6 +492,7 @@ fn req057_settings_arguments_are_checked_and_nothing_is_written() {
     let with = |pairs: Vec<(String, String)>| Settings {
         version: 1,
         markers: pairs.into_iter().collect::<BTreeMap<_, _>>(),
+        updates_enabled: true,
     };
     let one = |k: &str, v: &str| with(vec![(k.to_owned(), v.to_owned())]);
     let many: Vec<(String, String)> = (0..100_000)
@@ -524,6 +525,7 @@ fn settings_round_trip_and_survive_a_restart() {
     let wanted = Settings {
         version: 7,
         markers: BTreeMap::from([("Projects".to_owned(), r"D:\Projects".to_owned())]),
+        updates_enabled: true,
     };
     let saved = app::set_settings(&f.state, &wanted).expect("save");
     assert_eq!(saved.settings.version, crate::settings::CURRENT_VERSION);
@@ -588,6 +590,7 @@ fn req049_delete_local_data_closes_the_log_and_empties_the_folder() {
         &Settings {
             version: 1,
             markers: BTreeMap::from([("Projects".to_owned(), r"D:\Projects".to_owned())]),
+            updates_enabled: true,
         },
     )
     .expect("save");
@@ -668,6 +671,7 @@ fn req057_the_command_list_is_the_same_everywhere() {
             let s = s.trim();
             s.strip_prefix("ipc::commands::")
                 .or_else(|| s.strip_prefix("scheduled_ipc::"))
+                .or_else(|| s.strip_prefix("updater_ipc::"))
         })
         .map(str::to_owned)
         .collect();

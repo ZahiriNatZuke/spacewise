@@ -466,7 +466,8 @@ Para `.sdd/project.json` (no se escribe en este cambio). Todos los pesados se la
 - Los datos locales llevan un campo `schema_version` (ajustes y registro) para migraciones futuras.
 - Distribución: GitHub Releases del repo público con `latest.json` del updater. Hasta que el usuario decida pagar
   Azure Artifact Signing, las versiones publicadas no llevan firma de producción y SmartScreen avisará; las notas
-  de versión lo dicen (REQ-045).
+  de versión lo dicen (REQ-045). Decisión del 2026-12-02: arrancar con la opción gratuita (sin firma de pago;
+  firma de actualizaciones de Tauri sí); SignPath Foundation, a valorar con el repo público.
 - Rollback: el updater solo instala con confirmación; una versión mala se retira de la release `latest` y el
   usuario reinstala la anterior desde Releases.
 

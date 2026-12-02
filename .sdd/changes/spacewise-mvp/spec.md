@@ -336,7 +336,10 @@ Explorador de Windows.
   por variables de entorno sin secretos en el repo. **Pendiente: depende de que el usuario decida pagar el
   servicio** (decisión D5 del 2026-12-02); hasta entonces el requisito queda preparado (configuración y
   documentación) pero no verificado, y las versiones publicadas antes de esa decisión salen sin firma de
-  producción y lo dicen en sus notas de versión.
+  producción y lo dicen en sus notas de versión. **Decisión del usuario del 2026-12-02: de momento no se paga;
+  se arranca con la opción gratuita** (sin firma Authenticode de producción; la firma de actualizaciones de Tauri,
+  que es gratuita, sí va). La solicitud de firma gratuita para código abierto (SignPath Foundation) queda como
+  opción a valorar cuando el repo sea público.
   - Request: "La app debería ir firmada cuando se genere el instalador, por seguridad"
   - Verify: review de la configuración y la guía de firma; cuando exista la cuenta, cmd `signtool verify /pa /v` en una máquina limpia sin el certificado de prueba
 

@@ -399,7 +399,7 @@ añadirla (REQ-047).
 | `tauri-plugin-single-instance` | crate | T21 | instancia única | `tauri-plugin-single-instance` 2.3.2: mínimo 0,93 (calidad), resto ≥ 0,99; transitivas nuevas ≥ 0,81 (2026-12-02) |
 | `tempfile` | crate (dev) | T3 | árboles sintéticos en directorio temporal (vía `testkit`) | `tempfile` 3.27.0: mínimo 0,93 (calidad), resto ≥ 0,98 (2026-12-02) |
 | `react`, `react-dom` | npm | T1, T28 | UI | `react` 19.3.1 y `react-dom` 19.3.1: mínimo 0,83 (calidad) / 0,92 (calidad), resto ≥ 0,97 (2026-12-02) |
-| `@tauri-apps/api` | npm | T20 | puente IPC | sin versión aún (la última consultada es 2.13.0): mínimo 0,89 (calidad), resto ≥ 0,97 (2026-12-02) |
+| `@tauri-apps/api` | npm | T20 | puente IPC | `@tauri-apps/api` 2.13.0: mínimo 0,89 (calidad), resto ≥ 0,97 (2026-12-02) |
 | `@tauri-apps/plugin-updater`, `@tauri-apps/plugin-process` | npm | T24, T32 | diálogo de actualización y reinicio | sin versión aún (las últimas consultadas son 2.14.1 y 2.4.0): mínimo 0,98 (mantenimiento) / 0,93 (mantenimiento), resto ≥ 0,97 (2026-12-02) |
 | `d3-hierarchy` | npm | T30 | layout de sunburst/treemap (render SVG propio) | sin versión aún (la última consultada es 3.1.3): mínimo 0,76 (calidad), resto ≥ 0,86 (2026-12-02) |
 | `zustand` | npm | T28 | estado global pequeño (alternativa: React context, sin dependencia) | sin versión aún (la última consultada es 5.1.0): mínimo 0,91 (mantenimiento), resto ≥ 1,00 (2026-12-02) |

@@ -20,6 +20,7 @@
     "check:scripts": "node scripts/fixtures/run.mjs && node scripts/check-exact-versions.mjs && node scripts/check-i18n-keys.mjs && node scripts/check-personal-paths.mjs && node scripts/check-workflows.mjs && node scripts/check-unsafe.mjs"
   },
   "dependencies": {
+    "@tauri-apps/api": "2.13.0",
     "react": "19.3.1",
     "react-dom": "19.3.1"
   },

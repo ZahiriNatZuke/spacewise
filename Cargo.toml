@@ -21,6 +21,7 @@ tracing-subscriber = "=0.3.23"
 clap = "=4.6.10"
 tauri = "=2.13.0"
 tauri-build = "=2.8.0"
+tauri-plugin-single-instance = "=2.3.2"
 tempfile = "=3.27.0"
 
 # Cross-crate path dependencies

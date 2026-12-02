@@ -1,1 +1,350 @@
-//! TODO(Tn): filled in by the task that owns this module.
+//! Local data folder (REQ-049, REQ-060, REQ-079).
+//!
+//! Installed mode keeps everything in `%LOCALAPPDATA%\Spacewise\`, which inherits the ACL of
+//! the user profile (the folder is created with plain `create_dir`, never with an explicit
+//! security descriptor, so no ACE for other users is added). The portable mode (T42, REQ-079)
+//! builds a [`DataDir`] from its own root with [`DataDir::at_root`] and a different
+//! [`DataMode`]; nothing here assumes the root is under `%LOCALAPPDATA%`.
+//!
+//! "Borrar datos locales" removes the contents without following reparse points: a junction or
+//! symlink inside the folder is removed as a link and its target is never entered.
+#![allow(
+    dead_code,
+    reason = "T20 wires delete_local_data over IPC; T42 adds portable mode"
+)]
+
+use std::fs;
+use std::io::Write;
+use std::path::{Path, PathBuf};
+
+/// Name of the folder under `%LOCALAPPDATA%`.
+pub const APP_FOLDER: &str = "Spacewise";
+
+/// Which layout the data folder follows.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DataMode {
+    /// `%LOCALAPPDATA%\Spacewise\`.
+    Installed,
+    /// `data\` next to the executable (T42).
+    Portable,
+}
+
+/// Why the data folder cannot be used (REQ-079 `DataDirUnavailable`).
+#[derive(Debug, thiserror::Error, PartialEq, Eq)]
+pub enum DataDirError {
+    #[error("DataDirUnavailable: {0}")]
+    Unavailable(String),
+}
+
+/// A data folder root and the paths inside it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DataDir {
+    root: PathBuf,
+    mode: DataMode,
+}
+
+/// What "Borrar datos locales" did.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct DeleteReport {
+    pub removed_files: u64,
+    pub removed_dirs: u64,
+    /// Entries that could not be removed (for example the log that is open), with the reason.
+    pub failed: Vec<String>,
+}
+
+impl DataDir {
+    /// Data folder rooted at `root` (the single entry point T42 uses for `data\`).
+    #[must_use]
+    pub fn at_root(root: PathBuf, mode: DataMode) -> Self {
+        Self { root, mode }
+    }
+
+    /// Installed layout under an explicit `%LOCALAPPDATA%` value.
+    #[must_use]
+    pub fn installed(local_app_data: &Path) -> Self {
+        Self::at_root(local_app_data.join(APP_FOLDER), DataMode::Installed)
+    }
+
+    /// Installed layout from the `LOCALAPPDATA` environment variable.
+    ///
+    /// # Errors
+    /// [`DataDirError::Unavailable`] when the variable is missing, empty or not absolute.
+    pub fn from_env() -> Result<Self, DataDirError> {
+        let value = std::env::var_os("LOCALAPPDATA")
+            .filter(|v| !v.is_empty())
+            .ok_or_else(|| DataDirError::Unavailable("falta LOCALAPPDATA".to_owned()))?;
+        let base = PathBuf::from(value);
+        if !base.is_absolute() {
+            return Err(DataDirError::Unavailable(
+                "LOCALAPPDATA no es una ruta absoluta".to_owned(),
+            ));
+        }
+        Ok(Self::installed(&base))
+    }
+
+    #[must_use]
+    pub fn root(&self) -> &Path {
+        &self.root
+    }
+
+    #[must_use]
+    pub fn mode(&self) -> DataMode {
+        self.mode
+    }
+
+    #[must_use]
+    pub fn settings_file(&self) -> PathBuf {
+        self.root.join("settings.json")
+    }
+
+    #[must_use]
+    pub fn logs_dir(&self) -> PathBuf {
+        self.root.join("logs")
+    }
+
+    /// Definitions and history of scheduled tasks (T22); kept by the portable delete.
+    #[must_use]
+    pub fn scheduled_dir(&self) -> PathBuf {
+        self.root.join("scheduled")
+    }
+
+    /// Creates the folder if needed and checks it is usable: a real directory (not a reparse
+    /// point) that accepts a temporary file.
+    ///
+    /// # Errors
+    /// [`DataDirError::Unavailable`] with the reason.
+    pub fn ensure(&self) -> Result<(), DataDirError> {
+        let unavailable = |what: &str, e: &dyn std::fmt::Display| {
+            DataDirError::Unavailable(format!("{what}: {e}"))
+        };
+        fs::create_dir_all(&self.root).map_err(|e| unavailable("no se pudo crear", &e))?;
+        let meta =
+            fs::symlink_metadata(&self.root).map_err(|e| unavailable("no se pudo leer", &e))?;
+        if is_link(&meta) {
+            return Err(DataDirError::Unavailable(
+                "la carpeta de datos es un punto de reanálisis".to_owned(),
+            ));
+        }
+        if !meta.is_dir() {
+            return Err(DataDirError::Unavailable(
+                "la ruta de datos no es una carpeta".to_owned(),
+            ));
+        }
+        let probe = self
+            .root
+            .join(format!(".write-test-{}", std::process::id()));
+        let result = fs::File::create(&probe).and_then(|mut f| f.write_all(b"x"));
+        let _ = fs::remove_file(&probe);
+        result.map_err(|e| unavailable("no admite escritura", &e))
+    }
+
+    /// Removes everything inside the folder except the top-level names in `keep`
+    /// (case-insensitive), without following reparse points. The root itself stays.
+    ///
+    /// # Errors
+    /// [`DataDirError::Unavailable`] when the root is missing is not an error (nothing to do);
+    /// it fails only when the root is a reparse point, which is never entered.
+    pub fn delete_local_data(&self, keep: &[&str]) -> Result<DeleteReport, DataDirError> {
+        let mut report = DeleteReport::default();
+        let meta = match fs::symlink_metadata(&self.root) {
+            Ok(m) => m,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(report),
+            Err(e) => return Err(DataDirError::Unavailable(e.to_string())),
+        };
+        if is_link(&meta) {
+            return Err(DataDirError::Unavailable(
+                "la carpeta de datos es un punto de reanálisis".to_owned(),
+            ));
+        }
+        let entries = match fs::read_dir(&self.root) {
+            Ok(e) => e,
+            Err(e) => return Err(DataDirError::Unavailable(e.to_string())),
+        };
+        for entry in entries.flatten() {
+            let name = entry.file_name();
+            if keep
+                .iter()
+                .any(|k| name.to_string_lossy().eq_ignore_ascii_case(k))
+            {
+                continue;
+            }
+            remove_entry(&entry.path(), &mut report);
+        }
+        Ok(report)
+    }
+}
+
+/// A symlink, junction or any other reparse point.
+fn is_link(meta: &fs::Metadata) -> bool {
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::MetadataExt;
+        const FILE_ATTRIBUTE_REPARSE_POINT: u32 = 0x400;
+        meta.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT != 0 || meta.is_symlink()
+    }
+    #[cfg(not(windows))]
+    {
+        meta.is_symlink()
+    }
+}
+
+fn remove_entry(path: &Path, report: &mut DeleteReport) {
+    let meta = match fs::symlink_metadata(path) {
+        Ok(m) => m,
+        Err(e) => {
+            report.failed.push(format!("{}: {e}", path.display()));
+            return;
+        }
+    };
+    if is_link(&meta) {
+        // Remove the link itself; its target is never touched or entered. A directory link
+        // needs `remove_dir`, a file link `remove_file`.
+        let result = fs::remove_file(path).or_else(|_| fs::remove_dir(path));
+        match result {
+            Ok(()) => report.removed_files += 1,
+            Err(e) => report.failed.push(format!("{}: {e}", path.display())),
+        }
+    } else if meta.is_dir() {
+        match fs::read_dir(path) {
+            Ok(entries) => {
+                for child in entries.flatten() {
+                    remove_entry(&child.path(), report);
+                }
+            }
+            Err(e) => report.failed.push(format!("{}: {e}", path.display())),
+        }
+        match fs::remove_dir(path) {
+            Ok(()) => report.removed_dirs += 1,
+            Err(e) => report.failed.push(format!("{}: {e}", path.display())),
+        }
+    } else {
+        match fs::remove_file(path) {
+            Ok(()) => report.removed_files += 1,
+            Err(e) => report.failed.push(format!("{}: {e}", path.display())),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn installed_path_is_spacewise_under_local_app_data() {
+        let dir = DataDir::installed(Path::new("C:\\Users\\usuario\\AppData\\Local"));
+        assert_eq!(
+            dir.root(),
+            Path::new("C:\\Users\\usuario\\AppData\\Local\\Spacewise")
+        );
+        assert_eq!(dir.mode(), DataMode::Installed);
+        assert_eq!(dir.settings_file(), dir.root().join("settings.json"));
+        assert_eq!(dir.logs_dir(), dir.root().join("logs"));
+    }
+
+    #[test]
+    fn at_root_lets_portable_mode_use_its_own_folder() {
+        let dir = DataDir::at_root(PathBuf::from("E:\\app\\data"), DataMode::Portable);
+        assert_eq!(dir.root(), Path::new("E:\\app\\data"));
+        assert_eq!(dir.mode(), DataMode::Portable);
+    }
+
+    #[test]
+    fn ensure_creates_the_folder_and_leaves_no_probe_file() {
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = DataDir::installed(tmp.path());
+        dir.ensure().unwrap();
+        assert!(dir.root().is_dir());
+        assert_eq!(fs::read_dir(dir.root()).unwrap().count(), 0);
+        dir.ensure().unwrap();
+    }
+
+    #[test]
+    fn ensure_fails_when_the_path_is_a_file() {
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = DataDir::at_root(tmp.path().join("data"), DataMode::Portable);
+        fs::write(dir.root(), b"x").unwrap();
+        assert!(dir.ensure().is_err());
+    }
+
+    // REQ-049: "Borrar datos locales" empties the folder.
+    #[test]
+    fn delete_local_data_removes_everything_and_keeps_the_root() {
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = DataDir::installed(tmp.path());
+        fs::create_dir_all(dir.logs_dir()).unwrap();
+        fs::write(dir.settings_file(), b"{}").unwrap();
+        fs::write(dir.logs_dir().join("spacewise.log"), b"x").unwrap();
+        let report = dir.delete_local_data(&[]).unwrap();
+        assert!(report.failed.is_empty(), "{:?}", report.failed);
+        assert_eq!(report.removed_files, 2);
+        assert_eq!(report.removed_dirs, 1);
+        assert!(dir.root().is_dir());
+        assert_eq!(fs::read_dir(dir.root()).unwrap().count(), 0);
+    }
+
+    // REQ-079: portable mode with data in %LOCALAPPDATA% keeps `scheduled\`.
+    #[test]
+    fn delete_local_data_keeps_the_named_folders() {
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = DataDir::installed(tmp.path());
+        fs::create_dir_all(dir.scheduled_dir()).unwrap();
+        fs::write(dir.scheduled_dir().join("tasks.json"), b"{}").unwrap();
+        fs::write(dir.settings_file(), b"{}").unwrap();
+        dir.delete_local_data(&["Scheduled"]).unwrap();
+        assert!(dir.scheduled_dir().join("tasks.json").is_file());
+        assert!(!dir.settings_file().exists());
+    }
+
+    #[test]
+    fn delete_local_data_on_a_missing_root_is_a_noop() {
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = DataDir::installed(tmp.path());
+        assert_eq!(dir.delete_local_data(&[]).unwrap(), DeleteReport::default());
+    }
+
+    // REQ-049 / REQ-079: a junction inside the data folder is removed as a link; its target and
+    // the target's contents survive.
+    #[cfg(windows)]
+    #[test]
+    fn delete_local_data_does_not_follow_a_junction() {
+        let tmp = tempfile::tempdir().unwrap();
+        let outside = tmp.path().join("fuera");
+        fs::create_dir_all(&outside).unwrap();
+        fs::write(outside.join("importante.txt"), b"no borrar").unwrap();
+        let dir = DataDir::installed(tmp.path());
+        fs::create_dir_all(dir.root()).unwrap();
+        let link = dir.root().join("enlace");
+        let status = std::process::Command::new("cmd")
+            .args(["/C", "mklink", "/J"])
+            .arg(&link)
+            .arg(&outside)
+            .output()
+            .unwrap();
+        assert!(status.status.success(), "mklink /J falló");
+        let report = dir.delete_local_data(&[]).unwrap();
+        assert!(report.failed.is_empty(), "{:?}", report.failed);
+        assert!(!link.exists());
+        assert!(outside.join("importante.txt").is_file());
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn delete_local_data_refuses_a_root_that_is_a_junction() {
+        let tmp = tempfile::tempdir().unwrap();
+        let outside = tmp.path().join("fuera");
+        fs::create_dir_all(&outside).unwrap();
+        fs::write(outside.join("importante.txt"), b"no borrar").unwrap();
+        let root = tmp.path().join("datos");
+        let status = std::process::Command::new("cmd")
+            .args(["/C", "mklink", "/J"])
+            .arg(&root)
+            .arg(&outside)
+            .output()
+            .unwrap();
+        assert!(status.status.success());
+        let dir = DataDir::at_root(root, DataMode::Portable);
+        assert!(dir.delete_local_data(&[]).is_err());
+        assert!(dir.ensure().is_err());
+        assert!(outside.join("importante.txt").is_file());
+    }
+}

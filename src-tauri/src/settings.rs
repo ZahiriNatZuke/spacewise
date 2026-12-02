@@ -1,1 +1,378 @@
-//! TODO(Tn): filled in by the task that owns this module.
+//! User settings file (REQ-062, REQ-049).
+//!
+//! The file is untrusted input: it is size-checked before it is parsed (256 KB), its marker
+//! paths go through the same safety checks as rule patterns (`rules::resolve`, REQ-020), and a
+//! file that does not pass is rejected with a reason while the app keeps running with the
+//! default values. A file written by a newer format version is opened read-only and is never
+//! rewritten.
+//!
+//! Not yet exposed over IPC: T20 wires `get_settings`, `set_settings` and `delete_local_data`.
+#![allow(dead_code, reason = "T20 wires the settings commands over IPC")]
+
+use std::collections::BTreeMap;
+use std::fs;
+use std::io::Read;
+use std::path::Path;
+
+use serde::{Deserialize, Serialize};
+use spacewise_rules::detect::Probe;
+use spacewise_rules::pattern::Marker;
+use spacewise_rules::protected::{EnvSource, ProtectedSet};
+use spacewise_rules::resolve::{MarkerSettings, Resolver};
+
+/// Largest settings file that is parsed (REQ-062).
+pub const MAX_SETTINGS_BYTES: u64 = 256 * 1024;
+/// Format version this build reads and writes.
+pub const CURRENT_VERSION: u32 = 1;
+/// Longest accepted marker value, in characters.
+const MAX_MARKER_CHARS: usize = 1024;
+
+/// The settings the app stores.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields, default)]
+pub struct Settings {
+    pub version: u32,
+    /// Marker name (`Projects`, `DriveD`, `SteamLibrary`) to the path the user configured.
+    pub markers: BTreeMap<String, String>,
+}
+
+impl Default for Settings {
+    fn default() -> Self {
+        Self {
+            version: CURRENT_VERSION,
+            markers: BTreeMap::new(),
+        }
+    }
+}
+
+/// Why settings were not loaded or not saved.
+#[derive(Debug, thiserror::Error, PartialEq, Eq)]
+pub enum SettingsError {
+    #[error("el fichero de ajustes pesa {size} bytes y el máximo es {max}")]
+    TooLarge { size: u64, max: u64 },
+    #[error("el fichero de ajustes no se pudo leer: {0}")]
+    Io(String),
+    #[error("el fichero de ajustes no es JSON válido: {0}")]
+    Malformed(String),
+    #[error("ajuste desconocido o con forma inválida: {0}")]
+    Invalid(String),
+    #[error("el marcador «{0}» no existe")]
+    UnknownMarker(String),
+    #[error("el valor del marcador «{0}» es demasiado largo")]
+    MarkerTooLong(String),
+    #[error("el marcador «{marker}» no es válido: {reason}")]
+    MarkerRejected { marker: String, reason: String },
+    #[error("los ajustes vienen de una versión más nueva y están en solo lectura")]
+    ReadOnly,
+}
+
+/// What the environment looks like when marker values are checked. Injected so tests never read
+/// the real machine.
+pub struct ValidationContext {
+    env: Box<dyn EnvSource>,
+    protected: ProtectedSet,
+    probe: Box<dyn Probe>,
+}
+
+impl ValidationContext {
+    #[must_use]
+    pub fn new(env: Box<dyn EnvSource>, protected: ProtectedSet, probe: Box<dyn Probe>) -> Self {
+        Self {
+            env,
+            protected,
+            probe,
+        }
+    }
+
+    /// The running system: process environment, real protected paths and real file system.
+    #[cfg(windows)]
+    #[must_use]
+    pub fn system() -> Self {
+        use spacewise_rules::detect::RealProbe;
+        use spacewise_rules::protected::ProcessEnv;
+        Self::new(
+            Box::new(ProcessEnv),
+            ProtectedSet::build_system(),
+            Box::new(RealProbe),
+        )
+    }
+}
+
+/// Result of [`load`]: always usable settings, plus why the file was not honoured.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LoadOutcome {
+    pub settings: Settings,
+    /// Reason the file was rejected (the defaults are in use); `None` when it loaded or is absent.
+    pub rejected: Option<String>,
+    /// The file has a newer format version: it is not rewritten.
+    pub read_only: bool,
+}
+
+impl LoadOutcome {
+    fn defaults(rejected: Option<String>, read_only: bool) -> Self {
+        Self {
+            settings: Settings::default(),
+            rejected,
+            read_only,
+        }
+    }
+}
+
+/// Checks every configured marker with the rules resolver (REQ-020).
+///
+/// # Errors
+/// The first marker that is unknown, too long or unsafe.
+pub fn validate(settings: &Settings, ctx: &ValidationContext) -> Result<(), SettingsError> {
+    let mut configured = MarkerSettings::new();
+    let mut used = Vec::new();
+    for (name, value) in &settings.markers {
+        let marker =
+            Marker::from_name(name).ok_or_else(|| SettingsError::UnknownMarker(name.clone()))?;
+        if value.chars().count() > MAX_MARKER_CHARS {
+            return Err(SettingsError::MarkerTooLong(name.clone()));
+        }
+        if value.trim().is_empty() {
+            continue;
+        }
+        configured.set(marker, value);
+        used.push(marker);
+    }
+    let resolver = Resolver::new(
+        ctx.env.as_ref(),
+        &ctx.protected,
+        ctx.probe.as_ref(),
+        &configured,
+    );
+    for info in resolver.markers() {
+        if used.contains(&info.marker)
+            && let Err(reason) = info.status
+        {
+            return Err(SettingsError::MarkerRejected {
+                marker: info.marker.name().to_owned(),
+                reason: reason.to_string(),
+            });
+        }
+    }
+    Ok(())
+}
+
+/// Loads the settings file. Never fails: a missing file gives the defaults silently, and a file
+/// that is too big, malformed or with an invalid marker gives the defaults with the reason.
+#[must_use]
+pub fn load(path: &Path, ctx: &ValidationContext) -> LoadOutcome {
+    match try_load(path, ctx) {
+        Ok(Some(outcome)) => outcome,
+        Ok(None) => LoadOutcome::defaults(None, false),
+        Err(error) => LoadOutcome::defaults(Some(error.to_string()), false),
+    }
+}
+
+fn try_load(path: &Path, ctx: &ValidationContext) -> Result<Option<LoadOutcome>, SettingsError> {
+    let file = match fs::File::open(path) {
+        Ok(f) => f,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(e) => return Err(SettingsError::Io(e.to_string())),
+    };
+    let size = file
+        .metadata()
+        .map_err(|e| SettingsError::Io(e.to_string()))?
+        .len();
+    if size > MAX_SETTINGS_BYTES {
+        return Err(SettingsError::TooLarge {
+            size,
+            max: MAX_SETTINGS_BYTES,
+        });
+    }
+    // The size can change after the check: never read more than the limit plus one byte.
+    let mut bytes = Vec::new();
+    file.take(MAX_SETTINGS_BYTES + 1)
+        .read_to_end(&mut bytes)
+        .map_err(|e| SettingsError::Io(e.to_string()))?;
+    if bytes.len() as u64 > MAX_SETTINGS_BYTES {
+        return Err(SettingsError::TooLarge {
+            size: bytes.len() as u64,
+            max: MAX_SETTINGS_BYTES,
+        });
+    }
+    let value: serde_json::Value =
+        serde_json::from_slice(&bytes).map_err(|e| SettingsError::Malformed(e.to_string()))?;
+    let version = value
+        .get("version")
+        .and_then(serde_json::Value::as_u64)
+        .unwrap_or(u64::from(CURRENT_VERSION));
+    if version > u64::from(CURRENT_VERSION) {
+        return Ok(Some(LoadOutcome::defaults(
+            Some(SettingsError::ReadOnly.to_string()),
+            true,
+        )));
+    }
+    let settings: Settings =
+        serde_json::from_value(value).map_err(|e| SettingsError::Invalid(e.to_string()))?;
+    validate(&settings, ctx)?;
+    Ok(Some(LoadOutcome {
+        settings,
+        rejected: None,
+        read_only: false,
+    }))
+}
+
+/// Validates and writes the settings atomically (temporary file, then rename).
+///
+/// # Errors
+/// [`SettingsError::ReadOnly`] when the file came from a newer version, a validation error, or
+/// an I/O error.
+pub fn save(
+    path: &Path,
+    settings: &Settings,
+    ctx: &ValidationContext,
+    read_only: bool,
+) -> Result<(), SettingsError> {
+    if read_only {
+        return Err(SettingsError::ReadOnly);
+    }
+    validate(settings, ctx)?;
+    let mut to_write = settings.clone();
+    to_write.version = CURRENT_VERSION;
+    let text =
+        serde_json::to_vec_pretty(&to_write).map_err(|e| SettingsError::Invalid(e.to_string()))?;
+    if text.len() as u64 > MAX_SETTINGS_BYTES {
+        return Err(SettingsError::TooLarge {
+            size: text.len() as u64,
+            max: MAX_SETTINGS_BYTES,
+        });
+    }
+    let tmp = path.with_extension("json.tmp");
+    fs::write(&tmp, &text).map_err(|e| SettingsError::Io(e.to_string()))?;
+    fs::rename(&tmp, path).map_err(|e| {
+        let _ = fs::remove_file(&tmp);
+        SettingsError::Io(e.to_string())
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use spacewise_rules::protected::{FixedSyncRoots, MapEnv};
+
+    /// File system with a fixed list of existing directories.
+    struct FakeProbe(Vec<&'static str>);
+
+    impl Probe for FakeProbe {
+        fn dir_exists(&self, path: &str) -> bool {
+            self.0.iter().any(|d| d.eq_ignore_ascii_case(path))
+        }
+        fn read_text(&self, _path: &str, _max: usize) -> Option<String> {
+            None
+        }
+    }
+
+    fn ctx() -> ValidationContext {
+        let env = MapEnv::new(&[
+            ("USERPROFILE", "C:\\Users\\usuario"),
+            ("WINDIR", "C:\\Windows"),
+            ("SystemRoot", "C:\\Windows"),
+            ("ProgramFiles", "C:\\Program Files"),
+            ("LOCALAPPDATA", "C:\\Users\\usuario\\AppData\\Local"),
+        ]);
+        let protected = ProtectedSet::build_basic(&env, &FixedSyncRoots::default());
+        ValidationContext::new(
+            Box::new(env),
+            protected,
+            Box::new(FakeProbe(vec!["D:\\Projects", "D:\\"])),
+        )
+    }
+
+    fn write(dir: &Path, bytes: &[u8]) -> std::path::PathBuf {
+        let path = dir.join("settings.json");
+        fs::write(&path, bytes).unwrap();
+        path
+    }
+
+    #[test]
+    fn missing_file_gives_defaults_without_a_reason() {
+        let dir = tempfile::tempdir().unwrap();
+        let out = load(&dir.path().join("settings.json"), &ctx());
+        assert_eq!(out.settings, Settings::default());
+        assert_eq!(out.rejected, None);
+        assert!(!out.read_only);
+    }
+
+    #[test]
+    fn valid_file_loads_and_roundtrips() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("settings.json");
+        let mut s = Settings::default();
+        s.markers.insert("Projects".into(), "D:\\Projects".into());
+        save(&path, &s, &ctx(), false).unwrap();
+        let out = load(&path, &ctx());
+        assert_eq!(out.rejected, None);
+        assert_eq!(out.settings, s);
+    }
+
+    // REQ-062: a 10 MB settings file is rejected before parsing; the app uses the defaults.
+    #[test]
+    fn ten_megabyte_file_is_rejected_with_reason() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = write(dir.path(), &vec![b' '; 10 * 1024 * 1024]);
+        let out = load(&path, &ctx());
+        assert_eq!(out.settings, Settings::default());
+        assert!(out.rejected.is_some_and(|r| r.contains("máximo")));
+    }
+
+    // REQ-062: malformed JSON.
+    #[test]
+    fn malformed_json_is_rejected_with_reason() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = write(dir.path(), b"{ \"version\": 1, ");
+        let out = load(&path, &ctx());
+        assert_eq!(out.settings, Settings::default());
+        assert!(out.rejected.is_some_and(|r| r.contains("JSON")));
+    }
+
+    // REQ-062 / REQ-020: invalid markers (drive root for Projects, unknown marker, missing
+    // folder, user profile, unknown field).
+    #[test]
+    fn invalid_markers_are_rejected_with_reason() {
+        let dir = tempfile::tempdir().unwrap();
+        for body in [
+            r#"{"version":1,"markers":{"Projects":"C:\\"}}"#,
+            r#"{"version":1,"markers":{"Nope":"D:\\Projects"}}"#,
+            r#"{"version":1,"markers":{"Projects":"D:\\NoExiste"}}"#,
+            r#"{"version":1,"markers":{"Projects":"C:\\Users\\usuario"}}"#,
+            r#"{"version":1,"extra":true}"#,
+        ] {
+            let path = write(dir.path(), body.as_bytes());
+            let out = load(&path, &ctx());
+            assert_eq!(out.settings, Settings::default(), "{body}");
+            assert!(out.rejected.is_some(), "{body}");
+        }
+    }
+
+    // REQ-079: a newer format version opens read-only and is not rewritten.
+    #[test]
+    fn newer_version_is_read_only_and_not_rewritten() {
+        let dir = tempfile::tempdir().unwrap();
+        let body = br#"{"version":99,"cosa":"nueva"}"#;
+        let path = write(dir.path(), body);
+        let out = load(&path, &ctx());
+        assert!(out.read_only);
+        assert_eq!(
+            save(&path, &out.settings, &ctx(), out.read_only),
+            Err(SettingsError::ReadOnly)
+        );
+        assert_eq!(fs::read(&path).unwrap(), body);
+    }
+
+    #[test]
+    fn save_rejects_an_invalid_marker_and_leaves_no_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("settings.json");
+        let mut s = Settings::default();
+        s.markers.insert("DriveD".into(), "D:\\Projects".into());
+        assert!(matches!(
+            save(&path, &s, &ctx(), false),
+            Err(SettingsError::MarkerRejected { .. })
+        ));
+        assert!(!path.exists());
+    }
+}

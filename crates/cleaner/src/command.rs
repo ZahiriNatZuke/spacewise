@@ -7,10 +7,11 @@
 //! chain. The process gets a from-scratch environment and an empty working directory
 //! ([`crate::child_env`]), no inherited handles, no window and a time limit.
 //!
-//! Integration point for the verifier (T40): implement [`ToolVerifier`] and pass it to
-//! [`Runner::new`]. The executor refuses to launch anything whose status is not
-//! [`VerificationStatus::Verified`], and keeps [`Verification::hold`] (for example file handles
-//! opened without write sharing, REQ-074) alive until the child has finished.
+//! Verification (T40, [`crate::verify`]): the [`ToolVerifier`] passed to [`Runner::new`] decides
+//! every launch. The executor refuses anything whose status is not
+//! [`VerificationStatus::Verified`], launches the final paths the verifier resolved
+//! ([`Verification::launch`]) and keeps [`Verification::hold`] (the executable and package files
+//! opened with only `FILE_SHARE_READ`, REQ-074) alive until the child has finished.
 
 use std::any::Any;
 use std::ffi::{OsStr, OsString};
@@ -105,6 +106,11 @@ pub fn launch_forms(tool: ToolId) -> &'static [LaunchForm] {
                 package: "pnpm",
                 entry: "pnpm.cjs",
             },
+            // pnpm 12 only ships an ES module entry point.
+            LaunchForm::NodeScript {
+                package: "pnpm",
+                entry: "pnpm.mjs",
+            },
         ],
         ToolId::Npm => &[LaunchForm::NodeScript {
             package: "npm",
@@ -122,6 +128,8 @@ pub fn launch_forms(tool: ToolId) -> &'static [LaunchForm] {
 #[derive(Debug, Clone)]
 pub struct Resolver {
     dirs: Vec<PathBuf>,
+    /// Default corepack home (`%LOCALAPPDATA%\node\corepack`), for corepack shims (REQ-074).
+    corepack_home: Option<PathBuf>,
 }
 
 fn canon(p: &Path) -> PathBuf {
@@ -157,7 +165,18 @@ impl Resolver {
                 !excluded.iter().any(|e| same(e, &c))
             })
             .collect();
-        Self { dirs }
+        Self {
+            dirs,
+            corepack_home: None,
+        }
+    }
+
+    /// Looks for the real `pnpm`/`yarn` package of a corepack shim under `home`
+    /// (`%LOCALAPPDATA%\node\corepack`); corepack itself is never launched.
+    #[must_use]
+    pub fn with_corepack_home(mut self, home: PathBuf) -> Self {
+        self.corepack_home = Some(home);
+        self
     }
 
     /// Resolver for the real process: excludes the current directory and the application's own.
@@ -173,7 +192,13 @@ impl Resolver {
         {
             excluded.push(app);
         }
-        Self::new(host.search_path(), &excluded)
+        let me = Self::new(host.search_path(), &excluded);
+        match host.var("LOCALAPPDATA") {
+            Some(local) if Path::new(local).is_absolute() => {
+                me.with_corepack_home(crate::verify::corepack::default_home(Path::new(local)))
+            }
+            _ => me,
+        }
     }
 
     /// The directories that survive the filter, in `PATH` order.
@@ -194,6 +219,19 @@ impl Resolver {
     }
 }
 
+/// Where a Node tool's package was found.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ToolOrigin {
+    /// On `PATH` (next to `node.exe` or in a global npm folder), or not a package tool.
+    Path,
+    /// Corepack shim: the package comes from the corepack cache; `problem` says why it could
+    /// not be found (then `script` is `None` and the tool stays «versión desconocida»).
+    Corepack {
+        /// Why the cached package is unusable.
+        problem: Option<String>,
+    },
+}
+
 /// A tool found on this machine, ready to be verified and launched.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ResolvedTool {
@@ -209,6 +247,8 @@ pub struct ResolvedTool {
     pub pip_site: Option<PathBuf>,
     /// Final folder of the executable: becomes the child's `PATH`.
     pub tool_dir: PathBuf,
+    /// Where the package was found.
+    pub origin: ToolOrigin,
 }
 
 /// The tool could not be found; the rule stays a guide with its `command` text.
@@ -239,6 +279,7 @@ impl Resolver {
                             script: None,
                             pip_site: None,
                             tool_dir,
+                            origin: ToolOrigin::Path,
                         });
                     }
                 }
@@ -264,6 +305,7 @@ impl Resolver {
                             script: Some(canon(&script)),
                             pip_site: None,
                             tool_dir: node_dir,
+                            origin: ToolOrigin::Path,
                         });
                     }
                 }
@@ -282,15 +324,49 @@ impl Resolver {
                             script: None,
                             pip_site: Some(site),
                             tool_dir: py_dir,
+                            origin: ToolOrigin::Path,
                         });
                     }
                 }
             }
         }
+        if let Some(found) = self.resolve_corepack(tool) {
+            return Ok(found);
+        }
         Err(GuideReason(format!(
             "`{}` was not found in an absolute PATH directory",
             tool_name(tool)
         )))
+    }
+}
+
+impl Resolver {
+    /// `pnpm`/`yarn` as corepack shims next to `node.exe`: the real package from the cache.
+    fn resolve_corepack(&self, tool: ToolId) -> Option<ResolvedTool> {
+        let (package, entry) = match tool {
+            ToolId::Pnpm => ("pnpm", "pnpm.cjs"),
+            ToolId::Yarn => ("yarn", "yarn.js"),
+            _ => return None,
+        };
+        let home = self.corepack_home.as_ref()?;
+        let node = canon(&self.find_exe("node.exe")?);
+        let node_dir = dir_of(&node);
+        if !crate::verify::corepack::is_shim(&node_dir, package) {
+            return None;
+        }
+        let (script, problem) = match crate::verify::corepack::locate(home, package) {
+            Ok(found) => (Some(canon(&found.script)), None),
+            Err(p) => (None, Some(p)),
+        };
+        Some(ResolvedTool {
+            tool,
+            form: LaunchForm::NodeScript { package, entry },
+            exe: node,
+            script,
+            pip_site: None,
+            tool_dir: node_dir,
+            origin: ToolOrigin::Corepack { problem },
+        })
     }
 }
 
@@ -328,13 +404,36 @@ pub struct Verification {
     /// Anything the verifier must keep alive until the child exits (REQ-074: handles open with
     /// only `FILE_SHARE_READ`). Dropped by the executor after the child finishes.
     pub hold: Option<Box<dyn Any + Send>>,
+    /// SHA-256 shown and approved for «versión desconocida» and written to the operations log:
+    /// the executable's, or for package tools the hash of executable + canonical package list.
+    pub sha256: Option<String>,
+    /// The tool with the final paths resolved on the held handles: what is launched.
+    pub launch: Option<ResolvedTool>,
+    /// `Verified` comes from a manual approval of this exact hash (REQ-076).
+    pub approved_by_user: bool,
 }
 
 impl Verification {
     /// A verdict with nothing to hold.
     #[must_use]
     pub fn of(status: VerificationStatus) -> Self {
-        Self { status, hold: None }
+        Self {
+            status,
+            hold: None,
+            sha256: None,
+            launch: None,
+            approved_by_user: false,
+        }
+    }
+
+    /// What is launched: the verifier's final paths when they belong to the same tool and form,
+    /// otherwise `resolved`.
+    #[must_use]
+    pub fn target<'t>(&'t self, resolved: &'t ResolvedTool) -> &'t ResolvedTool {
+        match &self.launch {
+            Some(l) if l.tool == resolved.tool && l.form == resolved.form => l,
+            _ => resolved,
+        }
     }
 }
 
@@ -419,6 +518,8 @@ pub struct LaunchPlan {
     pub command_line: String,
     /// Verification state at preview time.
     pub verification: VerificationStatus,
+    /// SHA-256 of the verified subject (see [`Verification::sha256`]).
+    pub sha256: Option<String>,
 }
 
 /// Result of a preview.
@@ -443,6 +544,10 @@ pub struct RunOutcome {
     pub stderr: String,
     /// An output stream was cut at the cap.
     pub truncated: bool,
+    /// SHA-256 of what was launched, for the operations log (REQ-076).
+    pub sha256: Option<String>,
+    /// The launch relied on a manual approval of that hash.
+    pub approved_by_user: bool,
 }
 
 /// Checks the fixed arguments: non-empty, no `NUL`, no line breaks.
@@ -558,13 +663,15 @@ impl<'a> Runner<'a> {
             Err(g) => Ok(Preview::Guide(g)),
             Ok(resolved) => {
                 let verification = self.verifier.verify(&resolved);
-                let args = build_args(&resolved, argv, PYCACHE_PLACEHOLDER);
+                let target = verification.target(&resolved).clone();
+                let args = build_args(&target, argv, PYCACHE_PLACEHOLDER);
                 Ok(Preview::Ready(LaunchPlan {
                     tool,
-                    command_line: command_line(&resolved.exe, &args),
-                    exe: resolved.exe,
-                    script: resolved.script,
+                    command_line: command_line(&target.exe, &args),
+                    exe: target.exe,
+                    script: target.script,
                     verification: verification.status,
+                    sha256: verification.sha256,
                 }))
             }
         }
@@ -583,6 +690,16 @@ impl<'a> Runner<'a> {
         if !verification.status.allows_run() {
             return Err(CommandError::NotVerified(verification.status));
         }
+        let resolved = verification.target(&resolved).clone();
+        if matches!(resolved.form, LaunchForm::NodeScript { .. }) && resolved.script.is_none() {
+            let reason = match &resolved.origin {
+                ToolOrigin::Corepack { problem: Some(p) } => p.clone(),
+                _ => "no JS entry point".to_owned(),
+            };
+            return Err(CommandError::NotVerified(VerificationStatus::Unknown {
+                reason,
+            }));
+        }
         let work = WorkDir::create(self.host, resolved.form == LaunchForm::PythonPip)?;
         check_ancestors(work.path(), tool, self.host).map_err(CommandError::Blocked)?;
         let env = ChildEnv::build(
@@ -598,7 +715,9 @@ impl<'a> Runner<'a> {
             .into_owned();
         let args = build_args(&resolved, argv, &pycache);
         let line = command_line(&resolved.exe, &args);
-        let outcome = launch(&resolved.exe, &line, &env, work.path(), &self.config)?;
+        let mut outcome = launch(&resolved.exe, &line, &env, work.path(), &self.config)?;
+        outcome.sha256.clone_from(&verification.sha256);
+        outcome.approved_by_user = verification.approved_by_user;
         // The verifier's hold and the working folder end only after the child is gone.
         drop(verification.hold);
         drop(work);
@@ -628,6 +747,8 @@ fn launch(
         stdout: String::from_utf8_lossy(&raw.stdout).into_owned(),
         stderr: String::from_utf8_lossy(&raw.stderr).into_owned(),
         truncated: raw.stdout_truncated || raw.stderr_truncated,
+        sha256: None,
+        approved_by_user: false,
     })
 }
 

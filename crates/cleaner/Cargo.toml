@@ -12,17 +12,26 @@ workspace = true
 
 [dependencies]
 spacewise-rules = { workspace = true }
+serde_json = { workspace = true }
 thiserror = { workspace = true }
 
 [target.'cfg(windows)'.dependencies]
 windows = { workspace = true, features = [
   "Win32_Foundation",
   "Win32_Security",
+  "Win32_Security_Cryptography",
+  "Win32_Security_Cryptography_Catalog",
+  "Win32_Security_Cryptography_Sip",
+  "Win32_Security_WinTrust",
   "Win32_Storage_FileSystem",
   "Win32_System_JobObjects",
   "Win32_System_Pipes",
   "Win32_System_Threading",
 ] }
+
+[build-dependencies]
+# Validates and embeds `data/known-tools.json` at compile time (REQ-075, T40).
+serde_json = { workspace = true }
 
 [dev-dependencies]
 spacewise-testkit = { workspace = true, features = ["sandbox"] }

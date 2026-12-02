@@ -1,0 +1,1071 @@
+//! T40: verifier of external tools (REQ-073 to REQ-076; threat model F5-1, F5-3 to F5-6,
+//! F5-16, F5-18, F5-22 to F5-24). Only the fake tool runs, from a `TempDir`; signatures and
+//! folder permissions use doubles except in the tests marked "real API", which only read files
+//! (never launch them) and never touch the real profile.
+
+#![allow(clippy::expect_used, clippy::unwrap_used)]
+
+#[path = "fixtures/fake-tool/support.rs"]
+mod support;
+
+use std::collections::BTreeMap;
+use std::fs::{File, OpenOptions};
+use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
+
+use spacewise_cleaner::command::{
+    CommandError, Preview, ResolvedTool, Resolver, RunConfig, Runner, ToolOrigin, ToolVerifier,
+    Verification, VerificationStatus,
+};
+use spacewise_cleaner::verify::acl::{AclCheck, WriteCheck};
+use spacewise_cleaner::verify::approvals::ApprovalStore;
+use spacewise_cleaner::verify::corepack::default_home;
+use spacewise_cleaner::verify::final_path::open_final;
+use spacewise_cleaner::verify::hash::{Digest, hex, parse_hex, sha256_bytes};
+use spacewise_cleaner::verify::known::KnownTools;
+use spacewise_cleaner::verify::publishers::{DOTNET, NODE};
+use spacewise_cleaner::verify::{
+    CRYPT_E_REVOCATION_OFFLINE, REASON_REVOCATION_UNCHECKED, TRUST_E_BAD_DIGEST,
+    TRUST_E_NOSIGNATURE, TrustCheck, TrustReport, Verdict, Verifier, WinTrust, classify,
+    decide_by_hash, exe_verdict,
+};
+use spacewise_rules::model::ToolId;
+use spacewise_testkit::tree::SyntheticTree;
+use support::{Dump, Machine, cfg, install, s};
+
+// --- doubles -------------------------------------------------------------------------------
+
+/// `WinVerifyTrust` double with a fixed answer.
+struct Trust {
+    hresult: i32,
+    org: Option<&'static str>,
+}
+
+impl TrustCheck for Trust {
+    fn check(&self, _path: &Path, _file: &File) -> TrustReport {
+        TrustReport {
+            hresult: self.hresult,
+            signer: self.org.map(str::to_owned),
+            organization: self.org.map(str::to_owned),
+        }
+    }
+}
+
+const SIGNED_NODE: Trust = Trust {
+    hresult: 0,
+    org: Some("OpenJS Foundation"),
+};
+const SIGNED_PYTHON: Trust = Trust {
+    hresult: 0,
+    org: Some("Python Software Foundation"),
+};
+const UNSIGNED: Trust = Trust {
+    hresult: TRUST_E_NOSIGNATURE,
+    org: None,
+};
+
+/// Folder-permission double: writable when the folder name is in the list.
+struct Acl(&'static [&'static str]);
+
+impl WriteCheck for Acl {
+    fn user_can_write(&self, dir: &Path) -> std::io::Result<bool> {
+        let name = dir
+            .file_name()
+            .map(|n| n.to_string_lossy().to_lowercase())
+            .unwrap_or_default();
+        Ok(self.0.iter().any(|w| w.eq_ignore_ascii_case(&name)))
+    }
+}
+
+const READ_ONLY: Acl = Acl(&[]);
+
+// --- helpers -------------------------------------------------------------------------------
+
+fn digest(bytes: &[u8]) -> Digest {
+    sha256_bytes(bytes).unwrap()
+}
+
+fn write(path: &Path, content: &[u8]) {
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    std::fs::write(path, content).unwrap();
+}
+
+/// All files under `root` as `rel/path` → SHA-256 (skipping `skip`).
+fn listing(root: &Path, skip: &[&str]) -> BTreeMap<String, Digest> {
+    fn go(dir: &Path, prefix: &str, out: &mut BTreeMap<String, Digest>) {
+        for e in std::fs::read_dir(dir).unwrap() {
+            let e = e.unwrap();
+            let name = e.file_name().to_string_lossy().into_owned();
+            let rel = format!("{prefix}{name}");
+            if e.file_type().unwrap().is_dir() {
+                go(&e.path(), &format!("{rel}/"), out);
+            } else {
+                out.insert(rel, digest(&std::fs::read(e.path()).unwrap()));
+            }
+        }
+    }
+    let mut out = BTreeMap::new();
+    go(root, "", &mut out);
+    out.retain(|k, _| !skip.contains(&k.as_str()));
+    out
+}
+
+/// A fake npm package (`version` in `package.json`) under `<dir>\node_modules\<package>`.
+fn npm_package(dir: &Path, package: &str, version: &str, entry: &str) -> PathBuf {
+    let root = dir.join("node_modules").join(package);
+    write(
+        &root.join("package.json"),
+        format!(r#"{{"name":"{package}","version":"{version}"}}"#).as_bytes(),
+    );
+    write(&root.join("bin").join(entry), b"// entry point");
+    write(&root.join("lib").join("cli.js"), b"module.exports = 1;");
+    write(&root.join("lib").join("utils").join("x.js"), b"// util");
+    root
+}
+
+/// npm next to a fake `node.exe` in `m.bin`, with its listing in a fresh table.
+fn npm_machine() -> (Machine, PathBuf, KnownTools) {
+    let m = Machine::new();
+    install(&m.bin, "node.exe");
+    let root = npm_package(&m.bin, "npm", "10.9.10", "npm-cli.js");
+    let mut t = KnownTools::new();
+    t.insert("npm", "10.9.10", "npm", listing(&root, &[]));
+    (m, root, t)
+}
+
+fn resolve(host: &spacewise_cleaner::child_env::HostEnv, tool: ToolId) -> ResolvedTool {
+    Resolver::new(host.search_path(), &[])
+        .resolve(tool)
+        .unwrap()
+}
+
+fn status_of(v: &Verification) -> &VerificationStatus {
+    &v.status
+}
+
+fn assert_untrusted(v: &Verification, needle: &str) {
+    match status_of(v) {
+        VerificationStatus::Untrusted { reason } => {
+            assert!(
+                reason.contains(needle),
+                "reason `{reason}` lacks `{needle}`"
+            );
+        }
+        other => panic!("expected Untrusted ({needle}), got {other:?}"),
+    }
+}
+
+fn assert_unknown(v: &Verification, needle: &str) {
+    match status_of(v) {
+        VerificationStatus::Unknown { reason } => {
+            assert!(
+                reason.contains(needle),
+                "reason `{reason}` lacks `{needle}`"
+            );
+        }
+        other => panic!("expected Unknown ({needle}), got {other:?}"),
+    }
+}
+
+fn fake_tool_digest() -> Digest {
+    digest(&std::fs::read(support::fake_exe()).unwrap())
+}
+
+// --- REQ-073: executables --------------------------------------------------------------------
+
+#[test]
+fn f5_1_signed_exe_with_the_expected_publisher_is_verified_and_runs() {
+    let m = Machine::new();
+    install(&m.bin, "dotnet.exe");
+    let host = m.host(&[&m.bin]);
+    let table = KnownTools::new();
+    let trust = Trust {
+        hresult: 0,
+        org: Some("Microsoft Corporation"),
+    };
+    let v = Verifier::new(&table, &trust, &READ_ONLY);
+    let verification = v.verify(&resolve(&host, ToolId::Dotnet));
+    assert_eq!(verification.status, VerificationStatus::Verified);
+    assert_eq!(verification.sha256, Some(hex(&fake_tool_digest())));
+    let runner = Runner::new(&host, Resolver::new(host.search_path(), &[]), &v, cfg());
+    let out = runner.run("dotnet", &s(&["nuget", "locals"])).unwrap();
+    assert_eq!(
+        Dump::parse(&out.stdout).args(),
+        s(&["nuget", "locals"]),
+        "the verified dotnet ran with the fixed argv"
+    );
+    // F5-24: the hash of what was launched travels to the operations log.
+    assert_eq!(out.sha256, Some(hex(&fake_tool_digest())));
+    assert!(!out.approved_by_user);
+}
+
+#[test]
+fn f5_1_a_different_publisher_is_untrusted_and_never_runs() {
+    let m = Machine::new();
+    install(&m.bin, "dotnet.exe");
+    let host = m.host(&[&m.bin]);
+    let table = KnownTools::new();
+    let trust = Trust {
+        hresult: 0,
+        org: Some("Evil Corp"),
+    };
+    let v = Verifier::new(&table, &trust, &READ_ONLY);
+    assert_untrusted(&v.verify(&resolve(&host, ToolId::Dotnet)), "Evil Corp");
+    let runner = Runner::new(&host, Resolver::new(host.search_path(), &[]), &v, cfg());
+    assert!(matches!(
+        runner.run("dotnet", &s(&["nuget"])),
+        Err(CommandError::NotVerified(
+            VerificationStatus::Untrusted { .. }
+        ))
+    ));
+}
+
+#[test]
+fn f5_1_a_modified_signed_exe_is_untrusted() {
+    let m = Machine::new();
+    install(&m.bin, "dotnet.exe");
+    let host = m.host(&[&m.bin]);
+    let table = KnownTools::new();
+    let trust = Trust {
+        hresult: TRUST_E_BAD_DIGEST,
+        org: Some("Microsoft Corporation"),
+    };
+    let v = Verifier::new(&table, &trust, &READ_ONLY);
+    assert_untrusted(&v.verify(&resolve(&host, ToolId::Dotnet)), "modified");
+}
+
+#[test]
+fn f5_22_revocation_offline_with_the_expected_publisher_is_unknown_and_never_untrusted() {
+    let m = Machine::new();
+    install(&m.bin, "node.exe");
+    let root = npm_package(&m.bin, "npm", "10.9.10", "npm-cli.js");
+    let mut table = KnownTools::new();
+    table.insert("npm", "10.9.10", "npm", listing(&root, &[]));
+    let host = m.host(&[&m.bin]);
+    let trust = Trust {
+        hresult: CRYPT_E_REVOCATION_OFFLINE,
+        org: Some("OpenJS Foundation"),
+    };
+    // Unattended: no approval store, always skipped.
+    let unattended = Verifier::new(&table, &trust, &READ_ONLY);
+    let v = unattended.verify(&resolve(&host, ToolId::Npm));
+    assert_unknown(&v, REASON_REVOCATION_UNCHECKED);
+    let sha = v
+        .sha256
+        .clone()
+        .expect("the hash shown in the confirmation");
+    drop(v);
+    let runner = Runner::new(
+        &host,
+        Resolver::new(host.search_path(), &[]),
+        &unattended,
+        cfg(),
+    );
+    assert!(matches!(
+        runner.run("npm", &s(&["cache", "clean", "--force"])),
+        Err(CommandError::NotVerified(
+            VerificationStatus::Unknown { .. }
+        ))
+    ));
+    // The preview shows path, hash and reason for the manual confirmation.
+    let Preview::Ready(plan) = runner.preview("npm", &s(&["cache", "clean"])).unwrap() else {
+        panic!("npm must resolve");
+    };
+    assert_eq!(plan.sha256.as_deref(), Some(sha.as_str()));
+    assert!(matches!(
+        plan.verification,
+        VerificationStatus::Unknown { .. }
+    ));
+    assert!(plan.exe.is_absolute());
+}
+
+#[test]
+fn f5_23_manual_approval_covers_only_that_hash_and_only_in_manual_mode() {
+    let (m, root, table) = npm_machine();
+    let host = m.host(&[&m.bin]);
+    let trust = Trust {
+        hresult: CRYPT_E_REVOCATION_OFFLINE,
+        org: Some("OpenJS Foundation"),
+    };
+    let store = ApprovalStore::in_local_app_data(&m.local_app_data());
+    let manual = Verifier::new(&table, &trust, &READ_ONLY).with_approvals(&store);
+    let first = manual.verify(&resolve(&host, ToolId::Npm));
+    assert_unknown(&first, REASON_REVOCATION_UNCHECKED);
+    let sha = parse_hex(first.sha256.as_deref().unwrap()).unwrap();
+    drop(first);
+    // T20's native dialog accepted: the approval is stored for this hash.
+    store.approve(&sha).unwrap();
+    let approved = manual.verify(&resolve(&host, ToolId::Npm));
+    assert_eq!(approved.status, VerificationStatus::Verified);
+    assert!(approved.approved_by_user);
+    drop(approved);
+    let runner = Runner::new(
+        &host,
+        Resolver::new(host.search_path(), &[]),
+        &manual,
+        cfg(),
+    );
+    let out = runner
+        .run("npm", &s(&["cache", "clean", "--force"]))
+        .unwrap();
+    assert!(out.approved_by_user);
+    assert_eq!(out.sha256, Some(hex(&sha)));
+    // Unattended never consults the store.
+    let unattended = Verifier::new(&table, &trust, &READ_ONLY);
+    assert_unknown(
+        &unattended.verify(&resolve(&host, ToolId::Npm)),
+        REASON_REVOCATION_UNCHECKED,
+    );
+    // Any change to the package changes the hash: the old approval no longer applies.
+    write(&root.join("lib").join("cli.js"), b"module.exports = 2;");
+    let mut table2 = KnownTools::new();
+    table2.insert("npm", "10.9.10", "npm", listing(&root, &[]));
+    let manual2 = Verifier::new(&table2, &trust, &READ_ONLY).with_approvals(&store);
+    assert_unknown(
+        &manual2.verify(&resolve(&host, ToolId::Npm)),
+        REASON_REVOCATION_UNCHECKED,
+    );
+    // An approval never turns «no confiable» into a launch.
+    let bad = Verifier::new(&table, &trust, &READ_ONLY).with_approvals(&store);
+    assert_untrusted(&bad.verify(&resolve(&host, ToolId::Npm)), "hash mismatch");
+}
+
+#[test]
+fn revocation_codes_map_to_unknown_only_with_the_expected_publisher() {
+    let table = KnownTools::new();
+    for hr in [
+        spacewise_cleaner::verify::CERT_E_REVOCATION_FAILURE,
+        CRYPT_E_REVOCATION_OFFLINE,
+        spacewise_cleaner::verify::CRYPT_E_NO_REVOCATION_CHECK,
+    ] {
+        let ok = classify(&TrustReport {
+            hresult: hr,
+            signer: Some("x".into()),
+            organization: Some("OpenJS Foundation".into()),
+        });
+        assert_eq!(
+            exe_verdict(&ok, NODE, &table, "node.exe", None),
+            Verdict::Unknown(REASON_REVOCATION_UNCHECKED.into())
+        );
+        let other = classify(&TrustReport {
+            hresult: hr,
+            signer: Some("Evil".into()),
+            organization: None,
+        });
+        assert!(matches!(
+            exe_verdict(&other, NODE, &table, "node.exe", None),
+            Verdict::Untrusted(_)
+        ));
+    }
+}
+
+#[test]
+fn unsigned_exe_with_a_hash_of_the_table_is_verified_and_runs() {
+    let m = Machine::new();
+    install(&m.bin, "uv.exe");
+    let host = m.host(&[&m.bin]);
+    let mut table = KnownTools::new();
+    table.insert(
+        "uv",
+        "0.13.10",
+        "uv",
+        [
+            ("uv.exe".to_owned(), fake_tool_digest()),
+            ("uvx.exe".to_owned(), digest(b"uvx")),
+        ],
+    );
+    let v = Verifier::new(&table, &UNSIGNED, &READ_ONLY);
+    assert_eq!(
+        v.verify(&resolve(&host, ToolId::Uv)).status,
+        VerificationStatus::Verified
+    );
+    let runner = Runner::new(&host, Resolver::new(host.search_path(), &[]), &v, cfg());
+    let out = runner.run("uv", &s(&["cache", "prune"])).unwrap();
+    assert_eq!(Dump::parse(&out.stdout).args(), s(&["cache", "prune"]));
+}
+
+#[test]
+fn unsigned_exe_with_the_hash_of_another_known_file_or_version_is_untrusted() {
+    let m = Machine::new();
+    install(&m.bin, "uv.exe");
+    let host = m.host(&[&m.bin]);
+    // The fake uv.exe has the hash the table gives to `uvx.exe`.
+    let mut table = KnownTools::new();
+    table.insert(
+        "uv",
+        "0.13.10",
+        "uv",
+        [
+            ("uv.exe".to_owned(), digest(b"real uv")),
+            ("uvx.exe".to_owned(), fake_tool_digest()),
+        ],
+    );
+    let v = Verifier::new(&table, &UNSIGNED, &READ_ONLY);
+    assert_untrusted(&v.verify(&resolve(&host, ToolId::Uv)), "uvx.exe");
+    // With a claimed version, the hash of another known version is «no confiable».
+    let mut t2 = KnownTools::new();
+    t2.insert(
+        "uv",
+        "0.13.9",
+        "uv",
+        [("uv.exe".to_owned(), digest(b"old"))],
+    );
+    t2.insert(
+        "uv",
+        "0.13.10",
+        "uv",
+        [("uv.exe".to_owned(), digest(b"new"))],
+    );
+    assert!(matches!(
+        decide_by_hash(&t2, "uv", "uv.exe", &digest(b"old"), Some("0.13.10")),
+        Verdict::Untrusted(_)
+    ));
+    assert_eq!(
+        decide_by_hash(&t2, "uv", "uv.exe", &digest(b"new"), Some("0.13.10")),
+        Verdict::Verified
+    );
+    // An unknown hash is «versión desconocida».
+    let empty = KnownTools::new();
+    assert_unknown(
+        &Verifier::new(&empty, &UNSIGNED, &READ_ONLY).verify(&resolve(&host, ToolId::Uv)),
+        "not in the table",
+    );
+}
+
+#[test]
+fn a_local_cargo_cache_build_is_always_unknown() {
+    let m = Machine::new();
+    install(&m.bin, "cargo-cache.exe");
+    let host = m.host(&[&m.bin]);
+    let table = KnownTools::new();
+    let v = Verifier::new(&table, &UNSIGNED, &READ_ONLY);
+    assert_unknown(
+        &v.verify(&resolve(&host, ToolId::CargoCache)),
+        "local build",
+    );
+}
+
+#[test]
+fn f5_5_node_reached_through_a_path_junction_is_verified_and_launched_by_its_target() {
+    let m = Machine::new();
+    let real = m.env.root().join("nvm").join("v22");
+    install(&real, "node.exe");
+    let root = npm_package(&real, "npm", "10.9.10", "npm-cli.js");
+    let mut table = KnownTools::new();
+    table.insert("npm", "10.9.10", "npm", listing(&root, &[]));
+    let tree = SyntheticTree::new().unwrap();
+    let link = tree.junction("nvm4w\\nodejs", &real).unwrap();
+    let host = m.host(&[&link]);
+    let v = Verifier::new(&table, &SIGNED_NODE, &READ_ONLY);
+    let resolved = Resolver::new(host.search_path(), &[])
+        .resolve(ToolId::Npm)
+        .unwrap();
+    let verification = v.verify(&resolved);
+    assert_eq!(verification.status, VerificationStatus::Verified);
+    let launch = verification.launch.clone().unwrap();
+    let real_canon = real.canonicalize().unwrap();
+    let real_str = real_canon.to_string_lossy();
+    let real_str = real_str.trim_start_matches(r"\\?\").to_lowercase();
+    assert!(
+        launch
+            .exe
+            .to_string_lossy()
+            .to_lowercase()
+            .starts_with(&real_str),
+        "launch {} is not under the junction target {real_str}",
+        launch.exe.display()
+    );
+    drop(verification);
+    let runner = Runner::new(&host, Resolver::new(host.search_path(), &[]), &v, cfg());
+    let out = runner
+        .run("npm", &s(&["cache", "clean", "--force"]))
+        .unwrap();
+    let d = Dump::parse(&out.stdout);
+    let exe = d.value("EXE").unwrap().to_lowercase();
+    assert!(
+        exe.starts_with(&real_str),
+        "child image {exe} is not the final path"
+    );
+    assert!(!exe.contains("nvm4w"), "the junction path was launched");
+}
+
+// --- REQ-074: the whole JS package ----------------------------------------------------------
+
+#[test]
+fn f5_2_verified_npm_runs_node_with_the_absolute_npm_cli_js_and_never_cmd() {
+    let (m, root, table) = npm_machine();
+    std::fs::write(m.bin.join("npm.cmd"), "@echo evil").unwrap();
+    let host = m.host(&[&m.bin]);
+    let v = Verifier::new(&table, &SIGNED_NODE, &READ_ONLY);
+    let runner = Runner::new(&host, Resolver::new(host.search_path(), &[]), &v, cfg());
+    let out = runner
+        .run("npm", &s(&["cache", "clean", "--force"]))
+        .unwrap();
+    let d = Dump::parse(&out.stdout);
+    assert!(d.value("EXE").unwrap().to_lowercase().ends_with("node.exe"));
+    let args = d.args();
+    let entry = root.join("bin").join("npm-cli.js").canonicalize().unwrap();
+    assert_eq!(
+        args[0].to_lowercase(),
+        entry
+            .to_string_lossy()
+            .trim_start_matches(r"\\?\")
+            .to_lowercase()
+    );
+    assert_eq!(&args[1..], s(&["cache", "clean", "--force"]).as_slice());
+}
+
+#[test]
+fn f5_3_any_change_to_the_npm_package_is_untrusted() {
+    type Mutation = fn(&Path);
+    let cases: [(&str, Mutation, &str); 5] = [
+        (
+            "entry point modified",
+            |r| write(&r.join("bin").join("npm-cli.js"), b"evil()"),
+            "hash mismatch in `bin/npm-cli.js`",
+        ),
+        (
+            "lib file modified",
+            |r| write(&r.join("lib").join("utils").join("x.js"), b"evil()"),
+            "hash mismatch in `lib/utils/x.js`",
+        ),
+        (
+            "file added",
+            |r| write(&r.join("lib").join("added.js"), b"evil()"),
+            "extra file `lib/added.js`",
+        ),
+        (
+            "file deleted",
+            |r| std::fs::remove_file(r.join("lib").join("cli.js")).unwrap(),
+            "missing file `lib/cli.js`",
+        ),
+        (
+            "junction inside",
+            |r| {
+                let target = r.parent().unwrap().parent().unwrap().join("elsewhere");
+                std::fs::create_dir_all(&target).unwrap();
+                let out = std::process::Command::new("cmd.exe")
+                    .args(["/C", "mklink", "/J"])
+                    .arg(r.join("lib").join("linked"))
+                    .arg(&target)
+                    .output()
+                    .unwrap();
+                assert!(out.status.success(), "mklink /J failed");
+            },
+            "reparse point inside the package",
+        ),
+    ];
+    for (what, mutate, needle) in cases {
+        let (m, root, table) = npm_machine();
+        mutate(&root);
+        let host = m.host(&[&m.bin]);
+        let v = Verifier::new(&table, &SIGNED_NODE, &READ_ONLY);
+        let verification = v.verify(&resolve(&host, ToolId::Npm));
+        match &verification.status {
+            VerificationStatus::Untrusted { reason } => {
+                assert!(reason.contains(needle), "{what}: reason `{reason}`");
+            }
+            other => panic!("{what}: expected Untrusted, got {other:?}"),
+        }
+        drop(verification);
+        let runner = Runner::new(&host, Resolver::new(host.search_path(), &[]), &v, cfg());
+        assert!(
+            runner.run("npm", &s(&["cache", "clean"])).is_err(),
+            "{what}: ran"
+        );
+    }
+}
+
+#[test]
+fn an_npm_version_missing_from_the_table_is_unknown_with_path_and_hash() {
+    let m = Machine::new();
+    install(&m.bin, "node.exe");
+    npm_package(&m.bin, "npm", "99.0.0", "npm-cli.js");
+    let host = m.host(&[&m.bin]);
+    let table = KnownTools::new();
+    let v = Verifier::new(&table, &SIGNED_NODE, &READ_ONLY);
+    let verification = v.verify(&resolve(&host, ToolId::Npm));
+    assert_unknown(&verification, "version 99.0.0 of npm is not in the table");
+    assert!(verification.sha256.is_some());
+    assert!(verification.launch.as_ref().unwrap().exe.is_absolute());
+}
+
+#[test]
+fn f5_4_package_files_cannot_be_written_or_deleted_while_the_verification_is_held() {
+    let (m, root, table) = npm_machine();
+    let host = m.host(&[&m.bin]);
+    let v = Verifier::new(&table, &SIGNED_NODE, &READ_ONLY);
+    let verification = v.verify(&resolve(&host, ToolId::Npm));
+    assert_eq!(verification.status, VerificationStatus::Verified);
+    let file = root.join("lib").join("cli.js");
+    let node = m.bin.join("node.exe");
+    for target in [&file, &node] {
+        let w = OpenOptions::new().write(true).open(target);
+        assert_eq!(
+            w.err().and_then(|e| e.raw_os_error()),
+            Some(32),
+            "write open"
+        );
+        assert!(std::fs::remove_file(target).is_err(), "delete");
+        assert!(
+            std::fs::rename(target, target.with_extension("moved")).is_err(),
+            "rename"
+        );
+    }
+    assert!(
+        std::fs::rename(root.join("lib"), root.join("lib2")).is_err(),
+        "a held folder cannot be renamed"
+    );
+    // Reading is still shared (node reads the same bytes).
+    assert_eq!(std::fs::read(&file).unwrap(), b"module.exports = 1;");
+    drop(verification);
+    std::fs::write(&file, b"now writable").unwrap();
+}
+
+/// Verifies the npm package (to get its hold) and approves a `uv` launch, so a sleeping fake
+/// process runs while the npm package is held.
+struct HoldNpmWhileRunning<'a> {
+    inner: Verifier<'a>,
+    npm: ResolvedTool,
+}
+
+impl ToolVerifier for HoldNpmWhileRunning<'_> {
+    fn verify(&self, _tool: &ResolvedTool) -> Verification {
+        let mut v = self.inner.verify(&self.npm);
+        assert_eq!(v.status, VerificationStatus::Verified);
+        v.launch = None;
+        v
+    }
+}
+
+#[test]
+fn f5_4_with_the_fake_process_alive_package_files_fail_with_a_sharing_violation() {
+    let (m, root, table) = npm_machine();
+    install(&m.bin, "uv.exe");
+    let host = m.host(&[&m.bin]);
+    let npm = resolve(&host, ToolId::Npm);
+    let run_dir = m.run_dir();
+    let file = root.join("bin").join("npm-cli.js");
+    std::thread::scope(|scope| {
+        let child = scope.spawn(|| {
+            let verifier = HoldNpmWhileRunning {
+                inner: Verifier::new(&table, &SIGNED_NODE, &READ_ONLY),
+                npm: npm.clone(),
+            };
+            let runner = Runner::new(
+                &host,
+                Resolver::new(host.search_path(), &[]),
+                &verifier,
+                RunConfig {
+                    timeout: Duration::from_secs(4),
+                    output_cap: 64 * 1024,
+                },
+            );
+            runner.run("uv", &s(&["--fake-sleep"])).unwrap()
+        });
+        // The working folder exists only after verification and until the child is gone.
+        let start = Instant::now();
+        while std::fs::read_dir(&run_dir).map_or(0, Iterator::count) == 0 {
+            assert!(
+                start.elapsed() < Duration::from_secs(30),
+                "child never started"
+            );
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        let w = OpenOptions::new().write(true).open(&file);
+        assert_eq!(w.err().and_then(|e| e.raw_os_error()), Some(32));
+        assert!(std::fs::remove_file(&file).is_err());
+        let out = child.join().unwrap();
+        assert!(
+            out.timed_out,
+            "the fake process was alive during the checks"
+        );
+    });
+    std::fs::write(&file, b"released after the child").unwrap();
+}
+
+// --- REQ-074: corepack -----------------------------------------------------------------------
+
+struct Corepack {
+    m: Machine,
+    package: PathBuf,
+    table: KnownTools,
+}
+
+/// `node.exe` with corepack and no real pnpm; the real pnpm 10.34.8 in the corepack cache.
+fn corepack_machine(marker: Option<usize>) -> Corepack {
+    let m = Machine::new();
+    install(&m.bin, "node.exe");
+    write(
+        &m.bin
+            .join("node_modules")
+            .join("corepack")
+            .join("dist")
+            .join("corepack.js"),
+        b"// corepack, never launched",
+    );
+    std::fs::write(m.bin.join("pnpm.cmd"), "@corepack pnpm %*").unwrap();
+    let home = default_home(&m.local_app_data());
+    write(&home.join("lastKnownGood.json"), br#"{"pnpm":"10.34.8"}"#);
+    let package = home.join("v1").join("pnpm").join("10.34.8");
+    write(
+        &package.join("package.json"),
+        br#"{"name":"pnpm","version":"10.34.8"}"#,
+    );
+    write(&package.join("bin").join("pnpm.cjs"), b"// pnpm entry");
+    write(&package.join("dist").join("pnpm.cjs"), b"// pnpm dist");
+    let mut table = KnownTools::new();
+    table.insert("pnpm", "10.34.8", "pnpm", listing(&package, &[]));
+    if let Some(len) = marker {
+        write(&package.join(".corepack"), &vec![b'x'; len]);
+    }
+    Corepack { m, package, table }
+}
+
+fn corepack_resolver(m: &Machine, host: &spacewise_cleaner::child_env::HostEnv) -> Resolver {
+    Resolver::new(host.search_path(), &[]).with_corepack_home(default_home(&m.local_app_data()))
+}
+
+#[test]
+fn f5_6_corepack_shim_runs_node_with_the_cached_pnpm_and_never_corepack() {
+    let c = corepack_machine(Some(1024));
+    let host = c.m.host(&[&c.m.bin]);
+    let v = Verifier::new(&c.table, &SIGNED_NODE, &READ_ONLY);
+    let resolved = corepack_resolver(&c.m, &host)
+        .resolve(ToolId::Pnpm)
+        .unwrap();
+    assert_eq!(resolved.origin, ToolOrigin::Corepack { problem: None });
+    assert_eq!(v.verify(&resolved).status, VerificationStatus::Verified);
+    let runner = Runner::new(&host, corepack_resolver(&c.m, &host), &v, cfg());
+    let out = runner.run("pnpm", &s(&["store", "prune"])).unwrap();
+    let d = Dump::parse(&out.stdout);
+    assert!(d.value("EXE").unwrap().to_lowercase().ends_with("node.exe"));
+    let args = d.args();
+    let expected = c
+        .package
+        .join("bin")
+        .join("pnpm.cjs")
+        .canonicalize()
+        .unwrap();
+    assert_eq!(
+        args[0].to_lowercase(),
+        expected
+            .to_string_lossy()
+            .trim_start_matches(r"\\?\")
+            .to_lowercase()
+    );
+    assert!(!args[0].to_lowercase().contains("corepack.js"));
+    assert_eq!(&args[1..], s(&["store", "prune"]).as_slice());
+}
+
+#[test]
+fn corepack_cache_problems_are_unknown_and_never_launch() {
+    // Empty cache.
+    let c = corepack_machine(None);
+    std::fs::remove_dir_all(&c.package).unwrap();
+    let host = c.m.host(&[&c.m.bin]);
+    let v = Verifier::new(&c.table, &SIGNED_NODE, &READ_ONLY);
+    let r = corepack_resolver(&c.m, &host)
+        .resolve(ToolId::Pnpm)
+        .unwrap();
+    assert_unknown(&v.verify(&r), "not in the corepack cache");
+    let runner = Runner::new(&host, corepack_resolver(&c.m, &host), &v, cfg());
+    assert!(matches!(
+        runner.run("pnpm", &s(&["store", "prune"])),
+        Err(CommandError::NotVerified(
+            VerificationStatus::Unknown { .. }
+        ))
+    ));
+
+    // lastKnownGood.json of 2 MB or malformed.
+    for (content, needle) in [
+        (vec![b' '; 2 * 1024 * 1024], "larger than"),
+        (b"{not json".to_vec(), "malformed"),
+        (br#"{"pnpm":"../../evil"}"#.to_vec(), "invalid version"),
+    ] {
+        let c = corepack_machine(None);
+        write(
+            &default_home(&c.m.local_app_data()).join("lastKnownGood.json"),
+            &content,
+        );
+        let host = c.m.host(&[&c.m.bin]);
+        let v = Verifier::new(&c.table, &SIGNED_NODE, &READ_ONLY);
+        let r = corepack_resolver(&c.m, &host)
+            .resolve(ToolId::Pnpm)
+            .unwrap();
+        assert_unknown(&v.verify(&r), needle);
+    }
+
+    // Cached version missing from the table.
+    let c = corepack_machine(None);
+    let host = c.m.host(&[&c.m.bin]);
+    let empty = KnownTools::new();
+    let v = Verifier::new(&empty, &SIGNED_NODE, &READ_ONLY);
+    let r = corepack_resolver(&c.m, &host)
+        .resolve(ToolId::Pnpm)
+        .unwrap();
+    assert_unknown(&v.verify(&r), "version 10.34.8 of pnpm is not in the table");
+}
+
+#[test]
+fn a_changed_file_or_an_oversized_marker_in_the_corepack_cache_is_untrusted() {
+    let c = corepack_machine(None);
+    write(&c.package.join("dist").join("pnpm.cjs"), b"evil()");
+    let host = c.m.host(&[&c.m.bin]);
+    let v = Verifier::new(&c.table, &SIGNED_NODE, &READ_ONLY);
+    let r = corepack_resolver(&c.m, &host)
+        .resolve(ToolId::Pnpm)
+        .unwrap();
+    assert_untrusted(&v.verify(&r), "hash mismatch in `dist/pnpm.cjs`");
+
+    let c = corepack_machine(Some(5 * 1024));
+    let host = c.m.host(&[&c.m.bin]);
+    let v = Verifier::new(&c.table, &SIGNED_NODE, &READ_ONLY);
+    let r = corepack_resolver(&c.m, &host)
+        .resolve(ToolId::Pnpm)
+        .unwrap();
+    assert_untrusted(&v.verify(&r), "`.corepack`");
+
+    let c = corepack_machine(Some(10));
+    write(&c.package.join("extra.txt"), b"x");
+    let host = c.m.host(&[&c.m.bin]);
+    let v = Verifier::new(&c.table, &SIGNED_NODE, &READ_ONLY);
+    let r = corepack_resolver(&c.m, &host)
+        .resolve(ToolId::Pnpm)
+        .unwrap();
+    assert_untrusted(&v.verify(&r), "extra file `extra.txt`");
+}
+
+#[test]
+fn a_corepack_marker_outside_the_corepack_cache_is_untrusted() {
+    let (m, root, table) = npm_machine();
+    write(&root.join(".corepack"), b"{}");
+    let host = m.host(&[&m.bin]);
+    let v = Verifier::new(&table, &SIGNED_NODE, &READ_ONLY);
+    assert_untrusted(
+        &v.verify(&resolve(&host, ToolId::Npm)),
+        "extra file `.corepack`",
+    );
+}
+
+// --- REQ-074: pip ----------------------------------------------------------------------------
+
+fn pip_machine() -> (Machine, PathBuf, KnownTools) {
+    let m = Machine::new();
+    let py = m.env.root().join("python");
+    install(&py, "python.exe");
+    let site = py.join("Lib").join("site-packages");
+    write(&site.join("pip").join("__init__.py"), b"");
+    write(&site.join("pip").join("__main__.py"), b"# main");
+    write(&site.join("pip").join("_internal").join("cli.py"), b"# cli");
+    write(
+        &site.join("pip-26.3.dist-info").join("RECORD"),
+        b"rewritten by the installer",
+    );
+    let mut files: Vec<(String, Digest)> = listing(&site.join("pip"), &[])
+        .into_iter()
+        .map(|(k, v)| (format!("pip/{k}"), v))
+        .collect();
+    files.push(("pip-26.3.dist-info/RECORD".into(), digest(b"wheel record")));
+    let mut table = KnownTools::new();
+    table.insert("pip", "26.3", "pip", files);
+    (m, site, table)
+}
+
+#[test]
+fn pip_package_is_verified_and_pycache_is_ignored() {
+    let (m, site, table) = pip_machine();
+    write(
+        &site
+            .join("pip")
+            .join("__pycache__")
+            .join("cli.cpython-313.pyc"),
+        b"bytecode",
+    );
+    let host = m.host(&[site.parent().unwrap().parent().unwrap()]);
+    let v = Verifier::new(&table, &SIGNED_PYTHON, &READ_ONLY);
+    assert_eq!(
+        v.verify(&resolve(&host, ToolId::Pip)).status,
+        VerificationStatus::Verified
+    );
+}
+
+#[test]
+fn f5_3_a_file_added_to_site_packages_pip_is_untrusted() {
+    let (m, site, table) = pip_machine();
+    write(&site.join("pip").join("_internal").join("evil.py"), b"x");
+    let host = m.host(&[site.parent().unwrap().parent().unwrap()]);
+    let v = Verifier::new(&table, &SIGNED_PYTHON, &READ_ONLY);
+    assert_untrusted(
+        &v.verify(&resolve(&host, ToolId::Pip)),
+        "extra file `pip/_internal/evil.py`",
+    );
+}
+
+#[test]
+fn f5_14_a_fake_stdlib_module_in_site_packages_is_never_loaded_first() {
+    // The bootstrap appends the verified site-packages at the END of sys.path (never insert),
+    // so a `json.py` planted there cannot shadow the standard library.
+    let code = spacewise_cleaner::command::PIP_BOOTSTRAP;
+    assert!(code.contains("sys.path.append(os.environ['SPACEWISE_PIP_SITE'])"));
+    assert!(!code.contains("insert"));
+}
+
+// --- REQ-074/REQ-077: writable folders -------------------------------------------------------
+
+#[test]
+fn f5_18_writable_tool_folder_lib_or_sdk_is_unknown_with_the_reason() {
+    let (m, root, table) = npm_machine();
+    let host = m.host(&[&m.bin]);
+    let writable_bin = Acl(&["bin"]);
+    let v = Verifier::new(&table, &SIGNED_NODE, &writable_bin);
+    assert_unknown(
+        &v.verify(&resolve(&host, ToolId::Npm)),
+        "folder writable by the current user",
+    );
+    drop(root);
+
+    let (m, site, table) = pip_machine();
+    let py_dir = site.parent().unwrap().parent().unwrap().to_path_buf();
+    let host = m.host(&[&py_dir]);
+    let writable_lib = Acl(&["Lib"]);
+    let v = Verifier::new(&table, &SIGNED_PYTHON, &writable_lib);
+    assert_unknown(&v.verify(&resolve(&host, ToolId::Pip)), "Lib");
+    let v = Verifier::new(&table, &SIGNED_PYTHON, &READ_ONLY);
+    assert_eq!(
+        v.verify(&resolve(&host, ToolId::Pip)).status,
+        VerificationStatus::Verified,
+        "read-only folders follow the normal flow"
+    );
+
+    let m = Machine::new();
+    install(&m.bin, "dotnet.exe");
+    std::fs::create_dir_all(m.bin.join("sdk")).unwrap();
+    let host = m.host(&[&m.bin]);
+    let table = KnownTools::new();
+    let trust = Trust {
+        hresult: 0,
+        org: Some("Microsoft Corporation"),
+    };
+    let v = Verifier::new(&table, &trust, &Acl(&["sdk"]));
+    assert_unknown(&v.verify(&resolve(&host, ToolId::Dotnet)), "sdk");
+}
+
+fn icacls(dir: &Path, args: &[&str]) {
+    let system = std::env::var("SystemRoot").unwrap_or_else(|_| "C:\\Windows".into());
+    let out = std::process::Command::new(Path::new(&system).join("System32").join("icacls.exe"))
+        .arg(dir)
+        .args(args)
+        .output()
+        .unwrap();
+    assert!(out.status.success(), "icacls {args:?} failed");
+}
+
+#[test]
+fn real_api_acl_inherited_explicit_and_read_only_folders() {
+    let tmp = tempfile::tempdir().unwrap();
+    // Inherited from the temp folder: the user can write.
+    let inherited = tmp.path().join("inherited");
+    std::fs::create_dir(&inherited).unwrap();
+    assert!(AclCheck.user_can_write(&inherited).unwrap());
+    // Read and execute only, with OWNER RIGHTS limited too (no implicit WRITE_DAC).
+    let locked = tmp.path().join("locked");
+    std::fs::create_dir(&locked).unwrap();
+    icacls(
+        &locked,
+        &[
+            "/inheritance:r",
+            "/grant:r",
+            "*S-1-1-0:(OI)(CI)(RX)",
+            "*S-1-3-4:(OI)(CI)(RX)",
+        ],
+    );
+    assert!(!AclCheck.user_can_write(&locked).unwrap());
+    // An explicit grant makes it writable again.
+    let granted = tmp.path().join("granted");
+    std::fs::create_dir(&granted).unwrap();
+    icacls(
+        &granted,
+        &[
+            "/inheritance:r",
+            "/grant:r",
+            "*S-1-1-0:(OI)(CI)(M)",
+            "*S-1-3-4:(OI)(CI)(RX)",
+        ],
+    );
+    assert!(AclCheck.user_can_write(&granted).unwrap());
+    // Both are empty, so the temp folder (full control inherited) can still remove them.
+    std::fs::remove_dir(&locked).unwrap();
+    std::fs::remove_dir(&granted).unwrap();
+}
+
+// --- real WinVerifyTrust and final path (read only, never launched) --------------------------
+
+#[test]
+fn real_api_authenticode_of_a_signed_microsoft_exe_and_a_modified_copy() {
+    let program_files =
+        std::env::var("ProgramFiles").unwrap_or_else(|_| "C:\\Program Files".into());
+    let signed = Path::new(&program_files).join("dotnet").join("dotnet.exe");
+    if !signed.is_file() {
+        eprintln!("skipped: no signed dotnet.exe on this machine");
+        return;
+    }
+    let tmp = tempfile::tempdir().unwrap();
+    let copy = tmp.path().join("dotnet.exe");
+    std::fs::copy(&signed, &copy).unwrap();
+    let table = KnownTools::new();
+    let held = open_final(&copy).unwrap();
+    let class = classify(&WinTrust.check(&held.final_path, &held.file));
+    match exe_verdict(&class, DOTNET, &table, "dotnet.exe", None) {
+        Verdict::Verified => {}
+        Verdict::Unknown(r) => assert_eq!(r, REASON_REVOCATION_UNCHECKED),
+        Verdict::Untrusted(r) => panic!("genuine dotnet.exe untrusted: {r} ({class:?})"),
+    }
+    assert!(matches!(
+        exe_verdict(&class, NODE, &table, "dotnet.exe", None),
+        Verdict::Untrusted(_)
+    ));
+    drop(held);
+    // One byte of the DOS stub changed: the signature no longer matches.
+    let mut bytes = std::fs::read(&copy).unwrap();
+    bytes[0x4E] ^= 0x20;
+    std::fs::write(&copy, &bytes).unwrap();
+    let held = open_final(&copy).unwrap();
+    let class = classify(&WinTrust.check(&held.final_path, &held.file));
+    assert!(
+        matches!(
+            exe_verdict(&class, DOTNET, &table, "dotnet.exe", None),
+            Verdict::Untrusted(_)
+        ),
+        "{class:?}"
+    );
+}
+
+#[test]
+fn real_api_unsigned_fake_tool_is_reported_as_unsigned() {
+    let tmp = tempfile::tempdir().unwrap();
+    let exe = install(tmp.path(), "uv.exe");
+    let held = open_final(&exe).unwrap();
+    let report = WinTrust.check(&held.final_path, &held.file);
+    assert_eq!(report.hresult, TRUST_E_NOSIGNATURE, "{report:?}");
+}
+
+#[test]
+fn real_api_open_final_resolves_a_junction_and_blocks_writers() {
+    let tree = SyntheticTree::new().unwrap();
+    let real = tree.dir("real").unwrap();
+    install(&real, "node.exe");
+    let link = tree.junction("link", &real).unwrap();
+    let held = open_final(&link.join("node.exe")).unwrap();
+    let real_canon = real.canonicalize().unwrap();
+    assert_eq!(
+        held.final_path.to_string_lossy().to_lowercase(),
+        real_canon
+            .join("node.exe")
+            .to_string_lossy()
+            .trim_start_matches(r"\\?\")
+            .to_lowercase()
+    );
+    let w = OpenOptions::new().write(true).open(real.join("node.exe"));
+    assert_eq!(w.err().and_then(|e| e.raw_os_error()), Some(32));
+}

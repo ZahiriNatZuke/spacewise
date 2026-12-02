@@ -2,5 +2,8 @@
 //! FFI boundary: the only place in this crate where `unsafe` is allowed.
 //! Every `unsafe` block needs a `SAFETY` comment.
 
+pub mod acl;
+pub mod cng;
+pub mod final_path;
 pub mod process;
 pub mod trust;

@@ -236,7 +236,7 @@ fn with_cleaner<T>(state: &AppState, body: impl FnOnce(&Cleaner<'_>) -> T) -> Ip
 
 /// Takes the cleanup mutex without waiting and runs `body`; `Busy` when another cleanup holds it.
 /// An abandoned mutex is taken and noted in the log (REQ-078).
-fn with_mutex<T>(
+pub(super) fn with_mutex<T>(
     state: &AppState,
     body: impl FnOnce(&CleanupGuard<'_>) -> IpcResult<T>,
 ) -> IpcResult<T> {

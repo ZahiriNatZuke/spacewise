@@ -9,13 +9,14 @@
 //! The rules live in `updater.rs`; this module wires them to the settings, the dialog and the
 //! plugin. The plugin sits behind [`UpdateBackend`] so the tests make no request.
 
+use std::sync::Arc;
+
 use serde::Serialize;
 use tauri::{AppHandle, Runtime};
 use tauri_plugin_updater::UpdaterExt;
 
 use crate::data_dir::DataMode;
 use crate::ipc::error::{IpcError, IpcResult};
-use crate::ipc::guard;
 use crate::native_confirm::{NativeDialog, confirm_update};
 use crate::state::AppState;
 use crate::updater::{self, UpdateError, UpdateOffer, Version};
@@ -64,18 +65,19 @@ impl UpdateInfoDto {
 }
 
 /// Where updates come from. The real one is the updater plugin; tests use a double.
+#[allow(async_fn_in_trait)]
 pub trait UpdateBackend {
     /// The newest release, already filtered by the rules of `updater.rs`.
     ///
     /// # Errors
     /// Network or manifest problems, as an `UpdateError`.
-    fn check(&self, current: &Version) -> Result<Option<UpdateOffer>, UpdateError>;
+    async fn check(&self, current: &Version) -> Result<Option<UpdateOffer>, UpdateError>;
 
     /// Downloads, verifies the signature and installs exactly `offer`.
     ///
     /// # Errors
     /// `Install` when the download, the signature check or the installation failed.
-    fn install(&self, offer: &UpdateOffer, current: &Version) -> Result<(), UpdateError>;
+    async fn install(&self, offer: &UpdateOffer, current: &Version) -> Result<(), UpdateError>;
 }
 
 /// The version of this build.
@@ -85,16 +87,16 @@ fn current_version() -> Result<Version, UpdateError> {
 
 /// Check with the switch and the mode already read (REQ-048: off means the backend is not
 /// touched).
-pub fn check_impl(
+pub async fn check_impl<B: UpdateBackend>(
     enabled: bool,
     portable: bool,
     current: &Version,
-    backend: &dyn UpdateBackend,
+    backend: &B,
 ) -> UpdateInfoDto {
     if !enabled {
         return UpdateInfoDto::of(UpdateStatus::Disabled, portable);
     }
-    match backend.check(current) {
+    match backend.check(current).await {
         Ok(None) => UpdateInfoDto::of(UpdateStatus::UpToDate, portable),
         Ok(Some(offer)) => UpdateInfoDto {
             version: Some(offer.version),
@@ -114,12 +116,12 @@ pub fn check_impl(
 /// # Errors
 /// `Rejected` (switch off, nothing to install), `UnsupportedInPortable`, `Cancelled` (the user
 /// said no: nothing was downloaded) or `Failed`.
-pub fn install_impl(
+pub async fn install_impl<B: UpdateBackend>(
     enabled: bool,
     portable: bool,
     current: &Version,
-    backend: &dyn UpdateBackend,
-    dialog: &dyn NativeDialog,
+    backend: &B,
+    dialog: Arc<dyn NativeDialog>,
 ) -> IpcResult<()> {
     if !enabled {
         return Err(IpcError::rejected(
@@ -131,13 +133,22 @@ pub fn install_impl(
     }
     let offer = backend
         .check(current)
+        .await
         .map_err(|e| IpcError::failed(e.to_string()))?
         .ok_or_else(|| IpcError::rejected("no hay una versión nueva para instalar"))?;
-    if !confirm_update(dialog, &offer.version, &offer.notes) {
+    // The native dialog blocks its thread until the user answers: not on the async workers.
+    let (version, notes) = (offer.version.clone(), offer.notes.clone());
+    let confirmed = tauri::async_runtime::spawn_blocking(move || {
+        confirm_update(dialog.as_ref(), &version, &notes)
+    })
+    .await
+    .unwrap_or(false);
+    if !confirmed {
         return Err(IpcError::cancelled("actualización cancelada"));
     }
     backend
         .install(&offer, current)
+        .await
         .map_err(|e| IpcError::failed(e.to_string()))
 }
 
@@ -151,21 +162,23 @@ fn mode_and_switch(state: &AppState) -> (bool, bool) {
 struct PluginBackend<R: Runtime>(AppHandle<R>);
 
 impl<R: Runtime> PluginBackend<R> {
-    fn fetch(&self) -> Result<Option<tauri_plugin_updater::Update>, UpdateError> {
+    async fn fetch(&self) -> Result<Option<tauri_plugin_updater::Update>, UpdateError> {
         let updater = self
             .0
             .updater_builder()
             .timeout(CHECK_TIMEOUT)
             .build()
             .map_err(|e| UpdateError::Network(e.to_string()))?;
-        tauri::async_runtime::block_on(updater.check())
+        updater
+            .check()
+            .await
             .map_err(|e| UpdateError::Network(e.to_string()))
     }
 }
 
 impl<R: Runtime> UpdateBackend for PluginBackend<R> {
-    fn check(&self, current: &Version) -> Result<Option<UpdateOffer>, UpdateError> {
-        match self.fetch()? {
+    async fn check(&self, current: &Version) -> Result<Option<UpdateOffer>, UpdateError> {
+        match self.fetch().await? {
             None => Ok(None),
             Some(update) => updater::offer_from_parts(
                 current,
@@ -177,11 +190,12 @@ impl<R: Runtime> UpdateBackend for PluginBackend<R> {
         }
     }
 
-    fn install(&self, offer: &UpdateOffer, current: &Version) -> Result<(), UpdateError> {
+    async fn install(&self, offer: &UpdateOffer, current: &Version) -> Result<(), UpdateError> {
         // Fetch again and install only what the user was shown; the plugin checks the signature
         // against the public key of `tauri.conf.json` before it runs the installer (REQ-046).
         let update = self
-            .fetch()?
+            .fetch()
+            .await?
             .ok_or_else(|| UpdateError::Install("la versión ya no está disponible".to_owned()))?;
         let again = updater::offer_from_parts(
             current,
@@ -195,41 +209,54 @@ impl<R: Runtime> UpdateBackend for PluginBackend<R> {
                 "la versión cambió mientras se confirmaba".to_owned(),
             ));
         }
-        tauri::async_runtime::block_on(update.download_and_install(|_, _| {}, || {}))
+        update
+            .download_and_install(|_, _| {}, || {})
+            .await
             .map_err(|e| UpdateError::Install(e.to_string()))
     }
 }
 
 // ---- commands ---------------------------------------------------------------------------------
 
-#[tauri::command(async)]
-pub fn check_for_update<R: Runtime>(
+/// Runs `work` on its own task: a panic inside comes back as a typed error and the app goes on
+/// (REQ-061; the IPC fence of `guard.rs` cannot wrap a future).
+async fn fenced<T: Send + 'static>(
+    work: impl std::future::Future<Output = IpcResult<T>> + Send + 'static,
+) -> IpcResult<T> {
+    match tauri::async_runtime::spawn(work).await {
+        Ok(result) => result,
+        Err(error) => {
+            tracing::error!(%error, "un comando IPC hizo panic");
+            Err(IpcError::internal())
+        }
+    }
+}
+
+#[tauri::command]
+pub async fn check_for_update<R: Runtime>(
     app: AppHandle<R>,
     state: tauri::State<'_, AppState>,
 ) -> IpcResult<UpdateInfoDto> {
-    guard::run(|| {
-        let (enabled, portable) = mode_and_switch(&state);
+    let (enabled, portable) = mode_and_switch(&state);
+    fenced(async move {
         let current = current_version().map_err(|e| IpcError::failed(e.to_string()))?;
-        Ok(check_impl(enabled, portable, &current, &PluginBackend(app)))
+        Ok(check_impl(enabled, portable, &current, &PluginBackend(app)).await)
     })
+    .await
 }
 
-#[tauri::command(async)]
-pub fn install_update<R: Runtime>(
+#[tauri::command]
+pub async fn install_update<R: Runtime>(
     app: AppHandle<R>,
     state: tauri::State<'_, AppState>,
 ) -> IpcResult<()> {
-    guard::run(|| {
-        let (enabled, portable) = mode_and_switch(&state);
+    let (enabled, portable) = mode_and_switch(&state);
+    let dialog = Arc::clone(&state.dialog);
+    fenced(async move {
         let current = current_version().map_err(|e| IpcError::failed(e.to_string()))?;
-        install_impl(
-            enabled,
-            portable,
-            &current,
-            &PluginBackend(app),
-            state.dialog.as_ref(),
-        )
+        install_impl(enabled, portable, &current, &PluginBackend(app), dialog).await
     })
+    .await
 }
 
 #[cfg(test)]
@@ -263,12 +290,16 @@ mod tests {
     }
 
     impl UpdateBackend for Fake {
-        fn check(&self, _current: &Version) -> Result<Option<UpdateOffer>, UpdateError> {
+        async fn check(&self, _current: &Version) -> Result<Option<UpdateOffer>, UpdateError> {
             self.checks.set(self.checks.get() + 1);
             self.reply.clone()
         }
 
-        fn install(&self, offer: &UpdateOffer, _current: &Version) -> Result<(), UpdateError> {
+        async fn install(
+            &self,
+            offer: &UpdateOffer,
+            _current: &Version,
+        ) -> Result<(), UpdateError> {
             self.installed.borrow_mut().push(offer.version.clone());
             Ok(())
         }
@@ -287,23 +318,39 @@ mod tests {
         Version::parse("0.1.0").unwrap()
     }
 
-    fn yes() -> ScriptedDialog {
-        ScriptedDialog::new(vec![DialogAnswer {
+    fn yes() -> Arc<ScriptedDialog> {
+        Arc::new(ScriptedDialog::new(vec![DialogAnswer {
             primary: true,
             checked: false,
-        }])
+        }]))
+    }
+
+    /// Runs the future inside the app's tokio runtime, like a real async command does.
+    fn run<T>(future: impl std::future::Future<Output = T>) -> T {
+        tauri::async_runtime::block_on(future)
+    }
+
+    fn as_dialog(dialog: &Arc<ScriptedDialog>) -> Arc<dyn NativeDialog> {
+        Arc::clone(dialog) as Arc<dyn NativeDialog>
     }
 
     // REQ-048 / REQ-052: with the switch off the backend is never touched.
     #[test]
     fn switch_off_makes_no_request() {
         let backend = Fake::offering("9.9.9");
-        let info = check_impl(false, false, &current(), &backend);
+        let info = run(check_impl(false, false, &current(), &backend));
         assert_eq!(info.status, UpdateStatus::Disabled);
         assert_eq!(backend.checks.get(), 0);
 
         let dialog = yes();
-        let error = install_impl(false, false, &current(), &backend, &dialog).unwrap_err();
+        let error = run(install_impl(
+            false,
+            false,
+            &current(),
+            &backend,
+            as_dialog(&dialog),
+        ))
+        .unwrap_err();
         assert_eq!(error.code, ErrorCode::Rejected);
         assert_eq!(backend.checks.get(), 0);
         assert_eq!(dialog.count(), 0);
@@ -312,7 +359,7 @@ mod tests {
     #[test]
     fn a_new_version_is_reported_without_installing() {
         let backend = Fake::offering("0.2.0");
-        let info = check_impl(true, false, &current(), &backend);
+        let info = run(check_impl(true, false, &current(), &backend));
         assert_eq!(info.status, UpdateStatus::Available);
         assert_eq!(info.version.as_deref(), Some("0.2.0"));
         assert_eq!(info.releases_url, None);
@@ -323,11 +370,11 @@ mod tests {
     fn up_to_date_and_network_failure_are_not_errors() {
         let up = Fake::new(Ok(None));
         assert_eq!(
-            check_impl(true, false, &current(), &up).status,
+            run(check_impl(true, false, &current(), &up)).status,
             UpdateStatus::UpToDate
         );
         let down = Fake::new(Err(UpdateError::Network("sin red".to_owned())));
-        let info = check_impl(true, false, &current(), &down);
+        let info = run(check_impl(true, false, &current(), &down));
         assert_eq!(info.status, UpdateStatus::Failed);
         assert!(info.message.is_some_and(|m| m.contains("sin red")));
     }
@@ -336,13 +383,20 @@ mod tests {
     #[test]
     fn portable_only_warns_with_the_compiled_link() {
         let backend = Fake::offering("0.2.0");
-        let info = check_impl(true, true, &current(), &backend);
+        let info = run(check_impl(true, true, &current(), &backend));
         assert_eq!(info.status, UpdateStatus::Available);
         assert!(info.portable);
         assert_eq!(info.releases_url.as_deref(), Some(updater::RELEASES_PAGE));
 
         let dialog = yes();
-        let error = install_impl(true, true, &current(), &backend, &dialog).unwrap_err();
+        let error = run(install_impl(
+            true,
+            true,
+            &current(),
+            &backend,
+            as_dialog(&dialog),
+        ))
+        .unwrap_err();
         assert_eq!(error.code, ErrorCode::UnsupportedInPortable);
         assert_eq!(dialog.count(), 0);
         assert!(backend.installed.borrow().is_empty());
@@ -352,14 +406,28 @@ mod tests {
     #[test]
     fn install_asks_first_and_cancel_downloads_nothing() {
         let backend = Fake::offering("0.2.0");
-        let no = ScriptedDialog::new(vec![DialogAnswer::CANCELLED]);
-        let error = install_impl(true, false, &current(), &backend, &no).unwrap_err();
+        let no = Arc::new(ScriptedDialog::new(vec![DialogAnswer::CANCELLED]));
+        let error = run(install_impl(
+            true,
+            false,
+            &current(),
+            &backend,
+            as_dialog(&no),
+        ))
+        .unwrap_err();
         assert_eq!(error.code, ErrorCode::Cancelled);
         assert_eq!(no.count(), 1);
         assert!(backend.installed.borrow().is_empty());
 
         let ok = yes();
-        install_impl(true, false, &current(), &backend, &ok).expect("install");
+        run(install_impl(
+            true,
+            false,
+            &current(),
+            &backend,
+            as_dialog(&ok),
+        ))
+        .expect("install");
         assert_eq!(ok.count(), 1);
         assert_eq!(*backend.installed.borrow(), vec!["0.2.0".to_owned()]);
     }
@@ -368,7 +436,14 @@ mod tests {
     fn nothing_to_install_is_rejected_without_a_dialog() {
         let backend = Fake::new(Ok(None));
         let dialog = yes();
-        let error = install_impl(true, false, &current(), &backend, &dialog).unwrap_err();
+        let error = run(install_impl(
+            true,
+            false,
+            &current(),
+            &backend,
+            as_dialog(&dialog),
+        ))
+        .unwrap_err();
         assert_eq!(error.code, ErrorCode::Rejected);
         assert_eq!(dialog.count(), 0);
     }
@@ -408,5 +483,52 @@ mod tests {
     #[test]
     fn the_build_version_parses() {
         assert!(current_version().is_ok());
+    }
+
+    // Security review T23 A1: the real path must not start a runtime inside the runtime. The
+    // mock app has no updater endpoint, so the plugin fails fast without any network request.
+    #[test]
+    fn the_real_backend_does_not_panic_inside_the_runtime() {
+        // The real public key, and an endpoint on a closed local port: the request is refused
+        // at once and nothing leaves the machine.
+        let conf: serde_json::Value =
+            serde_json::from_str(include_str!("../tauri.conf.json")).expect("tauri.conf.json");
+        let mut context = tauri::test::mock_context(tauri::test::noop_assets());
+        context.config_mut().plugins.0.insert(
+            "updater".to_owned(),
+            serde_json::json!({
+                "pubkey": conf["plugins"]["updater"]["pubkey"],
+                "endpoints": ["https://127.0.0.1:1/latest.json"],
+            }),
+        );
+        let app = tauri::test::mock_builder()
+            .plugin(tauri_plugin_updater::Builder::new().build())
+            .build(context)
+            .expect("mock app");
+        let backend = PluginBackend(app.handle().clone());
+        let outcome = run(async {
+            tauri::async_runtime::spawn(async move { backend.check(&current()).await })
+                .await
+                .expect("the task must not panic")
+        });
+        assert!(outcome.is_err(), "no endpoint configured: {outcome:?}");
+
+        let backend = PluginBackend(app.handle().clone());
+        let info = run(check_impl(true, false, &current(), &backend));
+        assert_eq!(info.status, UpdateStatus::Failed);
+    }
+
+    #[test]
+    fn a_panic_in_the_work_is_an_internal_error() {
+        let result: IpcResult<u8> = run(fenced(async { panic!("boom") }));
+        assert_eq!(result.unwrap_err().code, ErrorCode::Internal);
+    }
+
+    // No `block_on` in the production code of this module (it panics inside tokio).
+    #[test]
+    fn production_code_never_blocks_on_a_future() {
+        let source = include_str!("updater_ipc.rs");
+        let production = source.split("#[cfg(test)]").next().unwrap();
+        assert!(!production.contains("block_on("));
     }
 }

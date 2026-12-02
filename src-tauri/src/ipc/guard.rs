@@ -1,8 +1,8 @@
 //! Panic fence at the IPC border (REQ-061): a panic inside a command comes back as a typed
 //! error and the app keeps running. The payload goes to the log, never to the UI.
 //!
-//! Note: this only works with `panic = "unwind"`; the release profile uses `abort` (see the
-//! T20 report).
+//! Note: this only works with `panic = "unwind"`. The release profile keeps it (workspace
+//! `Cargo.toml`, `[profile.release]`) and a test below fails if that changes.
 
 use std::panic::{self, AssertUnwindSafe};
 
@@ -37,6 +37,23 @@ mod tests {
         let error = result.expect_err("must fail");
         assert_eq!(error.code, ErrorCode::Internal);
         assert!(!error.message.contains("secreta"));
+    }
+
+    // REQ-061 depends on unwinding: with `abort` a panic would kill the app.
+    #[test]
+    fn the_release_profile_keeps_panic_unwind() {
+        let manifest = include_str!("../../../Cargo.toml");
+        let release = manifest
+            .split("[profile.release]")
+            .nth(1)
+            .expect("[profile.release] exists");
+        let section = release.split("\n[").next().unwrap();
+        let setting = section
+            .lines()
+            .map(str::trim)
+            .find(|l| l.starts_with("panic"))
+            .expect("panic is set");
+        assert_eq!(setting.replace(' ', ""), "panic=\"unwind\"");
     }
 
     #[test]

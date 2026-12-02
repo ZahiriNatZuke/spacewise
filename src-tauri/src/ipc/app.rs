@@ -87,23 +87,31 @@ pub fn delete_local_data(state: &AppState) -> IpcResult<DeleteLocalDataDto> {
     if state.hub.is_running() {
         return Err(IpcError::busy("hay un análisis en curso"));
     }
-    if let Some(log) = &state.log {
-        log.close();
+    if state.lock_cleanup_run().is_some() {
+        return Err(IpcError::busy("hay una limpieza en curso"));
     }
-    let report = state
-        .data_dir
-        .delete_local_data(&[])
-        .map_err(|e| IpcError::failed(e.to_string()))?;
-    state
-        .data_dir
-        .ensure()
-        .map_err(|e| IpcError::failed(e.to_string()))?;
-    {
-        let mut held = state.lock_settings();
-        held.settings = Settings::default();
-        held.read_only = false;
-        held.rejected = None;
-    }
+    // The same cleanup mutex as run_cleanup and the CLI (REQ-078): the operations log and the
+    // approvals are never deleted in the middle of a cleanup.
+    let report = super::clean::with_mutex(state, |_guard| {
+        if let Some(log) = &state.log {
+            log.close();
+        }
+        let report = state
+            .data_dir
+            .delete_local_data(&[])
+            .map_err(|e| IpcError::failed(e.to_string()))?;
+        state
+            .data_dir
+            .ensure()
+            .map_err(|e| IpcError::failed(e.to_string()))?;
+        {
+            let mut held = state.lock_settings();
+            held.settings = Settings::default();
+            held.read_only = false;
+            held.rejected = None;
+        }
+        Ok(report)
+    })?;
     Ok(DeleteLocalDataDto {
         removed_files: report.removed_files,
         removed_dirs: report.removed_dirs,

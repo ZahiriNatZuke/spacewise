@@ -7,7 +7,7 @@
 use std::io;
 use std::path::PathBuf;
 
-use windows::Win32::Foundation::{HMODULE, HWND};
+use windows::Win32::Foundation::{HMODULE, HWND, LPARAM};
 use windows::Win32::System::Com::{
     CLSCTX_INPROC_SERVER, COINIT_APARTMENTTHREADED, CoCreateInstance, CoInitializeEx,
     CoTaskMemFree, CoUninitialize,
@@ -22,9 +22,41 @@ use windows::Win32::UI::Shell::{
     FOS_FORCEFILESYSTEM, FOS_OVERWRITEPROMPT, FOS_PATHMUSTEXIST, FileSaveDialog, IFileSaveDialog,
     SIGDN_FILESYSPATH,
 };
+use windows::Win32::UI::WindowsAndMessaging::{
+    EnumWindows, GW_OWNER, GetWindow, GetWindowThreadProcessId, IsWindowVisible,
+};
 use windows::core::{BOOL, HRESULT, PCWSTR, s, w};
 
 use super::wide;
+
+/// The visible top-level window of this process, to own the native dialogs (REQ-050, REQ-076):
+/// a dialog without an owner can stay behind the app and is not modal to it. `HWND::default()`
+/// when there is none (tests, start-up).
+fn owner_window() -> HWND {
+    struct Found(HWND);
+
+    unsafe extern "system" fn visit(hwnd: HWND, found: LPARAM) -> BOOL {
+        let mut pid = 0_u32;
+        // SAFETY: `hwnd` comes from `EnumWindows`; `pid` is a valid out pointer.
+        unsafe { GetWindowThreadProcessId(hwnd, Some(&raw mut pid)) };
+        // SAFETY: same handle, queried right away.
+        let top_level = unsafe { IsWindowVisible(hwnd).as_bool() }
+            && unsafe { GetWindow(hwnd, GW_OWNER) }.is_err();
+        if pid == std::process::id() && top_level {
+            // SAFETY: `found` is the `&mut Found` that `owner_window` passed below and it
+            // outlives the synchronous `EnumWindows` call.
+            unsafe { (*(found.0 as *mut Found)).0 = hwnd };
+            return BOOL(0);
+        }
+        BOOL(1)
+    }
+
+    let mut found = Found(HWND::default());
+    // SAFETY: the callback is `extern "system"`, only runs during this call and receives a
+    // pointer to `found`, which lives until it returns. A stopped enumeration is not an error.
+    let _ = unsafe { EnumWindows(Some(visit), LPARAM((&raw mut found) as isize)) };
+    found.0
+}
 
 /// Button id of the dialog's primary action.
 const PRIMARY_ID: i32 = 1001;
@@ -108,6 +140,7 @@ pub fn task_dialog(spec: &TaskDialogSpec<'_>) -> io::Result<TaskDialogResult> {
         pszContent: PCWSTR(content.as_ptr()),
         cButtons: 2,
         pButtons: buttons.as_ptr(),
+        hwndParent: owner_window(),
         nDefaultButton: CANCEL_ID,
         ..TASKDIALOGCONFIG::default()
     };
@@ -200,8 +233,8 @@ pub fn save_file_dialog(suggested_name: &str) -> io::Result<Option<PathBuf>> {
             .SetOptions(FOS_FORCEFILESYSTEM | FOS_OVERWRITEPROMPT | FOS_PATHMUSTEXIST)
             .map_err(|e| fail("SetOptions", e))?;
     }
-    // SAFETY: modal call on the owning thread, no owner window.
-    if let Err(e) = unsafe { dialog.Show(Some(HWND::default())) } {
+    // SAFETY: modal call on the owning thread; the owner is the app window, or none.
+    if let Err(e) = unsafe { dialog.Show(Some(owner_window())) } {
         if e.code() == CANCELLED {
             return Ok(None);
         }
@@ -219,4 +252,16 @@ pub fn save_file_dialog(suggested_name: &str) -> io::Result<Option<PathBuf>> {
         text.map_err(|e| io::Error::other(format!("path is not valid UTF-16: {e}")))?
     };
     Ok(Some(PathBuf::from(chosen)))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    // A process with no visible window (the test binary) has no owner: the dialogs fall back to
+    // `HWND::default()` as before.
+    #[test]
+    fn a_process_without_a_window_has_no_owner() {
+        assert_eq!(owner_window(), HWND::default());
+    }
 }

@@ -763,6 +763,22 @@ fn req078_run_cleanup_with_the_mutex_held_is_busy_and_touches_nothing() {
     clean::run_cleanup(&cx.state, &p.plan_id, &all_ids(&p), &[]).expect("run after release");
 }
 
+// Security review T23 A2: deleting local data takes the cleanup mutex.
+#[test]
+fn deleting_local_data_with_the_mutex_held_is_busy_and_deletes_nothing() {
+    use crate::ipc::app;
+    let cx = cx(vec![]);
+    let marker = cx.data.path().join("operations").join("marker.txt");
+    std::fs::create_dir_all(marker.parent().unwrap()).unwrap();
+    std::fs::write(&marker, b"x").unwrap();
+    while_mutex_is_held(&cx, || {
+        assert_eq!(code(app::delete_local_data(&cx.state)), ErrorCode::Busy);
+    });
+    assert!(marker.exists());
+    app::delete_local_data(&cx.state).expect("free mutex deletes");
+    assert!(!marker.exists());
+}
+
 #[test]
 fn cancel_cleanup_stops_the_items_that_have_not_started() {
     let cx = cx(vec![]);

@@ -3495,6 +3495,7 @@ version = "0.1.0"
 dependencies = [
  "serde",
  "serde_json",
+ "spacewise-cleaner",
  "spacewise-rules",
  "spacewise-scanner",
  "spacewise-testkit",
@@ -3507,6 +3508,7 @@ dependencies = [
  "thiserror 2.0.21",
  "tracing",
  "tracing-subscriber",
+ "windows 0.101.0",
 ]
 
 [[package]]

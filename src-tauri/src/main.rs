@@ -3,10 +3,12 @@
 #![deny(unsafe_code)]
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod cleanup;
 mod data_dir;
 mod ffi;
 mod ipc;
 mod logging;
+mod native_confirm;
 mod platform;
 mod scheduled_ipc;
 mod settings;
@@ -53,6 +55,15 @@ fn main() {
             ipc::commands::get_settings,
             ipc::commands::set_settings,
             ipc::commands::delete_local_data,
+            ipc::commands::build_preview,
+            ipc::commands::dry_run,
+            ipc::commands::run_cleanup,
+            ipc::commands::cancel_cleanup,
+            ipc::commands::confirm_unknown_tool,
+            ipc::commands::empty_recycle_bin,
+            ipc::commands::get_oplog,
+            ipc::commands::export_oplog,
+            ipc::commands::get_cleanup_busy,
         ])
         .setup(|app| {
             // After the plugin has had its say: only the first instance touches the data folder.

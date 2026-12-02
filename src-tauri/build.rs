@@ -10,6 +10,15 @@ const COMMANDS: &[&str] = &[
     "get_settings",
     "set_settings",
     "delete_local_data",
+    "build_preview",
+    "dry_run",
+    "run_cleanup",
+    "cancel_cleanup",
+    "confirm_unknown_tool",
+    "empty_recycle_bin",
+    "get_oplog",
+    "export_oplog",
+    "get_cleanup_busy",
 ];
 
 fn main() {

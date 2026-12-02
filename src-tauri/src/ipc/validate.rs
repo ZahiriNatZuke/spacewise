@@ -17,6 +17,39 @@ pub const MAX_PAGE_OFFSET: u32 = 1_000_000;
 pub const MIN_DEPTH: u32 = 3;
 pub const MAX_DEPTH: u32 = 8;
 
+/// Most candidates one preview may hold (REQ-057).
+pub const MAX_PREVIEW_IDS: usize = 500;
+/// Longest accepted id of a stored plan (the engine's ids are 32 hexadecimal characters).
+pub const MAX_PLAN_ID_CHARS: usize = 64;
+/// Page size limits of `get_oplog`.
+pub const MAX_OPLOG_LIMIT: u32 = 500;
+
+/// A list of ids: at most `max` entries (REQ-057), checked before anything is copied.
+pub fn id_list<'a>(name: &str, ids: &'a [u32], max: usize) -> IpcResult<&'a [u32]> {
+    if ids.len() > max {
+        return Err(IpcError::invalid(format!(
+            "«{name}» supera los {max} elementos"
+        )));
+    }
+    Ok(ids)
+}
+
+/// Size for a dialog, in binary units with Spanish decimals.
+#[must_use]
+pub fn format_bytes(bytes: u64) -> String {
+    const UNITS: [&str; 5] = ["B", "KB", "MB", "GB", "TB"];
+    if bytes < 1024 {
+        return format!("{bytes} B");
+    }
+    let mut value = bytes as f64;
+    let mut unit = 0;
+    while value >= 1024.0 && unit < UNITS.len() - 1 {
+        value /= 1024.0;
+        unit += 1;
+    }
+    format!("{value:.1} {}", UNITS[unit]).replace('.', ",")
+}
+
 /// A text argument: not longer than `max` characters and without control characters.
 pub fn text<'a>(name: &str, value: &'a str, max: usize) -> IpcResult<&'a str> {
     // Count with a bound so a 1 MB string is rejected after `max + 1` characters.

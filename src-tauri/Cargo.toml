@@ -14,7 +14,8 @@ tauri-build.workspace = true
 tauri.workspace = true
 spacewise-rules = { workspace = true }
 spacewise-scanner = { workspace = true }
-serde = { workspace = true, features = ["derive"] }
+spacewise-cleaner = { workspace = true }
+serde ={ workspace = true, features = ["derive"] }
 serde_json = { workspace = true }
 thiserror = { workspace = true }
 tracing = { workspace = true }
@@ -22,6 +23,19 @@ tracing-subscriber = { workspace = true, features = ["fmt", "std"] }
 tauri-plugin-single-instance = { workspace = true }
 tauri-plugin-updater = { workspace = true }
 tauri-plugin-process = { workspace = true }
+
+[target.'cfg(windows)'.dependencies]
+# Native dialogs only (REQ-034, REQ-050, REQ-076): `TaskDialogIndirect` (resolved at run time, it
+# lives in comctl32 v6) and `IFileSaveDialog`.
+windows = { workspace = true, features = [
+  "Win32_Foundation",
+  "Win32_System_Com",
+  "Win32_System_LibraryLoader",
+  "Win32_UI_Controls",
+  "Win32_UI_Shell",
+  "Win32_UI_Shell_Common",
+  "Win32_UI_WindowsAndMessaging",
+] }
 
 [dev-dependencies]
 tempfile = { workspace = true }

@@ -170,8 +170,8 @@ pub struct EmptiedBin {
 
 /// The engine: plans, mutex, log and executor.
 pub struct Cleaner<'a> {
-    /// Stored plans.
-    pub plans: PlanStore,
+    /// Stored plans. Shared when the caller builds the engine with [`Cleaner::with_plans`].
+    pub plans: Arc<PlanStore>,
     lock: &'a CleanupLock,
     log: &'a OpLog,
     executor: &'a dyn Executor,
@@ -181,8 +181,20 @@ impl<'a> Cleaner<'a> {
     /// An engine over the given mutex, log and executor.
     #[must_use]
     pub fn new(lock: &'a CleanupLock, log: &'a OpLog, executor: &'a dyn Executor) -> Self {
+        Self::with_plans(lock, log, executor, Arc::new(PlanStore::new()))
+    }
+
+    /// An engine over a plan store that outlives it (the app builds an engine per command and
+    /// keeps the plans between commands).
+    #[must_use]
+    pub fn with_plans(
+        lock: &'a CleanupLock,
+        log: &'a OpLog,
+        executor: &'a dyn Executor,
+        plans: Arc<PlanStore>,
+    ) -> Self {
         Self {
-            plans: PlanStore::new(),
+            plans,
             lock,
             log,
             executor,

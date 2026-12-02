@@ -5,6 +5,8 @@
 //! Holds the DLL search hardening (REQ-059) and the native error box shown when the app cannot
 //! start (no WebView2, no data folder).
 
+pub mod dialogs;
+
 use std::ffi::c_void;
 use std::io;
 

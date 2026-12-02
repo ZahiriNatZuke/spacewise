@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-export-oplog"
+description = "Enables the export_oplog command without any pre-configured scope."
+commands.allow = ["export_oplog"]
+
+[[permission]]
+identifier = "deny-export-oplog"
+description = "Denies the export_oplog command without any pre-configured scope."
+commands.deny = ["export_oplog"]

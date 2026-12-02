@@ -1,0 +1,759 @@
+//! Cleanup commands (REQ-026, REQ-027, REQ-029, REQ-034, REQ-050, REQ-076, REQ-078).
+//!
+//! The UI names a stored plan and the ids of its candidates, nothing else: every path, rule,
+//! hash and command comes from the plan the backend built from the scan tree, and whether a
+//! delete is permanent is decided by the engine from the embedded seed. The two protective
+//! confirmations (REQ-050, REQ-076) are native dialogs that Rust opens.
+
+use std::collections::BTreeSet;
+use std::fs::File;
+use std::io::Write;
+use std::path::Path;
+use std::sync::Arc;
+
+use serde::Serialize;
+use spacewise_cleaner::command::{Preview, VerificationStatus, tool_name};
+use spacewise_cleaner::dry_run::{CleanReport, ItemReport};
+use spacewise_cleaner::engine::{
+    CancelToken, Cleaner, ConfirmError, ConfirmRequest, EmptyBinError, RejectedRequest,
+};
+use spacewise_cleaner::lock::{CleanupGuard, TryAcquire};
+use spacewise_cleaner::oplog::{MAX_FILES, OpRecord};
+use spacewise_cleaner::plan::{CleanupPlan, PlanBuilder, PlanError, PlanId, PlannedAction};
+use spacewise_cleaner::verify::hash::parse_hex;
+use spacewise_rules::load::load_embedded;
+use spacewise_rules::model::Rule;
+use spacewise_rules::normalize::normalize;
+use spacewise_rules::policy::Actionability;
+use spacewise_rules::resolve::Resolver;
+
+use super::error::{IpcError, IpcResult};
+use super::scan::{Loaded, with_rule_resolver};
+use super::validate;
+use crate::cleanup::NoExecutor;
+use crate::native_confirm;
+use crate::state::AppState;
+
+/// Name the save dialog proposes.
+const EXPORT_NAME: &str = "spacewise-operaciones.jsonl";
+/// Largest log file read (the log rotates at 10 MB; a bigger file is not ours).
+const MAX_LOG_FILE_BYTES: u64 = 12 * 1024 * 1024;
+
+// ---- DTOs -------------------------------------------------------------------------------------
+
+/// How a tool was verified, as the preview shows it (REQ-076).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct PreviewCommandDto {
+    pub command_line: String,
+    /// `verified`, `unknown`, `untrusted` or `not_verified`.
+    pub verification: &'static str,
+    /// Why, for `unknown` and `untrusted`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub reason: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub sha256: Option<String>,
+}
+
+/// One line of the preview (REQ-026): path, size and action.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct PreviewItemDto {
+    /// Id inside the plan: the one `run_cleanup` and `confirm_unknown_tool` accept.
+    pub id: u32,
+    /// Id of the candidate in `get_recommendations` it came from.
+    pub candidate_id: u32,
+    pub rule_id: String,
+    pub path: String,
+    pub size_on_disk: u64,
+    /// `recycle` or `command`.
+    pub action: &'static str,
+    /// The seed offers permanent delete for it (REQ-050); never preselected.
+    pub permanent_allowed: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub command: Option<PreviewCommandDto>,
+}
+
+/// Answer of `build_preview`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct PreviewDto {
+    pub plan_id: String,
+    pub items: Vec<PreviewItemDto>,
+    pub total_bytes: u64,
+}
+
+/// What happened to one item of a cleanup.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct CleanItemDto {
+    pub id: u32,
+    pub rule_id: String,
+    pub path: String,
+    pub size_on_disk: u64,
+    /// `recycle`, `permanent_delete` or `command`.
+    pub action: &'static str,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub command_line: Option<String>,
+    /// Stable result token (`recycled`, `freed`, `dry_run`, `skipped:...`, ...).
+    pub result: String,
+}
+
+/// Report of `dry_run` and `run_cleanup`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct CleanReportDto {
+    pub plan_id: String,
+    pub dry_run: bool,
+    pub items: Vec<CleanItemDto>,
+    pub cancelled: bool,
+    pub lock_was_abandoned: bool,
+    pub log_errors: u32,
+    /// Bytes really freed (permanent deletes).
+    pub freed_bytes: u64,
+    /// Bytes now in the Recycle Bin: not free until the bin is emptied (REQ-029).
+    pub moved_to_recycle_bin_bytes: u64,
+}
+
+/// Answer of `empty_recycle_bin`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+pub struct EmptiedBinDto {
+    pub bytes: u64,
+    pub items: u64,
+}
+
+/// One page of the operations log, newest first (REQ-034).
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct OplogPage {
+    pub total: u64,
+    pub offset: u32,
+    /// The JSON Lines records as written.
+    pub items: Vec<serde_json::Value>,
+}
+
+/// Answer of `export_oplog`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+pub struct ExportDto {
+    /// `false` when the user cancelled the save dialog: nothing was written.
+    pub exported: bool,
+    pub lines: u64,
+}
+
+fn action_token(action: PlannedAction) -> &'static str {
+    match action {
+        PlannedAction::Recycle => "recycle",
+        PlannedAction::PermanentDelete => "permanent_delete",
+        PlannedAction::Command => "command",
+    }
+}
+
+fn verification_dto(status: &VerificationStatus) -> (&'static str, Option<String>) {
+    match status {
+        VerificationStatus::NotVerified => ("not_verified", None),
+        VerificationStatus::Verified => ("verified", None),
+        VerificationStatus::Unknown { reason } => ("unknown", Some(reason.clone())),
+        VerificationStatus::Untrusted { reason } => ("untrusted", Some(reason.clone())),
+    }
+}
+
+fn clean_report_dto(report: &CleanReport) -> CleanReportDto {
+    let item = |i: &ItemReport| CleanItemDto {
+        id: i.candidate_id,
+        rule_id: i.rule_id.clone(),
+        path: i.path.clone(),
+        size_on_disk: i.size_on_disk,
+        action: action_token(i.action),
+        command_line: i.command_line.clone(),
+        result: i.result.token(),
+    };
+    CleanReportDto {
+        plan_id: report.plan_id.to_string(),
+        dry_run: report.dry_run,
+        items: report.items.iter().map(item).collect(),
+        cancelled: report.cancelled,
+        lock_was_abandoned: report.lock_was_abandoned,
+        log_errors: report.log_errors,
+        freed_bytes: report.freed_bytes(),
+        moved_to_recycle_bin_bytes: report.moved_to_recycle_bin_bytes(),
+    }
+}
+
+// ---- helpers ----------------------------------------------------------------------------------
+
+fn rejected_message(reason: &RejectedRequest) -> String {
+    match reason {
+        RejectedRequest::UnknownPlan => "ese plan no existe o ya se ejecutó".to_owned(),
+        RejectedRequest::UnknownCandidate(id) => format!("el candidato {id} no está en el plan"),
+        RejectedRequest::PermanentNotSelected(id) => {
+            format!("el candidato {id} está en borrado definitivo pero no está elegido")
+        }
+        RejectedRequest::PermanentNotOffered(id) => {
+            format!("el candidato {id} no admite borrado definitivo")
+        }
+        RejectedRequest::PermanentInUnattended => {
+            "una limpieza desatendida nunca borra de forma definitiva".to_owned()
+        }
+        RejectedRequest::EmptySelection => "no se eligió ningún candidato".to_owned(),
+    }
+}
+
+fn confirm_error(error: ConfirmError) -> IpcError {
+    match error {
+        ConfirmError::Rejected(reason) => IpcError::rejected(rejected_message(&reason)),
+        ConfirmError::Busy => IpcError::busy("hay otra limpieza en curso"),
+        ConfirmError::Lock(error) => IpcError::failed(error.to_string()),
+    }
+}
+
+fn plan_id_arg(value: &str) -> IpcResult<PlanId> {
+    let text = validate::text("plan_id", value, validate::MAX_PLAN_ID_CHARS)?;
+    Ok(PlanId::from_ui(text))
+}
+
+fn stored_plan(state: &AppState, plan_id: &PlanId) -> IpcResult<CleanupPlan> {
+    state
+        .plans
+        .get(plan_id)
+        .ok_or_else(|| IpcError::rejected(rejected_message(&RejectedRequest::UnknownPlan)))
+}
+
+/// Runs `body` with an engine over the backend's parts and the shared plans.
+fn with_cleaner<T>(state: &AppState, body: impl FnOnce(&Cleaner<'_>) -> T) -> IpcResult<T> {
+    let lock = state.backend.lock().map_err(IpcError::failed)?;
+    let mut body = Some(body);
+    let mut out = None;
+    state
+        .backend
+        .with_executor(&mut |executor| {
+            if let Some(body) = body.take() {
+                let cleaner = Cleaner::with_plans(
+                    lock,
+                    state.backend.oplog(),
+                    executor,
+                    Arc::clone(&state.plans),
+                );
+                out = Some(body(&cleaner));
+            }
+        })
+        .map_err(IpcError::failed)?;
+    out.ok_or_else(IpcError::internal)
+}
+
+/// Takes the cleanup mutex without waiting and runs `body`; `Busy` when another cleanup holds it.
+/// An abandoned mutex is taken and noted in the log (REQ-078).
+fn with_mutex<T>(
+    state: &AppState,
+    body: impl FnOnce(&CleanupGuard<'_>) -> IpcResult<T>,
+) -> IpcResult<T> {
+    let lock = state.backend.lock().map_err(IpcError::failed)?;
+    match lock
+        .try_acquire()
+        .map_err(|e| IpcError::failed(e.to_string()))?
+    {
+        TryAcquire::Busy => Err(IpcError::busy("hay otra limpieza en curso")),
+        TryAcquire::Acquired(guard) => {
+            if guard.was_abandoned() {
+                let note = OpRecord::note(
+                    "mutex_abandoned",
+                    Some("the previous cleanup died without releasing the mutex".to_owned()),
+                );
+                if let Err(error) = state.backend.oplog().append(&guard, &note) {
+                    tracing::warn!(%error, "no se pudo anotar el mutex abandonado");
+                }
+            }
+            body(&guard)
+        }
+    }
+}
+
+/// Whether a cleanup is running, here or in another process (REQ-078).
+fn is_busy(state: &AppState) -> IpcResult<bool> {
+    if state.lock_cleanup_run().is_some() {
+        return Ok(true);
+    }
+    match with_mutex(state, |_| Ok(())) {
+        Ok(()) => Ok(false),
+        Err(e) if e.code == super::error::ErrorCode::Busy => Ok(true),
+        Err(e) => Err(e),
+    }
+}
+
+/// Marks a cleanup as running in this process until dropped.
+struct RunSlot<'a> {
+    state: &'a AppState,
+}
+
+impl<'a> RunSlot<'a> {
+    fn take(state: &'a AppState, token: &CancelToken) -> IpcResult<Self> {
+        let mut slot = state.lock_cleanup_run();
+        if slot.is_some() {
+            return Err(IpcError::busy("hay otra limpieza en curso"));
+        }
+        *slot = Some(token.clone());
+        Ok(Self { state })
+    }
+}
+
+impl Drop for RunSlot<'_> {
+    fn drop(&mut self) {
+        *self.state.lock_cleanup_run() = None;
+    }
+}
+
+// ---- build_preview ----------------------------------------------------------------------------
+
+/// Root of the rule pattern that matches `path`: what the engine revalidates the item against.
+fn rule_root(
+    resolver: &Resolver<'_>,
+    rule: &Rule,
+    path: &str,
+    rule_env: &crate::platform::RuleEnv,
+) -> Option<String> {
+    let upcase = (rule_env.upcase)();
+    let short = (rule_env.short_names)();
+    let normalized = normalize(path, upcase.as_ref(), short.as_ref()).ok()?;
+    rule.path_patterns.iter().find_map(|pattern| {
+        let matcher = resolver.resolve(pattern).ok()?;
+        matcher
+            .is_match(&normalized)
+            .then(|| matcher.root().as_str().to_owned())
+    })
+}
+
+fn plan_error(error: &PlanError) -> IpcError {
+    match error {
+        PlanError::Identity(_) => IpcError::failed(
+            "no se pudo leer un elemento de la vista previa (¿ya no existe o está en la nube?)",
+        ),
+        _ => IpcError::rejected(format!("candidato no admitido en un plan: {error}")),
+    }
+}
+
+/// `build_preview(scan_id, candidate_ids)`: stores a plan built from the scan tree and returns
+/// its id with the listing the user confirms (REQ-026). Nothing on disk changes.
+///
+/// # Errors
+/// `InvalidArgument` (empty, repeated or too many ids), `NoScan`/`NotFound` (scan),
+/// `NotFound` (unknown candidate), `Rejected` (not executable, tool missing), `Failed`.
+pub fn build_preview(
+    state: &AppState,
+    scan_id: u64,
+    candidate_ids: &[u32],
+) -> IpcResult<PreviewDto> {
+    let ids = validate::id_list("candidate_ids", candidate_ids, validate::MAX_PREVIEW_IDS)?;
+    if ids.is_empty() {
+        return Err(IpcError::invalid("no se eligió ningún candidato"));
+    }
+    if ids.iter().collect::<BTreeSet<_>>().len() != ids.len() {
+        return Err(IpcError::invalid("hay candidatos repetidos"));
+    }
+    let loaded: Arc<Loaded> = state.hub.loaded(scan_id)?;
+    let rules =
+        load_embedded().map_err(|e| IpcError::failed(format!("reglas no disponibles: {}", e.0)))?;
+
+    let mut builder = PlanBuilder::new();
+    let outcome = with_rule_resolver(
+        state.platform.as_ref(),
+        &loaded.settings,
+        |resolver, rule_env| -> IpcResult<()> {
+            for &id in ids {
+                let candidate =
+                    loaded.report.candidates.get(id as usize).ok_or_else(|| {
+                        IpcError::not_found(format!("el candidato {id} no existe"))
+                    })?;
+                if candidate.actionability != Actionability::Executable {
+                    return Err(IpcError::rejected(format!(
+                        "el candidato {id} no se puede limpiar desde la app"
+                    )));
+                }
+                let rule = rules
+                    .active()
+                    .find(|r| r.id == candidate.rule_id)
+                    .ok_or_else(|| IpcError::rejected("la regla del candidato no está activa"))?;
+                if let Some(tool) = rule.program {
+                    let argv = rule.argv.clone().unwrap_or_default();
+                    let preview = state
+                        .backend
+                        .preview_command(tool_name(tool), &argv)
+                        .map_err(|e| IpcError::rejected(e.to_string()))?;
+                    match preview {
+                        Preview::Ready(launch) => builder
+                            .add_command(candidate, &launch)
+                            .map_err(|e| plan_error(&e))?,
+                        Preview::Guide(_) => {
+                            return Err(IpcError::rejected(
+                                "la herramienta de esa regla no está instalada",
+                            ));
+                        }
+                    };
+                } else {
+                    let root =
+                        rule_root(resolver, rule, &candidate.path, rule_env).ok_or_else(|| {
+                            IpcError::rejected("la ruta del candidato no cuadra con su regla")
+                        })?;
+                    builder
+                        .add_file_probing(candidate, &root)
+                        .map_err(|e| plan_error(&e))?;
+                }
+            }
+            Ok(())
+        },
+    );
+    outcome?;
+
+    let items = builder.build();
+    let dto_items: Vec<PreviewItemDto> = items
+        .iter()
+        .zip(ids)
+        .map(|(item, &candidate_id)| PreviewItemDto {
+            id: item.id,
+            candidate_id,
+            rule_id: item.rule_id.clone(),
+            path: item.path.clone(),
+            size_on_disk: item.size_on_disk,
+            action: action_token(item.default_action()),
+            permanent_allowed: item.permanent_allowed,
+            command: item.command.as_ref().map(|c| {
+                let (verification, reason) = verification_dto(&c.verification);
+                PreviewCommandDto {
+                    command_line: c.command_line.clone(),
+                    verification,
+                    reason,
+                    sha256: c.sha256.clone(),
+                }
+            }),
+        })
+        .collect();
+    let total_bytes = dto_items.iter().map(|i| i.size_on_disk).sum();
+    let plan_id = state.plans.insert(items);
+    Ok(PreviewDto {
+        plan_id: plan_id.to_string(),
+        items: dto_items,
+        total_bytes,
+    })
+}
+
+// ---- dry_run, run_cleanup, cancel -------------------------------------------------------------
+
+/// `dry_run(plan_id)`: the same report as a real run over every item of the plan, touching and
+/// launching nothing; the plan stays stored for the real run (REQ-027).
+///
+/// # Errors
+/// `Rejected` (unknown plan), `Busy`, `Failed`.
+pub fn dry_run(state: &AppState, plan_id: &str) -> IpcResult<CleanReportDto> {
+    let id = plan_id_arg(plan_id)?;
+    let plan = stored_plan(state, &id)?;
+    let all: Vec<u32> = plan.items.iter().map(|i| i.id).collect();
+    let cancel = CancelToken::new();
+    let report = with_cleaner(state, |cleaner| {
+        cleaner.confirm(
+            &ConfirmRequest {
+                plan_id: id.as_str(),
+                candidate_ids: &all,
+                permanent_ids: &[],
+                permanent_confirmed: false,
+                dry_run: true,
+                unattended: false,
+            },
+            &cancel,
+        )
+    })?
+    .map_err(confirm_error)?;
+    Ok(clean_report_dto(&report))
+}
+
+/// `run_cleanup(plan_id, candidate_ids, permanent_ids)`: runs the chosen candidates of a stored
+/// plan. With a non-empty `permanent_ids` it opens the native second confirmation of REQ-050
+/// first (number and size from the plan); without the ticked box and the primary button nothing
+/// runs. The permanent flag reaches the engine only after that dialog.
+///
+/// # Errors
+/// `InvalidArgument` (sizes), `Rejected` (the order does not match the plan), `Busy` (another
+/// cleanup holds the mutex, REQ-078), `Cancelled` (the dialog was cancelled), `Failed`.
+pub fn run_cleanup(
+    state: &AppState,
+    plan_id: &str,
+    candidate_ids: &[u32],
+    permanent_ids: &[u32],
+) -> IpcResult<CleanReportDto> {
+    let id = plan_id_arg(plan_id)?;
+    let chosen_ids = validate::id_list("candidate_ids", candidate_ids, validate::MAX_PREVIEW_IDS)?;
+    let permanent = validate::id_list("permanent_ids", permanent_ids, validate::MAX_PREVIEW_IDS)?;
+    if chosen_ids.is_empty() {
+        return Err(IpcError::invalid("no se eligió ningún candidato"));
+    }
+    // A run in progress has already consumed its plan: say "busy", not "unknown plan".
+    if state.lock_cleanup_run().is_some() {
+        return Err(IpcError::busy("hay otra limpieza en curso"));
+    }
+    let plan = stored_plan(state, &id)?;
+
+    let mut permanent_confirmed = false;
+    if !permanent.is_empty() {
+        let (count, bytes) = check_permanent(&plan, chosen_ids, permanent)?;
+        // The dialog is not shown while another cleanup runs: the answer would be wasted.
+        if is_busy(state)? {
+            return Err(IpcError::busy("hay otra limpieza en curso"));
+        }
+        if !native_confirm::confirm_permanent_delete(state.dialog.as_ref(), count, bytes) {
+            return Err(IpcError::cancelled(
+                "se canceló la confirmación del borrado definitivo; no se borró nada",
+            ));
+        }
+        permanent_confirmed = true;
+    }
+
+    let cancel = CancelToken::new();
+    let _slot = RunSlot::take(state, &cancel)?;
+    let report = with_cleaner(state, |cleaner| {
+        cleaner.confirm(
+            &ConfirmRequest {
+                plan_id: id.as_str(),
+                candidate_ids: chosen_ids,
+                permanent_ids: permanent,
+                permanent_confirmed,
+                dry_run: false,
+                unattended: false,
+            },
+            &cancel,
+        )
+    })?
+    .map_err(confirm_error)?;
+    Ok(clean_report_dto(&report))
+}
+
+/// The checks of the engine, ahead of the dialog so a bad order never shows one. Returns the
+/// number of permanent items and their size, both from the stored plan.
+fn check_permanent(
+    plan: &CleanupPlan,
+    chosen_ids: &[u32],
+    permanent: &[u32],
+) -> IpcResult<(u64, u64)> {
+    let chosen: BTreeSet<u32> = chosen_ids.iter().copied().collect();
+    for id in &chosen {
+        if plan.items.get(*id as usize).is_none() {
+            return Err(IpcError::rejected(rejected_message(
+                &RejectedRequest::UnknownCandidate(*id),
+            )));
+        }
+    }
+    let permanent: BTreeSet<u32> = permanent.iter().copied().collect();
+    let mut bytes = 0_u64;
+    for id in &permanent {
+        if !chosen.contains(id) {
+            return Err(IpcError::rejected(rejected_message(
+                &RejectedRequest::PermanentNotSelected(*id),
+            )));
+        }
+        match plan.items.get(*id as usize) {
+            Some(item) if item.permanent_allowed => {
+                bytes = bytes.saturating_add(item.size_on_disk);
+            }
+            _ => {
+                return Err(IpcError::rejected(rejected_message(
+                    &RejectedRequest::PermanentNotOffered(*id),
+                )));
+            }
+        }
+    }
+    Ok((permanent.len() as u64, bytes))
+}
+
+/// `cancel_cleanup`: the item in progress finishes, the rest does not start.
+///
+/// # Errors
+/// `NotFound` when no cleanup runs in this process.
+pub fn cancel_cleanup(state: &AppState) -> IpcResult<()> {
+    match state.lock_cleanup_run().as_ref() {
+        Some(token) => {
+            token.cancel();
+            Ok(())
+        }
+        None => Err(IpcError::not_found("no hay una limpieza en curso")),
+    }
+}
+
+/// `get_cleanup_busy`: another cleanup (this app or `spacewise-cli`) holds the mutex (REQ-078).
+///
+/// # Errors
+/// `Failed` when the mutex cannot be used.
+pub fn get_cleanup_busy(state: &AppState) -> IpcResult<bool> {
+    is_busy(state)
+}
+
+// ---- confirm_unknown_tool ---------------------------------------------------------------------
+
+/// `confirm_unknown_tool(plan_id, tool_id)`: `tool_id` is the id of a command item of the plan.
+/// The path, the hash and the reason come from the stored plan; the native dialog opens with
+/// «Cancelar» as default and the approval is saved, bound to that hash, only if the user accepts
+/// (REQ-076).
+///
+/// # Errors
+/// `Rejected` (unknown plan or tool, or the tool does not ask for approval), `Cancelled` (the
+/// dialog was cancelled: nothing is saved), `Failed`.
+pub fn confirm_unknown_tool(state: &AppState, plan_id: &str, tool_id: u32) -> IpcResult<()> {
+    let id = plan_id_arg(plan_id)?;
+    let plan = stored_plan(state, &id)?;
+    let command = plan
+        .items
+        .get(tool_id as usize)
+        .and_then(|item| item.command.as_ref())
+        .ok_or_else(|| IpcError::rejected("esa herramienta no está en el plan"))?;
+    let VerificationStatus::Unknown { reason } = &command.verification else {
+        return Err(IpcError::rejected(
+            "esa herramienta no pide una aprobación manual",
+        ));
+    };
+    let (Some(sha256), Some(digest)) = (
+        command.sha256.as_deref(),
+        command.sha256.as_deref().and_then(parse_hex),
+    ) else {
+        return Err(IpcError::rejected("esa herramienta no tiene un SHA-256"));
+    };
+    if !native_confirm::confirm_unknown_tool(state.dialog.as_ref(), &command.exe, sha256, reason) {
+        return Err(IpcError::cancelled(
+            "se canceló la aprobación; la herramienta no se aprobó",
+        ));
+    }
+    state
+        .backend
+        .approvals()
+        .approve(&digest)
+        .map_err(|e| IpcError::failed(format!("no se pudo guardar la aprobación: {e}")))
+}
+
+// ---- Recycle Bin ------------------------------------------------------------------------------
+
+/// `empty_recycle_bin`: its own step with its own native confirmation (REQ-029).
+///
+/// # Errors
+/// `Busy`, `Cancelled` (dialog), `Failed`.
+pub fn empty_recycle_bin(state: &AppState) -> IpcResult<EmptiedBinDto> {
+    if is_busy(state)? {
+        return Err(IpcError::busy("hay otra limpieza en curso"));
+    }
+    let bin = state.backend.recycle_bin();
+    let info = bin.query().ok();
+    if !native_confirm::confirm_empty_bin(
+        state.dialog.as_ref(),
+        info.map(|i| i.items),
+        info.map(|i| i.bytes),
+    ) {
+        return Err(IpcError::cancelled(
+            "se canceló la confirmación; la Papelera no se vació",
+        ));
+    }
+    let lock = state.backend.lock().map_err(IpcError::failed)?;
+    let cleaner = Cleaner::with_plans(
+        lock,
+        state.backend.oplog(),
+        &NoExecutor,
+        Arc::clone(&state.plans),
+    );
+    match cleaner.empty_recycle_bin(bin, true) {
+        Ok(done) => Ok(EmptiedBinDto {
+            bytes: done.bytes,
+            items: done.items,
+        }),
+        Err(EmptyBinError::Busy) => Err(IpcError::busy("hay otra limpieza en curso")),
+        Err(EmptyBinError::NotConfirmed) => Err(IpcError::internal()),
+        Err(EmptyBinError::Lock(e)) => Err(IpcError::failed(e.to_string())),
+        Err(EmptyBinError::Failed(code)) => Err(IpcError::failed(format!(
+            "Windows no pudo vaciar la Papelera (0x{code:08X})"
+        ))),
+    }
+}
+
+// ---- operations log ---------------------------------------------------------------------------
+
+fn read_log_file(path: &Path) -> Option<String> {
+    let meta = std::fs::metadata(path).ok()?;
+    if !meta.is_file() || meta.len() > MAX_LOG_FILE_BYTES {
+        return None;
+    }
+    std::fs::read_to_string(path).ok()
+}
+
+/// `get_oplog(offset, limit)`: a page of the operations log, newest first. Reads under the
+/// cleanup mutex (REQ-078).
+///
+/// # Errors
+/// `InvalidArgument` (page bounds), `Busy`, `Failed`.
+pub fn get_oplog(state: &AppState, offset: u32, limit: u32) -> IpcResult<OplogPage> {
+    let limit = validate::in_range("limit", limit, 1, validate::MAX_OPLOG_LIMIT)?;
+    let offset = validate::in_range("offset", offset, 0, validate::MAX_PAGE_OFFSET)?;
+    with_mutex(state, |_guard| {
+        let log = state.backend.oplog();
+        let (from, to) = (u64::from(offset), u64::from(offset) + u64::from(limit));
+        let mut total = 0_u64;
+        let mut items = Vec::new();
+        for n in 0..MAX_FILES {
+            let Some(text) = read_log_file(&log.file_path(n)) else {
+                continue;
+            };
+            for line in text.lines().rev().filter(|l| !l.trim().is_empty()) {
+                if total >= from
+                    && total < to
+                    && let Ok(value) = serde_json::from_str(line)
+                {
+                    items.push(value);
+                }
+                total += 1;
+            }
+        }
+        Ok(OplogPage {
+            total,
+            offset,
+            items,
+        })
+    })
+}
+
+/// `export_oplog`: no arguments. Rust opens the native «Guardar como» and writes the log, oldest
+/// first, where the user picks; nothing about the destination travels over the IPC (REQ-034).
+///
+/// # Errors
+/// `Busy`, `InvalidArgument` (the user picked the log folder itself), `Failed`.
+pub fn export_oplog(state: &AppState) -> IpcResult<ExportDto> {
+    let chosen = state
+        .save
+        .choose(EXPORT_NAME)
+        .map_err(|e| IpcError::failed(format!("no se pudo abrir «Guardar como»: {e}")))?;
+    let Some(target) = chosen else {
+        return Ok(ExportDto {
+            exported: false,
+            lines: 0,
+        });
+    };
+    let log = state.backend.oplog();
+    if let Some(parent) = target.parent()
+        && same_path(parent, log.dir())
+    {
+        return Err(IpcError::invalid(
+            "no se puede exportar dentro de la carpeta del propio registro",
+        ));
+    }
+    with_mutex(state, |_guard| {
+        let mut out = File::create(&target)
+            .map_err(|e| IpcError::failed(format!("no se pudo crear el archivo: {e}")))?;
+        let mut lines = 0_u64;
+        for n in (0..MAX_FILES).rev() {
+            let Some(text) = read_log_file(&log.file_path(n)) else {
+                continue;
+            };
+            lines += text.lines().filter(|l| !l.trim().is_empty()).count() as u64;
+            out.write_all(text.as_bytes())
+                .map_err(|e| IpcError::failed(format!("no se pudo escribir: {e}")))?;
+        }
+        out.flush()
+            .map_err(|e| IpcError::failed(format!("no se pudo escribir: {e}")))?;
+        Ok(ExportDto {
+            exported: true,
+            lines,
+        })
+    })
+}
+
+fn same_path(a: &Path, b: &Path) -> bool {
+    match (a.canonicalize(), b.canonicalize()) {
+        (Ok(a), Ok(b)) => a == b,
+        _ => a
+            .to_string_lossy()
+            .eq_ignore_ascii_case(&b.to_string_lossy()),
+    }
+}

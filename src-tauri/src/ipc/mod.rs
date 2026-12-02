@@ -1,7 +1,8 @@
-//! IPC bridge between the UI and the crates (T20, early part: read-only commands, settings and
-//! local data).
+//! IPC bridge between the UI and the crates (T20): read-only commands, settings, local data and
+//! the cleanup commands.
 
 pub mod app;
+pub mod clean;
 pub mod commands;
 pub mod error;
 pub mod guard;

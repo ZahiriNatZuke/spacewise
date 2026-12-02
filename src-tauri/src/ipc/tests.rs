@@ -30,6 +30,8 @@ use crate::platform::{Platform, RuleEnv};
 use crate::settings::{Settings, ValidationContext};
 use crate::state::AppState;
 
+mod clean;
+
 const WAIT: Duration = Duration::from_secs(30);
 
 // ---- the injected machine -------------------------------------------------------------------

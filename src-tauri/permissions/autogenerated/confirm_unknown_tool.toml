@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-confirm-unknown-tool"
+description = "Enables the confirm_unknown_tool command without any pre-configured scope."
+commands.allow = ["confirm_unknown_tool"]
+
+[[permission]]
+identifier = "deny-confirm-unknown-tool"
+description = "Denies the confirm_unknown_tool command without any pre-configured scope."
+commands.deny = ["confirm_unknown_tool"]

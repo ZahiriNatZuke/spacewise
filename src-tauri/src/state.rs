@@ -1,13 +1,18 @@
 //! Shared state of the app, managed by Tauri and passed to every command.
 //!
 //! Holds the data folder, the open log, the settings in memory, the platform and the scan hub.
-//! Cleanup plans (`plan_id`) are added by T20 proper when T17 and T19 land.
+//! Cleanup plans (`plan_id`), the cleaning backend and the native dialogs come with T20 proper.
 
 use std::sync::{Arc, Mutex, MutexGuard};
 
+use spacewise_cleaner::engine::CancelToken;
+use spacewise_cleaner::plan::PlanStore;
+
+use crate::cleanup::{CleanupBackend, SystemBackend};
 use crate::data_dir::{DataDir, DataDirError};
 use crate::ipc::scan::ScanHub;
 use crate::logging::{self, RotatingLog};
+use crate::native_confirm::{NativeDialog, SaveDialog, SystemDialogs};
 use crate::platform::Platform;
 use crate::settings::{self, Settings};
 
@@ -35,6 +40,16 @@ pub struct AppState {
     pub settings: Mutex<SettingsState>,
     pub platform: Arc<dyn Platform>,
     pub hub: ScanHub,
+    /// Stored cleanup plans (REQ-026): the only source of paths for a cleanup.
+    pub plans: Arc<PlanStore>,
+    /// Mutex, log, executor and Recycle Bin of the cleaning engine.
+    pub backend: Arc<dyn CleanupBackend>,
+    /// Native confirmations (REQ-050, REQ-076): opened by Rust, the UI cannot press them.
+    pub dialog: Arc<dyn NativeDialog>,
+    /// Native «Guardar como» of the log export (REQ-034).
+    pub save: Arc<dyn SaveDialog>,
+    /// Token of the cleanup running in this process, if any (`cancel_cleanup`).
+    pub cleanup_run: Mutex<Option<CancelToken>>,
 }
 
 impl AppState {
@@ -61,6 +76,7 @@ impl AppState {
         if let Some(reason) = &outcome.rejected {
             tracing::warn!(%reason, "ajustes rechazados, se usan los valores por defecto");
         }
+        let backend: Arc<dyn CleanupBackend> = Arc::new(SystemBackend::new(data_dir.root()));
         Self {
             data_dir,
             log,
@@ -71,7 +87,19 @@ impl AppState {
             }),
             platform,
             hub: ScanHub::default(),
+            plans: Arc::new(PlanStore::new()),
+            backend,
+            dialog: Arc::new(SystemDialogs),
+            save: Arc::new(SystemDialogs),
+            cleanup_run: Mutex::new(None),
         }
+    }
+
+    /// The running-cleanup slot, recovering from a poisoned lock.
+    pub fn lock_cleanup_run(&self) -> MutexGuard<'_, Option<CancelToken>> {
+        self.cleanup_run
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
     }
 
     /// The settings, recovering from a poisoned lock (a panic elsewhere must not block them).

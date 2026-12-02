@@ -1,7 +1,7 @@
 //! The Tauri commands: thin wrappers that run the logic inside the panic fence (REQ-061).
-//! No command takes a path or a rule flag from the UI (REQ-057). The cleanup commands
-//! (`build_preview`, `dry_run`, `run_cleanup`, `confirm_unknown_tool`, exports) arrive with T20
-//! proper, after the cleanup engine checkpoint.
+//! No command takes a path, a hash or a rule flag from the UI (REQ-057). The cleanup commands
+//! take the id of a stored plan and ids of its candidates; the ones that can block (dialogs,
+//! cleaning) run on the async pool, not on the main thread.
 
 use std::sync::Arc;
 
@@ -10,6 +10,7 @@ use spacewise_scanner::view::ExplorerView;
 use tauri::{AppHandle, Emitter, Runtime, State};
 
 use super::app::{self, DeleteLocalDataDto, SettingsDto};
+use super::clean::{self, CleanReportDto, EmptiedBinDto, ExportDto, OplogPage, PreviewDto};
 use super::error::IpcResult;
 use super::guard;
 use super::read::{self, DriveDto, RecommendationsPage, ScanStarted};
@@ -88,6 +89,64 @@ pub fn delete_local_data(state: State<'_, AppState>) -> IpcResult<DeleteLocalDat
     guard::run(|| app::delete_local_data(&state))
 }
 
+#[tauri::command]
+pub fn build_preview(
+    state: State<'_, AppState>,
+    scan_id: u64,
+    candidate_ids: Vec<u32>,
+) -> IpcResult<PreviewDto> {
+    guard::run(|| clean::build_preview(&state, scan_id, &candidate_ids))
+}
+
+#[tauri::command(async)]
+pub fn dry_run(state: State<'_, AppState>, plan_id: String) -> IpcResult<CleanReportDto> {
+    guard::run(|| clean::dry_run(&state, &plan_id))
+}
+
+#[tauri::command(async)]
+pub fn run_cleanup(
+    state: State<'_, AppState>,
+    plan_id: String,
+    candidate_ids: Vec<u32>,
+    permanent_ids: Vec<u32>,
+) -> IpcResult<CleanReportDto> {
+    guard::run(|| clean::run_cleanup(&state, &plan_id, &candidate_ids, &permanent_ids))
+}
+
+#[tauri::command]
+pub fn cancel_cleanup(state: State<'_, AppState>) -> IpcResult<()> {
+    guard::run(|| clean::cancel_cleanup(&state))
+}
+
+#[tauri::command(async)]
+pub fn confirm_unknown_tool(
+    state: State<'_, AppState>,
+    plan_id: String,
+    tool_id: u32,
+) -> IpcResult<()> {
+    guard::run(|| clean::confirm_unknown_tool(&state, &plan_id, tool_id))
+}
+
+#[tauri::command(async)]
+pub fn empty_recycle_bin(state: State<'_, AppState>) -> IpcResult<EmptiedBinDto> {
+    guard::run(|| clean::empty_recycle_bin(&state))
+}
+
+#[tauri::command(async)]
+pub fn get_oplog(state: State<'_, AppState>, offset: u32, limit: u32) -> IpcResult<OplogPage> {
+    guard::run(|| clean::get_oplog(&state, offset, limit))
+}
+
+#[tauri::command(async)]
+pub fn export_oplog(state: State<'_, AppState>) -> IpcResult<ExportDto> {
+    guard::run(|| clean::export_oplog(&state))
+}
+
+#[tauri::command(async)]
+pub fn get_cleanup_busy(state: State<'_, AppState>) -> IpcResult<bool> {
+    guard::run(|| clean::get_cleanup_busy(&state))
+}
+
 /// Names of the commands above; a test keeps `build.rs`, `main.rs` and the capability in step.
 #[cfg(test)]
 pub const COMMAND_NAMES: &[&str] = &[
@@ -99,4 +158,13 @@ pub const COMMAND_NAMES: &[&str] = &[
     "get_settings",
     "set_settings",
     "delete_local_data",
+    "build_preview",
+    "dry_run",
+    "run_cleanup",
+    "cancel_cleanup",
+    "confirm_unknown_tool",
+    "empty_recycle_bin",
+    "get_oplog",
+    "export_oplog",
+    "get_cleanup_busy",
 ];

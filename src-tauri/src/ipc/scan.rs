@@ -21,7 +21,7 @@ use spacewise_scanner::volumes::VolumeClass;
 use spacewise_scanner::walk::{self, ScanConfig};
 
 use super::error::{IpcError, IpcResult};
-use crate::platform::Platform;
+use crate::platform::{Platform, RuleEnv};
 use crate::settings::Settings;
 
 /// Event with the partial result of a running scan (REQ-005: at least once per second).
@@ -108,6 +108,8 @@ pub struct Loaded {
     pub report: CandidateReport,
     /// Why the rules could not run, when they could not.
     pub rules_note: Option<String>,
+    /// Settings the scan ran with: the markers that resolved the rule roots.
+    pub settings: Settings,
 }
 
 struct Running {
@@ -288,8 +290,34 @@ fn run_scan(
         tree,
         report,
         rules_note,
+        settings: request.settings,
     };
     (event, Some(loaded))
+}
+
+/// Runs `body` with a rule resolver over the platform's environment and the given settings
+/// (REQ-057: markers come from the settings snapshot, never from the UI).
+pub fn with_rule_resolver<T>(
+    platform: &dyn Platform,
+    settings: &Settings,
+    body: impl FnOnce(&Resolver<'_>, &RuleEnv) -> T,
+) -> T {
+    let rule_env = platform.rule_env();
+    let mut markers = MarkerSettings::new();
+    for (name, value) in &settings.markers {
+        if let Some(marker) = Marker::from_name(name) {
+            markers.set(marker, value);
+        }
+    }
+    let resolver = Resolver::with_normalizers(
+        rule_env.env.as_ref(),
+        &rule_env.protected,
+        rule_env.probe.as_ref(),
+        &markers,
+        (rule_env.upcase)(),
+        (rule_env.short_names)(),
+    );
+    body(&resolver, &rule_env)
 }
 
 fn build_report(
@@ -307,30 +335,17 @@ fn build_report(
             );
         }
     };
-    let rule_env = platform.rule_env();
-    let mut markers = MarkerSettings::new();
-    for (name, value) in &settings.markers {
-        if let Some(marker) = Marker::from_name(name) {
-            markers.set(marker, value);
-        }
-    }
-    let resolver = Resolver::with_normalizers(
-        rule_env.env.as_ref(),
-        &rule_env.protected,
-        rule_env.probe.as_ref(),
-        &markers,
-        (rule_env.upcase)(),
-        (rule_env.short_names)(),
-    );
-    let upcase = (rule_env.upcase)();
-    let report = build_candidates(&CandidateInputs {
-        rules: &rules,
-        resolver: &resolver,
-        protected: &rule_env.protected,
-        tree,
-        volume,
-        upcase: upcase.as_ref(),
-        links: rule_env.links.as_ref(),
+    let report = with_rule_resolver(platform, settings, |resolver, rule_env| {
+        let upcase = (rule_env.upcase)();
+        build_candidates(&CandidateInputs {
+            rules: &rules,
+            resolver,
+            protected: &rule_env.protected,
+            tree,
+            volume,
+            upcase: upcase.as_ref(),
+            links: rule_env.links.as_ref(),
+        })
     });
     (report, None)
 }

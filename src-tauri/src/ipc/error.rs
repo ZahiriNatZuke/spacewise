@@ -12,8 +12,13 @@ pub enum ErrorCode {
     NotFound,
     /// There is no finished scan to read from.
     NoScan,
-    /// Another scan is running.
+    /// Another scan or cleanup is running (REQ-078).
     Busy,
+    /// The order does not match the stored plan, or asks for something the seed does not
+    /// allow (REQ-026, REQ-050, REQ-076). Nothing was touched.
+    Rejected,
+    /// The user answered «Cancelar» in a native confirmation. Nothing was done.
+    Cancelled,
     /// The settings file comes from a newer version and cannot be rewritten.
     ReadOnly,
     /// The operation was valid but failed (disk, file system).
@@ -48,6 +53,14 @@ impl IpcError {
 
     pub fn no_scan() -> Self {
         Self::new(ErrorCode::NoScan, "no hay un análisis terminado")
+    }
+
+    pub fn rejected(message: impl Into<String>) -> Self {
+        Self::new(ErrorCode::Rejected, message)
+    }
+
+    pub fn cancelled(message: impl Into<String>) -> Self {
+        Self::new(ErrorCode::Cancelled, message)
     }
 
     pub fn busy(message: impl Into<String>) -> Self {

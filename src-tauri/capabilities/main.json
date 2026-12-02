@@ -12,6 +12,15 @@
     "allow-get-settings",
     "allow-set-settings",
     "allow-delete-local-data",
+    "allow-build-preview",
+    "allow-dry-run",
+    "allow-run-cleanup",
+    "allow-cancel-cleanup",
+    "allow-confirm-unknown-tool",
+    "allow-empty-recycle-bin",
+    "allow-get-oplog",
+    "allow-export-oplog",
+    "allow-get-cleanup-busy",
     "core:event:allow-listen",
     "core:event:allow-unlisten"
   ]

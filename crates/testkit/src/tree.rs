@@ -329,6 +329,11 @@ fn run(exe: &Path, args: &[&std::ffi::OsStr]) -> io::Result<Output> {
     }
 }
 
+/// Rewrites every `/` of a path as `\`, for tools such as `mklink` that parse `/` as a switch.
+fn backslashed(p: &Path) -> PathBuf {
+    PathBuf::from(p.as_os_str().to_string_lossy().replace('/', "\\"))
+}
+
 #[cfg(test)]
 #[allow(clippy::unwrap_used, clippy::expect_used)]
 mod tests {
@@ -432,9 +437,4 @@ mod tests {
         let p = t.cloud_placeholder("cloud.docx", b"x").unwrap();
         assert_eq!(classify(&p).unwrap(), NodeKind::CloudPlaceholder);
     }
-}
-
-/// Rewrites every `/` of a path as `\`, for tools such as `mklink` that parse `/` as a switch.
-fn backslashed(p: &Path) -> PathBuf {
-    PathBuf::from(p.as_os_str().to_string_lossy().replace('/', "\\"))
 }

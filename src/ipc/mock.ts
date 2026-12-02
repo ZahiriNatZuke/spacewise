@@ -19,8 +19,12 @@ import {
   type PreviewItemDto,
   type ProgressEvent,
   type ScanOutcome,
+  type ScheduleDto,
+  type ScheduledDto,
+  type ScheduledInput,
   type Settings,
   type SettingsDto,
+  type TaskResultDto,
 } from './types';
 
 const MIB = 1024 * 1024;
@@ -53,6 +57,10 @@ export interface MockControls {
   emitProgress(partial?: Partial<ProgressEvent>): void;
   /** Emits `scan://finished` and, when completed, makes the scan readable. */
   finishScan(outcome?: ScanOutcome, message?: string): void;
+  /** While true, the scheduling commands answer `UnsupportedInPortable` (REQ-079). */
+  setPortable(portable: boolean): void;
+  /** Sets what `getScheduledResult` returns for a task (`null` clears it). */
+  setScheduledResult(taskId: string, result: TaskResultDto | null): void;
   /** Every command call so far, in order. */
   calls(): readonly MockCall[];
 }
@@ -246,6 +254,10 @@ export function createMockIpc(options: MockOptions = {}): MockIpc {
   const finishedListeners = new Set<(event: FinishedEvent) => void>();
   const plans = new Map<string, Plan>();
   let busy = false;
+  let portable = false;
+  let taskCounter = 0;
+  const tasks = new Map<string, ScheduledDto>();
+  const taskResults = new Map<string, TaskResultDto>();
   let dialog: DialogAnswer = 'accept';
   let scanCounter = 0;
   let currentScan = 0;
@@ -268,6 +280,57 @@ export function createMockIpc(options: MockOptions = {}): MockIpc {
   };
   const guardDialog = (): void => {
     if (dialog === 'cancel') throw new IpcError('Cancelled', 'cancelado por el usuario');
+  };
+  const guardPortable = (): void => {
+    if (portable) {
+      throw new IpcError(
+        'UnsupportedInPortable',
+        'la programación de tareas solo está disponible en la versión instalada',
+      );
+    }
+  };
+  const safeRules = new Set(CANDIDATES.filter((c) => c.risk === 'seguro').map((c) => c.rule_id));
+  const checkSchedule = (schedule: ScheduleDto): ScheduleDto => {
+    range('hora', schedule.hour, 0, 23);
+    range('minuto', schedule.minute, 0, 59);
+    if (schedule.kind === 'weekly') {
+      if (schedule.days.length < 1 || schedule.days.length > 7) {
+        throw new IpcError('InvalidArgument', 'días fuera de rango');
+      }
+      return { ...schedule, days: [...new Set(schedule.days)] };
+    }
+    return { ...schedule };
+  };
+  /** Same checks as the backend: drive letter, `seguro` rules, brake bounds, preview keys. */
+  const buildTask = (id: string, input: ScheduledInput): ScheduledDto => {
+    if (!/^[A-Za-z]$/.test(input.drive)) {
+      throw new IpcError('InvalidArgument', '«unidad» debe ser una sola letra (A-Z)');
+    }
+    const rules = input.rules ?? [];
+    for (const rule of rules) {
+      if (!safeRules.has(rule)) {
+        throw new IpcError('InvalidArgument', `la regla ${rule} no es una regla seguro activa`);
+      }
+    }
+    const previewBytes = input.preview_bytes ?? {};
+    if (Object.keys(previewBytes).some((rule) => !rules.includes(rule))) {
+      throw new IpcError(
+        'InvalidArgument',
+        'la vista previa trae una regla que la tarea no incluye',
+      );
+    }
+    const brake = input.brake ?? { enabled: true, factor: 3, min_bytes: GIB, runs: 5 };
+    range('factor', brake.factor, 1, 1000);
+    range('ejecuciones', brake.runs, 1, 50);
+    return {
+      id,
+      mode: input.mode ?? 'scan_only',
+      target: `${input.drive.toUpperCase()}:\\`,
+      rules: [...rules],
+      brake: { ...brake },
+      preview_bytes: { ...previewBytes },
+      schedule: checkSchedule(input.schedule),
+    };
   };
   const requireScan = (scanId: number): void => {
     if (readableScan === 0) throw new IpcError('NoScan', 'no hay un análisis terminado');
@@ -537,6 +600,43 @@ export function createMockIpc(options: MockOptions = {}): MockIpc {
       enter('get_cleanup_busy');
       return Promise.resolve(busy);
     },
+    listScheduled() {
+      enter('list_scheduled');
+      guardPortable();
+      return Promise.resolve([...tasks.values()].map((t) => structuredClone(t)));
+    },
+    createScheduled(input) {
+      enter('create_scheduled', { input });
+      guardPortable();
+      taskCounter += 1;
+      const task = buildTask(`tarea-${taskCounter}`, input);
+      tasks.set(task.id, task);
+      return Promise.resolve(structuredClone(task));
+    },
+    updateScheduled(taskId, input) {
+      enter('update_scheduled', { taskId, input });
+      guardPortable();
+      if (!tasks.has(taskId)) throw new IpcError('NotFound', 'la tarea no existe');
+      const task = buildTask(taskId, input);
+      tasks.set(taskId, task);
+      return Promise.resolve(structuredClone(task));
+    },
+    deleteScheduled(taskId) {
+      enter('delete_scheduled', { taskId });
+      guardPortable();
+      if (!tasks.delete(taskId)) throw new IpcError('NotFound', 'la tarea no existe');
+      taskResults.delete(taskId);
+      return Promise.resolve();
+    },
+    getScheduledResult(taskId) {
+      enter('get_scheduled_result', { taskId });
+      guardPortable();
+      if (!/^[A-Za-z0-9_-]{1,64}$/.test(taskId)) {
+        throw new IpcError('InvalidArgument', '«tarea» no es un identificador válido');
+      }
+      const result = taskResults.get(taskId);
+      return Promise.resolve(result ? structuredClone(result) : null);
+    },
     onScanProgress(handler) {
       progressListeners.add(handler);
       return Promise.resolve(() => {
@@ -575,6 +675,13 @@ export function createMockIpc(options: MockOptions = {}): MockIpc {
     },
     setDialogAnswer(answer) {
       dialog = answer;
+    },
+    setPortable(value) {
+      portable = value;
+    },
+    setScheduledResult(taskId, result) {
+      if (result) taskResults.set(taskId, result);
+      else taskResults.delete(taskId);
     },
     emitProgress,
     finishScan,

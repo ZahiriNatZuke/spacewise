@@ -23,6 +23,9 @@ pub enum ErrorCode {
     ReadOnly,
     /// The operation was valid but failed (disk, file system).
     Failed,
+    /// Scheduling needs the installed app: this copy has no `spacewise-cli.exe` next to it
+    /// (portable mode, REQ-079). Nothing was touched.
+    UnsupportedInPortable,
     /// A bug: the command panicked and the app kept running.
     Internal,
 }
@@ -73,6 +76,13 @@ impl IpcError {
 
     pub fn read_only(message: impl Into<String>) -> Self {
         Self::new(ErrorCode::ReadOnly, message)
+    }
+
+    pub fn unsupported_in_portable() -> Self {
+        Self::new(
+            ErrorCode::UnsupportedInPortable,
+            "la programación de tareas solo está disponible en la versión instalada",
+        )
     }
 
     pub fn internal() -> Self {

@@ -12,6 +12,7 @@ export type ErrorCode =
   | 'Cancelled'
   | 'ReadOnly'
   | 'Failed'
+  | 'UnsupportedInPortable'
   | 'Internal';
 
 export const ERROR_CODES: readonly ErrorCode[] = [
@@ -23,6 +24,7 @@ export const ERROR_CODES: readonly ErrorCode[] = [
   'Cancelled',
   'ReadOnly',
   'Failed',
+  'UnsupportedInPortable',
   'Internal',
 ];
 
@@ -263,6 +265,68 @@ export interface FinishedEvent {
 export const PROGRESS_EVENT = 'scan://progress';
 export const FINISHED_EVENT = 'scan://finished';
 
+export type TaskMode = 'scan_only' | 'clean';
+export type TaskOutcome = 'scanned' | 'cleaned' | 'skipped' | 'invalid' | 'failed';
+export type Weekday =
+  'monday' | 'tuesday' | 'wednesday' | 'thursday' | 'friday' | 'saturday' | 'sunday';
+
+/** Frequency and local time of a scheduled task (REQ-071). */
+export type ScheduleDto =
+  | { kind: 'daily'; hour: number; minute: number }
+  | { kind: 'weekly'; days: Weekday[]; hour: number; minute: number };
+
+/** Relative brake per rule (REQ-068). */
+export interface BrakeDto {
+  enabled: boolean;
+  factor: number;
+  min_bytes: number;
+  runs: number;
+}
+
+/** What the UI sends to create or replace a task; the backend validates everything. */
+export interface ScheduledInput {
+  /** Drive letter to scan (`C`); never a path (REQ-057). */
+  drive: string;
+  /** Absent: «solo escanear y avisar». */
+  mode?: TaskMode;
+  /** Ids of `seguro` rules. */
+  rules?: string[];
+  /** Absent: 3x, 1 GiB, last 5 runs, on. */
+  brake?: BrakeDto;
+  /** Bytes per rule shown by the preview: the reference of the first run. */
+  preview_bytes?: Record<string, number>;
+  schedule: ScheduleDto;
+}
+
+export interface ScheduledDto {
+  id: string;
+  mode: TaskMode;
+  target: string;
+  rules: string[];
+  brake: BrakeDto;
+  preview_bytes: Record<string, number>;
+  /** `null` when the Windows task is missing or unreadable. */
+  schedule: ScheduleDto | null;
+}
+
+export interface TaskResultDto {
+  task_id: string;
+  started_utc: string;
+  mode: TaskMode;
+  outcome: TaskOutcome;
+  reason: string | null;
+  found_bytes: number;
+  moved_to_recycle_bin_bytes: number;
+  items_total: number;
+  items_done: number;
+  items_skipped: number;
+  rules: { rule_id: string; bytes: number }[];
+  braked: { rule_id: string; planned_bytes: number; reference_bytes: number }[];
+  warnings: string[];
+  log_ref: string | null;
+  lock_was_abandoned: boolean;
+}
+
 export type Unlisten = () => void;
 
 /** The whole surface the UI uses. The real client and the mock both implement it. */
@@ -288,6 +352,11 @@ export interface IpcApi {
   getOplog(offset: number, limit: number): Promise<OplogPage>;
   exportOplog(): Promise<ExportDto>;
   getCleanupBusy(): Promise<boolean>;
+  listScheduled(): Promise<ScheduledDto[]>;
+  createScheduled(input: ScheduledInput): Promise<ScheduledDto>;
+  updateScheduled(taskId: string, input: ScheduledInput): Promise<ScheduledDto>;
+  deleteScheduled(taskId: string): Promise<void>;
+  getScheduledResult(taskId: string): Promise<TaskResultDto | null>;
   onScanProgress(handler: (event: ProgressEvent) => void): Promise<Unlisten>;
   onScanFinished(handler: (event: FinishedEvent) => void): Promise<Unlisten>;
 }

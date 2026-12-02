@@ -31,6 +31,7 @@ use crate::settings::{Settings, ValidationContext};
 use crate::state::AppState;
 
 mod clean;
+mod scheduled;
 
 const WAIT: Duration = Duration::from_secs(30);
 
@@ -663,7 +664,11 @@ fn req057_the_command_list_is_the_same_everywhere() {
         .and_then(|t| t.split(']').next())
         .expect("handler")
         .split(',')
-        .filter_map(|s| s.trim().strip_prefix("ipc::commands::"))
+        .filter_map(|s| {
+            let s = s.trim();
+            s.strip_prefix("ipc::commands::")
+                .or_else(|| s.strip_prefix("scheduled_ipc::"))
+        })
         .map(str::to_owned)
         .collect();
     handler.sort();

@@ -3498,6 +3498,7 @@ dependencies = [
  "spacewise-cleaner",
  "spacewise-rules",
  "spacewise-scanner",
+ "spacewise-scheduler",
  "spacewise-testkit",
  "tauri",
  "tauri-build",

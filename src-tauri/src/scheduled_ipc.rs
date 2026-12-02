@@ -1,1 +1,485 @@
-//! TODO(Tn): filled in by the task that owns this module.
+//! Scheduled-task commands (T22; REQ-066 to REQ-072): list, create, update and delete the user's
+//! tasks and read the latest result of a run.
+//!
+//! A task has two halves that this module keeps in step: its definition (`tasks.json`, read by
+//! `spacewise-cli --task <id>`, REQ-062) and its entry in the Windows Task Scheduler folder
+//! `\Spacewise\` (`crates/scheduler`, REQ-067). The UI sends a drive letter, never a path, and
+//! never the path of the CLI (REQ-057): the action always points at the installed
+//! `spacewise-cli.exe` that sits next to this executable.
+
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
+use std::sync::Mutex;
+use std::time::{SystemTime, UNIX_EPOCH};
+
+use serde::{Deserialize, Serialize};
+use spacewise_cleaner::env::CleanEnv;
+use spacewise_cleaner::scheduled_store::{
+    Brake, MAX_ID_LEN, MAX_RULES_PER_TASK, MAX_TASKS, ScheduledStore, ScheduledTask, StoreError,
+    TaskMode, TaskResult, is_valid_task_id, validate_task,
+};
+use spacewise_scheduler::{
+    CLI_FILE_NAME, PathCorrection, Schedule, SchedulerError, TaskDefinition, TaskScheduler,
+    Weekday, correct_cli_paths, validate_cli_path,
+};
+
+use crate::ipc::error::{IpcError, IpcResult};
+use crate::ipc::guard;
+use crate::ipc::validate;
+use crate::state::AppState;
+
+/// Most preview entries a task keeps (one per rule).
+const MAX_ENTRIES_PREVIEW: usize = MAX_RULES_PER_TASK;
+
+/// Serialises the read-modify-write cycles of `tasks.json`.
+static WRITE_LOCK: Mutex<()> = Mutex::new(());
+
+// ---- DTOs ---------------------------------------------------------------------------------------
+
+/// Day of the week of a weekly schedule.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum WeekdayDto {
+    Monday,
+    Tuesday,
+    Wednesday,
+    Thursday,
+    Friday,
+    Saturday,
+    Sunday,
+}
+
+impl From<WeekdayDto> for Weekday {
+    fn from(day: WeekdayDto) -> Self {
+        match day {
+            WeekdayDto::Monday => Self::Monday,
+            WeekdayDto::Tuesday => Self::Tuesday,
+            WeekdayDto::Wednesday => Self::Wednesday,
+            WeekdayDto::Thursday => Self::Thursday,
+            WeekdayDto::Friday => Self::Friday,
+            WeekdayDto::Saturday => Self::Saturday,
+            WeekdayDto::Sunday => Self::Sunday,
+        }
+    }
+}
+
+impl From<Weekday> for WeekdayDto {
+    fn from(day: Weekday) -> Self {
+        match day {
+            Weekday::Monday => Self::Monday,
+            Weekday::Tuesday => Self::Tuesday,
+            Weekday::Wednesday => Self::Wednesday,
+            Weekday::Thursday => Self::Thursday,
+            Weekday::Friday => Self::Friday,
+            Weekday::Saturday => Self::Saturday,
+            Weekday::Sunday => Self::Sunday,
+        }
+    }
+}
+
+/// When a task runs (frequency and time of day, local time).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+pub enum ScheduleDto {
+    Daily {
+        hour: u32,
+        minute: u32,
+    },
+    Weekly {
+        days: Vec<WeekdayDto>,
+        hour: u32,
+        minute: u32,
+    },
+}
+
+/// What the UI sends to create or replace a task (REQ-071). Everything is validated in Rust.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ScheduledInput {
+    /// Drive letter to scan; the target becomes `X:\`.
+    pub drive: String,
+    /// Absent means «solo escanear y avisar» (REQ-068).
+    #[serde(default)]
+    pub mode: TaskMode,
+    /// Ids of the `seguro` rules the task may run.
+    #[serde(default)]
+    pub rules: Vec<String>,
+    /// Absent means the default brake: 3x and 1 GiB, last 5 runs, on.
+    #[serde(default)]
+    pub brake: Brake,
+    /// Bytes the preview showed per rule: the reference of the first run.
+    #[serde(default)]
+    pub preview_bytes: BTreeMap<String, u64>,
+    pub schedule: ScheduleDto,
+}
+
+/// A task as the UI sees it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct ScheduledDto {
+    pub id: String,
+    pub mode: TaskMode,
+    pub target: String,
+    pub rules: Vec<String>,
+    pub brake: Brake,
+    pub preview_bytes: BTreeMap<String, u64>,
+    /// `None` when the Windows task is missing or unreadable (the definition is still there).
+    pub schedule: Option<ScheduleDto>,
+}
+
+fn schedule_to_dto(schedule: &Schedule) -> ScheduleDto {
+    match schedule {
+        Schedule::Daily { hour, minute } => ScheduleDto::Daily {
+            hour: u32::from(*hour),
+            minute: u32::from(*minute),
+        },
+        Schedule::Weekly { days, hour, minute } => ScheduleDto::Weekly {
+            days: days.iter().copied().map(WeekdayDto::from).collect(),
+            hour: u32::from(*hour),
+            minute: u32::from(*minute),
+        },
+    }
+}
+
+fn to_u8(name: &str, value: u32, max: u32) -> IpcResult<u8> {
+    let value = validate::in_range(name, value, 0, max)?;
+    u8::try_from(value).map_err(|_| IpcError::invalid(format!("«{name}» fuera de rango")))
+}
+
+fn schedule_from_dto(dto: &ScheduleDto) -> IpcResult<Schedule> {
+    match dto {
+        ScheduleDto::Daily { hour, minute } => Ok(Schedule::Daily {
+            hour: to_u8("hora", *hour, 23)?,
+            minute: to_u8("minuto", *minute, 59)?,
+        }),
+        ScheduleDto::Weekly { days, hour, minute } => {
+            if days.is_empty() || days.len() > 7 {
+                return Err(IpcError::invalid("«días» debe tener de 1 a 7 elementos"));
+            }
+            let mut days: Vec<Weekday> = days.iter().copied().map(Weekday::from).collect();
+            days.sort();
+            days.dedup();
+            Ok(Schedule::Weekly {
+                days,
+                hour: to_u8("hora", *hour, 23)?,
+                minute: to_u8("minuto", *minute, 59)?,
+            })
+        }
+    }
+}
+
+// ---- errors -------------------------------------------------------------------------------------
+
+fn store_error(error: StoreError) -> IpcError {
+    match error {
+        StoreError::Invalid { reason, .. } => {
+            IpcError::invalid(format!("la tarea no es válida: {reason}"))
+        }
+        StoreError::NotFound(_) => IpcError::not_found("la tarea no existe"),
+        StoreError::TooLarge(_) | StoreError::Malformed(_) => {
+            tracing::warn!(%error, "tasks.json no se puede usar");
+            IpcError::failed("el fichero de tareas programadas no se puede leer")
+        }
+        StoreError::Io(_) => {
+            tracing::warn!(%error, "error de disco con las tareas programadas");
+            IpcError::failed("no se pudo leer o escribir el fichero de tareas programadas")
+        }
+    }
+}
+
+fn scheduler_error(error: SchedulerError) -> IpcError {
+    match error {
+        SchedulerError::Invalid { .. } => IpcError::invalid(error.to_string()),
+        other => {
+            tracing::warn!(error = %other, "el Programador de tareas falló");
+            IpcError::failed("el Programador de tareas de Windows no pudo completar la operación")
+        }
+    }
+}
+
+// ---- helpers ------------------------------------------------------------------------------------
+
+/// Path of the installed CLI: `spacewise-cli.exe` next to this executable, when it is there.
+///
+/// Until the portable mode exists (T42, REQ-079) this stands in for «instalada»: without the CLI
+/// there is nothing to schedule and the commands answer `UnsupportedInPortable`.
+#[must_use]
+pub fn installed_cli() -> Option<PathBuf> {
+    let exe = std::env::current_exe().ok()?;
+    let cli = exe.parent()?.join(CLI_FILE_NAME);
+    (cli.is_file() && validate_cli_path(&cli).is_ok()).then_some(cli)
+}
+
+fn cli_path(state: &AppState) -> IpcResult<&Path> {
+    state
+        .cli_path
+        .as_deref()
+        .ok_or_else(IpcError::unsupported_in_portable)
+}
+
+fn store(state: &AppState) -> ScheduledStore {
+    ScheduledStore::new(&CleanEnv::new(state.data_dir.root()))
+}
+
+fn lock_writes() -> std::sync::MutexGuard<'static, ()> {
+    WRITE_LOCK
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
+fn check_task_id(task_id: &str) -> IpcResult<&str> {
+    validate::text("tarea", task_id, MAX_ID_LEN)?;
+    if is_valid_task_id(task_id) {
+        Ok(task_id)
+    } else {
+        Err(IpcError::invalid("«tarea» no es un identificador válido"))
+    }
+}
+
+/// An id that no stored task uses: `tarea-` plus the clock in hexadecimal.
+fn new_task_id(existing: &[ScheduledTask]) -> String {
+    let mut nanos = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |d| d.as_nanos());
+    loop {
+        let id = format!("tarea-{nanos:x}");
+        if existing.iter().all(|t| t.id != id) {
+            return id;
+        }
+        nanos += 1;
+    }
+}
+
+/// Validates the input and builds the stored definition and the schedule.
+fn build(id: &str, input: &ScheduledInput) -> IpcResult<(ScheduledTask, Schedule)> {
+    let letter = validate::drive_letter(&input.drive)?;
+    if input.rules.len() > MAX_RULES_PER_TASK {
+        return Err(IpcError::invalid("«reglas» tiene demasiados elementos"));
+    }
+    for rule in &input.rules {
+        validate::text("regla", rule, MAX_ID_LEN)?;
+    }
+    if input.preview_bytes.len() > MAX_ENTRIES_PREVIEW {
+        return Err(IpcError::invalid(
+            "«tamaños de la vista previa» tiene demasiados elementos",
+        ));
+    }
+    for rule in input.preview_bytes.keys() {
+        validate::text("regla", rule, MAX_ID_LEN)?;
+        if !input.rules.contains(rule) {
+            return Err(IpcError::invalid(
+                "la vista previa trae una regla que la tarea no incluye",
+            ));
+        }
+    }
+    let schedule = schedule_from_dto(&input.schedule)?;
+    let task = ScheduledTask {
+        id: id.to_owned(),
+        mode: input.mode,
+        target: format!("{letter}:\\"),
+        rules: input.rules.clone(),
+        brake: input.brake.clone(),
+        preview_bytes: input.preview_bytes.clone(),
+    };
+    validate_task(&task).map_err(store_error)?;
+    Ok((task, schedule))
+}
+
+fn dto(task: ScheduledTask, schedule: Option<&Schedule>) -> ScheduledDto {
+    ScheduledDto {
+        id: task.id,
+        mode: task.mode,
+        target: task.target,
+        rules: task.rules,
+        brake: task.brake,
+        preview_bytes: task.preview_bytes,
+        schedule: schedule.map(schedule_to_dto),
+    }
+}
+
+/// Registers the task in the Task Scheduler; on failure puts `previous` back in `tasks.json`.
+fn register(
+    state: &AppState,
+    store: &ScheduledStore,
+    task: &ScheduledTask,
+    schedule: Schedule,
+    previous: &[ScheduledTask],
+) -> IpcResult<ScheduledDto> {
+    let cli = cli_path(state)?;
+    let definition = TaskDefinition::new(&task.id, cli, schedule).map_err(scheduler_error)?;
+    if let Err(error) = state.scheduler.upsert(&definition) {
+        if let Err(restore) = store.save_tasks(previous) {
+            tracing::error!(%restore, "no se pudo deshacer el cambio de tasks.json");
+        }
+        return Err(scheduler_error(error));
+    }
+    Ok(dto(task.clone(), Some(&definition.schedule)))
+}
+
+// ---- commands -----------------------------------------------------------------------------------
+
+/// `list_scheduled`: the stored tasks with their schedule from the Task Scheduler.
+///
+/// # Errors
+/// `UnsupportedInPortable` without the installed CLI; `Failed` when a store or the scheduler
+/// cannot be read.
+pub fn list_scheduled_impl(state: &AppState) -> IpcResult<Vec<ScheduledDto>> {
+    cli_path(state)?;
+    let tasks = store(state).load_tasks().map_err(store_error)?;
+    let mut registered: BTreeMap<String, Schedule> = state
+        .scheduler
+        .list()
+        .map_err(scheduler_error)?
+        .into_iter()
+        .filter_map(|entry| Some((entry.id, entry.definition.ok()?.schedule)))
+        .collect();
+    Ok(tasks
+        .into_iter()
+        .map(|task| {
+            let schedule = registered.remove(&task.id);
+            dto(task, schedule.as_ref())
+        })
+        .collect())
+}
+
+/// `create_scheduled(input)`: stores the definition and registers the Windows task.
+///
+/// # Errors
+/// `InvalidArgument` (drive, rules, schedule, limits), `UnsupportedInPortable` or `Failed`.
+pub fn create_scheduled_impl(state: &AppState, input: &ScheduledInput) -> IpcResult<ScheduledDto> {
+    cli_path(state)?;
+    let _guard = lock_writes();
+    let store = store(state);
+    let previous = store.load_tasks().map_err(store_error)?;
+    if previous.len() >= MAX_TASKS {
+        return Err(IpcError::invalid(format!(
+            "no puede haber más de {MAX_TASKS} tareas programadas"
+        )));
+    }
+    let (task, schedule) = build(&new_task_id(&previous), input)?;
+    let mut next = previous.clone();
+    next.push(task.clone());
+    store.save_tasks(&next).map_err(store_error)?;
+    register(state, &store, &task, schedule, &previous)
+}
+
+/// `update_scheduled(taskId, input)`: replaces the definition and the Windows task.
+///
+/// # Errors
+/// `NotFound` when the id is not stored, plus the errors of [`create_scheduled`].
+pub fn update_scheduled_impl(
+    state: &AppState,
+    task_id: &str,
+    input: &ScheduledInput,
+) -> IpcResult<ScheduledDto> {
+    let task_id = check_task_id(task_id)?;
+    cli_path(state)?;
+    let _guard = lock_writes();
+    let store = store(state);
+    let previous = store.load_tasks().map_err(store_error)?;
+    let Some(position) = previous.iter().position(|t| t.id == task_id) else {
+        return Err(IpcError::not_found("la tarea no existe"));
+    };
+    let (task, schedule) = build(task_id, input)?;
+    let mut next = previous.clone();
+    next[position] = task.clone();
+    store.save_tasks(&next).map_err(store_error)?;
+    register(state, &store, &task, schedule, &previous)
+}
+
+/// `delete_scheduled(taskId)`: deletes the Windows task and then the stored definition.
+///
+/// # Errors
+/// `NotFound` when neither exists, `InvalidArgument` for a bad id, `Failed`.
+pub fn delete_scheduled_impl(state: &AppState, task_id: &str) -> IpcResult<()> {
+    let task_id = check_task_id(task_id)?;
+    cli_path(state)?;
+    let _guard = lock_writes();
+    let store = store(state);
+    let previous = store.load_tasks().map_err(store_error)?;
+    let in_scheduler = state.scheduler.delete(task_id).map_err(scheduler_error)?;
+    let in_store = previous.iter().any(|t| t.id == task_id);
+    if in_store {
+        let next: Vec<ScheduledTask> = previous.into_iter().filter(|t| t.id != task_id).collect();
+        store.save_tasks(&next).map_err(store_error)?;
+    }
+    if in_scheduler || in_store {
+        Ok(())
+    } else {
+        Err(IpcError::not_found("la tarea no existe"))
+    }
+}
+
+/// `get_scheduled_result(taskId)`: the latest result of a run, or `None` if it never ran.
+///
+/// # Errors
+/// `InvalidArgument` for a bad id, `UnsupportedInPortable`, `Failed`.
+pub fn get_scheduled_result_impl(state: &AppState, task_id: &str) -> IpcResult<Option<TaskResult>> {
+    let task_id = check_task_id(task_id)?;
+    cli_path(state)?;
+    store(state).latest_result(task_id).map_err(store_error)
+}
+
+/// Start-up (REQ-070): rewrites the action of every Spacewise task that points at another CLI.
+/// A failure goes to the log and never stops the app.
+pub fn correct_at_startup(
+    scheduler: &dyn TaskScheduler,
+    installed_cli: Option<&Path>,
+) -> Option<PathCorrection> {
+    let Some(cli) = installed_cli else {
+        tracing::debug!("sin spacewise-cli.exe junto al ejecutable: no se revisan las tareas");
+        return None;
+    };
+    match correct_cli_paths(scheduler, cli) {
+        Ok(report) => {
+            if !report.corrected.is_empty() || !report.unreadable.is_empty() {
+                tracing::info!(
+                    corregidas = report.corrected.len(),
+                    ilegibles = report.unreadable.len(),
+                    "ruta del CLI revisada en las tareas programadas"
+                );
+            }
+            Some(report)
+        }
+        Err(error) => {
+            tracing::warn!(%error, "no se pudo revisar la ruta del CLI de las tareas programadas");
+            None
+        }
+    }
+}
+
+// ---- Tauri wrappers -----------------------------------------------------------------------------
+
+#[tauri::command(async)]
+pub fn list_scheduled(state: tauri::State<'_, AppState>) -> IpcResult<Vec<ScheduledDto>> {
+    guard::run(|| self::list_scheduled_impl(&state))
+}
+
+#[tauri::command(async)]
+pub fn create_scheduled(
+    state: tauri::State<'_, AppState>,
+    input: ScheduledInput,
+) -> IpcResult<ScheduledDto> {
+    guard::run(|| self::create_scheduled_impl(&state, &input))
+}
+
+#[tauri::command(async)]
+pub fn update_scheduled(
+    state: tauri::State<'_, AppState>,
+    task_id: String,
+    input: ScheduledInput,
+) -> IpcResult<ScheduledDto> {
+    guard::run(|| self::update_scheduled_impl(&state, &task_id, &input))
+}
+
+#[tauri::command(async)]
+pub fn delete_scheduled(state: tauri::State<'_, AppState>, task_id: String) -> IpcResult<()> {
+    guard::run(|| self::delete_scheduled_impl(&state, &task_id))
+}
+
+#[tauri::command(async)]
+pub fn get_scheduled_result(
+    state: tauri::State<'_, AppState>,
+    task_id: String,
+) -> IpcResult<Option<TaskResult>> {
+    guard::run(|| self::get_scheduled_result_impl(&state, &task_id))
+}

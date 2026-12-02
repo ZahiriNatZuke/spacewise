@@ -64,10 +64,21 @@ fn main() {
             ipc::commands::get_oplog,
             ipc::commands::export_oplog,
             ipc::commands::get_cleanup_busy,
+            scheduled_ipc::list_scheduled,
+            scheduled_ipc::create_scheduled,
+            scheduled_ipc::update_scheduled,
+            scheduled_ipc::delete_scheduled,
+            scheduled_ipc::get_scheduled_result,
         ])
         .setup(|app| {
             // After the plugin has had its say: only the first instance touches the data folder.
             let state = AppState::init(Arc::new(SystemPlatform))?;
+            // REQ-070: a task that points at an old CLI is rewritten; a failure is only logged.
+            // Off the main thread so a slow Task Scheduler never delays the window.
+            let (scheduler, cli) = (Arc::clone(&state.scheduler), state.cli_path.clone());
+            std::thread::spawn(move || {
+                scheduled_ipc::correct_at_startup(scheduler.as_ref(), cli.as_deref());
+            });
             app.manage(state);
             window::create_main_window(app)?;
             Ok(())

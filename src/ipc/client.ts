@@ -31,6 +31,11 @@ export const COMMANDS = [
   'get_oplog',
   'export_oplog',
   'get_cleanup_busy',
+  'list_scheduled',
+  'create_scheduled',
+  'update_scheduled',
+  'delete_scheduled',
+  'get_scheduled_result',
 ] as const;
 
 export type CommandName = (typeof COMMANDS)[number];
@@ -79,6 +84,11 @@ export function createClient(): IpcApi {
     getOplog: (offset, limit) => call('get_oplog', { offset, limit }),
     exportOplog: () => call('export_oplog'),
     getCleanupBusy: () => call('get_cleanup_busy'),
+    listScheduled: () => call('list_scheduled'),
+    createScheduled: (input) => call('create_scheduled', { input }),
+    updateScheduled: (taskId, input) => call('update_scheduled', { taskId, input }),
+    deleteScheduled: (taskId) => call('delete_scheduled', { taskId }),
+    getScheduledResult: (taskId) => call('get_scheduled_result', { taskId }),
     onScanProgress: (handler) =>
       listen<ProgressEvent>(PROGRESS_EVENT, (e) => {
         handler(e.payload);

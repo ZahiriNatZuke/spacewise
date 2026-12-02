@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 
 import { createMockIpc } from './mock';
-import { IpcError, type FinishedEvent, type NodeView } from './types';
+import { IpcError, type FinishedEvent, type NodeView, type ScheduledInput } from './types';
 
 async function scanned() {
   const mock = createMockIpc();
@@ -201,5 +201,94 @@ describe('mock settings', () => {
     const dto = await api.setSettings({ version: 1, markers: { Projects: 'D:\\Dev' } });
     expect(dto.settings.markers).toEqual({ Projects: 'D:\\Dev' });
     expect((await api.getSettings()).settings).toEqual(dto.settings);
+  });
+});
+
+describe('mock scheduled tasks', () => {
+  const input: ScheduledInput = {
+    drive: 'c',
+    rules: ['temp-usuario'],
+    schedule: { kind: 'daily', hour: 9, minute: 30 },
+  };
+
+  it('creates with the defaults of REQ-068, lists, updates and deletes', async () => {
+    const { api } = createMockIpc();
+    const created = await api.createScheduled(structuredClone(input));
+    expect(created).toMatchObject({
+      mode: 'scan_only',
+      target: 'C:\\',
+      brake: { enabled: true, factor: 3, min_bytes: 1024 ** 3, runs: 5 },
+      schedule: { kind: 'daily', hour: 9, minute: 30 },
+    });
+    expect(await api.listScheduled()).toEqual([created]);
+    const updated = await api.updateScheduled(created.id, {
+      drive: 'D',
+      mode: 'clean',
+      rules: ['temp-usuario'],
+      schedule: { kind: 'weekly', days: ['monday', 'monday', 'friday'], hour: 22, minute: 0 },
+    });
+    expect(updated).toMatchObject({ id: created.id, mode: 'clean', target: 'D:\\' });
+    expect(updated.schedule).toEqual({
+      kind: 'weekly',
+      days: ['monday', 'friday'],
+      hour: 22,
+      minute: 0,
+    });
+    await api.deleteScheduled(created.id);
+    expect(await api.listScheduled()).toEqual([]);
+  });
+
+  it('validates like the backend', async () => {
+    const { api } = createMockIpc();
+    const bad = [
+      { ...input, drive: 'C:\\Windows' },
+      { ...input, rules: ['windows-update'] },
+      { ...input, rules: ['no-existe'] },
+      { ...input, schedule: { kind: 'daily', hour: 24, minute: 0 } },
+      { ...input, schedule: { kind: 'weekly', days: [], hour: 1, minute: 1 } },
+      { ...input, preview_bytes: { 'cache-npm': 1 } },
+      { ...input, brake: { enabled: true, factor: 0, min_bytes: 0, runs: 5 } },
+    ] as ScheduledInput[];
+    for (const wrong of bad) {
+      expect(await codeOf(api.createScheduled(structuredClone(wrong)))).toBe('InvalidArgument');
+    }
+    expect(await api.listScheduled()).toEqual([]);
+    expect(await codeOf(api.updateScheduled('no-existe', { ...input }))).toBe('NotFound');
+    expect(await codeOf(api.deleteScheduled('no-existe'))).toBe('NotFound');
+    expect(await codeOf(api.getScheduledResult('../x'))).toBe('InvalidArgument');
+  });
+
+  it('returns the result the test sets and null before the first run', async () => {
+    const { api, controls } = createMockIpc();
+    const { id } = await api.createScheduled({ ...input });
+    expect(await api.getScheduledResult(id)).toBeNull();
+    const result = {
+      task_id: id,
+      started_utc: '2026-12-02T10:00:00Z',
+      mode: 'scan_only',
+      outcome: 'scanned',
+      reason: null,
+      found_bytes: 5,
+      moved_to_recycle_bin_bytes: 0,
+      items_total: 1,
+      items_done: 0,
+      items_skipped: 0,
+      rules: [{ rule_id: 'temp-usuario', bytes: 5 }],
+      braked: [],
+      warnings: [],
+      log_ref: null,
+      lock_was_abandoned: false,
+    } as const;
+    controls.setScheduledResult(id, structuredClone(result) as never);
+    expect(await api.getScheduledResult(id)).toEqual(result);
+  });
+
+  it('answers UnsupportedInPortable in portable mode', async () => {
+    const { api, controls } = createMockIpc();
+    controls.setPortable(true);
+    expect(await codeOf(api.listScheduled())).toBe('UnsupportedInPortable');
+    expect(await codeOf(api.createScheduled({ ...input }))).toBe('UnsupportedInPortable');
+    controls.setPortable(false);
+    await expect(api.listScheduled()).resolves.toEqual([]);
   });
 });

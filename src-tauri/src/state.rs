@@ -3,10 +3,12 @@
 //! Holds the data folder, the open log, the settings in memory, the platform and the scan hub.
 //! Cleanup plans (`plan_id`), the cleaning backend and the native dialogs come with T20 proper.
 
+use std::path::PathBuf;
 use std::sync::{Arc, Mutex, MutexGuard};
 
 use spacewise_cleaner::engine::CancelToken;
 use spacewise_cleaner::plan::PlanStore;
+use spacewise_scheduler::{ComTaskScheduler, TaskScheduler};
 
 use crate::cleanup::{CleanupBackend, SystemBackend};
 use crate::data_dir::{DataDir, DataDirError};
@@ -14,6 +16,7 @@ use crate::ipc::scan::ScanHub;
 use crate::logging::{self, RotatingLog};
 use crate::native_confirm::{NativeDialog, SaveDialog, SystemDialogs};
 use crate::platform::Platform;
+use crate::scheduled_ipc;
 use crate::settings::{self, Settings};
 
 /// Why the app cannot start.
@@ -50,6 +53,10 @@ pub struct AppState {
     pub save: Arc<dyn SaveDialog>,
     /// Token of the cleanup running in this process, if any (`cancel_cleanup`).
     pub cleanup_run: Mutex<Option<CancelToken>>,
+    /// Windows Task Scheduler folder `\Spacewise\` (REQ-067); tests inject the in-memory double.
+    pub scheduler: Arc<dyn TaskScheduler + Send + Sync>,
+    /// Installed `spacewise-cli.exe`; `None` when there is none next to the executable.
+    pub cli_path: Option<PathBuf>,
 }
 
 impl AppState {
@@ -92,6 +99,8 @@ impl AppState {
             dialog: Arc::new(SystemDialogs),
             save: Arc::new(SystemDialogs),
             cleanup_run: Mutex::new(None),
+            scheduler: Arc::new(ComTaskScheduler::new()),
+            cli_path: scheduled_ipc::installed_cli(),
         }
     }
 

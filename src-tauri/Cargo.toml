@@ -15,6 +15,7 @@ tauri.workspace = true
 spacewise-rules = { workspace = true }
 spacewise-scanner = { workspace = true }
 spacewise-cleaner = { workspace = true }
+spacewise-scheduler = { workspace = true }
 serde ={ workspace = true, features = ["derive"] }
 serde_json = { workspace = true }
 thiserror = { workspace = true }

@@ -19,6 +19,11 @@ const COMMANDS: &[&str] = &[
     "get_oplog",
     "export_oplog",
     "get_cleanup_busy",
+    "list_scheduled",
+    "create_scheduled",
+    "update_scheduled",
+    "delete_scheduled",
+    "get_scheduled_result",
 ];
 
 fn main() {

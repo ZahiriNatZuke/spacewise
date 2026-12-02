@@ -8,7 +8,19 @@ vi.mock('@tauri-apps/api/event', () => ({ listen }));
 import commandsRs from '../../src-tauri/src/ipc/commands.rs?raw';
 import { COMMANDS, createClient, toIpcError } from './client';
 import { createMockIpc } from './mock';
-import { FINISHED_EVENT, IpcError, PROGRESS_EVENT, type IpcApi } from './types';
+import {
+  FINISHED_EVENT,
+  IpcError,
+  PROGRESS_EVENT,
+  type IpcApi,
+  type ScheduledInput,
+} from './types';
+
+const SCHEDULED_INPUT: ScheduledInput = {
+  drive: 'C',
+  rules: ['temp-usuario'],
+  schedule: { kind: 'weekly', days: ['monday', 'friday'], hour: 9, minute: 30 },
+};
 
 beforeEach(() => {
   invoke.mockReset();
@@ -21,7 +33,7 @@ describe('command names', () => {
     const block = /COMMAND_NAMES: &\[&str\] = &\[([^\]]*)\]/.exec(commandsRs);
     expect(block).not.toBeNull();
     const names = [...(block?.[1] ?? '').matchAll(/"([a-z_]+)"/g)].map((m) => m[1]);
-    expect(names).toHaveLength(17);
+    expect(names).toHaveLength(22);
     expect([...COMMANDS]).toEqual(names);
   });
 });
@@ -70,6 +82,31 @@ describe('client calls invoke with the exact name and arguments', () => {
     ['getOplog', (c) => c.getOplog(0, 20), 'get_oplog', { offset: 0, limit: 20 }],
     ['exportOplog', (c) => c.exportOplog(), 'export_oplog', undefined],
     ['getCleanupBusy', (c) => c.getCleanupBusy(), 'get_cleanup_busy', undefined],
+    ['listScheduled', (c) => c.listScheduled(), 'list_scheduled', undefined],
+    [
+      'createScheduled',
+      (c) => c.createScheduled(SCHEDULED_INPUT),
+      'create_scheduled',
+      { input: SCHEDULED_INPUT },
+    ],
+    [
+      'updateScheduled',
+      (c) => c.updateScheduled('tarea-1', SCHEDULED_INPUT),
+      'update_scheduled',
+      { taskId: 'tarea-1', input: SCHEDULED_INPUT },
+    ],
+    [
+      'deleteScheduled',
+      (c) => c.deleteScheduled('tarea-1'),
+      'delete_scheduled',
+      { taskId: 'tarea-1' },
+    ],
+    [
+      'getScheduledResult',
+      (c) => c.getScheduledResult('tarea-1'),
+      'get_scheduled_result',
+      { taskId: 'tarea-1' },
+    ],
   ];
 
   it.each(cases)('%s', async (_name, run, command, args) => {
@@ -98,9 +135,12 @@ describe('error conversion', () => {
     expect(error).toMatchObject({ code: 'Busy', message: 'hay otra operación' });
   });
 
-  it.each(['Rejected', 'Cancelled', 'NoScan', 'ReadOnly'] as const)('keeps %s', (code) => {
-    expect(toIpcError({ code, message: 'x' }).code).toBe(code);
-  });
+  it.each(['Rejected', 'Cancelled', 'NoScan', 'ReadOnly', 'UnsupportedInPortable'] as const)(
+    'keeps %s',
+    (code) => {
+      expect(toIpcError({ code, message: 'x' }).code).toBe(code);
+    },
+  );
 
   it.each([['texto suelto'], [null], [{ code: 'Inventado', message: 'x' }], [{ code: 'Busy' }]])(
     'maps an unknown shape (%j) to Internal without echoing it',

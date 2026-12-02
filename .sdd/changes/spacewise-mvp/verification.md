@@ -89,8 +89,10 @@ el árbol, 2026-12-02 15:40 hora de Uruguay:
   `target\debug\spacewise-cli.exe` recién enlazado queda sin poder leerse ni ejecutarse («Acceso denegado», os
   error 5), así que fallan los tests de integración que lo lanzan (`bench`, `clean_cli`, `scan_tasks`). Con
   `cargo build` no pasa, y ejecutados directamente desde `target\debuguild\spacewise-cli\<hash>\out\` los 10
-  pasan. Mismo síntoma que el `cargo install cargo-deny` fallido (script de build recién enlazado). Sospecha:
-  Kaspersky (`avp` activo; Defender en tiempo real apagado), sin confirmar. Pendiente: confirmarlo en CI y en los
-  informes del antivirus.
+  pasan. Mismo síntoma que el `cargo install cargo-deny` fallido (script de build recién enlazado). **Confirmado
+  por el usuario (2026-12-02): Kaspersky borraba y bloqueaba artefactos del build.** Remedio: exclusión de
+  `D:\Projects\spacewise	arget` en Kaspersky. Riesgo para la release: la heurística de un antivirus puede marcar
+  también los binarios publicados; la firma de código (pendiente de decidir) y comprobarlos con antivirus antes de
+  publicar entran en T35/T39.
 
 - Record skipped checks, known limitations, and why the evidence is still sufficient or not.

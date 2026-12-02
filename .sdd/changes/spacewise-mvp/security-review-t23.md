@@ -9,12 +9,12 @@ Veredicto: **dos bloqueantes (B1, B2)**.
 
 | # | Gravedad | Dónde | Qué falla | REQ | Vuelve a | Estado |
 |---|---|---|---|---|---|---|
-| B1 | Bloqueante | `crates/scheduler/src/definition.rs:155`, `xml.rs:186`; `crates/cli/src/main.rs:30-52`, `clean.rs:20-22` | La tarea lanza `spacewise-cli.exe --task <id>`, pero el CLI solo acepta `--task` dentro de `clean`: cada ejecución programada muere con error de uso, sin resultado ni aviso. Ningún test pasa `def.arguments` por el `Cli` de clap. | REQ-067, REQ-069 | T22 | abierto |
-| B2 | Bloqueante | `src-tauri/src/scheduled_ipc.rs:206-210`, `state.rs:103`, `main.rs:84-87` | `installed_cli()` acepta la carpeta del `.exe` en marcha: una copia portable o copiada reescribe todas las tareas para que apunten a ella (contra `spec.md:444-445` y REQ-079); con la carpeta escribible por otro usuario, ejecución de código ajeno con la cuenta de la víctima. | REQ-070, REQ-079 | T22 (T42) | abierto |
-| B3 | Media (falta confirmar en Windows) | `crates/scheduler/src/ffi/com.rs:111-122`, `xml.rs:141-205`, `real.rs:83-109` | `\Spacewise\` es común al equipo: se usa sin mirar dueño ni DACL; `list`, `correct_cli_paths` y `remove_all` tocan tareas de otros usuarios y `parse` ignora `<UserId>`. | REQ-067, REQ-070, REQ-072 | T22 | abierto |
-| B4 | Baja | `crates/scheduler/src/scheduler.rs:58`, `real.rs:103-107` | `correct_cli_paths` y `remove_all` se cortan en el primer error. | REQ-070, REQ-072 | T22 | abierto |
-| B5 | Baja | `src-tauri/src/scheduled_ipc.rs:424-448` | La corrección de arranque no toma `WRITE_LOCK`: puede revertir una edición concurrente del horario. | REQ-070, REQ-071 | T22 | abierto |
-| B6 | Baja | `crates/scheduler/src/scheduler.rs:57-58`, `xml.rs:191-204` | La corrección conserva campos cambiados de la tarea y `parse` admite más de un `<Exec>`. | REQ-067 | T22 | abierto |
+| B1 | Bloqueante | `crates/scheduler/src/definition.rs:155`, `xml.rs:186`; `crates/cli/src/main.rs:30-52`, `clean.rs:20-22` | La tarea lanza `spacewise-cli.exe --task <id>`, pero el CLI solo acepta `--task` dentro de `clean`: cada ejecución programada muere con error de uso, sin resultado ni aviso. Ningún test pasa `def.arguments` por el `Cli` de clap. | REQ-067, REQ-069 | T22 | cerrado (`066d5d9`) |
+| B2 | Bloqueante | `src-tauri/src/scheduled_ipc.rs:206-210`, `state.rs:103`, `main.rs:84-87` | `installed_cli()` acepta la carpeta del `.exe` en marcha: una copia portable o copiada reescribe todas las tareas para que apunten a ella (contra `spec.md:444-445` y REQ-079); con la carpeta escribible por otro usuario, ejecución de código ajeno con la cuenta de la víctima. | REQ-070, REQ-079 | T22 (T42) | cerrado (`066d5d9`) |
+| B3 | Media (falta confirmar en Windows) | `crates/scheduler/src/ffi/com.rs:111-122`, `xml.rs:141-205`, `real.rs:83-109` | `\Spacewise\` es común al equipo: se usa sin mirar dueño ni DACL; `list`, `correct_cli_paths` y `remove_all` tocan tareas de otros usuarios y `parse` ignora `<UserId>`. | REQ-067, REQ-070, REQ-072 | T22 | cerrado (`066d5d9`) |
+| B4 | Baja | `crates/scheduler/src/scheduler.rs:58`, `real.rs:103-107` | `correct_cli_paths` y `remove_all` se cortan en el primer error. | REQ-070, REQ-072 | T22 | cerrado (`066d5d9`) |
+| B5 | Baja | `src-tauri/src/scheduled_ipc.rs:424-448` | La corrección de arranque no toma `WRITE_LOCK`: puede revertir una edición concurrente del horario. | REQ-070, REQ-071 | T22 | cerrado (`066d5d9`) |
+| B6 | Baja | `crates/scheduler/src/scheduler.rs:57-58`, `xml.rs:191-204` | La corrección conserva campos cambiados de la tarea y `parse` admite más de un `<Exec>`. | REQ-067 | T22 | cerrado (`066d5d9`) |
 
 Correcto: cuenta y privilegios (`InteractiveToken` + `LeastPrivilege`), escapado e ids, la UI no manda rutas, COM y
 `unsafe`, sin `unwrap`, rollback de `tasks.json`, id en el CLI.
@@ -53,3 +53,22 @@ nativo (riesgo residual, serializado con el mutex); notas de versión como texto
   no pide conservarlo, y una tarea sin definición termina `Invalid` sin tocar nada.
 - A4: `owner_window()` busca la ventana visible sin dueño del proceso (sin tocar `state.rs`/`main.rs`).
 - A5: comentario corregido y test que exige `panic = "unwind"` en `[profile.release]`.
+### Cierre de la parte B (`066d5d9`)
+
+- B1: acción `clean --task <id>` (`task_arguments`), probada con el `Cli` real de clap; un error de uso con un id válido
+  deja un resultado `Invalid`.
+- B2: `installed_cli_with(&dyn InstallProbe)`: `HKCU\...\Uninstall\Spacewise\InstallLocation` (sin comillas ni barra
+  final) y la carpeta del `.exe`, normalizadas por handle; si no coinciden, `None` y `UnsupportedInPortable`.
+- B3: tareas en `\Spacewise\<SID>\` con `D:P(A;OICI;FA;;;<SID>)(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)`; dueño comprobado al
+  reutilizarla (`UntrustedFolder`); `parse` rechaza `<UserId>` ajeno y más de un `<Principal>`.
+- B4: `PathCorrection.failed` y `RemoveReport { deleted, failed, warnings }`; `tasks remove-all` sale con 1 si algo falla.
+- B5: `correct_at_startup` toma `lock_writes()`.
+- B6: la corrección rehace la tarea con `TaskDefinition::new`; `parse` rechaza más de un `<Exec>` y otras acciones.
+- Spec actualizado (REQ-067, REQ-070, REQ-072).
+
+Pendiente para otras tareas:
+- T35: el desinstalador ejecuta `tasks remove-all` como el propio usuario y trata el código 1 como aviso; confirmar con
+  una instalación real el nombre de la clave `...\Uninstall\Spacewise` y las comillas de `InstallLocation`.
+- T42: el CLI rechaza `tasks` y `clean --task` en la portable; `installed_cli_with` puede pasar a un crate compartido.
+- T39 (manual): con dos cuentas estándar, que la segunda pueda crear su subcarpeta dentro de un `\Spacewise\` creado
+  por la primera, y que no pueda tocar la de la otra.

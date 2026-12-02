@@ -584,12 +584,12 @@ tener la app corriendo con el inicio automático en windows para que eso funcion
   - Verify: test del CLI con la guarda de sandbox de `testkit`: `scan`, `plan` y `clean` sobre un árbol temporal dejan el resultado esperado y una línea de registro por elemento; `clean` con una ruta como argumento → error de uso sin tocar nada + review de que `spacewise-cli` no depende de `tauri` ni de WebView2
 
 - **REQ-067** — La limpieza programada se registra en el Programador de tareas de Windows como tarea del propio
-  usuario, sin admin, en la carpeta `\Spacewise\`, con nivel de ejecución mínimo (`LeastPrivilege`) y tipo de
+  usuario, sin admin, en la subcarpeta `\Spacewise\<SID del usuario>\` (creada con una DACL protegida solo para el usuario, SYSTEM y Administradores; si ya existe con otro dueño, se rechaza; `<UserId>` de cada tarea igual al usuario actual), con nivel de ejecución mínimo (`LeastPrivilege`) y tipo de
   inicio de sesión «solo cuando el usuario ha iniciado sesión» (`TASK_LOGON_INTERACTIVE_TOKEN`), sin contraseña
   guardada y con «ejecutar lo antes posible si se perdió una ejecución». No se usa S4U porque un usuario estándar
   no tiene el derecho «Iniciar sesión como proceso por lotes» que exige, y porque sin sesión interactiva no se
-  puede mostrar la notificación de REQ-069. La acción de la tarea lanza `spacewise-cli` con solo el id de la
-  tarea como argumento; la definición (reglas, modo, umbral) se lee del fichero de tareas validado según REQ-062.
+  puede mostrar la notificación de REQ-069. La acción de la tarea lanza `spacewise-cli clean --task <id>` (comprobado con el lector de argumentos real del
+  CLI; un error de uso deja un resultado `Invalid`); la definición (reglas, modo, umbral) se lee del fichero de tareas validado según REQ-062.
   Las tareas se crean con la API COM `ITaskService` (o registrando un XML generado con tipos), nunca componiendo
   una línea de `schtasks` con texto del usuario. La definición completa fija además: `MultipleInstancesPolicy` =
   `IgnoreNew` (una ejecución nueva no arranca si la anterior sigue), `ExecutionTimeLimit` (2 h por defecto),
@@ -626,7 +626,7 @@ tener la app corriendo con el inicio automático en windows para que eso funcion
   abrirse, la app revalida la ruta de cada tarea suya y la corrige si cambió; el CLI aplica la misma política de
   búsqueda de DLL que la app.
   - Request: "ese mismo motor es el que debería correr con las tareas programadas, no debería ser necesario tener la app corriendo con el inicio automático en windows para que eso funcione"
-  - Verify: test con el doble de `TaskScheduler`: una tarea con una ruta antigua del CLI se corrige al arrancar la app; una tarea ajena a la carpeta `\Spacewise\` no se toca + cmd `signtool verify /pa` y `dumpbin /headers` sobre `spacewise-cli.exe` (REQ-044, REQ-059)
+  - Verify: test con el doble de `TaskScheduler`: una tarea con una ruta antigua del CLI se corrige al arrancar la app; una tarea ajena a `\Spacewise\<SID>\` o de otro usuario no se toca; un error en una tarea no corta las demás; la ruta del CLI sale de `InstallLocation` de `HKCU`, nunca de la carpeta del proceso en marcha + cmd `signtool verify /pa` y `dumpbin /headers` sobre `spacewise-cli.exe` (REQ-044, REQ-059)
 
 - **REQ-071** — Desde Ajustes el usuario crea, edita, ve y borra sus tareas programadas: frecuencia y hora, modo
   («solo escanear y avisar» por defecto, o «limpiar»), las reglas `seguro` elegibles, el freno relativo (factor,
@@ -636,7 +636,7 @@ tener la app corriendo con el inicio automático en windows para que eso funcion
 
 - **REQ-072** — Ni la app ni el CLI quedan residentes: no hay entrada de inicio automático (`Run`, carpeta Inicio),
   servicio ni proceso en segundo plano; entre ejecuciones programadas no corre nada de Spacewise. El
-  desinstalador borra las tareas de la carpeta `\Spacewise\` y la carpeta con `spacewise-cli tasks remove-all`
+  desinstalador borra las tareas de `\Spacewise\<SID>\`, esa carpeta y `\Spacewise\` si queda vacía con `spacewise-cli tasks remove-all`
   (que solo toca esa carpeta); en modo actualización no las borra. Antes de copiar ficheros, el instalador (y la
   actualización) espera a que termine un `spacewise-cli` en curso, como mucho 60 s, y si sigue lo termina y lo
   registra. Para poder detectarlo, `spacewise-cli` toma durante toda su vida un segundo mutex con nombre,
@@ -649,7 +649,7 @@ tener la app corriendo con el inicio automático en windows para que eso funcion
   mismo), lo escribe en su salida y devuelve un código: 0 libre, 3 terminado a la fuerza, 4 no se pudo liberar; el
   gancho registra el código en el log del instalador y, si es 4, aborta la instalación con un mensaje.
   - Request: "ese mismo motor es el que debería correr con las tareas programadas, no debería ser necesario tener la app corriendo con el inicio automático en windows para que eso funcione"; derived: el desinstalador no puede usar la app Tauri, una actualización no debe borrar las tareas y no puede sobrescribir un CLI en ejecución (plan-review-2, hallazgo 7)
-  - Verify: review del código y del instalador (sin escrituras en `...\CurrentVersion\Run`, sin servicio, sin acceso directo en Inicio) + test de `spacewise-cli tasks remove-all` con el doble de `TaskScheduler`: borra solo las tareas de `\Spacewise\` y la carpeta + test del gancho NSIS en modo actualización (instalación silenciosa con `/UPDATE` sobre una instalación de prueba con una tarea registrada en una carpeta de prueba): la tarea sigue + test de `wait-idle` con un doble que retiene `cli-running`: se libera antes del plazo → código 0 sin terminarlo; no se libera → a los 60 s (plazo de prueba reducido) lo termina y devuelve 3; un proceso con otro nombre de imagen en otra ruta nunca se termina; el propio `wait-idle` no toma `cli-running` + test de que un `spacewise-cli` en marcha retiene `cli-running` y lo suelta al salir (también si muere) + manual: con una tarea programada creada y la app cerrada no hay procesos de Spacewise en el Administrador de tareas; tras desinstalar, la carpeta `\Spacewise\` del Programador de tareas no existe
+  - Verify: review del código y del instalador (sin escrituras en `...\CurrentVersion\Run`, sin servicio, sin acceso directo en Inicio) + test de `spacewise-cli tasks remove-all` con el doble de `TaskScheduler`: borra solo las tareas de `\Spacewise\<SID>\`, esa carpeta y `\Spacewise\` si queda vacía; un fallo queda en `failed` y sale con código 1 + test del gancho NSIS en modo actualización (instalación silenciosa con `/UPDATE` sobre una instalación de prueba con una tarea registrada en una carpeta de prueba): la tarea sigue + test de `wait-idle` con un doble que retiene `cli-running`: se libera antes del plazo → código 0 sin terminarlo; no se libera → a los 60 s (plazo de prueba reducido) lo termina y devuelve 3; un proceso con otro nombre de imagen en otra ruta nunca se termina; el propio `wait-idle` no toma `cli-running` + test de que un `spacewise-cli` en marcha retiene `cli-running` y lo suelta al salir (también si muere) + manual: con una tarea programada creada y la app cerrada no hay procesos de Spacewise en el Administrador de tareas; tras desinstalar, la carpeta `\Spacewise\<SID>\` del Programador de tareas no existe
 
 - **REQ-078** — Una sola limpieza a la vez por usuario: la limpieza manual de la app y la de `spacewise-cli`
   toman el mismo mutex con nombre (`Local\Spacewise-<SID del usuario>-cleanup`) antes de leer o escribir

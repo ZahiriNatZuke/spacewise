@@ -1,0 +1,15 @@
+[package]
+name = "spacewise-cli"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+publish = false
+
+[[bin]]
+name = "spacewise-cli"
+path = "src/main.rs"
+
+[lints]
+workspace = true

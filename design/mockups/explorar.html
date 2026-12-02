@@ -1,0 +1,228 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<title>spacewise · Explorar</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="stylesheet" href="base.css">
+<script src="shell.js"></script>
+<style>
+  .main { overflow: hidden; }
+  .toolbar { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 16px 24px 12px 32px; }
+  .crumbs { display: flex; align-items: center; gap: 2px; margin: 0; padding: 0; list-style: none; font-size: 14px; min-width: 0; }
+  .crumbs li { display: flex; align-items: center; gap: 2px; color: var(--ink-3); }
+  .crumbs button { border: 0; background: none; padding: 4px 6px; border-radius: 3px; color: var(--ink-2); font-weight: 550; }
+  .crumbs button:hover { background: var(--surface); color: var(--ink); }
+  .crumbs li:last-child button { color: var(--ink); font-weight: 650; }
+  .crumbs svg.i { width: 12px; height: 12px; }
+  .crumbs .up { margin-right: 6px; }
+  .work { display: grid; grid-template-columns: 1fr 320px; gap: 0; height: calc(100vh - 32px - 60px); }
+  .stage { position: relative; margin: 0 16px 20px 32px; min-height: 0; }
+  #tm { position: absolute; inset: 0; background: var(--surface); box-shadow: 0 0 0 1px var(--rule); }
+  .tile {
+    position: absolute; overflow: hidden; background: var(--c); color: #fff; outline-offset: -3px; cursor: pointer;
+    box-shadow: inset 0 0 0 1px var(--surface);
+    transition: opacity 160ms var(--ease-out), filter 160ms var(--ease-out);
+  }
+  :root[data-tema="oscuro"] .tile { color: #0d1112; }
+  .tile .t { position: absolute; left: 8px; top: 6px; right: 8px; display: flex; justify-content: space-between; gap: 8px; z-index: 2; pointer-events: none; }
+  .tile .t b { font-size: 13px; font-weight: 650; font-stretch: 88%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .tile .t span { font-size: 12px; font-weight: 600; font-stretch: 80%; white-space: nowrap; opacity: 0.9; }
+  .tile .sub { position: absolute; font-style: normal; background: var(--sc, transparent); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--surface) 45%, transparent); }
+  .tile .sub.lab::after { content: attr(data-n); position: absolute; left: 6px; bottom: 4px; font-size: 11px; font-stretch: 80%; font-weight: 600; opacity: 0.85; white-space: nowrap; }
+  .tile.small .t span { display: none; }
+  .tile.tiny .t { display: none; }
+  .tile .lk { position: absolute; right: 8px; bottom: 8px; width: 18px; height: 18px; }
+  #tm.dim .tile { opacity: 0.6; filter: saturate(0.55); }
+  .tile.picked { box-shadow: inset 0 0 0 3px var(--ink), inset 0 0 0 4px var(--surface); }
+  #tm.dim .tile.on { opacity: 1; }
+  .tile:focus-visible { outline: 2px solid var(--focus); }
+  @media (prefers-reduced-motion: no-preference) { #tm.zoom { animation: zoom 240ms var(--ease-out); } }
+  @keyframes zoom { from { opacity: 0.4; transform: scale(0.985); } to { opacity: 1; transform: none; } }
+
+  #sb { position: absolute; inset: 0; display: none; background: var(--surface); box-shadow: 0 0 0 1px var(--rule); }
+  #sb svg { width: 100%; height: 100%; }
+  #sb path { stroke: var(--surface); stroke-width: 1.5; cursor: pointer; transition: opacity 160ms var(--ease-out); }
+  #sb.dim path { opacity: 0.35; } #sb.dim path.on { opacity: 1; }
+  .view-sb #tm { display: none; } .view-sb #sb { display: block; }
+
+  aside.panel { border-left: 1px solid var(--rule); background: var(--surface); display: flex; flex-direction: column; min-height: 0; }
+  .sel { padding: 18px 20px 16px; border-bottom: 1px solid var(--rule); }
+  .sel .cat { display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--ink-2); }
+  .sel .cat i { width: 10px; height: 10px; background: var(--c); }
+  .sel h2 { margin: 8px 0 2px; font-size: 18px; font-weight: 650; font-stretch: 92%; word-break: break-all; }
+  .sel .path { font-size: 12px; font-stretch: 80%; color: var(--ink-2); word-break: break-all; margin: 0; }
+  .sel .figs { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin: 14px 0; }
+  .sel .figs div { display: grid; gap: 1px; }
+  .sel .figs dt { font-size: 12px; color: var(--ink-3); }
+  .sel .figs dd { margin: 0; font-size: 18px; }
+  .sel .share { height: 6px; background: var(--track); position: relative; margin-bottom: 14px; }
+  .sel .share i { position: absolute; inset: 0 auto 0 0; background: var(--c); }
+  .sel .btns { display: flex; gap: 8px; flex-wrap: wrap; }
+  .sel .note { display: flex; gap: 10px; align-items: flex-start; font-size: 13px; color: var(--ink-2); background: var(--surface-2); padding: 10px 12px; margin: 0; border-radius: var(--r-ctl); }
+  .kids { overflow: auto; flex: 1; }
+  .kids h3 { font-size: 11px; font-weight: 650; font-stretch: 80%; letter-spacing: 0.05em; text-transform: uppercase; color: var(--ink-2); margin: 14px 20px 6px; }
+  .kids ol { list-style: none; margin: 0; padding: 0 8px 12px; }
+  .kids li button { width: 100%; display: grid; grid-template-columns: 8px 1fr auto 40px; align-items: center; gap: 10px; border: 0; background: none; padding: 7px 12px; border-radius: var(--r-ctl); text-align: left; font-size: 13px; }
+  .kids li button:hover, .kids li button.on { background: var(--surface-2); }
+  .kids li i { width: 8px; height: 8px; background: var(--c); }
+  .kids li .pc { color: var(--ink-3); font-size: 12px; text-align: right; }
+  .kids li .nm { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .hint { font-size: 12px; color: var(--ink-3); padding: 10px 20px; border-top: 1px solid var(--rule); margin: 0; }
+  kbd { font: inherit; font-size: 11px; font-weight: 600; padding: 1px 5px; border: 1px solid var(--rule-strong); border-bottom-width: 2px; border-radius: 3px; background: var(--surface); }
+</style>
+</head>
+<body>
+<div class="window">
+  <main class="main" id="main">
+    <div class="toolbar">
+      <ol class="crumbs" id="crumbs" aria-label="Ruta"></ol>
+      <div class="seg-ctl" role="group" aria-label="Vista">
+        <button aria-pressed="true" data-v="tm">Mosaico</button><button aria-pressed="false" data-v="sb">Anillos</button>
+      </div>
+    </div>
+    <div class="work">
+      <div class="stage" id="stage">
+        <div id="tm" role="tree" aria-label="Mapa del contenido"></div>
+        <div id="sb"></div>
+      </div>
+      <aside class="panel" aria-label="Detalle">
+        <div class="sel" id="sel"></div>
+        <div class="kids"><h3 id="kids-h">Contenido</h3><ol id="kids"></ol></div>
+        <p class="hint"><kbd>Intro</kbd> entra · <kbd>Retroceso</kbd> sube · <kbd>←</kbd><kbd>→</kbd> recorren</p>
+      </aside>
+    </div>
+  </main>
+</div>
+<script>
+renderShell("explorar");
+// Árbol de ejemplo (GB, sintético). c = categoría (se hereda), p = protegida, rule = tiene regla de limpieza
+const N = (n, c, s, kids, ex = {}) => ({ n, c, s, kids, ...ex });
+const TREE = N("C:", null, 0, [
+  N("Users", "docs", 0, [N("usuario", "docs", 0, [
+    N("AppData", "cache", 0, [
+      N("Local", "cache", 0, [
+        N("uv", "cache", 31, null, { rule: "Caché de uv" }), N("Docker", "dev", 14), N("D3DSCache", "cache", 13, null, { rule: "Caché de shaders de DirectX" }),
+        N("Temp", "cache", 6.4, null, { rule: "Archivos temporales de Windows" }), N("Microsoft", "apps", 5), N("npm-cache", "cache", 4.8, null, { rule: "Caché de npm" }),
+        N("Google", "apps", 3.2), N("Otros", "cache", 2.8),
+      ]),
+      N("Roaming", "apps", 4),
+    ]),
+    N("source", "dev", 15), N("OneDrive", "nube", 12), N("Documents", "docs", 9), N("Pictures", "docs", 8), N("Videos", "docs", 6), N("Downloads", "docs", 4),
+  ])]),
+  N("Program Files (x86)", "juegos", 0, [
+    N("Steam", "juegos", 0, [N("userdata · gamerecordings", "juegos", 50, null, { rule: "Clips de Steam" }), N("steamapps", "juegos", 0, [N("Hades II", "juegos", 9.4), N("Hollow Knight", "juegos", 9), N("Celeste", "juegos", 1.2)]), N("shadercache", "juegos", 1.4)]),
+    N("Otros programas", "apps", 4.4),
+  ]),
+  N("Program Files", "apps", 0, [N("Adobe", "apps", 7), N("JetBrains", "apps", 6), N("Microsoft Office", "apps", 4.5), N("NVIDIA", "apps", 2.3), N("Otros", "apps", 2.2)]),
+  N("Windows", "sistema", 24, null, { p: true }),
+  N("Sistema y no contabilizado", "nocont", 9, null, { p: true, info: "Metadatos de NTFS, instantáneas y espacio que Windows no deja leer." }),
+  N("pagefile.sys", "sistema", 6, null, { p: true }), N("ProgramData", "otros", 6.2), N("swapfile.sys", "sistema", 2, null, { p: true }), N("$Recycle.Bin", "otros", 2.2, null, { rule: "Papelera de reciclaje" }),
+]);
+(function fill(n, parent) { n.parent = parent; if (n.kids) { n.kids.forEach(k => fill(k, n)); n.s = n.kids.reduce((a, k) => a + k.s, 0); n.kids.sort((a, b) => b.s - a.s); } })(TREE, null);
+const pathOf = n => { const a = []; for (let x = n; x; x = x.parent) a.unshift(x); return a; };
+const cssv = v => getComputedStyle(document.documentElement).getPropertyValue(v).trim();
+const color = n => cssv(CATS[n.c || "otros"].v);
+
+let cur = TREE, sel = null;
+const start = SW_Q.get("ruta");
+if (start) start.split("/").forEach(seg => { const k = (cur.kids || []).find(k => k.n === seg); if (k) cur = k; });
+
+function squarify(items, rect) {
+  const total = items.reduce((a, n) => a + n.s, 0); if (!total) return [];
+  const q = items.map(n => ({ n, a: (n.s / total) * rect.w * rect.h }));
+  const out = []; let row = [], r = { ...rect };
+  const worst = (row, s) => { const sum = row.reduce((a, c) => a + c.a, 0); const mx = Math.max(...row.map(c => c.a)), mn = Math.min(...row.map(c => c.a)); return Math.max((s * s * mx) / (sum * sum), (sum * sum) / (s * s * mn)); };
+  const place = (row, r) => { const sum = row.reduce((a, c) => a + c.a, 0);
+    if (r.w >= r.h) { const cw = sum / r.h; let y = r.y; row.forEach(c => { const h = c.a / cw; out.push({ n: c.n, x: r.x, y, w: cw, h }); y += h; }); return { x: r.x + cw, y: r.y, w: r.w - cw, h: r.h }; }
+    const rh = sum / r.w; let x = r.x; row.forEach(c => { const w = c.a / rh; out.push({ n: c.n, x, y: r.y, w, h: rh }); x += w; }); return { x: r.x, y: r.y + rh, w: r.w, h: r.h - rh }; };
+  while (q.length) { const c = q[0], s = Math.min(r.w, r.h); if (!row.length || worst(row.concat(c), s) <= worst(row, s)) { row.push(c); q.shift(); } else { r = place(row, r); row = []; } }
+  if (row.length) place(row, r); return out;
+}
+const pct = (a, b) => `${new Intl.NumberFormat("es-ES", { maximumFractionDigits: 1 }).format((a / b) * 100)} %`;
+const tm = document.getElementById("tm"), sb = document.getElementById("sb");
+
+function drawTM() {
+  const W = tm.clientWidth, H = tm.clientHeight; tm.innerHTML = "";
+  squarify(cur.kids || [], { x: 0, y: 0, w: W, h: H }).forEach(({ n, x, y, w, h }) => {
+    const d = document.createElement("div");
+    d.className = "tile" + (n.p ? " hatch" : "") + (w < 90 || h < 44 ? " small" : "") + (w < 46 || h < 26 ? " tiny" : "");
+    Object.assign(d.style, { left: x + "px", top: y + "px", width: w + "px", height: h + "px" }); d.style.setProperty("--c", `var(${CATS[n.c].v})`);
+    d.tabIndex = 0; d.setAttribute("role", "treeitem"); d.setAttribute("aria-label", `${n.n}, ${gb(n.s)}, ${pct(n.s, cur.s)} de ${cur.n}${n.p ? ", zona protegida" : ""}`);
+    d.innerHTML = `<div class="t"><b>${n.n}</b><span class="num">${gb(n.s)}</span></div>`;
+    let sk = n; while (sk.kids && sk.kids.length === 1) sk = sk.kids[0];
+    if (sk.kids && w > 80 && h > 60) squarify(sk.kids, { x: 0, y: 26, w, h: h - 26 }).forEach(s => {
+      const e = document.createElement("i"); e.className = "sub" + (s.w > 70 && s.h > 34 ? " lab" : ""); e.dataset.n = s.n.n; e.style.setProperty("--sc", `var(${CATS[s.n.c].v})`);
+      Object.assign(e.style, { left: s.x + "px", top: s.y + "px", width: s.w + "px", height: s.h + "px" }); d.appendChild(e);
+    });
+    if (n.p) d.insertAdjacentHTML("beforeend", icon("lock", "i lk"));
+    d.onmouseenter = d.onfocus = () => focusNode(n); d.onmouseleave = () => focusNode(null);
+    d.onclick = () => drill(n); d.onkeydown = e => { if (e.key === "Enter") drill(n); };
+    d._n = n; tm.appendChild(d);
+  });
+}
+function arc(cx, cy, r0, r1, a0, a1) {
+  const p = (r, a) => [cx + r * Math.sin(a), cy - r * Math.cos(a)]; const L = a1 - a0 > Math.PI ? 1 : 0;
+  const [x0, y0] = p(r1, a0), [x1, y1] = p(r1, a1), [x2, y2] = p(r0, a1), [x3, y3] = p(r0, a0);
+  return `M${x0},${y0}A${r1},${r1} 0 ${L} 1 ${x1},${y1}L${x2},${y2}A${r0},${r0} 0 ${L} 0 ${x3},${y3}Z`;
+}
+function drawSB() {
+  const W = sb.clientWidth, H = sb.clientHeight, cx = W / 2, cy = H / 2, R = Math.min(W, H) / 2 - 16;
+  let s = `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Anillos de ${cur.n}"><defs><pattern id="hp" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="6" height="6" fill="${color({ c: "sistema" })}"/><rect width="1.5" height="6" fill="${cssv("--hatch")}"/></pattern></defs>`;
+  const r = [R * 0.36, R * 0.68, R];
+  let a = 0;
+  (cur.kids || []).forEach(n => {
+    const da = (n.s / cur.s) * Math.PI * 2;
+    s += `<path data-i="${cur.kids.indexOf(n)}" d="${arc(cx, cy, r[0], r[1], a, a + da)}" fill="${n.p ? "url(#hp)" : color(n)}"><title>${n.n} · ${gb(n.s)}</title></path>`;
+    let b = a; (n.kids || []).forEach(k => { const db = (k.s / cur.s) * Math.PI * 2; s += `<path data-i="${cur.kids.indexOf(n)}" d="${arc(cx, cy, r[1] + 2, r[2], b, b + db)}" fill="${color(k)}" opacity="0.72"><title>${k.n} · ${gb(k.s)}</title></path>`; b += db; });
+    a += da;
+  });
+  s += `<text x="${cx}" y="${cy - 4}" text-anchor="middle" font-size="18" font-weight="650" fill="${cssv("--ink")}" style="font-stretch:90%">${cur.n}</text><text x="${cx}" y="${cy + 18}" text-anchor="middle" font-size="13" fill="${cssv("--ink-2")}" style="font-variant-numeric:tabular-nums">${gb(cur.s)}</text></svg>`;
+  sb.innerHTML = s;
+  sb.querySelectorAll("path").forEach(p => { const n = cur.kids[+p.dataset.i]; p.onmouseenter = () => focusNode(n); p.onmouseleave = () => focusNode(null); p.onclick = () => drill(n); });
+}
+function focusNode(n) {
+  tm.classList.toggle("dim", !!n); sb.classList.toggle("dim", !!n);
+  tm.querySelectorAll(".tile").forEach(t => t.classList.toggle("on", t._n === n));
+  sb.querySelectorAll("path").forEach(p => p.classList.toggle("on", cur.kids[+p.dataset.i] === n));
+  document.querySelectorAll("#kids button").forEach(b => b.classList.toggle("on", b._n === n));
+  panel(n || sel || cur.kids[0]);
+}
+function panel(n) {
+  const el = document.getElementById("sel"); el.style.setProperty("--c", `var(${CATS[n.c].v})`);
+  const path = pathOf(n).map(x => x.n).join("\\").replace("C:\\", "C:\\");
+  const act = n.p
+    ? `<p class="note">${icon("lock")}<span>Zona protegida. spacewise la mide pero no ofrece ninguna acción sobre ella.${n.info ? " " + n.info : ""}</span></p>`
+    : `<div class="btns">${n.rule ? `<button class="btn">${icon("limpiar")}Añadir a la limpieza</button>` : ""}<button class="btn ${n.rule ? "ghost" : ""}">${icon("folder")}Abrir en el Explorador</button></div>`;
+  el.innerHTML = `<span class="cat"><i></i>${CATS[n.c].n}${n.rule ? ` · regla «${n.rule}»` : ""}</span>
+    <h2>${n.n}</h2><p class="path">${path}</p>
+    <dl class="figs"><div><dt>Tamaño</dt><dd class="num">${gb(n.s)}</dd></div><div><dt>De ${n.parent ? n.parent.n : "el disco"}</dt><dd class="num">${pct(n.s, (n.parent || n).s)}</dd></div></dl>
+    <div class="share"><i style="width:${(n.s / (n.parent || n).s) * 100}%"></i></div>${act}`;
+}
+function list() {
+  const ol = document.getElementById("kids"); ol.innerHTML = "";
+  document.getElementById("kids-h").textContent = `Contenido de ${cur.n} · ${gb(cur.s)}`;
+  (cur.kids || []).forEach(n => { const li = document.createElement("li"); const b = document.createElement("button"); b._n = n;
+    b.innerHTML = `<i style="--c:var(${CATS[n.c].v})"></i><span class="nm">${n.n}${n.p ? " " + icon("lock") : ""}</span><span class="num">${gb(n.s)}</span><span class="pc num">${pct(n.s, cur.s)}</span>`;
+    b.onmouseenter = b.onfocus = () => focusNode(n); b.onmouseleave = () => focusNode(null); b.onclick = () => drill(n);
+    li.appendChild(b); ol.appendChild(li); });
+}
+function crumbs() {
+  const ol = document.getElementById("crumbs"); const p = pathOf(cur);
+  ol.innerHTML = `<li><button class="up" aria-label="Subir un nivel" ${cur.parent ? "" : "disabled"}>${icon("up")}</button></li>` + p.map((n, i) => `<li>${i ? icon("chev") : ""}<button data-i="${i}" ${i === p.length - 1 ? 'aria-current="location"' : ""}>${n.n}</button></li>`).join("");
+  ol.querySelectorAll("button[data-i]").forEach(b => b.onclick = () => { cur = p[+b.dataset.i]; render(); });
+  ol.querySelector(".up").onclick = () => { if (cur.parent) { cur = cur.parent; render(); } };
+}
+function drill(n) { if (!n.kids) { sel = n; panel(n); return; } cur = n; sel = null; render(); }
+function render() { crumbs(); list(); drawTM(); drawSB(); panel(sel || cur.kids[0]); tm.classList.remove("zoom"); void tm.offsetWidth; tm.classList.add("zoom"); }
+document.addEventListener("keydown", e => { if (e.key === "Backspace" && cur.parent) { cur = cur.parent; render(); } });
+document.querySelectorAll(".seg-ctl button").forEach(b => b.onclick = () => {
+  document.querySelectorAll(".seg-ctl button").forEach(x => x.setAttribute("aria-pressed", x === b));
+  document.getElementById("stage").classList.toggle("view-sb", b.dataset.v === "sb"); drawSB();
+});
+if (SW_Q.get("vista") === "anillos") document.querySelector('[data-v="sb"]').click();
+document.fonts.ready.then(render); addEventListener("resize", () => { drawTM(); drawSB(); });
+if (SW_Q.get("sel")) setTimeout(() => { const n = cur.kids.find(k => k.n === SW_Q.get("sel")); if (n) { sel = n; panel(n); tm.querySelectorAll(".tile").forEach(t => t.classList.toggle("picked", t._n === n)); document.querySelectorAll("#kids button").forEach(b => b.classList.toggle("on", b._n === n)); } }, 300);
+</script>
+</body>
+</html>

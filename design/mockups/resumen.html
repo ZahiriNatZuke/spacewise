@@ -1,0 +1,199 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<title>spacewise · Resumen del disco</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="stylesheet" href="base.css">
+<script src="shell.js"></script>
+<style>
+  .rec-why { display: none; }
+  tr.open + tr.rec-why { display: table-row; }
+  tr.rec-why td { height: auto; padding: 0 12px 14px 66px; font-size: 13px; color: var(--ink-2); background: var(--surface-2); }
+  tr.rec-why dl { display: grid; grid-template-columns: max-content 1fr; gap: 4px 16px; margin: 0; padding-top: 10px; max-width: 760px; }
+  tr.rec-why dt { color: var(--ink-3); }
+  tr.rec-why dd { margin: 0; color: var(--ink); }
+  tr.open td { background: var(--surface-2); border-bottom-color: transparent; }
+  .exp { border: 0; background: none; padding: 4px; color: var(--ink-3); border-radius: 3px; display: grid; }
+  .exp svg { transition: transform 180ms var(--ease-out); }
+  tr.open .exp svg { transform: rotate(90deg); }
+  .rel { color: var(--ink-3); font-size: 12px; }
+
+  /* estado de escaneo */
+  .scanning .seg { animation: none; }
+  .pending { flex: 1; box-shadow: inset 2px 0 0 var(--ink-3); background: color-mix(in srgb, var(--ink) 6%, var(--track)); }
+  .progress-line { display: flex; align-items: center; gap: 16px; margin-top: 10px; font-size: 13px; color: var(--ink-2); }
+  .progress-line b { color: var(--ink); }
+  .live { display: inline-block; width: 7px; height: 7px; background: var(--ok); margin-right: 8px; animation: blink 1.2s steps(2) infinite; }
+  @keyframes blink { 50% { opacity: 0.25; } }
+  @media (prefers-reduced-motion: reduce) { .live { animation: none !important; } }
+
+  /* entrada de la barra al terminar el escaneo */
+  @media (prefers-reduced-motion: no-preference) {
+    .bar.enter .seg { animation: stow 420ms var(--ease-out) both; animation-delay: calc(var(--i) * 30ms); }
+    .bar.enter::after { animation: ribs 240ms ease-out 400ms both; }
+  }
+  @keyframes stow { from { transform: scaleX(0); } to { transform: scaleX(1); } }
+  @keyframes ribs { from { opacity: 0; } to { opacity: 1; } }
+</style>
+</head>
+<body>
+<div class="window">
+  <main class="main" id="main"></main>
+</div>
+<script>
+const scanning = SW_Q.get("estado") === "escaneo";
+renderShell("resumen", { scanning });
+
+const RECS = [
+  { k: "juegos", n: "Clips de Steam", p: "Grabaciones de partidas guardadas por Steam", s: 50, risk: "revisar", regen: false, sel: false,
+    lose: "Los clips y repeticiones que grabaste. No se pueden recuperar salvo desde la Papelera.", where: "C:\\Program Files (x86)\\Steam\\userdata\\…\\gamerecordings", how: "A la Papelera" },
+  { k: "cache", n: "Caché de uv", p: "Paquetes de Python descargados por uv", s: 31, risk: "seguro", regen: true, sel: true,
+    lose: "Nada tuyo. uv vuelve a descargar los paquetes cuando un proyecto los pida (más lento la primera vez).", where: "C:\\Users\\usuario\\AppData\\Local\\uv\\cache", how: "Comando de la propia herramienta: uv cache clean" },
+  { k: "cache", n: "Caché de shaders de DirectX", p: "Shaders compilados por los juegos y el navegador", s: 13, risk: "seguro", regen: true, sel: true,
+    lose: "Nada tuyo. Los juegos recompilan los shaders; las primeras partidas pueden dar tirones breves.", where: "C:\\Users\\usuario\\AppData\\Local\\D3DSCache", how: "A la Papelera (admite borrado definitivo)" },
+  { k: "cache", n: "Archivos temporales de Windows", p: "Restos de instalaciones y programas", s: 6.4, risk: "seguro", regen: true, sel: true,
+    lose: "Nada tuyo. Se omiten los archivos que algún programa tenga abiertos.", where: "C:\\Users\\usuario\\AppData\\Local\\Temp", how: "A la Papelera" },
+  { k: "cache", n: "Caché de npm", p: "Paquetes de Node.js descargados", s: 4.8, risk: "seguro", regen: true, sel: true,
+    lose: "Nada tuyo. npm descarga de nuevo lo que haga falta.", where: "C:\\Users\\usuario\\AppData\\Local\\npm-cache", how: "A la Papelera" },
+  { k: "otros", n: "Papelera de reciclaje", p: "Lo que ya enviaste a la Papelera", s: 2.2, risk: "revisar", regen: false, sel: false,
+    lose: "Se vacía para siempre: es el último sitio donde se puede recuperar algo.", where: "C:\\$Recycle.Bin", how: "Vaciado por Windows" },
+];
+
+const main = document.getElementById("main");
+const total = DISK_C.total;
+const used = DISK_C.parts.reduce((a, [, v]) => a + v, 0);
+
+function scaleHTML() {
+  const ticks = [0, 100, 200, 300, 400, 465];
+  return `<div class="scale num" aria-hidden="true">${ticks.map(t => `<span style="left:${(t / total) * 100}%">${t === 465 ? "465 GB" : t}</span>`).join("")}</div>`;
+}
+function barHTML(parts, extra = "") {
+  return `<div class="bar enter" id="bar" role="img" aria-label="Uso del disco por categorías: ${parts.map(([k, v]) => `${CATS[k].n} ${gb(v)}`).join(", ")}, libre ${gb(total - used)}">
+    ${parts.map(([k, v], i) => `<div class="seg ${CATS[k].hatch ? "hatch" : ""}" data-k="${k}" style="--i:${i};width:${(v / total) * 100}%;--c:var(${CATS[k].v})">${v / total > 0.07 ? `<span class="lab">${CATS[k].n.split(" ")[0]}</span>` : ""}</div>`).join("")}
+    ${extra}
+  </div>`;
+}
+
+function markRisk(r) {
+  return r === "seguro" ? `<span class="mark-cell"><i class="mk full ok"></i>Seguro</span>` : `<span class="mark-cell"><i class="mk half warn"></i>Revisar</span>`;
+}
+function markRegen(b) {
+  return b ? `<span class="mark-cell"><i class="mk full no"></i>Sí</span>` : `<span class="mark-cell"><i class="mk no"></i>No</span>`;
+}
+
+if (!scanning) {
+  const selTotal = RECS.filter(r => r.sel).reduce((a, r) => a + r.s, 0);
+  main.innerHTML = `
+  <div class="head">
+    <div>
+      <h1>Windows (C:)</h1>
+      <p class="meta">SSD NVMe · NTFS<span class="sep">/</span>Analizado hoy a las 11:52, en 38 s<span class="sep">/</span>1 204 377 archivos</p>
+    </div>
+    <div class="actions"><button class="btn">${icon("rescan")}Volver a analizar</button></div>
+  </div>
+  <section class="stow" aria-labelledby="uso">
+    <h2 id="uso" class="sr">Uso por categorías</h2>
+    ${scaleHTML()}
+    ${barHTML(DISK_C.parts)}
+    <div class="bar-foot"><span><b class="num">${gb(used)}</b> <span class="muted">usados de ${gb(total)}</span></span><span><b class="num">${gb(total - used)}</b> <span class="muted">libres</span></span></div>
+    <ul class="legend" id="legend">
+      ${DISK_C.parts.map(([k, v]) => `<li tabindex="0" data-k="${k}" style="--c:var(${CATS[k].v})"><i class="sw ${CATS[k].hatch ? "hatch" : ""}"></i><span>${CATS[k].n}</span><span class="v num">${gb(v)}</span></li>`).join("")}
+      <li><i class="sw free"></i><span>Libre</span><span class="v num">${gb(total - used)}</span></li>
+    </ul>
+  </section>
+
+  <section class="section" aria-labelledby="recs">
+    <div class="section-h">
+      <h2 id="recs">Qué puedes recuperar</h2>
+      <p>Ordenado por espacio. Nada se borra sin pasar por la revisión.</p>
+    </div>
+    <table class="man">
+      <thead><tr>
+        <th class="cb"><span class="sr">Incluir</span></th><th>Qué es</th><th class="r">Se libera</th><th>Riesgo</th><th>Se regenera</th><th style="width:40px"><span class="sr">Detalles</span></th>
+      </tr></thead>
+      <tbody id="rows">
+        ${RECS.map((r, i) => `
+        <tr data-k="${r.k}" class="${i === 1 ? "open" : ""}">
+          <td class="cb"><input type="checkbox" class="chk" ${r.sel ? "checked" : ""} aria-label="Incluir ${r.n}"></td>
+          <td><div class="what" style="--c:var(${CATS[r.k].v})"><i class="sw"></i><div><b>${r.n}</b><small>${r.p}</small></div></div></td>
+          <td class="r"><span class="num size">${gb(r.s)}</span></td>
+          <td>${markRisk(r.risk)}</td>
+          <td>${markRegen(r.regen)}</td>
+          <td><button class="exp" aria-expanded="${i === 1}" aria-label="Ver qué se pierde">${icon("chev")}</button></td>
+        </tr>
+        <tr class="rec-why"><td colspan="6"><dl>
+          <dt>Qué se pierde</dt><dd>${r.lose}</dd>
+          <dt>Dónde está</dt><dd class="narrow">${r.where}</dd>
+          <dt>Cómo se limpia</dt><dd>${r.how}</dd>
+        </dl></td></tr>`).join("")}
+        <tr class="protected">
+          <td class="cb"><span class="lock" title="Zona protegida">${icon("lock")}</span></td>
+          <td><div class="what" style="--c:var(--c-sistema)"><i class="sw"></i><div><b>Carpeta de Windows</b><small>Zona protegida: se mide, pero spacewise no la toca ni la ofrece para limpiar.</small></div></div></td>
+          <td class="r"><span class="num size">24 GB</span></td>
+          <td><span class="mark-cell">${icon("lock")}Protegida</span></td>
+          <td><span class="rel">—</span></td>
+          <td></td>
+        </tr>
+      </tbody>
+    </table>
+  </section>
+  <div style="height:24px"></div>
+  <div class="dock">
+    <span class="sum"><b class="num">${gb(selTotal)}</b> seleccionados en ${RECS.filter(r => r.sel).length} limpiezas · todo va a la Papelera salvo lo que hace la propia herramienta</span>
+    <a class="btn primary" href="limpieza.html${SW_Q.get("tema") ? "?tema=" + SW_Q.get("tema") : ""}" style="text-decoration:none">Revisar limpieza <span class="num">${gb(selTotal)}</span></a>
+  </div>`;
+} else {
+  // Escaneo en curso de D:, con resultados parciales
+  const partial = [["apps", 41], ["juegos", 212], ["docs", 96], ["dev", 64], ["cache", 9], ["otros", 6]];
+  const done = partial.reduce((a, [, v]) => a + v, 0);
+  main.innerHTML = `
+  <div class="head">
+    <div>
+      <h1>Datos (D:)</h1>
+      <p class="meta">HDD · NTFS<span class="sep">/</span>Primer análisis de esta unidad</p>
+    </div>
+    <div class="actions"><button class="btn">${icon("x")}Cancelar análisis</button></div>
+  </div>
+  <section class="stow scanning" aria-labelledby="uso" aria-busy="true">
+    <h2 id="uso" class="sr">Uso por categorías (parcial)</h2>
+    <div class="scale num" aria-hidden="true">${[0, 200, 400, 600, 800, 931].map(t => `<span style="left:${(t / 931) * 100}%">${t === 931 ? "931 GB" : t}</span>`).join("")}</div>
+    <div class="bar" style="--rib-w:calc(100% * 20 / 931)">
+      ${partial.map(([k, v]) => `<div class="seg" style="width:${(v / 931) * 100}%;--c:var(${CATS[k].v})">${v / 931 > 0.07 ? `<span class="lab">${CATS[k].n.split(" ")[0]}</span>` : ""}</div>`).join("")}
+      <div class="pending" style="max-width:${((484 - done) / 931) * 100 + 6}%"></div>
+    </div>
+    <div class="progress-line" role="status">
+      <span><i class="live"></i><b class="num">${gb(done)}</b> analizados de unos <b class="num">484 GB</b> ocupados</span>
+      <span class="num">64 %</span><span class="num">612 905 archivos</span><span class="num">0:41</span>
+      <span class="muted">Leyendo D:\\Juegos\\SteamLibrary\\steamapps\\common…</span>
+    </div>
+  </section>
+  <section class="section">
+    <div class="section-h">
+      <h2>Lo más grande hasta ahora</h2>
+      <p>Se actualiza mientras avanza. Las recomendaciones aparecen al terminar.</p>
+    </div>
+    <table class="man">
+      <thead><tr><th>Carpeta</th><th>Categoría</th><th class="r">Tamaño</th></tr></thead>
+      <tbody>
+        ${[["D:\\Juegos\\SteamLibrary", "juegos", 212], ["D:\\Fotos", "docs", 71], ["D:\\Proyectos", "dev", 64], ["D:\\Instaladores", "apps", 41], ["D:\\Videos", "docs", 25]].map(([p, k, v]) => `
+        <tr><td><div class="what" style="--c:var(${CATS[k].v})"><i class="sw"></i><b class="narrow">${p}</b></div></td><td class="muted">${CATS[k].n}</td><td class="r"><span class="num size">${gb(v)}</span></td></tr>`).join("")}
+      </tbody>
+    </table>
+  </section>`;
+}
+
+// Foco que atenúa: leyenda y filas → barra
+const bar = document.getElementById("bar");
+function hi(k) { if (!bar) return; bar.classList.toggle("dim", !!k); bar.querySelectorAll(".seg").forEach(s => s.classList.toggle("on", s.dataset.k === k)); document.querySelectorAll("#legend li").forEach(l => l.classList.toggle("on", l.dataset.k === k)); }
+document.querySelectorAll("#legend li[data-k], #rows tr[data-k]").forEach(el => {
+  el.addEventListener("mouseenter", () => hi(el.dataset.k)); el.addEventListener("mouseleave", () => hi(null));
+  el.addEventListener("focus", () => hi(el.dataset.k)); el.addEventListener("blur", () => hi(null));
+});
+document.querySelectorAll(".exp").forEach(b => b.addEventListener("click", () => {
+  const tr = b.closest("tr"); tr.classList.toggle("open"); b.setAttribute("aria-expanded", tr.classList.contains("open"));
+}));
+if (SW_Q.get("foco")) hi(SW_Q.get("foco"));
+</script>
+</body>
+</html>

@@ -1,0 +1,12 @@
+dist
+target
+src-tauri/target
+src-tauri/gen
+docs/private
+pnpm-lock.yaml
+Cargo.lock
+.sdd
+design
+docs
+scripts/socket-depscore.mjs
+.codex

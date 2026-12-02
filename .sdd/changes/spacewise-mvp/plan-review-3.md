@@ -1,0 +1,12 @@
+# Revisión adversarial del plan — ronda 3, acotada (2026-12-02)
+
+Veredicto: **revise**. Los 14 hallazgos de la ronda 2 están resueltos y los recuentos del seed cuadran en spec y plan. Hay que corregir 1-4; 5-8 se incorporan.
+
+1. **[blocking] Python y .NET instalados por usuario ejecutan código sin verificar** (REQ-074, REQ-077, T40). Ni la biblioteca estándar (`Lib\runpy.py`, `encodings\`) ni las DLL de `sdk\<versión>\` se verifican, y las instalaciones por usuario se pueden escribir. Corrección: si la carpeta final de la herramienta, o sus `Lib\` o `sdk\`, admite escritura del usuario actual (`GetEffectiveRightsFromAcl`/`AccessCheck`), queda en «versión desconocida» con el motivo. Test con fixture.
+2. **[important] Orden de `site-packages` en `sys.path`** (REQ-077). Hay que exigir `sys.path.append` al final. Test: un módulo falso de la biblioteca estándar dentro del site-packages simulado no se carga.
+3. **[important] El fichero `.corepack` da falsos «no confiable»** (REQ-074, T40). Lista cerrada de ficheros extra permitidos según el origen (`.corepack`, con tope de tamaño) y su fixture. Prueba en CI contra el npm del zip oficial de Node.
+4. **[important] El instalador no detecta un `spacewise-cli` en marcha** (REQ-072, T35). Hace falta un segundo mutex, `Local\Spacewise-<SID>-cli-running`, tomado durante toda la vida del CLI. El gancho NSIS lo sondea y, solo como último recurso, termina el proceso por ruta de imagen; hay que declarar con qué herramienta lo hace NSIS. El desinstalador espera igual antes de `tasks remove-all`. Alinear spec y plan.
+5. **[minor] TOCTOU en los ficheros del paquete JS.** Mantener abiertos sus handles sin `FILE_SHARE_WRITE` ni `FILE_SHARE_DELETE` hasta que termine el proceso hijo, o anotarlo como riesgo residual en REQ-055 y en el modelo de amenazas.
+6. **[minor] Configuración en las carpetas antecesoras** (`.npmrc`, `package.json`, `pnpm-workspace.yaml`, `.yarnrc` hasta `%USERPROFILE%` y `C:\`). Ampliar la comprobación de carpetas antecesoras a esos ficheros, o anotarlo como riesgo residual en REQ-077.
+7. **[minor] Tamaño de la tabla de hashes.** Quitar los hashes repetidos o comprimir, con un tope que compruebe `build.rs` (T41).
+8. **[minor] `spacewise-cli` con subsistema `windows`.** Documentar `start /wait` (T36) o publicar un binario de consola aparte para el uso manual. La línea Request de REQ-024 (spec.md:200) todavía cita `ng`: hay que marcarla como sustituida.

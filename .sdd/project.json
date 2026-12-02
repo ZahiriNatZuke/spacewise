@@ -1,0 +1,15 @@
+{
+  "schemaVersion": 1,
+  "profiles": ["rust", "node"],
+  "commands": {
+    "build": "cargo build --workspace && pnpm vite build",
+    "package": "pnpm tauri build",
+    "test": "cargo test --workspace && pnpm vitest run --maxWorkers=2",
+    "e2e": "pnpm playwright test --workers=1",
+    "lint": "cargo clippy --workspace --all-targets -- -D warnings && pnpm eslint . --max-warnings 0",
+    "format": "cargo fmt --all -- --check && pnpm prettier --check .",
+    "typecheck": "pnpm tsc -b --noEmit",
+    "supply-chain": "node scripts/check-exact-versions.mjs && node scripts/check-i18n-keys.mjs && node scripts/check-personal-paths.mjs && cargo deny check"
+  },
+  "heavyCommandWrapper": "bash ~/.claude/scripts/pesado.sh"
+}

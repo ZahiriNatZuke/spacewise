@@ -1,0 +1,8 @@
+# Hardened MSVC build (REQ-059): CFG, ASLR and high-entropy ASLR.
+[target.x86_64-pc-windows-msvc]
+rustflags = [
+  "-C", "control-flow-guard",
+  "-C", "link-arg=/guard:cf",
+  "-C", "link-arg=/DYNAMICBASE",
+  "-C", "link-arg=/HIGHENTROPYVA",
+]

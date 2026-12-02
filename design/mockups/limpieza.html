@@ -1,0 +1,186 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<title>spacewise · Revisar limpieza</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="stylesheet" href="base.css">
+<script src="shell.js"></script>
+<style>
+  .main { overflow: hidden; }
+  .cols { display: grid; grid-template-columns: 1fr 300px; min-height: 0; flex: 1; }
+  .list { overflow: auto; padding: 2px 0 28px; }
+  .grp { margin: 0 32px 12px; background: var(--surface); box-shadow: 0 0 0 1px var(--rule); }
+  .grp-h { display: grid; grid-template-columns: 30px 1fr auto auto; align-items: center; gap: 14px; padding: 12px 14px; border-bottom: 1px solid var(--rule); }
+  .grp-h .what { display: flex; align-items: center; gap: 10px; }
+  .grp-h .sw { width: 4px; height: 26px; background: var(--c); }
+  .grp-h b { font-weight: 650; font-size: 15px; display: block; }
+  .grp-h small { display: block; font-size: 12px; color: var(--ink-2); }
+  .grp-h .size { font-size: 16px; }
+  .method { display: inline-flex; border: 1px solid var(--rule-strong); border-radius: var(--r-ctl); overflow: hidden; }
+  .method label { display: flex; align-items: center; gap: 6px; padding: 0 10px; height: 28px; font-size: 12px; font-weight: 550; color: var(--ink-2); cursor: pointer; }
+  .method label + label { border-left: 1px solid var(--rule-strong); }
+  .method input { position: absolute; opacity: 0; pointer-events: none; }
+  .method label:has(input:checked) { background: var(--ink); color: var(--surface); }
+  .method label.perm:has(input:checked) { background: var(--danger); color: var(--danger-ink); }
+  .method label:has(input:focus-visible) { outline: 2px solid var(--focus); outline-offset: -2px; }
+  .method-fixed { font-size: 12px; color: var(--ink-2); display: inline-flex; align-items: center; gap: 6px; }
+  .items { list-style: none; margin: 0; padding: 6px 0; }
+  .items li { display: grid; grid-template-columns: 30px 1fr auto 110px; gap: 14px; align-items: center; padding: 5px 14px; font-size: 13px; }
+  .items .p { font-stretch: 80%; color: var(--ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .items .act { font-size: 12px; color: var(--ink-2); display: inline-flex; gap: 6px; align-items: center; }
+  .items .act.perm { color: var(--danger); font-weight: 600; }
+  .items .more { color: var(--ink-2); }
+  .items .more a { color: var(--ink); text-underline-offset: 3px; }
+  .items .skip { color: var(--warn); }
+  .cmd { display: flex; align-items: center; gap: 10px; margin: 8px 14px 12px 58px; padding: 8px 8px 8px 12px; background: var(--surface-2); border-radius: var(--r-ctl); font-size: 13px; }
+  .cmd code { font-family: "Cascadia Mono", Consolas, monospace; font-size: 12.5px; flex: 1; }
+  .cmd .ok { color: var(--ok); font-size: 12px; }
+  .guide { margin: 20px 32px 0; padding-top: 16px; border-top: 1px solid var(--rule-strong); }
+  .guide h2 { font-size: 15px; font-weight: 650; margin: 0 0 4px; }
+  .guide p { font-size: 13px; color: var(--ink-2); margin: 0 0 4px; max-width: 70ch; }
+  .guide .cmd { margin-left: 0; margin-right: 0; }
+
+  aside.sum { border-left: 1px solid var(--rule); background: var(--surface); padding: 20px; display: flex; flex-direction: column; gap: 14px; }
+  aside.sum h2 { font-size: 15px; font-weight: 650; margin: 0; }
+  .free { font-size: 13px; color: var(--ink-2); }
+  .free b { display: block; font-size: 26px; font-weight: 700; font-stretch: 82%; color: var(--ink); line-height: 1.1; }
+  .split { display: flex; height: 8px; background: var(--track); }
+  .split i { display: block; height: 100%; }
+  .split i + i { box-shadow: inset 1px 0 0 var(--surface); }
+  dl.br { display: grid; grid-template-columns: 10px 1fr auto; gap: 8px 10px; margin: 0; font-size: 13px; align-items: center; }
+  dl.br dt { display: contents; }
+  dl.br .k { width: 10px; height: 10px; }
+  dl.br dd { margin: 0; text-align: right; }
+  .after { font-size: 13px; color: var(--ink-2); padding-top: 12px; border-top: 1px solid var(--rule); }
+  .after .mini { display: flex; height: 6px; background: var(--track); margin: 6px 0 4px; }
+  aside.sum .stack { display: grid; gap: 8px; margin-top: auto; }
+  aside.sum .stack .btn { justify-content: center; }
+  aside.sum .fine { font-size: 12px; color: var(--ink-3); margin: 0; }
+
+  .scrim { position: fixed; inset: 32px 0 0 0; background: rgba(10, 16, 15, 0.42); display: none; place-items: center; }
+  :root[data-tema="oscuro"] .scrim { background: rgba(0, 0, 0, 0.6); }
+  .confirming .scrim { display: grid; }
+  .dlg { width: 460px; background: var(--surface); border-radius: var(--r-dlg); box-shadow: var(--shadow); border: 1px solid var(--rule-strong); }
+  @media (prefers-reduced-motion: no-preference) { .confirming .dlg { animation: pop 160ms var(--ease-out); } }
+  @keyframes pop { from { opacity: 0; transform: scale(0.97); } to { opacity: 1; transform: none; } }
+  .dlg header { padding: 20px 22px 0; }
+  .dlg h2 { margin: 0; font-size: 18px; font-weight: 650; font-stretch: 92%; }
+  .dlg .body { padding: 10px 22px 18px; font-size: 13px; color: var(--ink-2); }
+  .dlg .body p { margin: 0 0 12px; }
+  .dlg .tgt { display: grid; grid-template-columns: 1fr auto; gap: 2px 12px; padding: 10px 12px; background: var(--surface-2); border-radius: var(--r-ctl); color: var(--ink); margin-bottom: 14px; }
+  .dlg .tgt small { grid-column: 1 / -1; color: var(--ink-2); font-stretch: 80%; font-size: 12px; }
+  .dlg .agree { display: flex; gap: 10px; align-items: center; color: var(--ink); font-weight: 550; padding: 10px 0 0; border-top: 1px solid var(--rule); }
+  .dlg footer { display: flex; align-items: center; justify-content: space-between; padding: 12px 22px; border-top: 1px solid var(--rule); background: var(--surface-2); border-radius: 0 0 var(--r-dlg) var(--r-dlg); }
+  .dlg footer .step { font-size: 12px; color: var(--ink-3); }
+  .dlg footer .b { display: flex; gap: 8px; }
+</style>
+</head>
+<body>
+<div class="window">
+  <main class="main" id="main"></main>
+</div>
+<script>
+renderShell("limpiar");
+const confirm = SW_Q.get("estado") === "confirmar";
+if (confirm) document.body.classList.add("confirming");
+const t = SW_Q.get("tema") ? "?tema=" + SW_Q.get("tema") : "";
+
+const G = [
+  { k: "cache", n: "Caché de uv", d: "Paquetes de Python. Se regeneran al usarlos.", s: 31, m: "cmd", items: [] , count: "48 211 archivos" },
+  { k: "cache", n: "Caché de shaders de DirectX", d: "Shaders compilados. Se regeneran al jugar.", s: 13, m: confirm ? "perm" : "bin", perm: true,
+    items: [["C:\\Users\\usuario\\AppData\\Local\\D3DSCache\\4f1a…\\shaders.bin", 2.1], ["C:\\Users\\usuario\\AppData\\Local\\D3DSCache\\9c07…\\shaders.bin", 1.7], ["C:\\Users\\usuario\\AppData\\Local\\D3DSCache\\b2e4…\\idx", 0.9]], more: 4809 },
+  { k: "cache", n: "Archivos temporales de Windows", d: "Restos de instalaciones. Se omite lo que esté en uso.", s: 6.4, m: "bin",
+    items: [["C:\\Users\\usuario\\AppData\\Local\\Temp\\setup_7741\\", 1.9], ["C:\\Users\\usuario\\AppData\\Local\\Temp\\chrome_installer.log", 0.04]], more: 1093, skip: 3 },
+  { k: "cache", n: "Caché de npm", d: "Paquetes de Node.js. Se regeneran al instalar.", s: 4.8, m: "bin", perm: true,
+    items: [["C:\\Users\\usuario\\AppData\\Local\\npm-cache\\_cacache\\", 4.7], ["C:\\Users\\usuario\\AppData\\Local\\npm-cache\\_logs\\", 0.1]], more: 0 },
+];
+const bin = G.filter(g => g.m === "bin").reduce((a, g) => a + g.s, 0);
+const perm = G.filter(g => g.m === "perm").reduce((a, g) => a + g.s, 0);
+const cmd = G.filter(g => g.m === "cmd").reduce((a, g) => a + g.s, 0);
+const total = bin + perm + cmd;
+
+function methodCtl(g, i) {
+  if (g.m === "cmd") return `<span class="method-fixed">${icon("terminal")}La limpia la propia herramienta</span>`;
+  if (!g.perm) return `<span class="method-fixed">${icon("recycle")}A la Papelera</span>`;
+  return `<div class="method" role="radiogroup" aria-label="Cómo se borra ${g.n}">
+    <label><input type="radio" name="m${i}" ${g.m === "bin" ? "checked" : ""}>Papelera</label>
+    <label class="perm"><input type="radio" name="m${i}" ${g.m === "perm" ? "checked" : ""}>Para siempre</label></div>`;
+}
+const actLabel = g => g.m === "perm" ? `<span class="act perm">${icon("x")}Para siempre</span>` : `<span class="act">${icon("recycle")}Papelera</span>`;
+
+document.getElementById("main").innerHTML = `
+  <div class="head">
+    <div>
+      <h1>Revisar limpieza</h1>
+      <p class="meta">Windows (C:)<span class="sep">/</span>Todavía no se ha borrado nada. Revisa la lista y confirma.</p>
+    </div>
+    <div class="actions"><a class="btn ghost" style="text-decoration:none" href="resumen.html${t}">Volver al resumen</a></div>
+  </div>
+  <div class="cols" style="margin-top:18px">
+    <div class="list">
+      ${G.map((g, i) => `
+      <section class="grp" style="--c:var(${CATS[g.k].v})" aria-label="${g.n}">
+        <div class="grp-h">
+          <input type="checkbox" class="chk" checked aria-label="Incluir ${g.n}">
+          <div class="what"><i class="sw"></i><div><b>${g.n}</b><small>${g.d}</small></div></div>
+          ${methodCtl(g, i)}
+          <span class="num size">${gb(g.s)}</span>
+        </div>
+        ${g.m === "cmd" ? `<div class="cmd">${icon("terminal")}<code>uv cache clean</code><span class="muted">${g.count}</span></div>` : `
+        <ul class="items">
+          ${g.items.map(([p, s]) => `<li><span></span><span class="p" title="${p}">${p}</span><span class="num">${gb(s)}</span>${actLabel(g)}</li>`).join("")}
+          ${g.more ? `<li><span></span><span class="more">y ${new Intl.NumberFormat("es-ES").format(g.more)} archivos más · <a href="#">Ver la lista completa</a></span><span></span><span></span></li>` : ""}
+          ${g.skip ? `<li><span></span><span class="skip">${g.skip} archivos están en uso y se dejarán donde están</span><span></span><span></span></li>` : ""}
+        </ul>`}
+      </section>`).join("")}
+      <section class="guide" aria-labelledby="gd">
+        <h2 id="gd">Esto lo hace Windows, no spacewise</h2>
+        <p>Los componentes de Windows Update (WinSxS, 7,8 GB) están en zona protegida. Si quieres reducirlos, ejecuta tú este comando en una terminal de administrador:</p>
+        <div class="cmd">${icon("terminal")}<code>Dism.exe /Online /Cleanup-Image /StartComponentCleanup</code><button class="btn sm">${icon("copy")}Copiar</button></div>
+      </section>
+    </div>
+    <aside class="sum" aria-label="Resumen de la limpieza">
+      <h2>Se liberarán</h2>
+      <div class="free"><b class="num">${gb(total)}</b>en ${G.length} limpiezas</div>
+      <div class="split" aria-hidden="true">
+        <i style="width:${(cmd / total) * 100}%;background:var(--ink-3)"></i>
+        <i style="width:${(bin / total) * 100}%;background:var(--ok)"></i>
+        <i style="width:${(perm / total) * 100}%;background:var(--danger)"></i>
+      </div>
+      <dl class="br">
+        <dt><i class="k" style="background:var(--ok)"></i><span>A la Papelera</span></dt><dd class="num">${gb(bin)}</dd>
+        <dt><i class="k" style="background:var(--ink-3)"></i><span>Por la propia herramienta</span></dt><dd class="num">${gb(cmd)}</dd>
+        <dt><i class="k" style="background:var(--danger)"></i><span>Para siempre</span></dt><dd class="num">${perm ? gb(perm) : "0 GB"}</dd>
+      </dl>
+      <div class="after">Después de limpiar, C: tendrá <b class="num" style="color:var(--ink)">${gb(180 + total)}</b> libres
+        <div class="mini"><i style="width:${((285 - total) / 465) * 100}%;background:var(--ink-3)"></i></div>
+        <span class="num">${gb(285 - total)}</span> usados de 465 GB
+      </div>
+      <div class="stack">
+        <button class="btn primary">Limpiar <span class="num">${gb(total)}</span></button>
+        <button class="btn">Simular sin borrar</button>
+        <p class="fine">Lo que va a la Papelera se puede recuperar. Cada limpieza queda en el Historial.</p>
+      </div>
+    </aside>
+  </div>
+  <div class="scrim">
+    <div class="dlg" role="alertdialog" aria-modal="true" aria-labelledby="dt" aria-describedby="dd">
+      <header><h2 id="dt">Borrar ${gb(perm || 13)} para siempre</h2></header>
+      <div class="body" id="dd">
+        <p>Esto no pasa por la Papelera y no se puede deshacer.</p>
+        <div class="tgt"><b>Caché de shaders de DirectX</b><span class="num">13 GB</span><small>4 812 archivos en C:\\Users\\usuario\\AppData\\Local\\D3DSCache</small></div>
+        <p>Los juegos volverán a crear estos archivos; las primeras partidas pueden ir a tirones. El resto de la limpieza (${gb(bin)}) irá a la Papelera como siempre.</p>
+        <label class="agree"><input type="checkbox" class="chk" id="ag">Entiendo que no se puede deshacer</label>
+      </div>
+      <footer>
+        <span class="step">Paso 2 de 2</span>
+        <div class="b"><button class="btn">Cancelar</button><button class="btn danger" id="go" disabled>Borrar para siempre</button></div>
+      </footer>
+    </div>
+  </div>`;
+const ag = document.getElementById("ag"); ag.onchange = () => document.getElementById("go").disabled = !ag.checked;
+if (SW_Q.get("acepto")) { ag.checked = true; ag.onchange(); }
+</script>
+</body>
+</html>

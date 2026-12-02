@@ -1,0 +1,14 @@
+//! Spacewise rules crate.
+
+pub mod detect;
+pub mod estimate;
+pub mod ffi;
+pub mod load;
+pub mod manifest;
+pub mod matcher;
+pub mod model;
+pub mod normalize;
+pub mod pattern;
+pub mod policy;
+pub mod protected;
+pub mod resolve;

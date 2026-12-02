@@ -1,0 +1,38 @@
+# Datos personales: inventario del disco del usuario y notas privadas (nunca al repo público)
+docs/private/
+
+# Dependencias y builds
+node_modules/
+dist/
+target/
+src-tauri/target/
+src-tauri/gen/
+
+# Tests y cobertura
+coverage/
+playwright-report/
+test-results/
+
+# Entorno y secretos (solo se versionan las plantillas)
+.env
+.env.*
+!.env.example
+*.pfx
+*.p12
+*.key
+
+# Editor y sistema
+.vscode/*
+!.vscode/extensions.json
+.idea/
+*.log
+Thumbs.db
+Desktop.ini
+
+# Local agent config (contains machine paths)
+.codex/
+.claude/settings.local.json
+
+# Tauri / build
+src-tauri/gen/
+*.tsbuildinfo

@@ -1,0 +1,6 @@
+# pnpm 11 reads policies from here; .npmrc is only for registry and auth.
+ignoreScripts: true
+minimumReleaseAge: 1440
+allowBuilds: {}
+verifyStoreIntegrity: true
+saveExact: true

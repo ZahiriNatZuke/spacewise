@@ -1,0 +1,792 @@
+[
+  {
+    "id": "uv-cache",
+    "name_es": "Caché de uv (Python)",
+    "name_en": "uv package cache",
+    "category": "dev-cache",
+    "path_patterns": [
+      "%LOCALAPPDATA%\\uv\\cache"
+    ],
+    "risk": "seguro",
+    "method": "command",
+    "command": "uv cache prune",
+    "program": "uv",
+    "argv": [
+      "cache",
+      "prune"
+    ],
+    "requires_admin": false,
+    "regenerates": true,
+    "notes": "Tamaño engañoso: los archivos son hardlinks hacia los .venv, la suma por archivo da ~155 GB pero el espacio exclusivo es como mucho ~31 GB (conciliado contra el uso del volumen). Medir con deduplicación de hardlinks por file index. Usar \"uv cache clean\" solo si se acepta reinstalar paquetes."
+  },
+  {
+    "id": "angular-cache",
+    "name_es": "Caché de compilación de Angular (.angular/cache)",
+    "name_en": "Angular build cache",
+    "category": "dev-cache",
+    "path_patterns": [
+      "{Projects}\\*\\.angular\\cache",
+      "{Projects}\\*\\*\\.angular\\cache"
+    ],
+    "risk": "seguro",
+    "method": "delete",
+    "command": null,
+    "requires_admin": false,
+    "regenerates": true,
+    "notes": "Una sola carpeta pesa 19,6 GB (angular-webpack, Angular 16). Se regenera en la siguiente compilación. Se borra la carpeta .angular\\cache sin ejecutar ng (el @angular/cli local del proyecto no está verificado; decisión del usuario, plan-review-2 hallazgo 3). Solo se propone si angular.json está junto a la carpeta .angular."
+  },
+  {
+    "id": "d3d-shader-cache",
+    "name_es": "Caché de shaders DirectX (D3DSCache)",
+    "name_en": "D3D shader cache",
+    "category": "gpu-cache",
+    "path_patterns": [
+      "%LOCALAPPDATA%\\D3DSCache"
+    ],
+    "risk": "seguro",
+    "method": "delete",
+    "command": null,
+    "requires_admin": false,
+    "regenerates": true,
+    "notes": "Los juegos recompilan shaders al abrirse (tirones la primera vez). Cerrar juegos antes."
+  },
+  {
+    "id": "nvidia-dxcache",
+    "name_es": "Caché de shaders NVIDIA (DXCache/GLCache)",
+    "name_en": "NVIDIA shader caches",
+    "category": "gpu-cache",
+    "path_patterns": [
+      "%LOCALAPPDATA%\\NVIDIA\\DXCache",
+      "%LOCALAPPDATA%\\NVIDIA\\GLCache",
+      "%LOCALAPPDATA%\\AMD\\DxCache"
+    ],
+    "risk": "seguro",
+    "method": "delete",
+    "command": null,
+    "requires_admin": false,
+    "regenerates": true,
+    "notes": "Pequeña (0,5 GB). Se regenera."
+  },
+  {
+    "id": "npm-cache",
+    "name_es": "Caché de npm",
+    "name_en": "npm cache",
+    "category": "dev-cache",
+    "path_patterns": [
+      "%LOCALAPPDATA%\\npm-cache"
+    ],
+    "risk": "seguro",
+    "method": "command",
+    "command": "npm cache clean --force",
+    "program": "npm",
+    "argv": [
+      "cache",
+      "clean",
+      "--force"
+    ],
+    "requires_admin": false,
+    "regenerates": true,
+    "notes": "8,2 GB, 73 mil ficheros. Incluye _npx (0,7 GB); borrarla obliga a descargar de nuevo los paquetes de npx."
+  },
+  {
+    "id": "pnpm-store-prune",
+    "name_es": "Almacén de pnpm (paquetes sin usar)",
+    "name_en": "pnpm store (unreferenced packages)",
+    "category": "dev-cache",
+    "path_patterns": [
+      "%LOCALAPPDATA%\\pnpm\\store",
+      "%LOCALAPPDATA%\\pnpm-cache",
+      "{DriveD}\\.pnpm-store\\v*"
+    ],
+    "risk": "revisar",
+    "method": "command",
+    "command": "pnpm store prune",
+    "program": "pnpm",
+    "argv": [
+      "store",
+      "prune"
+    ],
+    "requires_admin": false,
+    "regenerates": true,
+    "notes": "NO borrar a mano: los node_modules enlazan por hardlink al almacén. D:\\.pnpm-store\\v10 (5,0 GB, fecha más vieja 2025-10-17) es de una versión antigua de pnpm: revisar si algo aún la usa. pnpm-cache (metadatos) sí es seguro de vaciar."
+  },
+  {
+    "id": "yarn-cache",
+    "name_es": "Caché de Yarn",
+    "name_en": "Yarn cache",
+    "category": "dev-cache",
+    "path_patterns": [
+      "%LOCALAPPDATA%\\Yarn\\Cache"
+    ],
+    "risk": "seguro",
+    "method": "command",
+    "command": "yarn cache clean",
+    "program": "yarn",
+    "argv": [
+      "cache",
+      "clean"
+    ],
+    "requires_admin": false,
+    "regenerates": true,
+    "notes": "1,2 GB, última escritura 2026-10-01."
+  },
+  {
+    "id": "pip-cache",
+    "name_es": "Caché de pip",
+    "name_en": "pip cache",
+    "category": "dev-cache",
+    "path_patterns": [
+      "%LOCALAPPDATA%\\pip\\cache"
+    ],
+    "risk": "seguro",
+    "method": "command",
+    "command": "pip cache purge",
+    "program": "pip",
+    "argv": [
+      "cache",
+      "purge"
+    ],
+    "requires_admin": false,
+    "regenerates": true,
+    "notes": "0,3 GB."
+  },
+  {
+    "id": "nuget-cache",
+    "name_es": "Caché de NuGet",
+    "name_en": "NuGet packages cache",
+    "category": "dev-cache",
+    "path_patterns": [
+      "%USERPROFILE%\\.nuget\\packages"
+    ],
+    "risk": "seguro",
+    "method": "command",
+    "command": "dotnet nuget locals all --clear",
+    "program": "dotnet",
+    "argv": [
+      "nuget",
+      "locals",
+      "all",
+      "--clear"
+    ],
+    "requires_admin": false,
+    "regenerates": true,
+    "notes": "0,4 GB."
+  },
+  {
+    "id": "cargo-registry",
+    "name_es": "Registro y toolchains de Rust",
+    "name_en": "Cargo registry / rustup",
+    "category": "dev-cache",
+    "path_patterns": [
+      "%USERPROFILE%\\.cargo\\registry",
+      "%USERPROFILE%\\.rustup\\toolchains"
+    ],
+    "risk": "revisar",
+    "method": "command",
+    "command": "cargo cache -a (requiere cargo-cache); rustup toolchain uninstall <x>",
+    "program": "cargo-cache",
+    "argv": [
+      "cache",
+      "-a"
+    ],
+    "requires_admin": false,
+    "regenerates": true,
+    "notes": "rustup 1,3 GB. No hay .gradle, .m2, go, ollama ni LM Studio en este equipo."
+  },
+  {
+    "id": "docker-vhdx",
+    "name_es": "Disco virtual de Docker Desktop (docker_data.vhdx)",
+    "name_en": "Docker Desktop virtual disk",
+    "category": "vm-disk",
+    "path_patterns": [
+      "%LOCALAPPDATA%\\Docker\\wsl\\disk\\docker_data.vhdx"
+    ],
+    "risk": "revisar",
+    "method": "command",
+    "command": "docker builder prune -f ; luego, con Docker parado y wsl --shutdown, Optimize-VHD -Path <vhdx> -Mode Full",
+    "guide_only": true,
+    "requires_admin": true,
+    "regenerates": false,
+    "notes": "34,2 GB. El .vhdx no se encoge solo: primero se libera dentro con prune y luego se compacta (requiere admin y Hyper-V). Cuánto se recupera no se midió porque Docker estaba parado (docker system df no responde). Nunca \"--volumes\" sin revisar datos."
+  },
+  {
+    "id": "wsl-distro-vhdx",
+    "name_es": "Disco de la distro WSL (ext4.vhdx)",
+    "name_en": "WSL distro virtual disk",
+    "category": "vm-disk",
+    "path_patterns": [
+      "%LOCALAPPDATA%\\wsl\\{*}\\ext4.vhdx",
+      "%LOCALAPPDATA%\\Packages\\*\\LocalState\\ext4.vhdx"
+    ],
+    "risk": "revisar",
+    "method": "command",
+    "command": "wsl --shutdown ; Optimize-VHD -Mode Full (admin)",
+    "guide_only": true,
+    "requires_admin": true,
+    "regenerates": false,
+    "notes": "6,7 GB. Contiene datos de usuario de la distro; no borrar."
+  },
+  {
+    "id": "wsl-crashes",
+    "name_es": "Volcados de fallos de WSL",
+    "name_en": "WSL crash dumps",
+    "category": "crash-dumps",
+    "path_patterns": [
+      "%TEMP%\\wsl-crashes"
+    ],
+    "risk": "seguro",
+    "method": "delete",
+    "command": null,
+    "requires_admin": false,
+    "regenerates": true,
+    "notes": "En la limpieza anterior pesaban 9,4 GB; hoy no existe. Regla de vigilancia."
+  },
+  {
+    "id": "user-temp",
+    "name_es": "Archivos temporales del usuario",
+    "name_en": "User temp folder",
+    "category": "temp",
+    "path_patterns": [
+      "%TEMP%"
+    ],
+    "risk": "seguro",
+    "method": "delete",
+    "command": null,
+    "requires_admin": false,
+    "regenerates": true,
+    "notes": "4,5 GB, 72 mil ficheros. Borrar solo lo no usado por procesos abiertos y con más de 1 día. Incluye hyperframes-extract-cache (2,0 GB), pytest-of-* (0,9 GB) y la carpeta claude (1,3 GB)."
+  },
+  {
+    "id": "windows-temp",
+    "name_es": "Temporales de Windows",
+    "name_en": "Windows temp",
+    "category": "temp",
+    "path_patterns": [
+      "%SystemRoot%\\Temp"
+    ],
+    "risk": "seguro",
+    "method": "delete",
+    "command": null,
+    "requires_admin": true,
+    "regenerates": true,
+    "notes": "Hoy vacía (0 GB)."
+  },
+  {
+    "id": "windows-update-cache",
+    "name_es": "Caché de Windows Update (SoftwareDistribution\\Download)",
+    "name_en": "Windows Update download cache",
+    "category": "windows-update",
+    "path_patterns": [
+      "%SystemRoot%\\SoftwareDistribution\\Download"
+    ],
+    "risk": "seguro",
+    "method": "command",
+    "command": "net stop wuauserv ; vaciar carpeta ; net start wuauserv",
+    "guide_only": true,
+    "requires_admin": true,
+    "regenerates": true,
+    "notes": "Hoy 0,01 GB: sin valor."
+  },
+  {
+    "id": "delivery-optimization",
+    "name_es": "Optimización de entrega",
+    "name_en": "Delivery Optimization cache",
+    "category": "windows-update",
+    "path_patterns": [
+      "%SystemRoot%\\ServiceProfiles\\NetworkService\\AppData\\Local\\Microsoft\\Windows\\DeliveryOptimization"
+    ],
+    "risk": "seguro",
+    "method": "command",
+    "command": "Delete-DeliveryOptimizationCache (admin)",
+    "guide_only": true,
+    "requires_admin": true,
+    "regenerates": true,
+    "notes": "No existe en este equipo."
+  },
+  {
+    "id": "wer-reports",
+    "name_es": "Informes de error de Windows (WER)",
+    "name_en": "Windows Error Reporting",
+    "category": "crash-dumps",
+    "path_patterns": [
+      "%ProgramData%\\Microsoft\\Windows\\WER",
+      "%LOCALAPPDATA%\\Microsoft\\Windows\\WER"
+    ],
+    "risk": "seguro",
+    "method": "delete",
+    "command": null,
+    "requires_admin": true,
+    "regenerates": true,
+    "notes": "Prácticamente vacío."
+  },
+  {
+    "id": "crashdumps",
+    "name_es": "Volcados de aplicaciones (CrashDumps)",
+    "name_en": "Application crash dumps",
+    "category": "crash-dumps",
+    "path_patterns": [
+      "%LOCALAPPDATA%\\CrashDumps"
+    ],
+    "risk": "seguro",
+    "method": "delete",
+    "command": null,
+    "requires_admin": false,
+    "regenerates": true,
+    "notes": "1,0 GB, 10 ficheros desde 2026-10-08."
+  },
+  {
+    "id": "kernel-dumps",
+    "name_es": "Volcados del kernel (MEMORY.DMP, Minidump, LiveKernelReports)",
+    "name_en": "Kernel dumps",
+    "category": "crash-dumps",
+    "path_patterns": [
+      "%SystemRoot%\\MEMORY.DMP",
+      "%SystemRoot%\\Minidump",
+      "%SystemRoot%\\LiveKernelReports"
+    ],
+    "risk": "seguro",
+    "method": "delete",
+    "command": null,
+    "requires_admin": true,
+    "regenerates": true,
+    "notes": "Hoy no hay ninguno."
+  },
+  {
+    "id": "windows-logs",
+    "name_es": "Registros de Windows (CBS y otros)",
+    "name_en": "Windows logs",
+    "category": "logs",
+    "path_patterns": [
+      "%SystemRoot%\\Logs"
+    ],
+    "risk": "revisar",
+    "method": "delete",
+    "command": null,
+    "requires_admin": true,
+    "regenerates": true,
+    "notes": "0,2 GB. Útil para diagnosticar actualizaciones; solo informar."
+  },
+  {
+    "id": "prefetch",
+    "name_es": "Prefetch",
+    "name_en": "Prefetch",
+    "category": "info-only",
+    "path_patterns": [
+      "%SystemRoot%\\Prefetch"
+    ],
+    "risk": "peligroso",
+    "method": "delete",
+    "command": null,
+    "requires_admin": true,
+    "regenerates": true,
+    "notes": "Solo informar, no recomendar: borrarlo ralentiza el arranque. Hoy 0 GB (desactivado o vacío)."
+  },
+  {
+    "id": "thumbcache",
+    "name_es": "Miniaturas del Explorador",
+    "name_en": "Thumbnail cache",
+    "category": "shell-cache",
+    "path_patterns": [
+      "%LOCALAPPDATA%\\Microsoft\\Windows\\Explorer\\thumbcache_*.db"
+    ],
+    "risk": "seguro",
+    "method": "delete",
+    "command": null,
+    "requires_admin": false,
+    "regenerates": true,
+    "notes": "0,18 GB."
+  },
+  {
+    "id": "chrome-cache",
+    "name_es": "Caché de Chrome",
+    "name_en": "Chrome cache",
+    "category": "browser-cache",
+    "path_patterns": [
+      "%LOCALAPPDATA%\\Google\\Chrome\\User Data\\*\\Cache",
+      "%LOCALAPPDATA%\\Google\\Chrome\\User Data\\*\\Code Cache",
+      "%LOCALAPPDATA%\\Google\\Chrome\\User Data\\*\\GPUCache",
+      "%LOCALAPPDATA%\\Google\\Chrome\\User Data\\*\\Service Worker\\CacheStorage"
+    ],
+    "risk": "seguro",
+    "method": "delete",
+    "command": null,
+    "requires_admin": false,
+    "regenerates": true,
+    "notes": "Cerrar Chrome. ~2,1 GB entre Cache, Code Cache y Service Worker. NO tocar Cookies, Login Data, History ni Local Storage."
+  },
+  {
+    "id": "edge-cache",
+    "name_es": "Caché de Edge",
+    "name_en": "Edge cache",
+    "category": "browser-cache",
+    "path_patterns": [
+      "%LOCALAPPDATA%\\Microsoft\\Edge\\User Data\\*\\Cache",
+      "%LOCALAPPDATA%\\Microsoft\\Edge\\User Data\\*\\Code Cache"
+    ],
+    "risk": "seguro",
+    "method": "delete",
+    "command": null,
+    "requires_admin": false,
+    "regenerates": true,
+    "notes": "Menos de 1 GB. Brave y Firefox no están instalados."
+  },
+  {
+    "id": "playwright-browsers",
+    "name_es": "Navegadores de Playwright",
+    "name_en": "Playwright browsers",
+    "category": "dev-cache",
+    "path_patterns": [
+      "%LOCALAPPDATA%\\ms-playwright",
+      "%LOCALAPPDATA%\\ms-playwright-mcp"
+    ],
+    "risk": "seguro",
+    "method": "command",
+    "command": "npx playwright uninstall --all",
+    "guide_only": true,
+    "requires_admin": false,
+    "regenerates": true,
+    "notes": "2,2 GB; versiones viejas de chromium (1234 y 1254) conviven. Se vuelven a descargar al usarse."
+  },
+  {
+    "id": "huggingface-cache",
+    "name_es": "Modelos de HuggingFace",
+    "name_en": "HuggingFace hub cache",
+    "category": "ai-models",
+    "path_patterns": [
+      "%USERPROFILE%\\.cache\\huggingface\\hub"
+    ],
+    "risk": "revisar",
+    "method": "command",
+    "command": "huggingface-cli delete-cache",
+    "guide_only": true,
+    "requires_admin": false,
+    "regenerates": true,
+    "notes": "3,1 GB (faster-whisper-large-v3). Lo usa el MCP de transcripción: si se borra, se descarga de nuevo."
+  },
+  {
+    "id": "llm-models-gguf",
+    "name_es": "Modelos GGUF locales",
+    "name_en": "Local GGUF models",
+    "category": "ai-models",
+    "path_patterns": [
+      "{Projects}\\llms\\models"
+    ],
+    "risk": "revisar",
+    "method": "recycle",
+    "command": null,
+    "requires_admin": false,
+    "regenerates": false,
+    "notes": "53 GB en 5 modelos. No se regeneran sin descargar; la decisión es del usuario por modelo."
+  },
+  {
+    "id": "jetbrains-toolbox",
+    "name_es": "JetBrains Toolbox e IDE antiguos",
+    "name_en": "JetBrains Toolbox / old IDEs",
+    "category": "ide",
+    "path_patterns": [
+      "%LOCALAPPDATA%\\JetBrains\\Toolbox",
+      "%LOCALAPPDATA%\\Programs\\PyCharm",
+      "%LOCALAPPDATA%\\Programs\\WebStorm"
+    ],
+    "risk": "revisar",
+    "method": "command",
+    "command": "Desinstalar versiones viejas desde Toolbox",
+    "guide_only": true,
+    "requires_admin": false,
+    "regenerates": true,
+    "notes": "Toolbox 12,2 GB; IDE instalados 6,4 GB. Hay varias carpetas de versión (WebStorm 2025.3, 2026.1, 2026.2) en %LOCALAPPDATA%\\JetBrains: las de versiones ya no usadas son cachés."
+  },
+  {
+    "id": "jetbrains-caches",
+    "name_es": "Cachés de IDE JetBrains",
+    "name_en": "JetBrains IDE caches",
+    "category": "ide",
+    "path_patterns": [
+      "%LOCALAPPDATA%\\JetBrains\\*20*"
+    ],
+    "risk": "seguro",
+    "method": "command",
+    "command": "File > Invalidate Caches (o borrar la carpeta de la versión no usada)",
+    "guide_only": true,
+    "requires_admin": false,
+    "regenerates": true,
+    "notes": "Con el IDE cerrado. Reindexa al abrir."
+  },
+  {
+    "id": "vscode-cache",
+    "name_es": "Cachés de VS Code",
+    "name_en": "VS Code caches",
+    "category": "ide",
+    "path_patterns": [
+      "%APPDATA%\\Code\\Cache",
+      "%APPDATA%\\Code\\CachedData",
+      "%APPDATA%\\Code\\User\\workspaceStorage"
+    ],
+    "risk": "seguro",
+    "method": "delete",
+    "command": null,
+    "requires_admin": false,
+    "regenerates": true,
+    "notes": "VS Code no está instalado en este equipo; regla para otros equipos."
+  },
+  {
+    "id": "chat-app-caches",
+    "name_es": "Cachés de Discord, Slack y Teams",
+    "name_en": "Discord / Slack / Teams caches",
+    "category": "app-cache",
+    "path_patterns": [
+      "%APPDATA%\\discord\\Cache",
+      "%APPDATA%\\discord\\Code Cache",
+      "%APPDATA%\\Slack\\Cache",
+      "%LOCALAPPDATA%\\Packages\\MSTeams_8wekyb3d8bbwe\\LocalCache"
+    ],
+    "risk": "seguro",
+    "method": "delete",
+    "command": null,
+    "requires_admin": false,
+    "regenerates": true,
+    "notes": "Discord 0,4 GB. Slack y Teams no instalados aquí."
+  },
+  {
+    "id": "spotify-cache",
+    "name_es": "Caché de Spotify",
+    "name_en": "Spotify cache",
+    "category": "app-cache",
+    "path_patterns": [
+      "%LOCALAPPDATA%\\Spotify\\Storage"
+    ],
+    "risk": "seguro",
+    "method": "delete",
+    "command": null,
+    "requires_admin": false,
+    "regenerates": true,
+    "notes": "1,6 GB. Pierde la música guardada para uso sin conexión."
+  },
+  {
+    "id": "messaging-media",
+    "name_es": "Medios de WhatsApp y Telegram",
+    "name_en": "WhatsApp / Telegram media",
+    "category": "app-data",
+    "path_patterns": [
+      "%LOCALAPPDATA%\\Packages\\5319275A.WhatsAppDesktop_*",
+      "%APPDATA%\\Telegram Desktop\\tdata"
+    ],
+    "risk": "peligroso",
+    "method": "delete",
+    "command": null,
+    "requires_admin": false,
+    "regenerates": false,
+    "notes": "Contienen sesión y chats: limpiar solo desde la propia aplicación."
+  },
+  {
+    "id": "nvidia-app-ota",
+    "name_es": "Artefactos de actualización de NVIDIA App",
+    "name_en": "NVIDIA App OTA artifacts",
+    "category": "vendor-cache",
+    "path_patterns": [
+      "%ProgramData%\\NVIDIA Corporation\\NVIDIA App\\UpdateFramework\\ota-artifacts"
+    ],
+    "risk": "revisar",
+    "method": "delete",
+    "command": null,
+    "requires_admin": true,
+    "regenerates": true,
+    "notes": "3,9 GB. Se vuelve a bajar al actualizar el driver."
+  },
+  {
+    "id": "game-pso-libs",
+    "name_es": "Cachés de shaders de juegos (psolibs)",
+    "name_en": "Game PSO shader libraries",
+    "category": "gpu-cache",
+    "path_patterns": [
+      "%ProgramData%\\Naughty Dog\\*\\psolibs",
+      "%ProgramData%\\Sony Interactive Entertainment Inc\\PSPC_SDK"
+    ],
+    "risk": "revisar",
+    "method": "delete",
+    "command": null,
+    "requires_admin": true,
+    "regenerates": true,
+    "notes": "7 GB entre Uncharted 4, The Lost Legacy y el SDK de PlayStation PC. El juego los reconstruye (tarda)."
+  },
+  {
+    "id": "package-cache",
+    "name_es": "Caché de instaladores (ProgramData\\Package Cache)",
+    "name_en": "Installer package cache",
+    "category": "installers",
+    "path_patterns": [
+      "%ProgramData%\\Package Cache"
+    ],
+    "risk": "peligroso",
+    "method": "command",
+    "command": "Desinstalar/reparar desde Programas y características",
+    "guide_only": true,
+    "requires_admin": true,
+    "regenerates": false,
+    "notes": "1,3 GB. Es necesario para reparar o desinstalar programas; no borrar a mano."
+  },
+  {
+    "id": "steam-downloading",
+    "name_es": "Staging huérfano de Steam (steamapps\\downloading)",
+    "name_en": "Steam orphan staging",
+    "category": "game-launcher",
+    "path_patterns": [
+      "{SteamLibrary}\\steamapps\\downloading",
+      "C:\\Program Files (x86)\\Steam\\steamapps\\downloading"
+    ],
+    "risk": "revisar",
+    "method": "delete",
+    "command": null,
+    "requires_admin": false,
+    "regenerates": true,
+    "notes": "Hoy 0 GB. Borrar solo carpetas <appid> sin appmanifest correspondiente y con Steam cerrado (causa de los 165 GB de la vez anterior)."
+  },
+  {
+    "id": "steam-shadercache",
+    "name_es": "Caché de shaders de Steam",
+    "name_en": "Steam shader cache",
+    "category": "game-launcher",
+    "path_patterns": [
+      "{SteamLibrary}\\steamapps\\shadercache"
+    ],
+    "risk": "seguro",
+    "method": "delete",
+    "command": null,
+    "requires_admin": false,
+    "regenerates": true,
+    "notes": "Hoy 0 GB."
+  },
+  {
+    "id": "steam-recordings",
+    "name_es": "Grabaciones y clips de Steam",
+    "name_en": "Steam game recordings and clips",
+    "category": "game-launcher",
+    "path_patterns": [
+      "{SteamLibrary}\\clips",
+      "{SteamLibrary}\\gamerecordings"
+    ],
+    "risk": "revisar",
+    "method": "recycle",
+    "command": null,
+    "requires_admin": false,
+    "regenerates": false,
+    "notes": "50,3 GB (clips 33,6 + gamerecordings 16,7). Contenido del usuario, no se regenera: confirmar clip por clip."
+  },
+  {
+    "id": "recycle-bin",
+    "name_es": "Papelera de reciclaje",
+    "name_en": "Recycle Bin",
+    "category": "trash",
+    "path_patterns": [
+      "C:\\$Recycle.Bin",
+      "{DriveD}\\$RECYCLE.BIN"
+    ],
+    "risk": "seguro",
+    "method": "command",
+    "command": "Clear-RecycleBin (solo tras confirmar)",
+    "guide_only": true,
+    "requires_admin": false,
+    "regenerates": false,
+    "notes": "Hoy vacía (0 GB) para el usuario actual."
+  },
+  {
+    "id": "pagefile",
+    "name_es": "Archivo de paginación (pagefile.sys)",
+    "name_en": "Page file",
+    "category": "info-only",
+    "path_patterns": [
+      "C:\\pagefile.sys"
+    ],
+    "risk": "peligroso",
+    "method": "command",
+    "command": "Configuración avanzada del sistema > Memoria virtual",
+    "guide_only": true,
+    "requires_admin": true,
+    "regenerates": true,
+    "notes": "11,5 GB reservados, uso pico 0,2 GB. Solo informar; la gestiona Windows."
+  },
+  {
+    "id": "hiberfil",
+    "name_es": "Archivo de hibernación (hiberfil.sys)",
+    "name_en": "Hibernation file",
+    "category": "info-only",
+    "path_patterns": [
+      "C:\\hiberfil.sys"
+    ],
+    "risk": "peligroso",
+    "method": "command",
+    "command": "powercfg /h off",
+    "guide_only": true,
+    "requires_admin": true,
+    "regenerates": true,
+    "notes": "No existe (hibernación desactivada)."
+  },
+  {
+    "id": "winsxs",
+    "name_es": "Almacén de componentes (WinSxS)",
+    "name_en": "Component store",
+    "category": "info-only",
+    "path_patterns": [
+      "%SystemRoot%\\WinSxS"
+    ],
+    "risk": "peligroso",
+    "method": "command",
+    "command": "DISM /Online /Cleanup-Image /StartComponentCleanup",
+    "guide_only": true,
+    "requires_admin": true,
+    "regenerates": false,
+    "notes": "23,8 GB, mucho son hardlinks. Solo informar; nunca borrar a mano. DISM /AnalyzeComponentStore pide admin y no se ejecutó."
+  },
+  {
+    "id": "windows-old",
+    "name_es": "Windows.old y $Windows.~BT",
+    "name_en": "Previous Windows install",
+    "category": "windows-update",
+    "path_patterns": [
+      "C:\\Windows.old",
+      "C:\\$Windows.~BT",
+      "C:\\$Windows.~WS"
+    ],
+    "risk": "revisar",
+    "method": "command",
+    "command": "Liberador de espacio de disco (cleanmgr) o Configuración > Almacenamiento",
+    "guide_only": true,
+    "requires_admin": true,
+    "regenerates": false,
+    "notes": "No existen hoy."
+  },
+  {
+    "id": "downloads-installers",
+    "name_es": "Instaladores viejos en Descargas",
+    "name_en": "Old installers in Downloads",
+    "category": "user-files",
+    "path_patterns": [
+      "%USERPROFILE%\\Downloads"
+    ],
+    "risk": "revisar",
+    "method": "recycle",
+    "command": null,
+    "requires_admin": false,
+    "regenerates": false,
+    "notes": "Hoy vacía."
+  },
+  {
+    "id": "node-modules-projects",
+    "name_es": "node_modules, .venv, dist de proyectos",
+    "name_en": "Project dependency folders",
+    "category": "dev-project",
+    "path_patterns": [
+      "{Projects}\\*\\node_modules",
+      "{Projects}\\*\\.venv",
+      "{Projects}\\*\\dist",
+      "{Projects}\\*\\target",
+      "{Projects}\\*\\.next"
+    ],
+    "risk": "seguro",
+    "method": "delete",
+    "command": null,
+    "requires_admin": false,
+    "regenerates": true,
+    "notes": "Total pequeño (~7 GB repartidos, el mayor 1 GB). Reinstalar con pnpm install / uv sync. Mostrar fecha de última modificación del proyecto."
+  }
+]

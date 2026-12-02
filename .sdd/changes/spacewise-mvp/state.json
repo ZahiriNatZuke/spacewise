@@ -1,0 +1,102 @@
+{
+  "schemaVersion": 1,
+  "slug": "spacewise-mvp",
+  "title": "Spacewise: analizador y limpiador de disco para Windows",
+  "mode": "standard",
+  "traceability": "strict",
+  "status": "implementing",
+  "createdAt": "2026-12-02T13:10:21.656Z",
+  "updatedAt": "2026-12-02T15:09:17.939Z",
+  "gates": {
+    "spec": {
+      "status": "approved",
+      "updatedAt": "2026-12-02T14:11:30.298Z",
+      "evidence": "spec.md con 54 REQ verificables; decisiones del usuario del 2026-12-02 (stack, nombre, protegidas, borrado definitivo, MIT, updates, firma, diseño) incorporadas; sdd check strict ok",
+      "actor": "user"
+    },
+    "plan": {
+      "status": "approved",
+      "updatedAt": "2026-12-02T15:09:01.847Z",
+      "evidence": "Tres rondas de revisión adversarial (plan-review-1/2/3.md) resueltas y verificadas; sdd check strict ok; el usuario aprobó el plan el 2026-12-02",
+      "actor": "user"
+    },
+    "quality": {
+      "status": "pending",
+      "updatedAt": null,
+      "evidence": null,
+      "actor": null
+    },
+    "conformance": {
+      "status": "pending",
+      "updatedAt": null,
+      "evidence": null,
+      "actor": null
+    },
+    "memory": {
+      "status": "pending",
+      "updatedAt": null,
+      "evidence": null,
+      "actor": null
+    }
+  },
+  "history": [
+    {
+      "type": "transition",
+      "from": null,
+      "to": "understanding",
+      "at": "2026-12-02T13:10:21.656Z",
+      "reason": "SDD change created"
+    },
+    {
+      "type": "transition",
+      "from": "understanding",
+      "to": "researching",
+      "at": "2026-12-02T14:11:30.138Z",
+      "reason": "investigación: 3 informes + inventario en docs/research"
+    },
+    {
+      "type": "transition",
+      "from": "researching",
+      "to": "specifying",
+      "at": "2026-12-02T14:11:30.226Z",
+      "reason": "research.md escrito"
+    },
+    {
+      "type": "gate",
+      "gate": "spec",
+      "status": "approved",
+      "at": "2026-12-02T14:11:30.298Z",
+      "evidence": "spec.md con 54 REQ verificables; decisiones del usuario del 2026-12-02 (stack, nombre, protegidas, borrado definitivo, MIT, updates, firma, diseño) incorporadas; sdd check strict ok",
+      "actor": "user"
+    },
+    {
+      "type": "transition",
+      "from": "specifying",
+      "to": "planning",
+      "at": "2026-12-02T14:11:30.374Z",
+      "reason": "spec aprobada"
+    },
+    {
+      "type": "transition",
+      "from": "planning",
+      "to": "plan-review",
+      "at": "2026-12-02T14:11:48.352Z",
+      "reason": "plan.md con T1-T30, cobertura de 54 REQ"
+    },
+    {
+      "type": "gate",
+      "gate": "plan",
+      "status": "approved",
+      "at": "2026-12-02T15:09:01.847Z",
+      "evidence": "Tres rondas de revisión adversarial (plan-review-1/2/3.md) resueltas y verificadas; sdd check strict ok; el usuario aprobó el plan el 2026-12-02",
+      "actor": "user"
+    },
+    {
+      "type": "transition",
+      "from": "plan-review",
+      "to": "implementing",
+      "at": "2026-12-02T15:09:17.939Z",
+      "reason": "plan aprobado por el usuario"
+    }
+  ]
+}

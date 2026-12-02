@@ -138,7 +138,7 @@ Los comandos pesados (builds, tests, `tsc`, installs, navegador headless) van de
 
 ### Fase 2 — Reglas y rutas protegidas (`crates/rules`)
 
-- [ ] T10 — Lista de rutas protegidas compilada en el binario, normalización y raíces de sincronización (REQ-018, REQ-030, REQ-031, REQ-033)
+- [x] T10 — Lista de rutas protegidas compilada en el binario, normalización y raíces de sincronización (REQ-018, REQ-030, REQ-031, REQ-033)
   - Files or modules: `crates/rules/src/protected.rs` (unión de research-state-of-art §4.1 y del §6 del inventario privado `docs/private/disk-inventory.md`, **expresada con variables de entorno y carpetas conocidas**, nunca con rutas literales del usuario; OneDrive y Google Drive resueltos desde el entorno y el registro de solo lectura; raíces de `SyncRootManager` leídas de `HKLM\...\SyncRootManager` en solo lectura), `crates/rules/src/normalize.rs` (misma normalización que la salida de `GetFinalPathNameByHandleW`: sin `\\?\`, 8.3 expandidos, mayúsculas con la tabla `$UpCase` del volumen vía `CompareStringOrdinal(..., TRUE)`, sin puntos ni espacios finales, rechazo de `:` de ADS), tests.
   - Verification: test que recorre la lista y comprueba `is_protected` para cada ruta y sus descendientes, con mayúsculas/minúsculas, prefijo `\\?\`, nombres cortos 8.3, punto final y `:stream`; test con una raíz de sincronización simulada; review: sin ajuste ni fichero que la amplíe o reduzca en tiempo de ejecución y sin literales `C:\Users\…`.
   - Depends on: T1

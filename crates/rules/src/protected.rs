@@ -178,6 +178,20 @@ impl ProtectedSet {
         Self::build(env, sync, Box::new(UnicodeUpCase), Box::new(NoShortNames))
     }
 
+    /// Builds the production set: process environment, registered sync roots read from the
+    /// registry, the operating system's case table and real 8.3 expansion.
+    #[cfg(windows)]
+    #[must_use]
+    pub fn build_system() -> Self {
+        use crate::ffi::system::{RegistrySyncRoots, SystemShortNames, SystemUpCase};
+        Self::build(
+            &ProcessEnv,
+            &RegistrySyncRoots,
+            Box::new(SystemUpCase),
+            Box::new(SystemShortNames),
+        )
+    }
+
     /// Builds the set, resolving `%VAR%` templates from `env` and adding the registered sync
     /// roots. Entries that do not normalize are dropped (they cannot match anything).
     #[must_use]

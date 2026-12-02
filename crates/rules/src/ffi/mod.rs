@@ -3,3 +3,6 @@
 //! Every `unsafe` block needs a `SAFETY` comment.
 
 pub mod links;
+
+#[cfg(windows)]
+pub mod system;

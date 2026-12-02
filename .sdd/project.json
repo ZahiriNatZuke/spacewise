@@ -10,6 +10,5 @@
     "format": "cargo fmt --all -- --check && pnpm prettier --check .",
     "typecheck": "pnpm tsc -b --noEmit",
     "supply-chain": "node scripts/check-exact-versions.mjs && node scripts/check-i18n-keys.mjs && node scripts/check-personal-paths.mjs && cargo deny check"
-  },
-  "heavyCommandWrapper": "bash ~/.claude/scripts/pesado.sh"
+  }
 }

@@ -364,7 +364,8 @@ Explorador de Windows.
   - Verify: review (sin cliente HTTP en el motor ni en la UI, CSP de Tauri con `connect-src ipc: http://ipc.localhost` y nada más, porque el updater descarga desde Rust y la UI nunca habla con GitHub (plan-review-2, hallazgo 11), el endpoint del updater es la única URL remota del código, `additionalBrowserArgs` en `tauri.conf.json`) + manual con `netstat -b` o el Monitor de recursos filtrando por el proceso de la app y sus `msedgewebview2.exe`, durante un escaneo y una limpieza con las actualizaciones apagadas: cero conexiones
 
 - **REQ-049** — Los datos locales (preferencias, último escaneo, registro de operaciones) se guardan solo en
-  `%LOCALAPPDATA%\Spacewise\` y la app ofrece borrarlos desde Ajustes.
+  `%LOCALAPPDATA%\Spacewise\` (o en `data\` junto al `.exe` en la versión portable con el fichero `portable`,
+  REQ-079) y la app ofrece borrarlos desde Ajustes.
   - Request: derived: las rutas de archivos de usuario son datos personales (research-state-of-art §4.7)
   - Verify: test de la ruta de datos + manual de «Borrar datos locales»
 
@@ -402,6 +403,61 @@ Explorador de Windows.
   de 64 bits (x64); el instalador NSIS por usuario rechaza con un mensaje claro un sistema anterior o de 32 bits.
   - Request: derived: decisión D5 de la sesión del 2026-12-02 (sistema mínimo e instalador)
   - Verify: review de la configuración del instalador (comprobación de versión y arquitectura) + manual de instalación en la máquina del usuario (Windows 11 x64)
+
+### Versión portable (decisión del usuario del 2026-12-02: «portable sin tareas»)
+
+- **REQ-079** — Cada release publica, además del instalador, un zip portable `Spacewise-<versión>-portable-x64.zip`
+  con `Spacewise.exe`, `spacewise-cli.exe`, `LICENSE` y un `LEEME.txt`/`README.txt` en los dos idiomas, sin el
+  fichero `portable` (lo crea el usuario). Los dos `.exe` del zip son los mismos binarios endurecidos y firmados
+  del instalador (REQ-044, REQ-045, REQ-059) y el zip va en `SHA256SUMS` y con su firma `.sig` de la clave del
+  updater (REQ-046). El `LEEME` pide descomprimirlo en una carpeta propia y vacía. La versión portable cumple
+  estas reglas:
+  - **Datos**: van a `%LOCALAPPDATA%\Spacewise\` como la instalada, salvo que junto al `.exe` exista un fichero
+    regular llamado `portable` (no carpeta ni reparse point); entonces todos los datos de REQ-049 y REQ-060
+    (ajustes, último escaneo, registro de operaciones, log, historial) y la carpeta de datos de WebView2 van a
+    `data\` junto al `.exe`. La app y el CLI deciden la carpeta de datos con la misma función, una sola vez al
+    arrancar. Al crear `data\`, y en cada arranque, la app le pone una DACL protegida (sin herencia; control
+    total solo para el usuario actual y SYSTEM). `data\` da el error `DataDirUnavailable` con su motivo, y la app
+    lo muestra y sale sin volver en silencio a `%LOCALAPPDATA%`, si: no se puede crear, es un reparse point, no
+    admite escritura (se prueba escribiendo un fichero temporal), ya existe con otro dueño o con ACE de escritura
+    para otro SID, o el volumen no tiene ACL persistentes (`GetVolumeInformationW` sin `FILE_PERSISTENT_ACLS`,
+    p. ej. una USB en FAT32 o exFAT). Las carpetas de trabajo temporales de las herramientas externas
+    (`run\<uuid>\`, REQ-077) siguen en `%LOCALAPPDATA%\Spacewise\run\` en los dos modos, porque las
+    comprobaciones de carpetas antecesoras de REQ-077 se diseñaron para esa ruta. «Borrar datos locales»
+    (REQ-049) borra la carpeta de datos del modo activo sin seguir reparse points; en modo portable con los datos
+    en `%LOCALAPPDATA%` no toca `scheduled\` (definiciones e historial de la instalada) y el diálogo lo dice. Un
+    fichero de ajustes con una versión de formato mayor que la que entiende la app se abre en solo lectura y no
+    se reescribe.
+  - **Sin tareas programadas**: la versión portable no registra, modifica ni borra tareas del Programador
+    (REQ-066 a REQ-072): la UI no muestra la sección de programación, los comandos IPC de programación devuelven
+    un error tipado `UnsupportedInPortable`, y el CLI portable rechaza `tasks` y la ejecución de una definición de
+    tarea con un error de uso, sin tocar el Programador. Instalada o portable se decide del lado seguro:
+    `is_installed` compara la carpeta del `.exe` con `InstallLocation` de la clave de desinstalación de `HKCU`
+    (solo lectura) por igualdad exacta sin distinguir mayúsculas, tras quitar comillas y barra final y normalizar
+    las dos rutas con `GetFinalPathNameByHandleW`; si la clave falta, no se puede leer o no coincide, el modo es
+    portable. La corrección de ruta de REQ-070 solo apunta a `InstallLocation\spacewise-cli.exe`, nunca a la
+    ruta del proceso en marcha.
+  - **Actualizaciones solo como aviso**: con la comprobación activada (REQ-052, misma opción y mismo
+    comportamiento ante fallos de red), la portable consulta `latest.json` con las mismas reglas de REQ-058
+    (HTTPS, dominios de GitHub, sin downgrade) y, si hay una versión mayor, muestra un aviso con el número de
+    versión y un botón que abre en el navegador predeterminado la página de releases del repo. Esa URL es una
+    constante compilada (nunca una URL que venga de `latest.json`), se abre desde Rust con `ShellExecuteW` sin el
+    plugin `opener` (REQ-057), y la portable nunca descarga ni instala nada.
+  - **DLL**: además de REQ-059, en modo portable la carpeta del `.exe` no se añade a la búsqueda de DLL (la
+    carpeta puede ser cualquiera, p. ej. Descargas).
+  - **Sin rastro fuera de su carpeta y de `%LOCALAPPDATA%\Spacewise\`**: no escribe claves propias en el
+    registro de Windows (`HKCU\Software\Spacewise`, `Run`, `Uninstall`, `HKCU\Software\Classes`,
+    `AppUserModelId`), no crea accesos directos, ni entradas de inicio, ni asociaciones de archivo, ni las
+    carpetas por defecto de Tauri y WebView2 (`%LOCALAPPDATA%\<identifier>\`, `%APPDATA%\<identifier>\`). Las
+    escrituras que hace Windows por su cuenta (BAM, MuiCache, AppCompat) no cuentan.
+  - **WebView2**: si no está instalado (posible en Windows 10), la app lo detecta antes de crear la ventana y
+    muestra un mensaje nativo que explica cómo instalarlo, sin fallar en silencio.
+  - **Coexistencia con la instalada**: la portable comparte con la instalada el mutex de limpieza de REQ-078 y
+    la instancia única por usuario, así que no limpian a la vez. No toma el mutex `cli-running` de REQ-072: solo
+    lo toma el CLI cuya ruta es la instalada, porque solo el instalador lo espera, y así una portable en marcha
+    no bloquea la actualización ni la desinstalación.
+  - Request: "portable sin tareas"; decisión del usuario del 2026-12-02 (zip firmado con `spacewise.exe` + `spacewise-cli.exe`; sin tareas programadas; actualizaciones solo como aviso con enlace; datos en `%LOCALAPPDATA%` salvo que exista un fichero `portable` junto al `.exe`, entonces en `data\` a su lado); derived: DACL propia de `data\`, detección del lado seguro, `cli-running` y DLL junto al exe (revisión adversarial de REQ-079 del 2026-12-02)
+  - Verify: test de la función de carpeta de datos con raíz inyectada (sin `portable` → `%LOCALAPPDATA%` simulado; con `portable` fichero → `data\` junto al exe; con `portable` carpeta o reparse point → modo instalado; `data\` con una ACE que deniega la escritura, como junction, con otro dueño o con ACE de escritura para otro SID → `DataDirUnavailable`, nunca `%LOCALAPPDATA%`) + test de ACL: `data\` creado dentro de una carpeta con «Todos: Modificar» queda sin ACE para Todos ni herencia + test de `is_installed` (carpeta igual con otra caja → instalada; `...\Spacewise-portable`, `InstallLocation` entre comillas o con barra final que no coincide, clave ausente → portable) + test del CLI en modo portable: `tasks remove-all` y la ejecución de una tarea → error de uso sin llamar al doble del Programador; un CLI portable en marcha y `wait-idle` → 0 + test del módulo de actualización en modo portable con el servidor local simulado: versión mayor → aviso con la URL constante, cero descargas del paquete; versión igual o anterior → nada + test de «Borrar datos locales» con `data\` que contiene un junction hacia una carpeta de prueba: la carpeta de destino queda intacta; en modo portable con datos en `%LOCALAPPDATA%`, `scheduled\` sigue intacto + test de ajustes con versión de formato mayor → no se reescriben + test de `webview_check` con el detector simulado: sin WebView2, mensaje y ninguna ventana + review del job de release (zip con los binarios firmados, sin fichero `portable`, en `SHA256SUMS`, con `.sig`) + review: búsqueda de `RegSetValue|RegSetKeyValue|RegCreateKey|RegDeleteKey|winreg::|set_value|create_subkey` en `crates/` y `src-tauri/` sin usos fuera del instalador y `Cargo.lock` sin crates de registro + manual en la PC del usuario: descomprimir en una carpeta, crear `portable`, escanear y limpiar un candidato `seguro`; `data\` tiene los datos y `data\EBWebView`, `%LOCALAPPDATA%\Spacewise\` no tiene ajustes ni registro nuevos y no existen `%LOCALAPPDATA%\<identifier>\` ni `%APPDATA%\<identifier>\`; Procmon filtrado por `Spacewise.exe`, `spacewise-cli.exe` y sus `msedgewebview2.exe` sin escrituras bajo `HKCU\Software\Spacewise`, `Run`, `Uninstall`, `HKCU\Software\Classes` ni `AppUserModelId`; sin `portable`, los datos van a `%LOCALAPPDATA%`
 
 ### Seguridad de la aplicación (petición del usuario del 2026-12-02)
 
@@ -453,12 +509,16 @@ Cita del usuario: «el tema de la seguridad no solo es en el borrado, sino en to
   sin permisos de escritura para otros usuarios, el proceso llama a `SetDefaultDllDirectories` con
   `LOAD_LIBRARY_SEARCH_SYSTEM32` (más su propia carpeta solo para sus DLL) al arrancar y quita el directorio actual
   de la búsqueda (`SetDllDirectoryW("")`), y los binarios publicados van firmados (REQ-044) y compilados con CFG y
-  ASLR (`/guard:cf`, `/DYNAMICBASE`, `/HIGHENTROPYVA`).
-  - Request: "el tema de la seguridad no solo es en el borrado, sino en toda la app, que sea segura"
-  - Verify: cmd `dumpbin /headers` sobre `Spacewise.exe` y `spacewise-cli.exe` muestra `Guard`, `Dynamic base` y `High Entropy VA` + test de arranque que comprueba la política de búsqueda de DLL del proceso + manual: `icacls` sobre la carpeta de instalación sin escritura para otros usuarios
+  ASLR (`/guard:cf`, `/DYNAMICBASE`, `/HIGHENTROPYVA`). Como las importaciones estáticas se cargan antes de
+  `SetDefaultDllDirectories`, los dos `.exe` se enlazan con `/DEPENDENTLOADFLAG:0x800` (sus importaciones estáticas
+  solo se buscan en System32) y con `/DELAYLOAD` para las DLL que no son KnownDLLs; en la versión portable la
+  carpeta del `.exe` no se añade a la búsqueda (REQ-079).
+  - Request: "el tema de la seguridad no solo es en el borrado, sino en toda la app, que sea segura"; derived: DLL plantada junto al `.exe` portable (revisión adversarial de REQ-079)
+  - Verify: cmd `dumpbin /headers` sobre `Spacewise.exe` y `spacewise-cli.exe` muestra `Guard`, `Dynamic base`, `High Entropy VA` y `DependentLoadFlag 800` + test con un `version.dll` canario junto al `.exe` copiado a una carpeta temporal: no se carga + test de arranque que comprueba la política de búsqueda de DLL del proceso + manual: `icacls` sobre la carpeta de instalación sin escritura para otros usuarios
 
 - **REQ-060** — Los datos locales (resultados del escaneo, registro de operaciones, ajustes, log) viven solo en
-  `%LOCALAPPDATA%\Spacewise\` con la ACL heredada del perfil del usuario (sin permisos para otros usuarios), no
+  `%LOCALAPPDATA%\Spacewise\` con la ACL heredada del perfil del usuario (sin permisos para otros usuarios), o en el `data\` portable de
+  REQ-079 con su DACL protegida propia, no
   contienen secretos ni telemetría, el log y el registro de operaciones rotan con tamaño máximo (10 MB por fichero,
   5 ficheros), y Ajustes ofrece borrarlos (REQ-049).
   - Request: "el tema de la seguridad no solo es en el borrado, sino en toda la app, que sea segura"
@@ -756,8 +816,8 @@ Cita del usuario: «se podría chequear que el .cmd es el correcto con alguna ve
 
 - Seguridad: REQ-026 a REQ-036, REQ-044 a REQ-047, REQ-050, la seguridad de toda la app en REQ-055 a REQ-065, la del modo desatendido en REQ-067,
   REQ-068, REQ-070, REQ-072 y REQ-078, y la verificación y el aislamiento de herramientas externas en REQ-073 a
-  REQ-077.
-- Privacidad: REQ-048, REQ-049 y REQ-052; el registro de operaciones contiene rutas y nunca sale del equipo.
+  REQ-077; la versión portable en REQ-079.
+- Privacidad: REQ-048, REQ-049, REQ-052 y REQ-079; el registro de operaciones contiene rutas y nunca sale del equipo.
 - Accesibilidad: REQ-017.
 - Diseño: REQ-054 (dirección visual aprobada y revisión de diseño sin hallazgos materiales).
 - Rendimiento: REQ-040 a REQ-043 (SSD; en disco giratorio solo se exige progreso visible y REQ-006). Los dos
@@ -776,7 +836,8 @@ Fuera de alcance de este cambio (ver `research.md`, «Decisiones de alcance»):
 - **Fase 3 o posterior**: duplicados por hash; deshidratar archivos de OneDrive; historial y crecimiento entre
   escaneos; exclusiones con patrones definidas por el usuario; limpieza en unidades extraíbles o USB (en el MVP
   solo se escanean y se visualizan, REQ-001); unidades de red; firma de producción
-  efectiva (REQ-045 queda preparado). La limpieza programada ya no está aquí: entra en el MVP con REQ-066 a
+  efectiva (REQ-045 queda preparado); tareas programadas y autoactualización en la versión portable (REQ-079
+  solo avisa). La limpieza programada ya no está aquí: entra en el MVP con REQ-066 a
   REQ-072 (petición del usuario del 2026-12-02), sin proceso residente, servicio ni inicio automático de la app.
 - **Nunca**: limpieza del registro de Windows; borrado manual de WinSxS o de cualquier ruta protegida;
   telemetría o analítica; borrado seguro/triturado; desinstalador de programas; macOS y Linux; distribución por
@@ -803,6 +864,9 @@ Todas resueltas por el usuario el 2026-12-02; no quedan preguntas abiertas que c
   cifras de rendimiento valen (REQ-040 a REQ-043).
 - **D6 — Diseño**: moderno, vistoso, con muy buena UI/UX y sin el aspecto genérico de «hecho por IA»; la
   dirección visual la aprueba el usuario antes de implementar la UI (REQ-054).
+- **D7 — Versión portable**: «portable sin tareas»: zip firmado con los dos `.exe`, sin tareas programadas,
+  actualizaciones solo como aviso con enlace, datos en `%LOCALAPPDATA%` salvo que exista el fichero `portable`
+  junto al `.exe` (REQ-079).
 
 ## Traceability
 

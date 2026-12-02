@@ -19,6 +19,9 @@ TBD
 ## Constraints and risks
 
 - Record known technical, security, compatibility, and delivery constraints.
+- Comandos pesados (tests, builds, `tsc`, installs, navegador headless) de uno en uno en toda la máquina con
+  `bash ~/.claude/scripts/pesado.sh <comando>`; `jest`/`vitest` con `--maxWorkers=2`. (Antes estaba en
+  `.sdd/project.json` como `heavyCommandWrapper`, clave que el harness no admite.)
 
 ## Open questions
 

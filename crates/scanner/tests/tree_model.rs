@@ -231,5 +231,6 @@ fn one_million_synthetic_nodes_fit_in_under_200_mb() {
     assert!(bytes < 200 * 1000 * 1000, "{bytes} bytes");
     assert_eq!(NODE_BYTES, 40);
     let per_node = bytes / t.len();
-    assert!(per_node <= 40 + 2 * 12 + 1, "{per_node} B/node");
+    // Names are 13 UTF-16 units; the chunked arena adds under 1 B/node.
+    assert!(per_node <= 40 + 2 * 13 + 1, "{per_node} B/node");
 }

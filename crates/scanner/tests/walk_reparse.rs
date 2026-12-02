@@ -44,7 +44,7 @@ fn junction_symlink_and_loop_are_not_followed() {
         assert_eq!(e.reparse_kind(), Some(ReparseKind::MountPoint));
         assert!(e.logical_size < 4096, "near-zero size");
     }
-    let id_of = |name: &str| r.entries.iter().position(|e| e.name_os() == name).unwrap() as u32;
+    let id_of = |name: &str| r.entries.iter().position(|e| r.name_os(e) == name).unwrap() as u32;
     let target = r
         .reparse_targets
         .iter()

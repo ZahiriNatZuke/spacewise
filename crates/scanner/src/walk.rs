@@ -27,6 +27,7 @@ use crate::entry::{
     EntryId, EntryStatus, Layout, NO_PARENT, RawEntry, TruncateReason, parse_records,
 };
 use crate::ffi::dir::{self, DirHandle, InfoClass};
+use crate::names::NameArena;
 use crate::progress::{Clock, ProgressSink, Reporter};
 use crate::reparse::{self, ATTR_DIRECTORY, ATTR_REPARSE_POINT, Decision, SkipReason};
 use crate::strategy::ScanStrategy;
@@ -82,6 +83,8 @@ impl Default for ScanConfig {
 pub struct ScanResult {
     /// All listed entries.
     pub entries: Vec<RawEntry>,
+    /// Names of the entries (each entry holds its offset and length).
+    pub names: NameArena,
     /// Target of each name-surrogate reparse point that could be read.
     pub reparse_targets: Vec<(EntryId, PathBuf)>,
     /// Serial of the scanned volume (for `(VolumeSerial, FileId)` keys).
@@ -92,6 +95,20 @@ pub struct ScanResult {
     pub used_fallback_layout: bool,
     /// Every worker thread had exited when `scan` returned.
     pub threads_stopped: bool,
+}
+
+impl ScanResult {
+    /// Name of `e` (UTF-16, may be unpaired; the root holds its full path).
+    #[must_use]
+    pub fn name(&self, e: &RawEntry) -> &[u16] {
+        self.names.get(e.name_off, e.name_len)
+    }
+
+    /// Name of `e` as an `OsString` (lossless).
+    #[must_use]
+    pub fn name_os(&self, e: &RawEntry) -> OsString {
+        self.names.os(e.name_off, e.name_len)
+    }
 }
 
 /// Errors that prevent a scan from starting.
@@ -118,10 +135,16 @@ struct Shared<'a> {
     cfg: &'a ScanConfig,
     cancel: &'a CancelToken,
     reporter: Reporter<'a>,
-    entries: Mutex<Vec<RawEntry>>,
+    store: Mutex<Store>,
     targets: Mutex<Vec<(EntryId, PathBuf)>>,
     fallback: AtomicBool,
     volume_serial: OnceLock<u64>,
+}
+
+/// Everything the walk has found so far.
+struct Store {
+    entries: Vec<RawEntry>,
+    names: NameArena,
 }
 
 struct DirTask {
@@ -150,14 +173,19 @@ pub fn scan(
 ) -> Result<ScanResult, ScanError> {
     let absolute = std::path::absolute(root).map_err(ScanError::InvalidRoot)?;
     let path = to_extended(&absolute);
+    let mut names = NameArena::new();
+    let root_name: Vec<u16> = absolute.as_os_str().encode_wide().collect();
+    let (name_off, name_len) = names.push(&root_name).unwrap_or((0, 0));
     let mut root_entry = RawEntry {
         parent: NO_PARENT,
-        name: absolute.as_os_str().encode_wide().collect(),
+        name_off,
+        name_len,
         attributes: ATTR_DIRECTORY,
         reparse_tag: 0,
         logical_size: 0,
         allocation_size: 0,
-        file_id: 0,
+        file_id_lo: 0,
+        file_id_hi: 0,
         last_write: 0,
         status: EntryStatus::Ok,
     };
@@ -205,7 +233,10 @@ pub fn scan(
         cfg: config,
         cancel,
         reporter: Reporter::new(progress, clock, config.progress_interval),
-        entries: Mutex::new(vec![root_entry]),
+        store: Mutex::new(Store {
+            entries: vec![root_entry],
+            names,
+        }),
         targets: Mutex::new(targets),
         fallback: AtomicBool::new(false),
         volume_serial: OnceLock::new(),
@@ -225,11 +256,14 @@ pub fn scan(
 
     let cancelled = cancel.is_cancelled();
     shared.reporter.emit(true, cancelled);
+    let Store { entries, mut names } = shared
+        .store
+        .into_inner()
+        .unwrap_or_else(PoisonError::into_inner);
+    names.shrink_to_fit();
     Ok(ScanResult {
-        entries: shared
-            .entries
-            .into_inner()
-            .unwrap_or_else(PoisonError::into_inner),
+        entries,
+        names,
         reparse_targets: shared
             .targets
             .into_inner()
@@ -325,7 +359,7 @@ fn process<'s>(scope: &rayon::Scope<'s>, sh: &'s Shared<'s>, task: DirTask) {
     {
         let _ = sh.volume_serial.set(serial);
     }
-    let mut local = Vec::new();
+    let mut local = Batch::default();
     let listed = BUFFER.with(|cell| match cell.try_borrow_mut() {
         Ok(mut buf) => enumerate(sh, &handle, &task, &mut buf, &mut local),
         Err(_) => enumerate(sh, &handle, &task, &mut Vec::new(), &mut local),
@@ -337,12 +371,20 @@ fn process<'s>(scope: &rayon::Scope<'s>, sh: &'s Shared<'s>, task: DirTask) {
     publish(scope, sh, &task, local);
 }
 
+/// The children of one directory with their names, before they join the
+/// shared result.
+#[derive(Default)]
+struct Batch {
+    entries: Vec<RawEntry>,
+    names: Vec<u16>,
+}
+
 fn enumerate(
     sh: &Shared<'_>,
     handle: &DirHandle,
     task: &DirTask,
     buf: &mut Vec<u64>,
-    local: &mut Vec<RawEntry>,
+    local: &mut Batch,
 ) -> Result<(), u32> {
     let words = sh.cfg.buffer_bytes.max(4096) / 8;
     if buf.len() != words {
@@ -374,13 +416,14 @@ fn enumerate(
             Err(code) => return Err(code),
         }
         first = false;
-        let before = local.len();
-        parse_records(dir::as_bytes(buf), layout, |mut e| {
+        let before = local.entries.len();
+        let Batch { entries, names } = local;
+        parse_records(dir::as_bytes(buf), layout, names, |mut e| {
             e.parent = task.id;
-            local.push(e);
+            entries.push(e);
         });
         let (mut dirs, mut logical, mut allocated) = (0u64, 0u64, 0u64);
-        for e in local.get(before..).unwrap_or_default() {
+        for e in entries.get(before..).unwrap_or_default() {
             if e.is_dir() {
                 dirs += 1;
             } else {
@@ -388,7 +431,7 @@ fn enumerate(
                 allocated = allocated.saturating_add(e.allocation_size);
             }
         }
-        let count = (local.len() - before) as u64;
+        let count = (entries.len() - before) as u64;
         sh.reporter.add(count, dirs, logical, allocated);
         if let Some(slot) = &task.slot {
             slot.fetch_add(allocated, Ordering::Relaxed);
@@ -399,21 +442,26 @@ fn enumerate(
 
 /// Decides each child, appends the batch to the result and queues the
 /// folders to enter.
-fn publish<'s>(
-    scope: &rayon::Scope<'s>,
-    sh: &'s Shared<'s>,
-    task: &DirTask,
-    mut local: Vec<RawEntry>,
-) {
+fn publish<'s>(scope: &rayon::Scope<'s>, sh: &'s Shared<'s>, task: &DirTask, batch: Batch) {
     let cfg = sh.cfg;
     let child_depth = task.depth.saturating_add(1);
     let mut children: Vec<(usize, Vec<u16>)> = Vec::new();
     let mut targets: Vec<(usize, PathBuf)> = Vec::new();
+    let Batch {
+        entries: mut local,
+        names: local_names,
+    } = batch;
+    let name_in = |e: &RawEntry| {
+        let s = e.name_off as usize;
+        local_names
+            .get(s..s + usize::from(e.name_len))
+            .unwrap_or(&[])
+    };
     for (i, e) in local.iter_mut().enumerate() {
         let surrogate = e.is_reparse_point() && reparse::is_name_surrogate(e.reparse_tag);
         if surrogate
             && cfg.resolve_reparse_targets
-            && let Some(p) = join_within(&task.path, &e.name, usize::MAX)
+            && let Some(p) = join_within(&task.path, name_in(e), usize::MAX)
             && let Ok(t) = std::fs::read_link(wide_path(&p))
         {
             targets.push((i, t));
@@ -426,7 +474,7 @@ fn publish<'s>(
             Decision::Enter if child_depth > cfg.max_depth => {
                 e.status = EntryStatus::Truncated(TruncateReason::MaxDepth);
             }
-            Decision::Enter => match join_within(&task.path, &e.name, cfg.max_path_chars) {
+            Decision::Enter => match join_within(&task.path, name_in(e), cfg.max_path_chars) {
                 Some(p) => children.push((i, p)),
                 None => e.status = EntryStatus::Truncated(TruncateReason::PathTooLong),
             },
@@ -438,7 +486,7 @@ fn publish<'s>(
             .map(|e| {
                 let initial = if e.is_dir() { 0 } else { e.allocation_size };
                 sh.reporter
-                    .register_top(String::from_utf16_lossy(&e.name), initial)
+                    .register_top(String::from_utf16_lossy(name_in(e)), initial)
             })
             .collect()
     } else {
@@ -446,10 +494,27 @@ fn publish<'s>(
     };
 
     let base = {
-        let mut all = sh.entries.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut guard = sh.store.lock().unwrap_or_else(PoisonError::into_inner);
+        let Store {
+            entries: all,
+            names,
+        } = &mut *guard;
         let budget = cfg.max_entries.min(NO_PARENT - 1) as usize;
-        let room = budget.saturating_sub(all.len());
-        if local.len() > room {
+        let mut room = budget.saturating_sub(all.len());
+        let base = all.len();
+        // Move the names into the shared arena (fixing each entry's offset);
+        // an exhausted arena cuts the batch like the entry budget does.
+        let mut moved = 0;
+        for e in local.iter_mut().take(room) {
+            let Some((off, len)) = names.push(name_in(e)) else {
+                break;
+            };
+            e.name_off = off;
+            e.name_len = len;
+            moved += 1;
+        }
+        if moved < local.len() {
+            room = moved;
             local.truncate(room);
             children.retain(|(i, _)| *i < room);
             targets.retain(|(i, _)| *i < room);
@@ -457,7 +522,6 @@ fn publish<'s>(
                 me.status = EntryStatus::Truncated(TruncateReason::TooManyEntries);
             }
         }
-        let base = all.len();
         all.extend(local);
         base
     };
@@ -484,8 +548,8 @@ fn publish<'s>(
 }
 
 fn set_status(sh: &Shared<'_>, id: EntryId, status: EntryStatus) {
-    let mut all = sh.entries.lock().unwrap_or_else(PoisonError::into_inner);
-    if let Some(e) = all.get_mut(id as usize) {
+    let mut all = sh.store.lock().unwrap_or_else(PoisonError::into_inner);
+    if let Some(e) = all.entries.get_mut(id as usize) {
         e.status = status;
     }
 }

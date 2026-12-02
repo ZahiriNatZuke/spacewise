@@ -51,6 +51,19 @@ repite en T39. C: tiene hoy 6,98 M entradas (la referencia de REQ-040 decía 3,6
   conviven la lista plana del recorrido y el árbol; en curso la reducción (nombres en una arena compartida desde el
   recorrido). Se vuelve a medir tras el cambio.
 
+Tras la reducción de memoria (nombres en una arena compartida, `RawEntry` de 72 B, árbol construido en el sitio),
+misma máquina, 2026-12-02 15:20 hora de Uruguay:
+
+| Unidad | Pasada | Entradas | Total | Pico de memoria | Árbol | Primer progreso |
+| --- | --- | --- | --- | --- | --- | --- |
+| C: | 1 | 6 980 858 | 14,3 s | 865 MiB | 510 MiB | 3 ms |
+| C: | 2 | 6 980 857 | 13,4 s | 854 MiB | 510 MiB | 3 ms |
+| C: | 3 | 6 980 856 | 13,3 s | 1 066 MiB | 510 MiB | 3 ms |
+| D: | 1 | 1 220 613 | 1,3 s | 229 MiB | 167 MiB | 2 ms |
+
+- REQ-041: la mediana (865 MiB) **pasa**, pero una pasada de tres supera 1 GB. Probable causa: la duplicación de
+  capacidad del `Vec` de entradas durante el recorrido (copia transitoria). Se trocea la lista para quitar ese pico.
+
 ## Deviations and residual risk
 
 - Record skipped checks, known limitations, and why the evidence is still sufficient or not.

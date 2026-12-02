@@ -6,6 +6,7 @@ pub mod cloud;
 pub mod entry;
 pub mod ffi;
 pub mod hardlinks;
+pub mod names;
 pub mod progress;
 pub mod prune;
 pub mod reparse;

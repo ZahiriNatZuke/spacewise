@@ -1,20 +1,22 @@
 //! Compact in-memory tree of a scan (REQ-041).
 //!
 //! Nodes live in one `Vec` and refer to each other with `u32` indices
-//! (first child / next sibling); names live in a single `u16` arena, so a
-//! node costs [`NODE_BYTES`] bytes plus its name and nothing else (no
-//! per-node allocation). Each node holds the *subtree* totals, so the tree can
+//! (first child / next sibling); names live in a chunked `u16` arena
+//! ([`NameArena`], the very one the walk filled), so a node costs
+//! [`NODE_BYTES`] bytes plus its name and nothing else (no per-node
+//! allocation). Each node holds the *subtree* totals, so the tree can
 //! be pruned without walking it.
 //!
-//! [`Tree::from_scan`] builds it in one pass over the raw entries of the walk
-//! and frees them while it goes (the entries are popped from the end, and the
-//! buffer is shrunk as it empties), so the peak is the raw list plus the tree
-//! at the start, falling as the raw list is consumed.
+//! [`Tree::from_scan`] turns the raw entries of the walk into nodes in place
+//! (the `Vec<RawEntry>` allocation is reused as the `Vec<Node>`, see the
+//! memory test) and keeps the name arena as it is, so the raw list and the
+//! tree never coexist and no name is copied.
 
 use crate::categorize::{self, Category};
 use crate::cloud;
 use crate::entry::{EntryStatus, NO_PARENT, RawEntry};
 use crate::hardlinks;
+use crate::names::NameArena;
 use crate::sizing::{self, SizeFlags};
 use crate::walk::ScanResult;
 
@@ -119,18 +121,14 @@ pub struct NodeInfo {
 #[derive(Debug, Clone, Default)]
 pub struct Tree {
     nodes: Vec<Node>,
-    names: Vec<u16>,
+    names: NameArena,
 }
 
 /// Builds a tree node by node; a parent must be added before its children.
 #[derive(Debug, Default)]
 pub struct TreeBuilder {
     nodes: Vec<Node>,
-    names: Vec<u16>,
-}
-
-fn clamp_name(name: &[u16]) -> &[u16] {
-    &name[..name.len().min(usize::from(u16::MAX))]
+    names: NameArena,
 }
 
 impl TreeBuilder {
@@ -140,12 +138,13 @@ impl TreeBuilder {
         Self::default()
     }
 
-    /// Empty builder with room for `nodes` nodes and `name_units` UTF-16 units.
+    /// Empty builder with room for `nodes` nodes (the name arena grows in
+    /// chunks, so `_name_units` is only a hint).
     #[must_use]
-    pub fn with_capacity(nodes: usize, name_units: usize) -> Self {
+    pub fn with_capacity(nodes: usize, _name_units: usize) -> Self {
         Self {
             nodes: Vec::with_capacity(nodes),
-            names: Vec::with_capacity(name_units),
+            names: NameArena::new(),
         }
     }
 
@@ -156,12 +155,10 @@ impl TreeBuilder {
         let id = NodeId::try_from(self.nodes.len())
             .ok()
             .filter(|&i| i != NO_NODE)?;
-        let name = clamp_name(name);
-        let name_off = u32::try_from(self.names.len()).ok()?;
-        self.names.extend_from_slice(name);
+        let (name_off, name_len) = self.names.push(name)?;
         let mut node = Node::EMPTY;
         node.name_off = name_off;
-        node.name_len = u16::try_from(name.len()).unwrap_or(u16::MAX);
+        node.name_len = name_len;
         node.flags = info.flags;
         node.logical = info.logical;
         node.on_disk = info.on_disk;
@@ -216,8 +213,8 @@ fn node_flags(e: &RawEntry, size_flags: SizeFlags) -> NodeFlags {
 }
 
 impl Tree {
-    /// Builds the tree from a finished scan in one pass, freeing the raw
-    /// entries as they are consumed. Sizes are those of [`sizing`] (hardlinks
+    /// Builds the tree from a finished scan in one pass, reusing the memory
+    /// of the raw entries and the name arena. Sizes are those of [`sizing`] (hardlinks
     /// attributed once, cloud-only files 0 bytes).
     ///
     /// The scan must not hold more than `u32::MAX - 1` entries (ids are
@@ -226,54 +223,56 @@ impl Tree {
     pub fn from_scan(scan: ScanResult) -> Self {
         let ScanResult {
             mut entries,
+            names,
             volume_serial,
             ..
         } = scan;
         entries.truncate(NO_NODE as usize);
-        let links = hardlinks::attribute(&entries, volume_serial);
-        let n = entries.len();
-        let name_units: usize = entries.iter().map(|e| e.name.len().min(0xFFFF)).sum();
-        let mut nodes = vec![Node::EMPTY; n];
-        let mut names: Vec<u16> = Vec::with_capacity(name_units);
-        let mut dups = links.duplicates.iter().rev().peekable();
-        let mut i = n;
-        while let Some(e) = entries.pop() {
-            i -= 1;
-            let mut size = sizing::entry_size(&e);
-            let dup = dups.next_if(|&&d| d as usize == i).is_some();
-            if dup {
-                size.logical = 0;
-                size.on_disk = 0;
-            }
-            let name = clamp_name(&e.name);
-            let node = &mut nodes[i];
-            node.name_off = u32::try_from(names.len()).unwrap_or(u32::MAX);
-            node.name_len = u16::try_from(name.len()).unwrap_or(u16::MAX);
-            node.flags = node_flags(&e, size.flags);
-            if dup {
-                node.flags = node.flags.with(NodeFlags::HARDLINK);
-            }
-            node.logical = size.logical;
-            node.on_disk = size.on_disk;
-            names.extend_from_slice(name);
-            let parent = e.parent;
-            drop(e);
-            if parent != NO_PARENT && (parent as usize) < i {
-                // `i < n <= u32::MAX`, so the cast is lossless.
+        let links = hardlinks::attribute(&entries, &names, volume_serial);
+        let mut dups = links.duplicates.iter().peekable();
+        // `into_iter().map().collect()` over a smaller target type reuses
+        // the allocation of `entries`: no second buffer next to it.
+        let mut nodes: Vec<Node> = entries
+            .into_iter()
+            .enumerate()
+            .map(|(i, e)| {
+                let mut size = sizing::entry_size(&e);
+                let dup = dups.next_if(|&&d| d as usize == i).is_some();
+                if dup {
+                    size.logical = 0;
+                    size.on_disk = 0;
+                }
+                let mut node = Node::EMPTY;
+                node.name_off = e.name_off;
+                node.name_len = e.name_len;
+                node.flags = node_flags(&e, size.flags);
+                if dup {
+                    node.flags = node.flags.with(NodeFlags::HARDLINK);
+                }
+                node.logical = size.logical;
+                node.on_disk = size.on_disk;
+                if e.parent != NO_PARENT && (e.parent as usize) < i {
+                    node.parent = e.parent;
+                }
+                node
+            })
+            .collect();
+        drop(links);
+        // Descending, so each parent's child list ends up in entry order.
+        for i in (1..nodes.len()).rev() {
+            let p = nodes[i].parent;
+            if p != NO_NODE {
+                // `i < nodes.len() <= u32::MAX`, so the cast is lossless.
                 #[allow(clippy::cast_possible_truncation)]
-                link(&mut nodes, i as NodeId, parent);
-            }
-            if entries.capacity() >= 2 * entries.len() + 4096 {
-                entries.shrink_to_fit();
+                link(&mut nodes, i as NodeId, p);
             }
         }
-        drop(links);
         Self::finish(nodes, names)
     }
 
     /// Adds subtree totals (children come after parents, so one reverse pass
     /// suffices) and assigns categories top-down.
-    fn finish(mut nodes: Vec<Node>, mut names: Vec<u16>) -> Self {
+    fn finish(mut nodes: Vec<Node>, mut names: NameArena) -> Self {
         for i in (1..nodes.len()).rev() {
             let p = nodes[i].parent;
             if p != NO_NODE {
@@ -283,12 +282,8 @@ impl Tree {
                 parent.on_disk = parent.on_disk.saturating_add(d);
             }
         }
-        let name_of = |n: &Node| -> std::ops::Range<usize> {
-            n.name_off as usize..n.name_off as usize + usize::from(n.name_len)
-        };
         for i in 0..nodes.len() {
-            let range = name_of(&nodes[i]);
-            let name = names.get(range).unwrap_or(&[]);
+            let name = names.get(nodes[i].name_off, nodes[i].name_len);
             let is_dir = nodes[i].flags.contains(NodeFlags::DIR);
             let parent_cat = match nodes[i].parent {
                 NO_NODE => Category::Other,
@@ -333,11 +328,7 @@ impl Tree {
     #[must_use]
     pub fn name(&self, id: NodeId) -> &[u16] {
         self.get(id)
-            .and_then(|n| {
-                let s = n.name_off as usize;
-                self.names.get(s..s + usize::from(n.name_len))
-            })
-            .unwrap_or(&[])
+            .map_or(&[][..], |n| self.names.get(n.name_off, n.name_len))
     }
 
     /// Name as text (unpaired surrogates become U+FFFD).
@@ -415,7 +406,7 @@ impl Tree {
     /// Bytes held by the node `Vec` and the name arena (capacity, not length).
     #[must_use]
     pub fn memory_bytes(&self) -> usize {
-        self.nodes.capacity() * NODE_BYTES + self.names.capacity() * std::mem::size_of::<u16>()
+        self.nodes.capacity() * NODE_BYTES + self.names.capacity_bytes()
     }
 
     /// On-disk bytes of files per category, indexed like

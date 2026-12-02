@@ -33,7 +33,7 @@ fn file_locked_exclusively_is_listed_with_its_size() {
     assert_eq!(e.status, EntryStatus::Ok);
     assert_eq!(e.logical_size, 5000);
     assert!(e.allocation_size >= 5000);
-    assert_ne!(e.file_id, 0);
+    assert_ne!(e.file_id(), 0);
     assert_eq!(one(&r, "other.txt").logical_size, 3);
     assert!(r.volume_serial.is_some());
 }

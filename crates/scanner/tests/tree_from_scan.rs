@@ -20,7 +20,7 @@ fn tree_totals_and_hardlinks_match_sizing() {
     let scan = common::scan_default(&t.path("scan"));
     let report = sizing::compute(&scan);
     let expected = subtree_totals(&scan.entries, &report);
-    let names: Vec<_> = scan.entries.iter().map(|e| e.name_os()).collect();
+    let names: Vec<_> = scan.entries.iter().map(|e| scan.name_os(e)).collect();
     let n = scan.entries.len();
 
     let tree = Tree::from_scan(scan);

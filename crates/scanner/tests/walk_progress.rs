@@ -128,7 +128,7 @@ fn sequential_and_parallel_strategies_list_the_same_tree() {
             },
         );
         assert!(no_errors(&r) && parents_consistent(&r));
-        let mut v: Vec<_> = r.entries.iter().skip(1).map(|e| e.name_os()).collect();
+        let mut v: Vec<_> = r.entries.iter().skip(1).map(|e| r.name_os(e)).collect();
         v.sort();
         v
     };

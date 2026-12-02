@@ -27,7 +27,7 @@ pub fn named<'a>(r: &'a ScanResult, name: &str) -> Vec<&'a RawEntry> {
     r.entries
         .iter()
         .skip(1)
-        .filter(|e| e.name_os() == name)
+        .filter(|e| r.name_os(e) == name)
         .collect()
 }
 
@@ -76,7 +76,7 @@ impl Scanned {
             .iter()
             .enumerate()
             .skip(1)
-            .filter(|(_, e)| e.name_os() == name)
+            .filter(|(_, e)| self.scan.name_os(e) == name)
             .map(|(i, _)| i)
             .collect();
         assert_eq!(v.len(), 1, "expected one entry named {name}");

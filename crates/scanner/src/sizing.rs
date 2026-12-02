@@ -98,7 +98,7 @@ pub fn entry_size(e: &RawEntry) -> EntrySize {
 #[must_use]
 pub fn compute(scan: &ScanResult) -> SizeReport {
     let mut sizes: Vec<EntrySize> = scan.entries.iter().map(entry_size).collect();
-    let links = hardlinks::attribute(&scan.entries, scan.volume_serial);
+    let links = hardlinks::attribute(&scan.entries, &scan.names, scan.volume_serial);
     for &id in &links.duplicates {
         if let Some(s) = sizes.get_mut(id as usize) {
             s.logical = 0;
@@ -140,12 +140,14 @@ mod tests {
     fn file(attrs: u32, logical: u64, alloc: u64) -> RawEntry {
         RawEntry {
             parent: 0,
-            name: Box::new([u16::from(b'f')]),
+            name_off: 0,
+            name_len: 1,
             attributes: attrs,
             reparse_tag: 0,
             logical_size: logical,
             allocation_size: alloc,
-            file_id: 7,
+            file_id_lo: 7,
+            file_id_hi: 0,
             last_write: 0,
             status: EntryStatus::Ok,
         }

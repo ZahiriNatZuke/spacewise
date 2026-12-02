@@ -24,7 +24,7 @@ fn owner_name(s: &common::Scanned) -> std::ffi::OsString {
             !s.scan.entries[i].is_dir() && !s.report.sizes[i].flags.contains(SizeFlags::HARDLINK)
         })
         .unwrap();
-    s.scan.entries[i].name_os()
+    s.scan.name_os(&s.scan.entries[i])
 }
 
 #[test]
@@ -64,7 +64,7 @@ fn a_volume_without_stable_ids_is_not_deduplicated() {
     let t = four_links();
     let s = common::scanned(&t.path("scan"));
 
-    let r = attribute(&s.scan.entries, None);
+    let r = attribute(&s.scan.entries, &s.scan.names, None);
 
     assert!(r.not_deduplicated);
     assert!(r.duplicates.is_empty());
@@ -77,10 +77,10 @@ fn files_with_zero_file_id_are_never_merged() {
     t.file(r"scan\y", b"2").unwrap();
     let mut s = common::scanned(&t.path("scan"));
     for e in &mut s.scan.entries {
-        e.file_id = 0;
+        e.set_file_id(0);
     }
 
-    let r = attribute(&s.scan.entries, Some(1));
+    let r = attribute(&s.scan.entries, &s.scan.names, Some(1));
 
     assert!(!r.not_deduplicated);
     assert!(r.duplicates.is_empty());

@@ -79,6 +79,8 @@ pendiente de la prueba manual con dos cuentas (T39): herencia `OICI` en las tare
 
 | # | Gravedad | Dónde | Qué falla | REQ | Vuelve a | Estado |
 |---|---|---|---|---|---|---|
-| C1 | Media (depende del instalador) | `src-tauri/src/scheduled_ipc.rs:287-298` | `installed_cli_with` no comprueba que la carpeta de instalación y `spacewise-cli.exe` estén cerrados a escritura para otros usuarios (instalación en `D:\Apps\...` hereda «Usuarios autentificados: Modificar»). | REQ-059, REQ-070 | T22, T35 | abierto |
-| C2 | Baja | `src-tauri/src/scheduled_ipc.rs:296` | La acción se forma con `InstallLocation` crudo, no con la ruta final comprobada. | REQ-070 | T22 | abierto |
-| C3 | Baja | `src-tauri/src/ipc/app.rs:87-95` | `hub.is_running()` se mira antes de tomar el mutex. | REQ-049 | T21 | abierto |
+| C1 | Media (depende del instalador) | `src-tauri/src/scheduled_ipc.rs:287-298` | `installed_cli_with` no comprueba que la carpeta de instalación y `spacewise-cli.exe` estén cerrados a escritura para otros usuarios (instalación en `D:\Apps\...` hereda «Usuarios autentificados: Modificar»). | REQ-059, REQ-070 | T22, T35 | cerrado |
+| C2 | Baja | `src-tauri/src/scheduled_ipc.rs:296` | La acción se forma con `InstallLocation` crudo, no con la ruta final comprobada. | REQ-070 | T22 | cerrado |
+| C3 | Baja | `src-tauri/src/ipc/app.rs:87-95` | `hub.is_running()` se mira antes de tomar el mutex. | REQ-049 | T21 | cerrado |
+
+C1-C3 cerrados: `exposure()` en `cleaner/src/ffi/acl.rs` (dueño de confianza y ninguna ACE de escritura para otro SID en la carpeta y el CLI), ruta final sin `\\?\` en la acción, y `ScanHub::while_idle` impide empezar un análisis durante el borrado. 127 tests de la app en verde.

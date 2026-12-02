@@ -1,24 +1,32 @@
-//! Own walk that empties a folder for the permanent delete (REQ-031, REQ-032, REQ-050; T15).
+//! Own walk that empties a folder for the permanent delete (REQ-030, REQ-031, REQ-032,
+//! REQ-050; T15).
 //!
 //! Every entry is opened relative to the handle of its parent with `FILE_OPEN_REPARSE_POINT`
 //! ([`crate::ffi::dispose`]): a junction, symbolic link or mount point inside the folder is
 //! removed as an entry and never entered, so the walk cannot leave the folder, not even if a
 //! subfolder is swapped for a link while it runs. Cloud files are never opened for delete
-//! (REQ-033): they stay, and so does every folder above them.
+//! (REQ-033): they stay, and so does every folder above them. Protected entries (`.git`,
+//! `.env*`, `secrets`, profiles...) stay too (REQ-030): each entry is checked against the
+//! protected list twice, by the path the listing gives before it is opened, and by the final
+//! path of its own handle before anything is done with it.
 //!
 //! The folder itself is not deleted here: the caller deletes it on the handle the revalidation
-//! checked (REQ-031).
+//! checked (REQ-031), or keeps it when it is the root of its rule.
 
 #![cfg(windows)]
 
+use std::ffi::OsString;
 use std::fs::File;
 use std::io;
+use std::os::windows::ffi::OsStringExt;
+use std::path::{Path, PathBuf};
 
 use spacewise_scanner::cloud::is_cloud_only;
 use spacewise_scanner::reparse::{ATTR_DIRECTORY, ATTR_REPARSE_POINT, is_cloud};
 
 use crate::ffi::dispose::{self, DirEntry};
-use crate::ffi::file_info;
+use crate::ffi::{file_info, final_path};
+use crate::revalidate::Context;
 
 /// What the walk did.
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
@@ -27,6 +35,8 @@ pub struct WalkReport {
     pub deleted: u64,
     /// Cloud files left in place.
     pub kept_cloud: u64,
+    /// Protected entries left in place, with everything inside them (REQ-030).
+    pub kept_protected: u64,
     /// Entries that could not be opened, listed or deleted.
     pub failed: u64,
     /// Win32 error of the first failure.
@@ -37,7 +47,7 @@ impl WalkReport {
     /// Nothing was left inside the folder.
     #[must_use]
     pub const fn is_complete(&self) -> bool {
-        self.kept_cloud == 0 && self.failed == 0
+        self.kept_cloud == 0 && self.kept_protected == 0 && self.failed == 0
     }
 
     fn fail(&mut self, e: &io::Error) {
@@ -49,30 +59,88 @@ impl WalkReport {
 }
 
 /// A cloud file or placeholder: never opened for delete.
-const fn is_cloud_entry(attributes: u32, reparse_tag: u32) -> bool {
+pub(crate) const fn is_cloud_entry(attributes: u32, reparse_tag: u32) -> bool {
     is_cloud_only(attributes) || (attributes & ATTR_REPARSE_POINT != 0 && is_cloud(reparse_tag))
 }
 
 /// A real folder (not a link to one).
-const fn is_plain_dir(attributes: u32) -> bool {
+pub(crate) const fn is_plain_dir(attributes: u32) -> bool {
     attributes & ATTR_DIRECTORY != 0 && attributes & ATTR_REPARSE_POINT == 0
+}
+
+/// Path of an entry of the listing of the folder whose final path is `dir`.
+pub(crate) fn entry_path(dir: &Path, entry: &DirEntry) -> PathBuf {
+    dir.join(OsString::from_wide(&entry.name))
+}
+
+/// Whether anything below the open folder `dir` (final path `dir_path`) is protected or a cloud
+/// file. Folders are opened only to be listed (no `DELETE`) and links are never entered; files
+/// are judged from the listing and never opened. Anything that cannot be listed counts as
+/// tainted, the safe side: the caller then walks the folder entry by entry.
+pub(crate) fn has_protected_or_cloud(ctx: &Context<'_>, dir: &File, dir_path: &Path) -> bool {
+    let Ok(root) = dispose::reopen_for_walk(dir) else {
+        return true;
+    };
+    let mut stack: Vec<(File, PathBuf)> = vec![(root, dir_path.to_path_buf())];
+    while let Some((folder, path)) = stack.pop() {
+        let Ok(entries) = dispose::list_dir(&folder) else {
+            return true;
+        };
+        for entry in entries.iter().filter(|e| !e.is_dot()) {
+            if is_cloud_entry(entry.attributes, entry.reparse_tag) {
+                return true;
+            }
+            let child_path = entry_path(&path, entry);
+            if ctx.protects(&child_path) {
+                return true;
+            }
+            if !is_plain_dir(entry.attributes) {
+                continue;
+            }
+            let Ok(child) = dispose::open_child_for_listing(&folder, &entry.name) else {
+                return true;
+            };
+            // What counts is what the handle says now, not the listing.
+            match file_info::attribute_tag(&child) {
+                Ok((attributes, tag)) if is_cloud_entry(attributes, tag) => return true,
+                Ok((attributes, _)) if !is_plain_dir(attributes) => continue,
+                Ok(_) => {}
+                Err(_) => return true,
+            }
+            match final_path::final_path(&child) {
+                Ok(p) if !ctx.protects(&p) => stack.push((child, p)),
+                _ => return true,
+            }
+        }
+    }
+    false
 }
 
 struct Frame {
     dir: File,
+    /// Final path of `dir`, read from its handle.
+    path: PathBuf,
     entries: std::vec::IntoIter<DirEntry>,
     /// Something inside stays, so this folder stays too.
     kept: bool,
 }
 
 /// Deletes everything inside the open folder `dir` (any rights: it is opened again, as the
-/// same object, with the rights to list and delete). Keeps going after a failure and reports
+/// same object, with the rights to list and delete), except cloud files and protected entries
+/// (`ctx`), which stay with every folder above them. Keeps going after a failure and reports
 /// it.
 #[must_use]
-pub fn delete_contents(dir: &File) -> WalkReport {
+pub fn delete_contents(dir: &File, ctx: &Context<'_>) -> WalkReport {
     let mut report = WalkReport::default();
     let root = match dispose::reopen_for_walk(dir) {
         Ok(f) => f,
+        Err(e) => {
+            report.fail(&e);
+            return report;
+        }
+    };
+    let root_path = match final_path::final_path(&root) {
+        Ok(p) => p,
         Err(e) => {
             report.fail(&e);
             return report;
@@ -87,6 +155,7 @@ pub fn delete_contents(dir: &File) -> WalkReport {
     };
     let mut stack = vec![Frame {
         dir: root,
+        path: root_path,
         entries: entries.into_iter(),
         kept: false,
     }];
@@ -122,6 +191,12 @@ pub fn delete_contents(dir: &File) -> WalkReport {
             top.kept = true;
             continue;
         }
+        // REQ-030: a protected entry is not even opened.
+        if ctx.protects(&entry_path(&top.path, &entry)) {
+            report.kept_protected += 1;
+            top.kept = true;
+            continue;
+        }
         let child = match dispose::open_child(&top.dir, &entry.name, is_plain_dir(entry.attributes))
         {
             Ok(f) => f,
@@ -142,6 +217,20 @@ pub fn delete_contents(dir: &File) -> WalkReport {
         };
         if is_cloud_entry(attributes, reparse_tag) {
             report.kept_cloud += 1;
+            top.kept = true;
+            continue;
+        }
+        // REQ-030, REQ-031: the final path of the handle, checked again before acting on it.
+        let child_path = match final_path::final_path(&child) {
+            Ok(p) => p,
+            Err(e) => {
+                report.fail(&e);
+                top.kept = true;
+                continue;
+            }
+        };
+        if ctx.protects(&child_path) {
+            report.kept_protected += 1;
             top.kept = true;
             continue;
         }
@@ -172,6 +261,7 @@ pub fn delete_contents(dir: &File) -> WalkReport {
         match dispose::list_dir(&child) {
             Ok(v) => stack.push(Frame {
                 dir: child,
+                path: child_path,
                 entries: v.into_iter(),
                 kept: false,
             }),

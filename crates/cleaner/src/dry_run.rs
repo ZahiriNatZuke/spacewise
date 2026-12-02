@@ -23,6 +23,17 @@ pub enum ItemResult {
         /// Where the shell put it.
         bin_path: PathBuf,
     },
+    /// The folder stayed and its other entries went to the Recycle Bin one by one: it is the
+    /// root of its rule, or it holds protected entries or cloud files, which stayed (REQ-030,
+    /// REQ-033). The space is not freed until the bin is emptied (REQ-029).
+    ContentsMovedToRecycleBin {
+        /// Entries sent (a subfolder sent whole counts once).
+        recycled: u64,
+        /// Protected entries and cloud files left in place on purpose.
+        kept: u64,
+        /// Entries the Recycle Bin did not take, or not verifiably.
+        failed: u64,
+    },
     /// Deleted for good: the space is free (REQ-050).
     Freed {
         /// Entries deleted, the item included.
@@ -55,6 +66,9 @@ pub enum ItemResult {
         sha256: Option<String>,
         /// The launch rested on a manual approval.
         approved_by_user: bool,
+        /// Reason the package changed after the check, found by a second pass once the child
+        /// exited: the run is untrusted a posteriori (REQ-074).
+        untrusted_after: Option<String>,
     },
     /// The command was not launched.
     CommandNotRun {
@@ -113,6 +127,13 @@ impl ItemResult {
             CleanOutcome::Recycled(RecycleOutcome::Rejected) => {
                 Self::Rejected(RejectReason::NotExecutable)
             }
+            CleanOutcome::Recycled(RecycleOutcome::Contents(r)) => {
+                Self::ContentsMovedToRecycleBin {
+                    recycled: r.recycled.len() as u64,
+                    kept: r.kept_protected + r.kept_cloud,
+                    failed: r.not_recycled + r.unverified,
+                }
+            }
             CleanOutcome::Deleted(DeleteOutcome::Deleted { entries }) => Self::Freed { entries },
             CleanOutcome::Deleted(DeleteOutcome::Partial(report)) => Self::PartiallyFreed {
                 deleted: report.deleted,
@@ -138,6 +159,7 @@ impl ItemResult {
                 timed_out: out.timed_out,
                 sha256: out.sha256,
                 approved_by_user: out.approved_by_user,
+                untrusted_after: out.untrusted_after,
             },
             Err(e) => {
                 let reason = match &e {
@@ -164,6 +186,7 @@ impl ItemResult {
         match self {
             Self::DryRun => "dry_run".to_owned(),
             Self::MovedToRecycleBin { .. } => "moved_to_recycle_bin".to_owned(),
+            Self::ContentsMovedToRecycleBin { .. } => "contents_moved_to_recycle_bin".to_owned(),
             Self::Freed { .. } => "freed".to_owned(),
             Self::PartiallyFreed { .. } => "partially_freed".to_owned(),
             Self::NotRecycled(_) => "not_recycled".to_owned(),
@@ -180,6 +203,11 @@ impl ItemResult {
     fn detail(&self) -> Option<String> {
         match self {
             Self::MovedToRecycleBin { bin_path } => Some(bin_path.to_string_lossy().into_owned()),
+            Self::ContentsMovedToRecycleBin {
+                recycled,
+                kept,
+                failed,
+            } => Some(format!("recycled={recycled} kept={kept} failed={failed}")),
             Self::Freed { entries } => Some(format!("entries={entries}")),
             Self::PartiallyFreed { deleted, failed } => {
                 Some(format!("deleted={deleted} failed={failed}"))
@@ -191,8 +219,14 @@ impl ItemResult {
             Self::CommandRan {
                 exit_code,
                 timed_out,
+                untrusted_after,
                 ..
-            } => Some(format!("exit_code={exit_code:?} timed_out={timed_out}")),
+            } => Some(match untrusted_after {
+                None => format!("exit_code={exit_code:?} timed_out={timed_out}"),
+                Some(why) => {
+                    format!("exit_code={exit_code:?} timed_out={timed_out} untrusted_after={why}")
+                }
+            }),
             Self::CommandNotRun { detail, .. } => Some(detail.clone()),
             Self::DryRun | Self::Unverified | Self::NotStarted => None,
         }
@@ -288,7 +322,13 @@ impl CleanReport {
     pub fn moved_to_recycle_bin_bytes(&self) -> u64 {
         self.items
             .iter()
-            .filter(|i| matches!(i.result, ItemResult::MovedToRecycleBin { .. }))
+            .filter(|i| {
+                matches!(
+                    i.result,
+                    ItemResult::MovedToRecycleBin { .. }
+                        | ItemResult::ContentsMovedToRecycleBin { failed: 0, .. }
+                )
+            })
             .map(|i| i.size_on_disk)
             .sum()
     }

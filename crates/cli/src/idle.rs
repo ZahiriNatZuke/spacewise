@@ -86,8 +86,9 @@ pub struct ProcessInfo {
 pub trait Processes {
     /// All the processes.
     fn list(&self) -> Vec<ProcessInfo>;
-    /// Ends a process; `true` when it did.
-    fn terminate(&self, pid: u32) -> bool;
+    /// Ends the process `pid` only if its image, checked on the very handle used to end it, is
+    /// `own_exe` (H8: a reused PID must not end a stranger); `true` when it did.
+    fn terminate_if_image(&self, pid: u32, own_exe: &Path) -> bool;
 }
 
 /// Time source, so the tests do not wait.
@@ -160,8 +161,8 @@ impl Processes for SystemProcesses {
             })
             .collect()
     }
-    fn terminate(&self, pid: u32) -> bool {
-        ffi::terminate_process(pid)
+    fn terminate_if_image(&self, pid: u32, own_exe: &Path) -> bool {
+        ffi::terminate_if_image(pid, |image| same_image(image, own_exe))
     }
 }
 
@@ -230,7 +231,7 @@ fn after_deadline(
     let ended: Vec<u32> = victims
         .iter()
         .copied()
-        .filter(|pid| processes.terminate(*pid))
+        .filter(|pid| processes.terminate_if_image(*pid, own_exe))
         .collect();
     let _ = writeln!(
         out,
@@ -301,6 +302,8 @@ mod tests {
 
     struct FakeProcesses<'a> {
         list: Vec<ProcessInfo>,
+        /// Pids that now belong to another image than the listed one.
+        reused: Vec<u32>,
         ended: RefCell<Vec<u32>>,
         killed: &'a Cell<bool>,
     }
@@ -309,7 +312,19 @@ mod tests {
         fn list(&self) -> Vec<ProcessInfo> {
             self.list.clone()
         }
-        fn terminate(&self, pid: u32) -> bool {
+        fn terminate_if_image(&self, pid: u32, own_exe: &Path) -> bool {
+            // The image seen on the handle at ending time: the listed one unless the PID was reused.
+            let now = if self.reused.contains(&pid) {
+                None
+            } else {
+                self.list
+                    .iter()
+                    .find(|p| p.pid == pid)
+                    .and_then(|p| p.image.clone())
+            };
+            if !now.is_some_and(|img| same_image(&img, own_exe)) {
+                return false;
+            }
             self.ended.borrow_mut().push(pid);
             self.killed.set(true);
             true
@@ -345,6 +360,7 @@ mod tests {
         };
         let procs = FakeProcesses {
             list: vec![proc(10, OWN)],
+            reused: Vec::new(),
             ended: RefCell::default(),
             killed: &killed,
         };
@@ -389,6 +405,7 @@ mod tests {
                     image: None,
                 },
             ],
+            reused: Vec::new(),
             ended: RefCell::default(),
             killed: &killed,
         };
@@ -403,6 +420,36 @@ mod tests {
         );
         assert_eq!(code, EXIT_KILLED);
         assert_eq!(*procs.ended.borrow(), vec![10, 13]);
+    }
+
+    /// REQ-072 / H8: a PID reused between listing and ending (its image no longer matches on the
+    /// handle) is not ended; the other one is.
+    #[test]
+    fn a_reused_pid_whose_image_no_longer_matches_is_not_ended() {
+        let clock = FakeClock::new();
+        let killed = Cell::new(false);
+        let probe = FakeProbe {
+            clock: &clock,
+            free_at: None,
+            killed: &killed,
+            frees_on_kill: true,
+        };
+        let procs = FakeProcesses {
+            list: vec![proc(10, OWN), proc(11, OWN)],
+            reused: vec![10],
+            ended: RefCell::default(),
+            killed: &killed,
+        };
+        let mut out = Vec::new();
+        let _ = wait_idle(
+            &probe,
+            &procs,
+            &clock,
+            Path::new(OWN),
+            &args(60, true),
+            &mut out,
+        );
+        assert_eq!(*procs.ended.borrow(), vec![11]);
     }
 
     /// REQ-072: it never ends itself, even if its own image matches.
@@ -426,6 +473,7 @@ mod tests {
         };
         let procs = FakeProcesses {
             list: vec![proc(10, OWN)],
+            reused: Vec::new(),
             ended: RefCell::default(),
             killed: &killed,
         };

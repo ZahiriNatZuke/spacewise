@@ -163,6 +163,7 @@ impl Executor for Recording<'_> {
             truncated: false,
             sha256: None,
             approved_by_user: false,
+            untrusted_after: None,
         })
     }
 }

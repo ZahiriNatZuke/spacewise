@@ -449,10 +449,24 @@ impl ScheduledStore {
             .chars()
             .filter(char::is_ascii_digit)
             .collect();
-        let mut path = dir.join(format!("{}.{stamp}.json", result.task_id));
-        let mut n = 1;
+        // The next number is above every existing one of the same second: reusing a freed `X.json`
+        // after the rotation removed it would make the newest result sort as the oldest.
+        let stem = format!("{}.{stamp}", result.task_id);
+        let taken: Vec<u64> = self
+            .result_files(&result.task_id)?
+            .iter()
+            .filter_map(|p| p.file_name().and_then(|n| n.to_str()))
+            .filter_map(|n| n.strip_prefix(&stem)?.strip_suffix(".json"))
+            .filter(|rest| rest.is_empty() || rest.starts_with('.'))
+            .map(|rest| rest.strip_prefix('.').map_or(0, |d| d.parse().unwrap_or(0)))
+            .collect();
+        let mut path = dir.join(format!("{stem}.json"));
+        if let Some(max) = taken.iter().max() {
+            path = dir.join(format!("{stem}.{}.json", max + 1));
+        }
+        let mut n = taken.iter().max().map_or(1, |m| m + 2);
         while path.exists() {
-            path = dir.join(format!("{}.{stamp}.{n}.json", result.task_id));
+            path = dir.join(format!("{stem}.{n}.json"));
             n += 1;
         }
         let json =
@@ -482,8 +496,22 @@ impl ScheduledStore {
             Err(e) if e.kind() == io::ErrorKind::NotFound => Vec::new(),
             Err(e) => return Err(e),
         };
-        // The stamp is fixed-width digits, so the name order is the time order.
-        files.sort();
+        // `<id>.<stamp>.json` is older than `<id>.<stamp>.<n>.json` (a collision in the same
+        // second), but as text `X.json` sorts AFTER `X.1.json`: order by (stamp, n). The stamp is
+        // fixed-width digits, so comparing it as text is the time order.
+        files.sort_by_cached_key(|p| {
+            let name = p
+                .file_name()
+                .and_then(|n| n.to_str())
+                .unwrap_or_default()
+                .to_owned();
+            let rest = name
+                .strip_prefix(&prefix)
+                .and_then(|r| r.strip_suffix(".json"))
+                .unwrap_or_default();
+            let (stamp, n) = rest.split_once('.').unwrap_or((rest, "0"));
+            (stamp.to_owned(), n.parse::<u64>().unwrap_or(0))
+        });
         Ok(files)
     }
 
@@ -626,5 +654,27 @@ mod tests {
             Outcome::Skipped
         );
         assert!(s.latest_result("none").unwrap().is_none());
+    }
+
+    /// Results of the same task in the same second: the last written is the latest, and the
+    /// rotation drops the older ones first (`X.json` is older than `X.1.json`).
+    #[test]
+    fn the_latest_result_of_the_same_second_is_the_last_written() {
+        let (_d, s) = store();
+        for i in 0..12 {
+            let mut r = TaskResult::new(
+                "daily",
+                "2026-12-02T10:00:00Z",
+                TaskMode::ScanOnly,
+                Outcome::Scanned,
+            );
+            r.found_bytes = i;
+            s.write_result(&r).unwrap();
+            assert_eq!(s.latest_result("daily").unwrap().unwrap().found_bytes, i);
+        }
+        assert_eq!(
+            fs::read_dir(s.results_dir()).unwrap().count(),
+            MAX_RESULTS_PER_TASK
+        );
     }
 }

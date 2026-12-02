@@ -37,6 +37,12 @@ pub struct Candidate {
     /// REQ-050, decided from the embedded seed by rule id.
     pub permanent_delete_allowed: bool,
     pub estimate: Estimate,
+    /// Only what is inside is cleaned, never the folder itself (REQ-030): the candidate is the
+    /// root of its rule pattern (`%TEMP%` itself), or it holds protected entries.
+    pub contents_only: bool,
+    /// Protected entries (`.git`, `.env*`, `secrets`...) lie inside: they are never cleaned and
+    /// their size is left out of the estimate (REQ-030).
+    pub protected_inside: bool,
     /// Index (in [`CandidateReport::candidates`]) of the closest candidate that holds this one.
     /// Both show their own size, but a file in both frees space once: the totals of the report
     /// and of a selection count it for the outer one only (REQ-021).
@@ -167,6 +173,8 @@ pub fn build_candidates(inputs: &CandidateInputs<'_, '_>) -> CandidateReport {
                     continue;
                 }
             };
+            // A pattern without wildcards designates its own root: only its contents go.
+            let is_rule_root = matcher.rest().is_empty();
             for node in matcher::find_matches(inputs.tree, &matcher, inputs.upcase) {
                 if !seen.insert((rule.id.clone(), node)) {
                     continue;
@@ -204,11 +212,26 @@ pub fn build_candidates(inputs: &CandidateInputs<'_, '_>) -> CandidateReport {
                         permanent_delete_allowed: !view_only
                             && policy::permanent_delete_allowed(&rule.id, inputs.volume),
                         estimate: Estimate::default(),
+                        contents_only: is_rule_root,
+                        protected_inside: false,
                         nested_in: None,
                     },
                     on_protected,
                 ));
             }
+        }
+    }
+
+    // REQ-030: protected entries inside an executable candidate stay; the candidate is then
+    // cleaned entry by entry and the protected subtrees free nothing.
+    let mut excluded: HashSet<NodeId> = HashSet::new();
+    for (candidate, on_protected) in &mut pending {
+        if *on_protected || candidate.actionability != Actionability::Executable {
+            continue;
+        }
+        if mark_protected_below(inputs.tree, candidate.node, inputs.protected, &mut excluded) {
+            candidate.protected_inside = true;
+            candidate.contents_only = true;
         }
     }
 
@@ -246,10 +269,11 @@ pub fn build_candidates(inputs: &CandidateInputs<'_, '_>) -> CandidateReport {
         .collect();
     let roots: Vec<NodeId> = joint.iter().map(|&i| pending[i].0.node).collect();
     let mut estimates = vec![Estimate::default(); pending.len()];
-    for (&i, estimate) in joint.iter().zip(estimate::estimate_selection(
+    for (&i, estimate) in joint.iter().zip(estimate::estimate_selection_excluding(
         inputs.tree,
         &roots,
         inputs.links,
+        &excluded,
     )) {
         estimates[i] = estimate;
     }
@@ -258,7 +282,12 @@ pub fn build_candidates(inputs: &CandidateInputs<'_, '_>) -> CandidateReport {
             // Over a protected path nothing of the system is opened: size from the tree only.
             estimates[i] = estimate::estimate_from_tree(inputs.tree, candidate.node);
         } else if container[i].is_some() {
-            estimates[i] = estimate::estimate_one(inputs.tree, candidate.node, inputs.links);
+            estimates[i] = estimate::estimate_one_excluding(
+                inputs.tree,
+                candidate.node,
+                inputs.links,
+                &excluded,
+            );
         }
     }
 
@@ -291,4 +320,31 @@ pub fn build_candidates(inputs: &CandidateInputs<'_, '_>) -> CandidateReport {
         })
         .collect();
     report
+}
+
+/// Adds to `excluded` the topmost protected entries below `node` (not `node` itself) and says
+/// whether there is any. A protected subtree is not walked further.
+fn mark_protected_below(
+    tree: &Tree,
+    node: NodeId,
+    protected: &ProtectedSet,
+    excluded: &mut HashSet<NodeId>,
+) -> bool {
+    let mut found = false;
+    let mut stack: Vec<NodeId> = tree.children(node).collect();
+    while let Some(id) = stack.pop() {
+        if excluded.contains(&id) {
+            found = true;
+            continue;
+        }
+        if protected.is_protected(&tree.path(id)) {
+            excluded.insert(id);
+            found = true;
+            continue;
+        }
+        if tree.is_dir(id) {
+            stack.extend(tree.children(id));
+        }
+    }
+    found
 }

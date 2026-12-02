@@ -34,7 +34,7 @@ use self::approvals::ApprovalStore;
 use self::final_path::{HeldFile, open_final};
 use self::hash::{Digest, hex, sha256_bytes, sha256_file};
 use self::known::KnownTools;
-use self::package::{PackageOrigin, verify_js_package, verify_pip};
+use self::package::{PackageOrigin, PackageSpec, recheck, verify_js_package, verify_pip};
 use self::publishers::{ExeExpectation, expectation, package_key};
 
 /// Reason given when a valid signature of the expected publisher has unverifiable revocation.
@@ -406,6 +406,7 @@ impl ToolVerifier for Verifier<'_> {
             verdict = verdict.and(self.writable_dirs(tool, &final_dir));
         }
         let mut package_hold = Vec::new();
+        let mut package_spec = None;
         let mut list_digest = None;
         match (tool.form, package_key(tool.tool)) {
             (LaunchForm::NodeScript { .. }, Some(key)) => {
@@ -430,6 +431,11 @@ impl ToolVerifier for Verifier<'_> {
                         }
                         Some(root) => {
                             let r = verify_js_package(&root, key, origin, self.table);
+                            package_spec = Some(PackageSpec::Js {
+                                root: root.clone(),
+                                key: key.to_owned(),
+                                origin,
+                            });
                             verdict = verdict.and(r.verdict);
                             list_digest = r.list_digest;
                             package_hold = r.hold;
@@ -440,6 +446,7 @@ impl ToolVerifier for Verifier<'_> {
             (LaunchForm::PythonPip, _) => match &tool.pip_site {
                 Some(site) => {
                     let r = verify_pip(site, self.table);
+                    package_spec = Some(PackageSpec::Pip(site.clone()));
                     verdict = verdict.and(r.verdict);
                     list_digest = r.list_digest;
                     package_hold = r.hold;
@@ -473,6 +480,11 @@ impl ToolVerifier for Verifier<'_> {
         v.sha256 = digest.as_ref().map(hex);
         v.launch = Some(launch);
         v.approved_by_user = approved;
+        if let Some(spec) = package_spec {
+            let table = self.table.clone();
+            let first = list_digest;
+            v.post_check = Some(Box::new(move || recheck(&spec, &table, first)));
+        }
         v.hold = Some(Box::new(Hold {
             _exe: Some(held.file),
             _package: package_hold,

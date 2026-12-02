@@ -188,6 +188,7 @@ fn execute(
         let done = matches!(
             item.result,
             ItemResult::MovedToRecycleBin { .. }
+                | ItemResult::ContentsMovedToRecycleBin { .. }
                 | ItemResult::Freed { .. }
                 | ItemResult::PartiallyFreed { .. }
                 | ItemResult::CommandRan { .. }

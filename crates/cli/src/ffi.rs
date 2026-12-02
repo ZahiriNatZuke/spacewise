@@ -126,49 +126,69 @@ pub fn list_process_ids() -> Vec<u32> {
     pids
 }
 
-/// Full path of the executable image of a process (`QueryFullProcessImageNameW`), or `None` when
-/// it cannot be opened or read.
-#[must_use]
-pub fn process_image(pid: u32) -> Option<std::path::PathBuf> {
-    use windows::Win32::Foundation::CloseHandle;
-    use windows::Win32::System::Threading::{
-        OpenProcess, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION,
-        QueryFullProcessImageNameW,
-    };
+/// Full path of the executable image behind an open process handle.
+fn image_of_handle(handle: windows::Win32::Foundation::HANDLE) -> Option<std::path::PathBuf> {
+    use windows::Win32::System::Threading::{PROCESS_NAME_WIN32, QueryFullProcessImageNameW};
     use windows::core::PWSTR;
 
-    // SAFETY: plain call with integer arguments; the handle is closed below.
-    let handle = unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) }.ok()?;
     let mut buffer = vec![0u16; 32_768];
     let mut len = u32::try_from(buffer.len()).ok()?;
-    // SAFETY: `buffer` is writable for `len` UTF-16 units; `len` is updated with the written size.
-    let result = unsafe {
+    // SAFETY: `buffer` is writable for `len` UTF-16 units; `len` is updated with the written size;
+    // `handle` is a valid process handle with query access owned by the caller.
+    unsafe {
         QueryFullProcessImageNameW(
             handle,
             PROCESS_NAME_WIN32,
             PWSTR(buffer.as_mut_ptr()),
             &mut len,
         )
-    };
-    // SAFETY: `handle` was opened above and is closed once.
-    let _ = unsafe { CloseHandle(handle) };
-    result.ok()?;
+    }
+    .ok()?;
     let text = String::from_utf16_lossy(buffer.get(..len as usize)?);
     Some(std::path::PathBuf::from(text))
 }
 
-/// Terminates a process. `true` when it was terminated.
+/// Full path of the executable image of a process (`QueryFullProcessImageNameW`), or `None` when
+/// it cannot be opened or read.
 #[must_use]
-pub fn terminate_process(pid: u32) -> bool {
+pub fn process_image(pid: u32) -> Option<std::path::PathBuf> {
     use windows::Win32::Foundation::CloseHandle;
-    use windows::Win32::System::Threading::{OpenProcess, PROCESS_TERMINATE, TerminateProcess};
+    use windows::Win32::System::Threading::{OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION};
 
     // SAFETY: plain call with integer arguments; the handle is closed below.
-    let Ok(handle) = (unsafe { OpenProcess(PROCESS_TERMINATE, false, pid) }) else {
+    let handle = unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) }.ok()?;
+    let image = image_of_handle(handle);
+    // SAFETY: `handle` was opened above and is closed once.
+    let _ = unsafe { CloseHandle(handle) };
+    image
+}
+
+/// Terminates the process `pid` only if its image satisfies `is_expected` (REQ-072, H8). It opens
+/// the process ONCE, with query and terminate access, checks the image on that handle and ends the
+/// process through the same handle, so a PID reused between listing and ending cannot make it
+/// end a stranger. `true` when it was terminated.
+#[must_use]
+pub fn terminate_if_image(pid: u32, is_expected: impl FnOnce(&std::path::Path) -> bool) -> bool {
+    use windows::Win32::Foundation::CloseHandle;
+    use windows::Win32::System::Threading::{
+        OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_TERMINATE, TerminateProcess,
+    };
+
+    // SAFETY: plain call with integer arguments; the handle is closed below.
+    let Ok(handle) = (unsafe {
+        OpenProcess(
+            PROCESS_QUERY_LIMITED_INFORMATION | PROCESS_TERMINATE,
+            false,
+            pid,
+        )
+    }) else {
         return false;
     };
-    // SAFETY: `handle` is a process handle with terminate access, opened above.
-    let ok = unsafe { TerminateProcess(handle, 1) }.is_ok();
+    let ok = match image_of_handle(handle) {
+        // SAFETY: `handle` is a process handle with terminate access, opened above.
+        Some(image) if is_expected(&image) => unsafe { TerminateProcess(handle, 1) }.is_ok(),
+        _ => false,
+    };
     // SAFETY: `handle` was opened above and is closed once.
     let _ = unsafe { CloseHandle(handle) };
     ok
@@ -181,4 +201,41 @@ pub fn init_winrt() {
     // SAFETY: plain call with an integer argument; calling it twice on a thread is allowed and
     // the matching uninitialize is not needed for a process that exits right after.
     let _ = unsafe { RoInitialize(RO_INIT_MULTITHREADED) };
+}
+
+#[cfg(test)]
+#[allow(clippy::expect_used)]
+mod tests {
+    use std::process::{Child, Command, Stdio};
+
+    use super::*;
+
+    /// A harmless child that sleeps for a while (`ping` to the loopback).
+    fn sleeper() -> Child {
+        Command::new("ping")
+            .args(["-n", "30", "127.0.0.1"])
+            .stdout(Stdio::null())
+            .spawn()
+            .expect("ping starts")
+    }
+
+    /// H8: the image is checked on the same handle that ends the process; a different image ends
+    /// nothing.
+    #[test]
+    fn a_process_whose_image_does_not_match_is_not_terminated() {
+        let mut child = sleeper();
+        assert!(!terminate_if_image(child.id(), |_| false));
+        assert!(
+            child.try_wait().expect("status").is_none(),
+            "the process must still be alive"
+        );
+        let own = std::env::current_exe().expect("exe");
+        assert!(!terminate_if_image(child.id(), |image| image == own));
+        assert!(child.try_wait().expect("status").is_none());
+        // With the right image it ends.
+        let seen = process_image(child.id()).expect("image readable");
+        assert!(terminate_if_image(child.id(), |image| image == seen));
+        let status = child.wait().expect("wait");
+        assert_eq!(status.code(), Some(1));
+    }
 }

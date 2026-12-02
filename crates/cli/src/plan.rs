@@ -425,6 +425,9 @@ pub fn load_plan(
                 on_disk: item.size_on_disk,
                 ..Estimate::default()
             },
+            // Decided again by the engine on the handle (REQ-030).
+            contents_only: false,
+            protected_inside: false,
             nested_in: None,
         };
         if rule.method == Method::Command {

@@ -893,3 +893,62 @@ fn req021_estimate_selection_counts_nested_roots_once_in_any_order() {
     let alone = estimate_selection_total(&tree, &[inner], &links);
     assert_eq!(alone.on_disk, 30 * MIB);
 }
+
+// ---- REQ-030: protected entries inside a candidate (checkpoint T19, H1 and H2) -------------
+
+fn temp_with_project() -> Tree {
+    let mut b = Builder::new(r"C:\");
+    b.file(&format!(r"{LOCAL}\Temp\own.tmp"), 10 * MIB);
+    b.file(&format!(r"{LOCAL}\Temp\proyecto\build.log"), 5 * MIB);
+    b.file(
+        &format!(r"{LOCAL}\Temp\proyecto\.git\objects\pack.bin"),
+        20 * MIB,
+    );
+    b.file(&format!(r"{LOCAL}\Temp\proyecto\.env"), MIB);
+    b.file(&format!(r"{LOCAL}\Temp\proyecto\secrets\key.txt"), MIB);
+    b.finish()
+}
+
+#[test]
+fn req030_a_candidate_with_protected_entries_inside_is_cleaned_only_entry_by_entry() {
+    let report = run(&temp_with_project(), VolumeClass::Fixed);
+    let temp = find(&report, "user-temp");
+    assert_eq!(temp.len(), 1);
+    let temp = temp[0];
+    assert!(
+        temp.protected_inside,
+        "`.git`, `.env` and `secrets` lie inside"
+    );
+    assert!(temp.contents_only, "never offered whole");
+    assert_eq!(
+        temp.freeable_bytes(),
+        15 * MIB,
+        "the protected entries free nothing: only own.tmp and build.log count"
+    );
+    assert_eq!(report.total_freeable_bytes(), 15 * MIB);
+}
+
+#[test]
+fn req030_the_root_of_a_rule_without_wildcards_is_cleaned_only_inside() {
+    // `%TEMP%` is the pattern of `user-temp`: the candidate is the folder itself.
+    let report = run(&nested_tree(), VolumeClass::Fixed);
+    let temp = &report.candidates[index_of(&report, "user-temp")];
+    assert!(temp.contents_only);
+    assert!(!temp.protected_inside);
+    assert_eq!(temp.freeable_bytes(), 40 * MIB);
+}
+
+#[test]
+fn req030_a_wildcard_match_without_protected_entries_is_offered_whole() {
+    let mut b = Builder::new(r"C:\");
+    b.file(
+        &format!(r"{LOCAL}\Google\Chrome\User Data\Default\Cache\data_1"),
+        8 * MIB,
+    );
+    let report = run(&b.finish(), VolumeClass::Fixed);
+    let cache = find(&report, "chrome-cache");
+    assert_eq!(cache.len(), 1);
+    assert!(!cache[0].contents_only);
+    assert!(!cache[0].protected_inside);
+    assert_eq!(cache[0].freeable_bytes(), 8 * MIB);
+}

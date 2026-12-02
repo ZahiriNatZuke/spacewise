@@ -218,6 +218,45 @@ fn hash_all(files: &[(String, File)], skip: &[&str]) -> Result<BTreeMap<String, 
     Ok(out)
 }
 
+/// Which package a second pass must walk again (H7).
+#[derive(Debug, Clone)]
+pub enum PackageSpec {
+    /// A JS package: its root folder, table key and origin.
+    Js {
+        /// Folder holding `package.json`.
+        root: std::path::PathBuf,
+        /// Key in the table.
+        key: String,
+        /// Where it comes from.
+        origin: PackageOrigin,
+    },
+    /// The `pip` package inside this `site-packages`.
+    Pip(std::path::PathBuf),
+}
+
+/// Second pass of H7: the handles held until the child exits (`FILE_SHARE_READ`) do not stop NEW
+/// files from being created inside the package folders, so after the child exits the package is
+/// walked again with the same verification function. `Some(reason)` when the list of files or
+/// its hash differs from `first` (the digest of the first pass) or the package is no longer
+/// readable as it was.
+#[must_use]
+pub fn recheck(spec: &PackageSpec, table: &KnownTools, first: Option<Digest>) -> Option<String> {
+    let again = match spec {
+        PackageSpec::Js { root, key, origin } => verify_js_package(root, key, *origin, table),
+        PackageSpec::Pip(site) => verify_pip(site, table),
+    };
+    if let Verdict::Untrusted(why) = &again.verdict {
+        return Some(format!("package no longer verifies after the run: {why}"));
+    }
+    if again.list_digest != first {
+        return Some(
+            "the package file list changed during the run (a file appeared, vanished or changed)"
+                .to_owned(),
+        );
+    }
+    None
+}
+
 /// Verifies the JS package rooted at `root` (the folder holding `package.json`) against the
 /// versions of `key` in `table`.
 #[must_use]

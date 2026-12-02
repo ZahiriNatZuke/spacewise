@@ -107,6 +107,33 @@ impl std::fmt::Debug for Context<'_> {
     }
 }
 
+impl Context<'_> {
+    /// The final path of an entry (as `GetFinalPathNameByHandleW` or a folder walk returns it),
+    /// normalized like the list, is protected (REQ-030, REQ-031). A path that does not
+    /// normalize counts as protected: it is never cleaned.
+    #[must_use]
+    pub fn protects(&self, final_path: &Path) -> bool {
+        match normalize(&final_path.to_string_lossy(), self.upcase, self.short) {
+            Ok(p) => self.protected.is_protected_normalized(&p),
+            Err(_) => true,
+        }
+    }
+
+    /// The item is the root of its rule (`%TEMP%` for `user-temp`): only its contents are
+    /// cleaned, never the folder itself (REQ-030). When a path does not normalize the answer is
+    /// `true`, the safe side.
+    #[must_use]
+    pub fn is_rule_root(&self, expected: &Expected<'_>) -> bool {
+        match (
+            normalize(expected.path, self.upcase, self.short),
+            normalize(expected.rule_root, self.upcase, self.short),
+        ) {
+            (Ok(path), Ok(root)) => path == root,
+            _ => true,
+        }
+    }
+}
+
 /// Rights of the revalidated handle.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum OpenMode {

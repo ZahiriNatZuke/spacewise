@@ -411,7 +411,14 @@ pub struct Verification {
     pub launch: Option<ResolvedTool>,
     /// `Verified` comes from a manual approval of this exact hash (REQ-076).
     pub approved_by_user: bool,
+    /// Second pass run after the child exits, while the hold is still alive (REQ-074, H7): the
+    /// handles do not stop NEW files from appearing inside the package, so it walks the package
+    /// again and returns the reason if something is not as verified.
+    pub post_check: Option<PostCheck>,
 }
+
+/// Re-checks a verified package after the child exited; `Some(reason)` when it no longer matches.
+pub type PostCheck = Box<dyn Fn() -> Option<String> + Send + Sync>;
 
 impl Verification {
     /// A verdict with nothing to hold.
@@ -423,6 +430,7 @@ impl Verification {
             sha256: None,
             launch: None,
             approved_by_user: false,
+            post_check: None,
         }
     }
 
@@ -570,6 +578,9 @@ pub struct RunOutcome {
     pub sha256: Option<String>,
     /// The launch relied on a manual approval of that hash.
     pub approved_by_user: bool,
+    /// After the child exited, a second pass over the verified package found something that was
+    /// not there at verification (REQ-074, H7): the run is untrusted a posteriori, with the reason.
+    pub untrusted_after: Option<String>,
 }
 
 /// Checks the fixed arguments: non-empty, no `NUL`, no line breaks.
@@ -776,6 +787,8 @@ impl<'a> Runner<'a> {
         let mut outcome = launch(&resolved.exe, &line, &env, work.path(), &self.config)?;
         outcome.sha256.clone_from(&verification.sha256);
         outcome.approved_by_user = verification.approved_by_user;
+        // The handles do not stop new files: look again while they are still held (H7).
+        outcome.untrusted_after = verification.post_check.as_ref().and_then(|check| check());
         // The verifier's hold and the working folder end only after the child is gone.
         drop(verification.hold);
         drop(work);
@@ -807,6 +820,7 @@ fn launch(
         truncated: raw.stdout_truncated || raw.stderr_truncated,
         sha256: None,
         approved_by_user: false,
+        untrusted_after: None,
     })
 }
 

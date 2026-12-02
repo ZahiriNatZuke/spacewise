@@ -119,6 +119,27 @@ const fn entry_access(list: bool) -> FILE_ACCESS_RIGHTS {
 /// # Errors
 /// The name is not a single component, or the open fails (gone, in use, access denied).
 pub fn open_child(dir: &File, name: &[u16], list: bool) -> io::Result<File> {
+    check_component(name)?;
+    open_relative(dir, name, entry_access(list))
+}
+
+/// Opens the folder `name` (one component) relative to the open folder `dir`, only to list it
+/// and read its attributes: no `DELETE`, so nothing can be removed through this handle. A link
+/// is opened as itself and never followed.
+///
+/// # Errors
+/// The name is not a single component, or the open fails.
+pub fn open_child_for_listing(dir: &File, name: &[u16]) -> io::Result<File> {
+    check_component(name)?;
+    open_relative(
+        dir,
+        name,
+        FILE_ACCESS_RIGHTS(FILE_LIST_DIRECTORY.0 | FILE_READ_ATTRIBUTES.0 | SYNCHRONIZE.0),
+    )
+}
+
+/// One path component: not empty, not `.` or `..`, no separator and no NUL.
+fn check_component(name: &[u16]) -> io::Result<()> {
     let dot = u16::from(b'.');
     if name.is_empty()
         || name == [dot]
@@ -129,7 +150,7 @@ pub fn open_child(dir: &File, name: &[u16], list: bool) -> io::Result<File> {
     {
         return Err(io::Error::from_raw_os_error(ERROR_INVALID_NAME));
     }
-    open_relative(dir, name, entry_access(list))
+    Ok(())
 }
 
 /// Opens again the object behind `file` (same object, whatever its path is now) with the

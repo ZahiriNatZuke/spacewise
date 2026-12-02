@@ -5,7 +5,8 @@
 //! `FILE_FLAG_OPEN_REPARSE_POINT` and `DELETE`), plus what that handle says about itself. A
 //! file or a link is deleted on that handle with `FileDispositionInfoEx` and POSIX semantics; a
 //! folder is emptied with the own walk of [`crate::walk_delete`] and then deleted on that same
-//! handle. Nothing here takes a path from outside, so a path swapped after the revalidation
+//! handle. Protected entries inside the folder stay (REQ-030), and the root of a rule
+//! (`%TEMP%` for `user-temp`) is only emptied, never removed. Nothing here takes a path from outside, so a path swapped after the revalidation
 //! cannot redirect the delete.
 //!
 //! [`delete_permanently`] acts only on [`Decision::PermanentDelete`]; any other decision is
@@ -22,7 +23,7 @@ use spacewise_scanner::reparse::{ATTR_DIRECTORY, ATTR_REPARSE_POINT, is_cloud};
 
 use crate::decide::{Decision, Order, RejectReason, SkipReason};
 use crate::ffi::{dispose, file_info, final_path};
-use crate::recycle::{RecycleOutcome, Recycler};
+use crate::recycle::{self, RecycleOutcome, Recycler};
 use crate::revalidate::{self, Context, Expected, OpenMode, Revalidated};
 use crate::walk_delete::{self, WalkReport};
 
@@ -98,9 +99,11 @@ impl Target {
 /// Result of a permanent delete.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum DeleteOutcome {
-    /// Gone for good; `entries` counts the item and everything that was inside it.
+    /// Gone for good; `entries` counts the item and everything that was inside it. For the
+    /// root of a rule, only its contents went: the folder stays and is not counted.
     Deleted { entries: u64 },
-    /// A folder of which some entries stay (in use, denied, cloud files); the folder stays.
+    /// A folder of which some entries stay (in use, denied, cloud files, protected entries);
+    /// the folder stays.
     Partial(WalkReport),
     /// The item could not be deleted; Win32 error.
     Failed(i32),
@@ -129,8 +132,17 @@ fn code(e: &io::Error) -> i32 {
 /// Deletes `target` for good when `decision` is [`Decision::PermanentDelete`]; otherwise
 /// returns [`DeleteOutcome::Rejected`] without touching it. Never falls back to the Recycle
 /// Bin, and the Recycle Bin path never falls back to this.
+///
+/// A folder is emptied entry by entry: cloud files and every entry `ctx` protects stay
+/// (REQ-030, REQ-033). With `contents_only` (the folder is the root of its rule) the folder
+/// itself is kept even when it ends up empty.
 #[must_use]
-pub fn delete_permanently(decision: Decision, target: Target) -> DeleteOutcome {
+pub fn delete_permanently(
+    ctx: &Context<'_>,
+    decision: Decision,
+    target: Target,
+    contents_only: bool,
+) -> DeleteOutcome {
     if decision != Decision::PermanentDelete {
         return DeleteOutcome::Rejected;
     }
@@ -143,9 +155,14 @@ pub fn delete_permanently(decision: Decision, target: Target) -> DeleteOutcome {
             Err(e) => DeleteOutcome::Failed(code(&e)),
         };
     }
-    let report = walk_delete::delete_contents(target.file());
+    let report = walk_delete::delete_contents(target.file(), ctx);
     if !report.is_complete() {
         return DeleteOutcome::Partial(report);
+    }
+    if contents_only {
+        return DeleteOutcome::Deleted {
+            entries: report.deleted,
+        };
     }
     let file = target.into_file();
     match dispose::delete_on_handle(&file) {
@@ -199,9 +216,17 @@ pub fn clean_item(
         Ok(t) => t,
         Err(e) => return CleanOutcome::HandleUnreadable(code(&e)),
     };
+    // REQ-030: the root of a rule is never removed, only emptied.
+    let contents_only = target.is_dir() && ctx.is_rule_root(expected);
     if decision == Decision::PermanentDelete {
-        CleanOutcome::Deleted(delete_permanently(decision, target))
+        CleanOutcome::Deleted(delete_permanently(ctx, decision, target, contents_only))
     } else {
-        CleanOutcome::Recycled(recycler.recycle(decision, target))
+        CleanOutcome::Recycled(recycle::recycle_item(
+            ctx,
+            recycler,
+            decision,
+            target,
+            contents_only,
+        ))
     }
 }

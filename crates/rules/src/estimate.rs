@@ -5,7 +5,7 @@
 //! opening only the candidate files (`ffi::links`), never the cloud-only ones (REQ-010). A file
 //! with several links is attributed, deterministically, to the first path in ordinal order.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use spacewise_scanner::tree::{NodeFlags, NodeId, Tree};
 
@@ -84,8 +84,22 @@ fn depth(tree: &Tree, node: NodeId) -> usize {
 /// so the sum of the entries never counts a file twice.
 #[must_use]
 pub fn estimate_selection(tree: &Tree, roots: &[NodeId], source: &dyn LinkSource) -> Vec<Estimate> {
+    estimate_selection_excluding(tree, roots, source, &HashSet::new())
+}
+
+/// Same as [`estimate_selection`], leaving out the subtrees of `excluded`: protected entries
+/// inside a candidate are never cleaned, so they free nothing (REQ-030). A hardlink of a file
+/// that lies in an excluded subtree stays outside the selection.
+#[must_use]
+pub fn estimate_selection_excluding(
+    tree: &Tree,
+    roots: &[NodeId],
+    source: &dyn LinkSource,
+    excluded: &HashSet<NodeId>,
+) -> Vec<Estimate> {
     let mut out = vec![Estimate::default(); roots.len()];
-    let mut seen: std::collections::HashSet<NodeId> = std::collections::HashSet::new();
+    // An excluded node is treated as already seen, so its subtree is never walked.
+    let mut seen: HashSet<NodeId> = excluded.clone();
     let mut linked: HashMap<(u32, u64), (u32, Vec<FileItem>)> = HashMap::new();
 
     // Shallower roots first, so a file below two nested roots is attributed to the outer one no
@@ -159,7 +173,18 @@ pub fn estimate_selection(tree: &Tree, roots: &[NodeId], source: &dyn LinkSource
 /// Estimate of one candidate on its own.
 #[must_use]
 pub fn estimate_one(tree: &Tree, root: NodeId, source: &dyn LinkSource) -> Estimate {
-    estimate_selection(tree, &[root], source)
+    estimate_one_excluding(tree, root, source, &HashSet::new())
+}
+
+/// Same as [`estimate_one`], leaving out the subtrees of `excluded`.
+#[must_use]
+pub fn estimate_one_excluding(
+    tree: &Tree,
+    root: NodeId,
+    source: &dyn LinkSource,
+    excluded: &HashSet<NodeId>,
+) -> Estimate {
+    estimate_selection_excluding(tree, &[root], source, excluded)
         .into_iter()
         .next()
         .unwrap_or_default()

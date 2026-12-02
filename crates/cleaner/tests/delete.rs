@@ -9,9 +9,14 @@
 use std::fs::{self, File, OpenOptions};
 use std::os::windows::fs::OpenOptionsExt;
 use std::path::Path;
+use std::sync::OnceLock;
 
 use spacewise_cleaner::decide::{Decision, RejectReason, SkipReason};
 use spacewise_cleaner::delete::{DeleteOutcome, Target, delete_permanently};
+use spacewise_cleaner::revalidate::{Context, VolumeProbe};
+use spacewise_rules::ffi::system::{SystemShortNames, SystemUpCase};
+use spacewise_rules::protected::{FixedSyncRoots, MapEnv, ProtectedSet};
+use spacewise_scanner::volumes::VolumeClass;
 use spacewise_testkit::tree::SyntheticTree;
 
 const DELETE: u32 = 0x0001_0000;
@@ -20,6 +25,41 @@ const FILE_READ_ATTRIBUTES: u32 = 0x80;
 const SHARE_ALL: u32 = 0x7;
 const FILE_FLAG_BACKUP_SEMANTICS: u32 = 0x0200_0000;
 const FILE_FLAG_OPEN_REPARSE_POINT: u32 = 0x0020_0000;
+
+struct FixedVolumes;
+
+impl VolumeProbe for FixedVolumes {
+    fn class(&self, _letter: char) -> Option<VolumeClass> {
+        Some(VolumeClass::Fixed)
+    }
+}
+
+/// Protected list from a simulated profile, so the `TempDir` is not inside it; the component
+/// rules (`.git`, `.env*`, `secrets`...) apply anywhere.
+fn protected_set() -> &'static ProtectedSet {
+    static SET: OnceLock<ProtectedSet> = OnceLock::new();
+    SET.get_or_init(|| {
+        ProtectedSet::build(
+            &MapEnv::new(&[
+                ("SystemRoot", r"C:\Windows"),
+                ("USERPROFILE", r"C:\Users\usuario"),
+                ("LOCALAPPDATA", r"C:\Users\usuario\AppData\Local"),
+            ]),
+            &FixedSyncRoots::default(),
+            Box::new(SystemUpCase),
+            Box::new(SystemShortNames),
+        )
+    })
+}
+
+fn ctx() -> Context<'static> {
+    Context {
+        protected: protected_set(),
+        upcase: &SystemUpCase,
+        short: &SystemShortNames,
+        volumes: &FixedVolumes,
+    }
+}
 
 /// The handle as the revalidation leaves it for a cleanup (`OpenMode::ForDelete`).
 fn revalidated(path: &Path) -> Target {
@@ -52,9 +92,15 @@ fn other_decisions_are_rejected_without_touching_the_tree() {
     ];
     for decision in decisions {
         let dir = revalidated(&tree.path("cache"));
-        assert_eq!(delete_permanently(decision, dir), DeleteOutcome::Rejected);
+        assert_eq!(
+            delete_permanently(&ctx(), decision, dir, false),
+            DeleteOutcome::Rejected
+        );
         let file = revalidated(&tree.path("cache/a.bin"));
-        assert_eq!(delete_permanently(decision, file), DeleteOutcome::Rejected);
+        assert_eq!(
+            delete_permanently(&ctx(), decision, file, false),
+            DeleteOutcome::Rejected
+        );
     }
     assert_eq!(fs::read(tree.path("cache/a.bin")).unwrap(), b"a");
     assert_eq!(fs::read(tree.path("cache/sub/b.bin")).unwrap(), b"b");
@@ -77,7 +123,7 @@ fn deletes_the_object_of_the_handle_not_the_path() {
         "the final path was read when the target was built"
     );
 
-    let outcome = delete_permanently(Decision::PermanentDelete, target);
+    let outcome = delete_permanently(&ctx(), Decision::PermanentDelete, target, false);
 
     assert_eq!(outcome, DeleteOutcome::Deleted { entries: 1 });
     assert!(!moved.exists(), "the revalidated object is gone");
@@ -93,7 +139,7 @@ fn read_only_file_is_deleted() {
     perms.set_readonly(true);
     fs::set_permissions(&path, perms).unwrap();
 
-    let outcome = delete_permanently(Decision::PermanentDelete, revalidated(&path));
+    let outcome = delete_permanently(&ctx(), Decision::PermanentDelete, revalidated(&path), false);
 
     assert_eq!(outcome, DeleteOutcome::Deleted { entries: 1 });
     assert!(!path.exists());
@@ -111,7 +157,12 @@ fn folder_is_deleted_and_links_inside_are_not_followed() {
     let outside = tree.file("outside/keep.bin", b"keep").unwrap();
     tree.junction("cache/link", &tree.path("outside")).unwrap();
 
-    let outcome = delete_permanently(Decision::PermanentDelete, revalidated(&tree.path("cache")));
+    let outcome = delete_permanently(
+        &ctx(),
+        Decision::PermanentDelete,
+        revalidated(&tree.path("cache")),
+        false,
+    );
 
     // 4 files + 2 subfolders + 1 junction + the folder itself.
     assert_eq!(outcome, DeleteOutcome::Deleted { entries: 8 });
@@ -129,7 +180,7 @@ fn junction_as_the_item_removes_only_the_link() {
     assert!(target.is_link());
     assert!(!target.is_dir());
 
-    let outcome = delete_permanently(Decision::PermanentDelete, target);
+    let outcome = delete_permanently(&ctx(), Decision::PermanentDelete, target, false);
 
     assert_eq!(outcome, DeleteOutcome::Deleted { entries: 1 });
     assert!(fs::symlink_metadata(&link).is_err());
@@ -143,7 +194,12 @@ fn cloud_file_inside_is_kept_and_the_folder_stays() {
     tree.file("cache/plain.bin", b"p").unwrap();
     let cloud = tree.cloud_placeholder("cache/sub/cloud.bin", b"c").unwrap();
 
-    let outcome = delete_permanently(Decision::PermanentDelete, revalidated(&tree.path("cache")));
+    let outcome = delete_permanently(
+        &ctx(),
+        Decision::PermanentDelete,
+        revalidated(&tree.path("cache")),
+        false,
+    );
 
     let DeleteOutcome::Partial(report) = outcome else {
         panic!("expected a partial delete, got {outcome:?}");
@@ -161,7 +217,12 @@ fn cloud_file_as_the_item_is_not_touched() {
     let tree = SyntheticTree::new().unwrap();
     let cloud = tree.cloud_placeholder("cloud.bin", b"c").unwrap();
 
-    let outcome = delete_permanently(Decision::PermanentDelete, revalidated(&cloud));
+    let outcome = delete_permanently(
+        &ctx(),
+        Decision::PermanentDelete,
+        revalidated(&cloud),
+        false,
+    );
 
     assert_eq!(outcome, DeleteOutcome::Cloud);
     assert!(cloud.exists());
@@ -178,7 +239,12 @@ fn file_in_use_inside_leaves_the_folder_partial() {
         .open(&busy)
         .unwrap();
 
-    let outcome = delete_permanently(Decision::PermanentDelete, revalidated(&tree.path("cache")));
+    let outcome = delete_permanently(
+        &ctx(),
+        Decision::PermanentDelete,
+        revalidated(&tree.path("cache")),
+        false,
+    );
 
     let DeleteOutcome::Partial(report) = outcome else {
         panic!("expected a partial delete, got {outcome:?}");
@@ -211,7 +277,7 @@ mod walk {
             .open(tree.path("cache"))
             .unwrap();
 
-        let report = delete_contents(&root);
+        let report = delete_contents(&root, &ctx());
 
         assert_eq!(report.kept_cloud, 1);
         assert_eq!(report.failed, 0);
@@ -221,6 +287,33 @@ mod walk {
         assert!(cloud.exists());
         assert!(tree.path("cache/sync/deep").is_dir());
         assert!(!tree.path("cache/other").exists());
+    }
+
+    // REQ-030 (defense in depth, checkpoint T19 H1): the walk itself never deletes a protected
+    // entry, whatever the plan said; the folders above it stay.
+    #[test]
+    fn walk_keeps_protected_entries_and_the_folders_above_them() {
+        let tree = SyntheticTree::new().unwrap();
+        tree.file("cache/local.bin", b"l").unwrap();
+        let head = tree.file("cache/repo/.git/HEAD", b"ref").unwrap();
+        let env = tree.file("cache/repo/.env.local", b"X=1").unwrap();
+        let key = tree.file("cache/secrets/key.txt", b"k").unwrap();
+        let root = OpenOptions::new()
+            .access_mode(FILE_READ_ATTRIBUTES | SYNCHRONIZE)
+            .share_mode(SHARE_ALL)
+            .custom_flags(FILE_FLAG_BACKUP_SEMANTICS)
+            .open(tree.path("cache"))
+            .unwrap();
+
+        let report = delete_contents(&root, &ctx());
+
+        assert_eq!(report.kept_protected, 3, "{report:?}");
+        assert_eq!(report.failed, 0);
+        assert_eq!(report.deleted, 1, "only local.bin");
+        assert!(!report.is_complete());
+        assert_eq!(fs::read(&head).unwrap(), b"ref");
+        assert_eq!(fs::read(&env).unwrap(), b"X=1");
+        assert_eq!(fs::read(&key).unwrap(), b"k");
     }
 
     // REQ-032: the full walk removes an internal junction as an entry; the external folder it
@@ -239,7 +332,7 @@ mod walk {
             .open(tree.path("cache"))
             .unwrap();
 
-        let report = delete_contents(&root);
+        let report = delete_contents(&root, &ctx());
 
         assert!(report.is_complete(), "{report:?}");
         // a, b, c + sub, deep + link.

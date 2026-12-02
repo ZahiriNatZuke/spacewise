@@ -622,6 +622,27 @@ fn f5_4_package_files_cannot_be_written_or_deleted_while_the_verification_is_hel
     std::fs::write(&file, b"now writable").unwrap();
 }
 
+#[test]
+fn h7_a_new_file_in_the_held_package_is_created_fine_and_the_second_pass_catches_it() {
+    let (m, root, table) = npm_machine();
+    let host = m.host(&[&m.bin]);
+    let v = Verifier::new(&table, &SIGNED_NODE, &READ_ONLY);
+    let verification = v.verify(&resolve(&host, ToolId::Npm));
+    assert_eq!(verification.status, VerificationStatus::Verified);
+    let check = verification
+        .post_check
+        .as_ref()
+        .expect("a package tool has a second pass");
+    // Nothing changed yet: the second pass is clean.
+    assert_eq!(check(), None);
+    // The handles are alive and still let a NEW file appear inside a held subfolder: the gap.
+    let planted = root.join("lib").join("utils").join("planted.js");
+    std::fs::write(&planted, b"// planted").expect("a new file is not blocked by the hold");
+    let reason = check().expect("the second pass finds the new file");
+    assert!(reason.contains("planted.js"), "reason: {reason}");
+    drop(verification);
+}
+
 /// Verifies the npm package (to get its hold) and approves a `uv` launch, so a sleeping fake
 /// process runs while the npm package is held.
 struct HoldNpmWhileRunning<'a> {

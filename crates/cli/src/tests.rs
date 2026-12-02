@@ -81,6 +81,7 @@ impl Executor for FakeExecutor {
             stderr: String::new(),
             truncated: false,
             sha256: command.sha256.clone(),
+            untrusted_after: None,
             approved_by_user: false,
         })
     }

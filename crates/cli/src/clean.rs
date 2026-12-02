@@ -85,7 +85,9 @@ pub(crate) fn output_items(report: &CleanReport) -> Vec<CleanItemOutput> {
 /// Bytes that left their place in this report: moved to the bin, freed, or a command that ran.
 pub(crate) fn done_bytes(result: &ItemResult, size: u64) -> u64 {
     match result {
-        ItemResult::MovedToRecycleBin { .. } | ItemResult::Freed { .. } => size,
+        ItemResult::MovedToRecycleBin { .. }
+        | ItemResult::ContentsMovedToRecycleBin { failed: 0, .. }
+        | ItemResult::Freed { .. } => size,
         ItemResult::CommandRan {
             exit_code: Some(0),
             timed_out: false,

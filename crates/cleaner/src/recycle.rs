@@ -12,10 +12,16 @@
 //!
 //! The path given to the shell is the final path read from the revalidated handle right
 //! before the operation, never a path from the plan (REQ-031).
+//!
+//! A folder goes whole only when nothing below it is protected or a cloud file and it is not
+//! the root of its rule ([`recycle_item`]). Otherwise it is walked by handle, like the
+//! permanent delete: protected entries and cloud files stay where they are, every other entry
+//! goes to the Recycle Bin on its own, and the folder itself stays (REQ-030, REQ-033).
 
 #![cfg(windows)]
 
 use std::ffi::OsStr;
+use std::fs::File;
 use std::io;
 use std::os::windows::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
@@ -26,6 +32,8 @@ use crate::decide::Decision;
 use crate::delete::Target;
 use crate::ffi::shell_recycle::{self, ComApartment, ShellReport};
 use crate::ffi::{dispose, final_path};
+use crate::revalidate::Context;
+use crate::walk_delete::{self, entry_path, is_cloud_entry, is_plain_dir};
 
 /// `E_ABORT`, reported when the shell says an operation was aborted without a code.
 const E_ABORT: i32 = 0x8000_4004_u32.cast_signed();
@@ -62,6 +70,79 @@ pub enum RecycleOutcome {
     Unverified { shell: ShellReport },
     /// The decision is not [`Decision::Recycle`]; not touched.
     Rejected,
+    /// The folder stayed and its entries were sent one by one (REQ-030, REQ-033): it is the
+    /// root of its rule, or something inside is protected or a cloud file.
+    Contents(ContentsReport),
+}
+
+/// What sending the contents of a folder entry by entry did.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct ContentsReport {
+    /// Where each entry sent landed in the Recycle Bin (a folder sent whole counts once).
+    pub recycled: Vec<PathBuf>,
+    /// Protected entries left in place, with everything inside them (REQ-030).
+    pub kept_protected: u64,
+    /// Cloud files left in place (REQ-033).
+    pub kept_cloud: u64,
+    /// Entries that stayed because the Recycle Bin could not take them, or that could not be
+    /// opened or listed.
+    pub not_recycled: u64,
+    /// Entries that left their place but are not verifiably in the Recycle Bin.
+    pub unverified: u64,
+    /// Win32 error or `HRESULT` of the first failure.
+    pub first_error: Option<i32>,
+}
+
+impl ContentsReport {
+    /// Everything that was meant to go is in the Recycle Bin (protected entries and cloud files
+    /// stay on purpose).
+    #[must_use]
+    pub const fn all_sent(&self) -> bool {
+        self.not_recycled == 0 && self.unverified == 0
+    }
+
+    fn fail(&mut self, code: i32) {
+        self.not_recycled += 1;
+        if self.first_error.is_none() {
+            self.first_error = Some(code);
+        }
+    }
+
+    fn tally(&mut self, outcome: RecycleOutcome) {
+        match outcome {
+            RecycleOutcome::Recycled { bin_path } => self.recycled.push(bin_path),
+            RecycleOutcome::NotRecycled(reason) => self.fail(reason_code(reason)),
+            RecycleOutcome::Unverified { shell } => {
+                self.unverified += 1;
+                if self.first_error.is_none() {
+                    self.first_error = Some(shell.perform_hr);
+                }
+            }
+            RecycleOutcome::Rejected => self.fail(-1),
+            RecycleOutcome::Contents(inner) => {
+                self.recycled.extend(inner.recycled);
+                self.kept_protected += inner.kept_protected;
+                self.kept_cloud += inner.kept_cloud;
+                self.not_recycled += inner.not_recycled;
+                self.unverified += inner.unverified;
+                if self.first_error.is_none() {
+                    self.first_error = inner.first_error;
+                }
+            }
+        }
+    }
+}
+
+const fn reason_code(reason: NotRecycledReason) -> i32 {
+    match reason {
+        NotRecycledReason::ShellFailed(hr) => hr,
+        NotRecycledReason::HandleUnreadable(code) => code,
+        NotRecycledReason::WouldDeletePermanently
+        | NotRecycledReason::NoEffect
+        | NotRecycledReason::UnsupportedPath
+        | NotRecycledReason::Cloud
+        | NotRecycledReason::WorkerUnavailable => -1,
+    }
 }
 
 /// Decides the outcome from what the shell reported and where the object is now. Pure.
@@ -155,6 +236,140 @@ fn recycle_one(apartment: &ComApartment, target: Target) -> RecycleOutcome {
     };
     let after = final_path::final_path(&tracker).ok();
     classify(&report, &before, after.as_deref())
+}
+
+/// Sends a revalidated item to the Recycle Bin when `decision` is [`Decision::Recycle`]
+/// (otherwise [`RecycleOutcome::Rejected`], untouched). A file, a link or a folder with nothing
+/// protected or cloud below it goes whole. A folder that is the root of its rule
+/// (`contents_only`) or that holds protected entries or cloud files stays, and its other
+/// entries go one by one ([`RecycleOutcome::Contents`]; REQ-030, REQ-033).
+#[must_use]
+pub fn recycle_item(
+    ctx: &Context<'_>,
+    recycler: &Recycler,
+    decision: Decision,
+    target: Target,
+    contents_only: bool,
+) -> RecycleOutcome {
+    if decision != Decision::Recycle {
+        return RecycleOutcome::Rejected;
+    }
+    if target.is_cloud() {
+        return RecycleOutcome::NotRecycled(NotRecycledReason::Cloud);
+    }
+    if !target.is_dir() {
+        return recycler.recycle(decision, target);
+    }
+    if !contents_only
+        && !walk_delete::has_protected_or_cloud(ctx, target.file(), target.final_path())
+    {
+        return recycler.recycle(decision, target);
+    }
+    RecycleOutcome::Contents(recycle_contents(ctx, recycler, &target))
+}
+
+struct Frame {
+    dir: File,
+    /// Final path of `dir`, read from its handle.
+    path: PathBuf,
+    entries: std::vec::IntoIter<dispose::DirEntry>,
+}
+
+/// Sends the entries of the open folder `dir` to the Recycle Bin one by one, by handle. A
+/// subfolder with nothing protected or cloud below it goes whole; one with something goes
+/// entry by entry, and stays. Protected entries and cloud files are never opened for delete.
+fn recycle_contents(ctx: &Context<'_>, recycler: &Recycler, dir: &Target) -> ContentsReport {
+    let mut report = ContentsReport::default();
+    let root = match dispose::reopen_for_walk(dir.file()) {
+        Ok(f) => f,
+        Err(e) => {
+            report.fail(code(&e));
+            return report;
+        }
+    };
+    let entries = match dispose::list_dir(&root) {
+        Ok(v) => v,
+        Err(e) => {
+            report.fail(code(&e));
+            return report;
+        }
+    };
+    let mut stack = vec![Frame {
+        dir: root,
+        path: dir.final_path().to_path_buf(),
+        entries: entries.into_iter(),
+    }];
+    while let Some(top) = stack.last_mut() {
+        let Some(entry) = top.entries.next() else {
+            stack.pop();
+            continue;
+        };
+        if entry.is_dot() {
+            continue;
+        }
+        if is_cloud_entry(entry.attributes, entry.reparse_tag) {
+            report.kept_cloud += 1;
+            continue;
+        }
+        // REQ-030: a protected entry is not even opened.
+        if ctx.protects(&entry_path(&top.path, &entry)) {
+            report.kept_protected += 1;
+            continue;
+        }
+        let listed_dir = is_plain_dir(entry.attributes);
+        let child = match dispose::open_child(&top.dir, &entry.name, listed_dir) {
+            Ok(f) => f,
+            Err(e) => {
+                report.fail(code(&e));
+                continue;
+            }
+        };
+        let target = match Target::from_handle(child) {
+            Ok(t) => t,
+            Err(e) => {
+                report.fail(code(&e));
+                continue;
+            }
+        };
+        if target.is_cloud() {
+            report.kept_cloud += 1;
+            continue;
+        }
+        // REQ-030, REQ-031: the final path of the handle, checked again before acting on it.
+        if ctx.protects(target.final_path()) {
+            report.kept_protected += 1;
+            continue;
+        }
+        if !target.is_dir()
+            || !walk_delete::has_protected_or_cloud(ctx, target.file(), target.final_path())
+        {
+            // A file, a link, or a folder that can go whole.
+            report.tally(recycler.recycle(Decision::Recycle, target));
+            continue;
+        }
+        let path = target.final_path().to_path_buf();
+        let folder = if listed_dir {
+            target.into_file()
+        } else {
+            // It became a folder after the listing: open it again with the listing right.
+            match dispose::reopen_for_walk(target.file()) {
+                Ok(f) => f,
+                Err(e) => {
+                    report.fail(code(&e));
+                    continue;
+                }
+            }
+        };
+        match dispose::list_dir(&folder) {
+            Ok(v) => stack.push(Frame {
+                dir: folder,
+                path,
+                entries: v.into_iter(),
+            }),
+            Err(e) => report.fail(code(&e)),
+        }
+    }
+    report
 }
 
 struct Job {

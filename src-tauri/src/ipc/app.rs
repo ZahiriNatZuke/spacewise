@@ -84,33 +84,15 @@ pub fn set_settings(state: &AppState, new: &Settings) -> IpcResult<SettingsDto> 
 /// # Errors
 /// `Busy` while a scan runs, `Failed` when the folder is not usable.
 pub fn delete_local_data(state: &AppState) -> IpcResult<DeleteLocalDataDto> {
-    if state.hub.is_running() {
-        return Err(IpcError::busy("hay un análisis en curso"));
-    }
     if state.lock_cleanup_run().is_some() {
         return Err(IpcError::busy("hay una limpieza en curso"));
     }
     // The same cleanup mutex as run_cleanup and the CLI (REQ-078): the operations log and the
-    // approvals are never deleted in the middle of a cleanup.
+    // approvals are never deleted in the middle of a cleanup. The scan check is repeated under
+    // the mutex and holds the hub lock for the whole deletion, so no scan can start in between
+    // (T23 C3).
     let report = super::clean::with_mutex(state, |_guard| {
-        if let Some(log) = &state.log {
-            log.close();
-        }
-        let report = state
-            .data_dir
-            .delete_local_data(&[])
-            .map_err(|e| IpcError::failed(e.to_string()))?;
-        state
-            .data_dir
-            .ensure()
-            .map_err(|e| IpcError::failed(e.to_string()))?;
-        {
-            let mut held = state.lock_settings();
-            held.settings = Settings::default();
-            held.read_only = false;
-            held.rejected = None;
-        }
-        Ok(report)
+        state.hub.while_idle(|| delete_under_locks(state))
     })?;
     Ok(DeleteLocalDataDto {
         removed_files: report.removed_files,
@@ -118,4 +100,26 @@ pub fn delete_local_data(state: &AppState) -> IpcResult<DeleteLocalDataDto> {
         failed_count: report.failed.len() as u64,
         failed: report.failed.into_iter().take(20).collect(),
     })
+}
+
+/// The deletion itself, with the cleanup mutex and the idle hub held by the caller.
+fn delete_under_locks(state: &AppState) -> IpcResult<crate::data_dir::DeleteReport> {
+    if let Some(log) = &state.log {
+        log.close();
+    }
+    let report = state
+        .data_dir
+        .delete_local_data(&[])
+        .map_err(|e| IpcError::failed(e.to_string()))?;
+    state
+        .data_dir
+        .ensure()
+        .map_err(|e| IpcError::failed(e.to_string()))?;
+    {
+        let mut held = state.lock_settings();
+        held.settings = Settings::default();
+        held.read_only = false;
+        held.rejected = None;
+    }
+    Ok(report)
 }

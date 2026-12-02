@@ -236,7 +236,7 @@ fn sid_of_token(token: HANDLE) -> io::Result<String> {
     sid_to_string(user.User.Sid)
 }
 
-fn sid_to_string(sid: PSID) -> io::Result<String> {
+pub(crate) fn sid_to_string(sid: PSID) -> io::Result<String> {
     let mut text = PWSTR::null();
     // SAFETY: `sid` is a valid SID that outlives the call; `text` receives a LocalAlloc'd string
     // freed below.

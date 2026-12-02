@@ -336,6 +336,8 @@ struct FakeProbe {
     exe_dir: PathBuf,
     finals: Vec<(PathBuf, PathBuf)>,
     files: Vec<PathBuf>,
+    /// Answer of `closed_to_others` for every path.
+    closed: bool,
 }
 
 impl crate::scheduled_ipc::InstallProbe for FakeProbe {
@@ -354,6 +356,9 @@ impl crate::scheduled_ipc::InstallProbe for FakeProbe {
     fn is_file(&self, path: &Path) -> bool {
         self.files.iter().any(|f| f == path)
     }
+    fn closed_to_others(&self, _path: &Path) -> bool {
+        self.closed
+    }
 }
 
 const INSTALLED_DIR: &str = r"C:\Users\usuario\AppData\Local\Spacewise";
@@ -367,6 +372,7 @@ fn installed_probe() -> FakeProbe {
             PathBuf::from(format!(r"\\?\{INSTALLED_DIR}")),
         )],
         files: vec![Path::new(INSTALLED_DIR).join("spacewise-cli.exe")],
+        closed: true,
     }
 }
 
@@ -392,10 +398,131 @@ fn installed_cli_comes_from_install_location_when_the_exe_runs_there() {
         PathBuf::from(r"C:\Atajo\Spacewise"),
         PathBuf::from(format!(r"\\?\{INSTALLED_DIR}\")),
     ));
+    // The action is the final folder, not the raw registry text (T23 C2).
     assert_eq!(
         crate::scheduled_ipc::installed_cli_with(&probe),
-        Some(upper.join("spacewise-cli.exe"))
+        Some(Path::new(INSTALLED_DIR).join("spacewise-cli.exe"))
     );
+}
+
+#[test]
+fn an_install_folder_that_others_can_write_gets_no_cli() {
+    let mut probe = installed_probe();
+    probe.closed = false;
+    assert_eq!(crate::scheduled_ipc::installed_cli_with(&probe), None);
+}
+
+// ---- T23 C1 and C2 over the real file system and the real ACL check ----
+
+/// Real folder checks with a fake registry: `InstallLocation` and the exe folder are given.
+struct RealFsProbe {
+    location: PathBuf,
+    exe_dir: PathBuf,
+}
+
+impl crate::scheduled_ipc::InstallProbe for RealFsProbe {
+    fn install_location(&self) -> Option<String> {
+        Some(format!("\"{}\"", self.location.display()))
+    }
+    fn exe_dir(&self) -> Option<PathBuf> {
+        Some(self.exe_dir.clone())
+    }
+    fn final_path(&self, dir: &Path) -> Option<PathBuf> {
+        crate::scheduled_ipc::SystemInstall.final_path(dir)
+    }
+    fn is_file(&self, path: &Path) -> bool {
+        path.is_file()
+    }
+    fn closed_to_others(&self, path: &Path) -> bool {
+        crate::scheduled_ipc::SystemInstall.closed_to_others(path)
+    }
+}
+
+/// `icacls` with explicit SIDs (`*S-1-...`), so no account name is needed.
+fn icacls(dir: &Path, args: &[&str]) {
+    let status = std::process::Command::new("icacls")
+        .arg(dir)
+        .args(args)
+        .stdout(std::process::Stdio::null())
+        .status()
+        .expect("icacls");
+    assert!(status.success(), "icacls {args:?}");
+}
+
+/// A folder with a CLI inside, its DACL protected and limited to the user, SYSTEM and
+/// Administrators.
+fn closed_install(tree: &spacewise_testkit::tree::SyntheticTree, rel: &str) -> PathBuf {
+    let dir = tree.dir(rel).expect("dir");
+    tree.file(&format!(r"{rel}\spacewise-cli.exe"), b"MZ")
+        .expect("cli");
+    let me = spacewise_cleaner::ffi::mutex::current_user_sid().expect("sid");
+    icacls(
+        &dir,
+        &[
+            "/inheritance:r",
+            "/grant:r",
+            &format!("*{me}:(OI)(CI)F"),
+            "/grant",
+            "*S-1-5-18:(OI)(CI)F",
+            "/grant",
+            "*S-1-5-32-544:(OI)(CI)F",
+        ],
+    );
+    dir
+}
+
+// C1: the folder lets `Authenticated Users` modify; with its own DACL it is accepted.
+#[test]
+fn only_a_folder_closed_to_other_accounts_gets_a_cli() {
+    let tree = spacewise_testkit::tree::SyntheticTree::new().expect("tree");
+    let dir = closed_install(&tree, r"Apps\Spacewise");
+    let probe = RealFsProbe {
+        location: dir.clone(),
+        exe_dir: dir.clone(),
+    };
+    let cli = crate::scheduled_ipc::installed_cli_with(&probe).expect("closed folder is accepted");
+    assert!(cli.ends_with("spacewise-cli.exe"));
+
+    icacls(&dir, &["/grant", "*S-1-5-11:(OI)(CI)M"]);
+    assert_eq!(crate::scheduled_ipc::installed_cli_with(&probe), None);
+}
+
+// C1: the folder is closed but the CLI itself is writable by `Authenticated Users`.
+#[test]
+fn a_cli_that_others_can_write_gets_no_cli() {
+    let tree = spacewise_testkit::tree::SyntheticTree::new().expect("tree");
+    let dir = closed_install(&tree, r"Apps\Spacewise");
+    let probe = RealFsProbe {
+        location: dir.clone(),
+        exe_dir: dir.clone(),
+    };
+    assert!(crate::scheduled_ipc::installed_cli_with(&probe).is_some());
+    icacls(&dir.join("spacewise-cli.exe"), &["/grant", "*S-1-5-11:M"]);
+    assert_eq!(crate::scheduled_ipc::installed_cli_with(&probe), None);
+}
+
+// C2: `InstallLocation` goes through a junction; the task stores the final path.
+#[test]
+fn install_location_through_a_junction_stores_the_final_path() {
+    let tree = spacewise_testkit::tree::SyntheticTree::new().expect("tree");
+    let real = closed_install(&tree, r"Real\Spacewise");
+    let link = tree.junction("Atajo", &real).expect("junction");
+    let probe = RealFsProbe {
+        location: link.clone(),
+        exe_dir: real.clone(),
+    };
+    let cli = crate::scheduled_ipc::installed_cli_with(&probe).expect("junction resolves");
+    let expected = std::fs::canonicalize(&real).expect("canonical");
+    let expected = PathBuf::from(
+        expected
+            .to_string_lossy()
+            .trim_start_matches(r"\\?\")
+            .to_owned(),
+    )
+    .join("spacewise-cli.exe");
+    assert_eq!(cli, expected);
+    assert!(!cli.starts_with(&link));
+    assert!(!cli.to_string_lossy().starts_with(r"\\?\"));
 }
 
 #[test]

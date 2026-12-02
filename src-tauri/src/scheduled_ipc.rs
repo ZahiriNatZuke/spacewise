@@ -19,6 +19,7 @@ use spacewise_cleaner::scheduled_store::{
     Brake, MAX_ID_LEN, MAX_RULES_PER_TASK, MAX_TASKS, ScheduledStore, ScheduledTask, StoreError,
     TaskMode, TaskResult, is_valid_task_id, validate_task,
 };
+use spacewise_scheduler::security::owner_is_trusted;
 use spacewise_scheduler::{
     CLI_FILE_NAME, PathCorrection, Schedule, SchedulerError, TaskDefinition, TaskScheduler,
     Weekday, correct_cli_paths, validate_cli_path,
@@ -217,6 +218,10 @@ pub trait InstallProbe {
     fn final_path(&self, dir: &Path) -> Option<PathBuf>;
     /// Whether `path` is an existing regular file.
     fn is_file(&self, path: &Path) -> bool;
+    /// Whether only the user, SYSTEM and Administrators own `path` and can write to it: no other
+    /// account can change what the scheduled tasks would run (REQ-059, REQ-070). `false` also
+    /// when the permissions cannot be read.
+    fn closed_to_others(&self, path: &Path) -> bool;
 }
 
 /// The real system: `HKCU` registry, `current_exe` and the file system.
@@ -256,6 +261,49 @@ impl InstallProbe for SystemInstall {
     fn is_file(&self, path: &Path) -> bool {
         path.is_file()
     }
+
+    fn closed_to_others(&self, path: &Path) -> bool {
+        let user = match spacewise_cleaner::ffi::mutex::current_user_sid() {
+            Ok(user) => user,
+            Err(error) => {
+                tracing::warn!(%error, "no se pudo leer el SID del usuario");
+                return false;
+            }
+        };
+        match spacewise_cleaner::ffi::acl::exposure(path) {
+            Ok(found) => exposure_is_closed(&found, &user),
+            Err(error) => {
+                tracing::warn!(%error, "no se pudieron leer los permisos de la carpeta instalada");
+                false
+            }
+        }
+    }
+}
+
+/// SID of `NT SERVICE\TrustedInstaller`, which owns and writes system folders.
+const TRUSTED_INSTALLER: &str = "S-1-5-80-956008885-3418522649-1831038044-1853292631-2271478464";
+
+/// Owner and writers of an object are all the user, SYSTEM or Administrators (the owner rule of
+/// the scheduler crate, `owner_is_trusted`; `TrustedInstaller` and CREATOR OWNER also count as
+/// writers).
+fn exposure_is_closed(found: &spacewise_cleaner::ffi::acl::Exposure, user: &str) -> bool {
+    owner_is_trusted(&found.owner, user)
+        && found.writers.iter().all(|sid| {
+            owner_is_trusted(sid, user)
+                || sid.eq_ignore_ascii_case(TRUSTED_INSTALLER)
+                || sid == "S-1-3-0"
+        })
+}
+
+/// `path` without the `\\?\` prefix of a final path. `None` for a network (`UNC`) path: the task
+/// never runs from a share.
+fn without_verbatim(path: &Path) -> Option<PathBuf> {
+    let text = path.to_string_lossy();
+    match text.strip_prefix(r"\\?\") {
+        Some(rest) if rest.as_bytes().get(1) == Some(&b':') => Some(PathBuf::from(rest)),
+        Some(_) => None,
+        None => Some(path.to_path_buf()),
+    }
 }
 
 /// `InstallLocation` without spaces, surrounding quotes and trailing separators.
@@ -280,9 +328,11 @@ fn comparable(path: &Path) -> String {
 /// Path of the installed CLI, decided on the safe side (REQ-070, REQ-079; `spec.md` «Sin tareas
 /// programadas»): `InstallLocation` of the `HKCU` uninstall key must exist and, normalized with
 /// `GetFinalPathNameByHandleW`, equal the folder of this executable (case-insensitive). Then the
-/// action is `InstallLocation\spacewise-cli.exe`, never the path of the running process. A
-/// missing or unreadable key, a different folder (a portable or copied app) or a missing CLI
-/// give `None`: no task is corrected and the commands answer `UnsupportedInPortable`.
+/// action is the final folder checked plus `spacewise-cli.exe`, never the path of the running
+/// process. The folder and the CLI must also be closed to other accounts: owned by the user,
+/// SYSTEM or Administrators and with no write right for anyone else (T23 C1). A missing or
+/// unreadable key, a different folder (a portable or copied app), a missing CLI or an open
+/// folder give `None`: no task is corrected and the commands answer `UnsupportedInPortable`.
 #[must_use]
 pub fn installed_cli_with(probe: &dyn InstallProbe) -> Option<PathBuf> {
     let raw = probe.install_location()?;
@@ -293,8 +343,21 @@ pub fn installed_cli_with(probe: &dyn InstallProbe) -> Option<PathBuf> {
         tracing::info!("el ejecutable no está en la carpeta instalada: sin tareas programadas");
         return None;
     }
-    let cli = location.join(CLI_FILE_NAME);
-    (validate_cli_path(&cli).is_ok() && probe.is_file(&cli)).then_some(cli)
+    // The action uses the final, checked folder (junctions and links resolved), never the raw
+    // `InstallLocation`, so what is checked is what runs.
+    let folder = without_verbatim(&installed)?;
+    let cli = folder.join(CLI_FILE_NAME);
+    if validate_cli_path(&cli).is_err() || !probe.is_file(&cli) {
+        return None;
+    }
+    // A folder or CLI that another account can write would let it change what the tasks run.
+    if !probe.closed_to_others(&folder) || !probe.closed_to_others(&cli) {
+        tracing::warn!(
+            "la carpeta instalada o el CLI admiten escritura de otras cuentas: sin tareas programadas"
+        );
+        return None;
+    }
+    Some(cli)
 }
 
 /// [`installed_cli_with`] over the real system.

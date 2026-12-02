@@ -23,7 +23,7 @@ use super::app;
 use super::error::{ErrorCode, IpcError};
 use super::guard;
 use super::read;
-use super::scan::{EventSink, FinishedEvent, Outcome, ProgressEvent};
+use super::scan::{EventSink, FinishedEvent, Outcome, ProgressEvent, ScanRequest};
 use crate::data_dir::{DataDir, DataMode};
 use crate::logging::{RotatingLog, Sanitizer};
 use crate::platform::{Platform, RuleEnv};
@@ -568,6 +568,34 @@ fn a_broken_settings_file_starts_with_defaults_and_says_why() {
 }
 
 // ---- REQ-049: delete local data ---------------------------------------------------------------
+
+// T23 C3: the scan check and the deletion are one step; a scan cannot start in between.
+#[test]
+fn req049_a_scan_cannot_start_while_local_data_is_being_deleted() {
+    let f = fixture();
+    let hub = f.state.hub.clone();
+    let platform = Arc::clone(&f.state.platform);
+    let request = ScanRequest {
+        root: f.tree.root().to_owned(),
+        volume: VolumeClass::Fixed,
+        config: platform.scan_config('c'),
+        settings: Settings::default(),
+    };
+    let (done_tx, done_rx) = channel();
+    let (sink, _events) = recorder();
+    let guarded = f.state.hub.while_idle(|| {
+        std::thread::spawn(move || {
+            let started = hub.start(platform, sink as Arc<dyn EventSink>, request);
+            let _ = done_tx.send(started.is_ok());
+        });
+        // The scan start waits on the hub lock for as long as the deletion lasts.
+        let early = done_rx.recv_timeout(Duration::from_millis(300));
+        assert!(early.is_err(), "the scan started during the deletion");
+        Ok(())
+    });
+    assert!(guarded.is_ok());
+    assert_eq!(done_rx.recv_timeout(WAIT), Ok(true));
+}
 
 #[test]
 fn req049_delete_local_data_closes_the_log_and_empties_the_folder() {

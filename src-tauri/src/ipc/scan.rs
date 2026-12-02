@@ -151,9 +151,26 @@ impl ScanHub {
     }
 
     /// Whether a scan is running.
+    #[cfg(test)]
     #[must_use]
     pub fn is_running(&self) -> bool {
         self.lock().running.is_some()
+    }
+
+    /// Runs `body` only if no scan is running, and keeps new scans from starting until it ends
+    /// (`start` waits on the same lock): the check and the work are one step, with no gap in
+    /// which a scan could begin (REQ-049). `body` must not call back into the hub.
+    ///
+    /// # Errors
+    /// `Busy` when a scan is running; otherwise whatever `body` returns.
+    pub fn while_idle<T>(&self, body: impl FnOnce() -> IpcResult<T>) -> IpcResult<T> {
+        let state = self.lock();
+        if state.running.is_some() {
+            return Err(IpcError::busy("hay un análisis en curso"));
+        }
+        let result = body();
+        drop(state);
+        result
     }
 
     /// Starts a scan on its own thread and returns its id.

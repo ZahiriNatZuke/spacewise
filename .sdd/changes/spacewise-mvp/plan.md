@@ -378,29 +378,29 @@ añadirla (REQ-047).
 
 | Dependencia | Ecosistema | Tarea | Motivo | Socket |
 | --- | --- | --- | --- | --- |
-| `windows` | crate | T3, T5–T18, T20, T22, T40 | APIs Win32 (FS, IOCTL, COM `IFileOperation`, `ITaskService` e `IFileSaveDialog`, Shell, DLL, `WinVerifyTrust`, CNG `BCryptHash`, mutex con nombre, notificaciones toast de WinRT) | pendiente |
-| `rayon` | crate | T6 | paralelismo por directorio con robo de trabajo | pendiente |
+| `windows` | crate | T3, T5–T18, T20, T22, T40 | APIs Win32 (FS, IOCTL, COM `IFileOperation`, `ITaskService` e `IFileSaveDialog`, Shell, DLL, `WinVerifyTrust`, CNG `BCryptHash`, mutex con nombre, notificaciones toast de WinRT) | `windows` 0.101.0: mínimo 0,93 (calidad), resto ≥ 1,00 (2026-12-02) |
+| `rayon` | crate | T6 | paralelismo por directorio con robo de trabajo | `rayon` 1.12.0: mínimo 0,93 (calidad), resto ≥ 0,99 (2026-12-02) |
 | `serde`, `serde_json` | crate | T8, T11, T17, T20, T21 | seed de reglas, DTO hacia la UI, JSON Lines, ajustes | `serde` 1.0.229 y `serde_json` 1.0.154: mínimo 0,81 / 0,82 (cadena de suministro), resto ≥ 0,93 (2026-12-02) |
 | `thiserror` | crate | todos los crates | errores tipados | 2.0.21: mínimo 0,79 (cadena de suministro), resto ≥ 0,93 (2026-12-02) |
-| `tracing`, `tracing-subscriber` | crate | T21 | log de diagnóstico local (rotación de 10 MB propia) | pendiente |
-| `clap` | crate | T9, T18 | argumentos de `spacewise-cli` | pendiente |
-| `tauri`, `tauri-build` | crate | T1, T20 | app de escritorio | pendiente |
-| `tauri-plugin-updater` | crate | T24 | actualizaciones firmadas desde GitHub Releases | pendiente |
-| `tauri-plugin-process` | crate | T24 | reiniciar tras instalar una actualización | pendiente |
-| `tauri-plugin-single-instance` | crate | T21 | instancia única | pendiente |
-| `tempfile` | crate (dev) | T3 | árboles sintéticos en directorio temporal (vía `testkit`) | pendiente |
-| `react`, `react-dom` | npm | T1, T28 | UI | pendiente |
-| `@tauri-apps/api` | npm | T20 | puente IPC | pendiente |
-| `@tauri-apps/plugin-updater`, `@tauri-apps/plugin-process` | npm | T24, T32 | diálogo de actualización y reinicio | pendiente |
-| `d3-hierarchy` | npm | T30 | layout de sunburst/treemap (render SVG propio) | pendiente |
-| `zustand` | npm | T28 | estado global pequeño (alternativa: React context, sin dependencia) | pendiente |
-| `vite`, `@vitejs/plugin-react`, `typescript` | npm (dev) | T1 | build y tipos | pendiente |
-| `@tauri-apps/cli` | npm (dev) | T1, T35 | `tauri dev/build` | pendiente |
-| `vitest`, `jsdom`, `@testing-library/react`, `@testing-library/user-event` | npm (dev) | T28–T32 | tests de componente | pendiente |
-| `eslint`, `typescript-eslint`, `eslint-plugin-react`, `eslint-plugin-react-hooks`, `eslint-plugin-jsx-a11y`, `prettier` | npm (dev) | T1, T28 | lint (incluida `react/no-danger`) y formato | pendiente |
-| `@playwright/test`, `@axe-core/playwright` | npm (dev) | T1, T34 | end-to-end, rendimiento en navegador real y accesibilidad; el navegador se instala con `pnpm exec playwright install chromium` (en CI, T2) | pendiente |
-| `cargo-deny` | herramienta (CI) | T2 | advisories, licencias y fuentes de crates (alternativa: `cargo-audit`) | pendiente |
-| `cargo-cyclonedx`, `@cyclonedx/cyclonedx-npm` | herramienta (CI) | T35 | SBOM CycloneDX de la release | pendiente |
+| `tracing`, `tracing-subscriber` | crate | T21 | log de diagnóstico local (rotación de 10 MB propia) | `tracing` 0.1.44 y `tracing-subscriber` 0.3.23: mínimo 0,93 / 0,93 (calidad), resto ≥ 0,98 (2026-12-02) |
+| `clap` | crate | T9, T18 | argumentos de `spacewise-cli` | `clap` 4.6.10: mínimo 0,93 (calidad), resto ≥ 0,99 (2026-12-02) |
+| `tauri`, `tauri-build` | crate | T1, T20 | app de escritorio | `tauri` 2.13.0 y `tauri-build` 2.8.0: mínimo 0,80 (cadena de suministro) / 0,93 (calidad), resto ≥ 0,96 (2026-12-02) |
+| `tauri-plugin-updater` | crate | T24 | actualizaciones firmadas desde GitHub Releases | sin versión aún (la última consultada es 2.9.0): mínimo 0,88 (cadena de suministro), resto ≥ 1,00 (2026-12-02) |
+| `tauri-plugin-process` | crate | T24 | reiniciar tras instalar una actualización | sin versión aún (la última consultada es 2.3.0): mínimo 0,89 (cadena de suministro), resto ≥ 1,00 (2026-12-02) |
+| `tauri-plugin-single-instance` | crate | T21 | instancia única | sin versión aún (la última consultada es 2.3.2): mínimo 0,93 (calidad), resto ≥ 0,99 (2026-12-02) |
+| `tempfile` | crate (dev) | T3 | árboles sintéticos en directorio temporal (vía `testkit`) | `tempfile` 3.27.0: mínimo 0,93 (calidad), resto ≥ 0,98 (2026-12-02) |
+| `react`, `react-dom` | npm | T1, T28 | UI | `react` 19.3.1 y `react-dom` 19.3.1: mínimo 0,83 (calidad) / 0,92 (calidad), resto ≥ 0,97 (2026-12-02) |
+| `@tauri-apps/api` | npm | T20 | puente IPC | sin versión aún (la última consultada es 2.13.0): mínimo 0,89 (calidad), resto ≥ 0,97 (2026-12-02) |
+| `@tauri-apps/plugin-updater`, `@tauri-apps/plugin-process` | npm | T24, T32 | diálogo de actualización y reinicio | sin versión aún (las últimas consultadas son 2.14.1 y 2.4.0): mínimo 0,98 (mantenimiento) / 0,93 (mantenimiento), resto ≥ 0,97 (2026-12-02) |
+| `d3-hierarchy` | npm | T30 | layout de sunburst/treemap (render SVG propio) | sin versión aún (la última consultada es 3.1.3): mínimo 0,76 (calidad), resto ≥ 0,86 (2026-12-02) |
+| `zustand` | npm | T28 | estado global pequeño (alternativa: React context, sin dependencia) | sin versión aún (la última consultada es 5.1.0): mínimo 0,91 (mantenimiento), resto ≥ 1,00 (2026-12-02) |
+| `vite`, `@vitejs/plugin-react`, `typescript` | npm (dev) | T1 | build y tipos | `vite` 8.4.0, `@vitejs/plugin-react` 6.3.0 y `typescript` 6.0.3: mínimo 0,82 (calidad) / 0,95 (mantenimiento) / 0,89 (calidad), resto ≥ 0,90 (2026-12-02) |
+| `@tauri-apps/cli` | npm (dev) | T1, T35 | `tauri dev/build` | `@tauri-apps/cli` 2.13.0: mínimo 0,88 (calidad), resto ≥ 0,91 (2026-12-02) |
+| `vitest`, `jsdom`, `@testing-library/react`, `@testing-library/user-event` | npm (dev) | T28–T32 | tests de componente | `vitest` 5.1.2, `jsdom` 31.0.1, `@testing-library/react` 16.3.3 y `@testing-library/user-event` 14.6.13: mínimo 0,79 (calidad) / 0,80 (licencia) / 0,87 (mantenimiento) / 0,96 (mantenimiento), resto ≥ 0,96 (2026-12-02) |
+| `eslint`, `typescript-eslint`, `eslint-plugin-react`, `eslint-plugin-react-hooks`, `eslint-plugin-jsx-a11y`, `prettier` | npm (dev) | T1, T28 | lint (incluida `react/no-danger`) y formato | `eslint` 10.16.0, `typescript-eslint` 8.74.0, `eslint-plugin-react` 7.37.5, `eslint-plugin-react-hooks` 7.1.1, `eslint-plugin-jsx-a11y` 6.10.2 y `prettier` 3.10.1: mínimo 0,96 (mantenimiento) / 0,74 (calidad) / 0,81 (mantenimiento) / 0,96 (mantenimiento) / 0,84 (mantenimiento) / 0,96 (mantenimiento), resto ≥ 0,97 (2026-12-02) |
+| `@playwright/test`, `@axe-core/playwright` | npm (dev) | T1, T34 | end-to-end, rendimiento en navegador real y accesibilidad; el navegador se instala con `pnpm exec playwright install chromium` (en CI, T2) | `@playwright/test` 1.65.1 y `@axe-core/playwright` 4.14.1: mínimo 0,99 (mantenimiento y calidad) / 0,70 (licencia), resto ≥ 0,99 (2026-12-02) |
+| `cargo-deny` | herramienta (CI) | T2 | advisories, licencias y fuentes de crates (alternativa: `cargo-audit`) | sin versión aún (la última consultada es 0.18.3): mínimo 0,93 (calidad), resto ≥ 0,95 (2026-12-02) |
+| `cargo-cyclonedx`, `@cyclonedx/cyclonedx-npm` | herramienta (CI) | T35 | SBOM CycloneDX de la release | herramientas de CI sin versión aún (últimas consultadas: `cargo-cyclonedx` 0.5.7 y `@cyclonedx/cyclonedx-npm` 7.0.1): mínimo 0,93 (calidad) / 0,80 (licencia), resto ≥ 0,95 (2026-12-02) |
 
 Descartadas a propósito: crates genéricos de recorrido (`walkdir`, `jwalk`) porque no dan `FileId` ni
 `AllocationSize` sin abrir archivos; crates de JSON Schema (validación con tipos `serde` y en `build.rs`); i18n de

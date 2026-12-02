@@ -73,45 +73,72 @@ pub(crate) fn entry_path(dir: &Path, entry: &DirEntry) -> PathBuf {
     dir.join(OsString::from_wide(&entry.name))
 }
 
+/// One folder of the scan of [`has_protected_or_cloud`]: its open handle and what is left to see.
+struct ScanFrame {
+    folder: File,
+    /// Final path of `folder`, read from its handle.
+    path: PathBuf,
+    entries: std::vec::IntoIter<DirEntry>,
+}
+
 /// Whether anything below the open folder `dir` (final path `dir_path`) is protected or a cloud
 /// file. Folders are opened only to be listed (no `DELETE`) and links are never entered; files
 /// are judged from the listing and never opened. Anything that cannot be listed counts as
-/// tainted, the safe side: the caller then walks the folder entry by entry.
+/// tainted, the safe side: the caller then walks the folder entry by entry. The walk is depth
+/// first and a subfolder is opened only when its turn comes, so at any moment the open handles
+/// are the chain from the root down to the folder being read, never the pending siblings
+/// (H11).
 pub(crate) fn has_protected_or_cloud(ctx: &Context<'_>, dir: &File, dir_path: &Path) -> bool {
     let Ok(root) = dispose::reopen_for_walk(dir) else {
         return true;
     };
-    let mut stack: Vec<(File, PathBuf)> = vec![(root, dir_path.to_path_buf())];
-    while let Some((folder, path)) = stack.pop() {
-        let Ok(entries) = dispose::list_dir(&folder) else {
+    let Ok(entries) = dispose::list_dir(&root) else {
+        return true;
+    };
+    let mut stack = vec![ScanFrame {
+        folder: root,
+        path: dir_path.to_path_buf(),
+        entries: entries.into_iter(),
+    }];
+    while let Some(top) = stack.last_mut() {
+        let Some(entry) = top.entries.next() else {
+            stack.pop();
+            continue;
+        };
+        if entry.is_dot() {
+            continue;
+        }
+        if is_cloud_entry(entry.attributes, entry.reparse_tag) {
+            return true;
+        }
+        if ctx.protects(&entry_path(&top.path, &entry)) {
+            return true;
+        }
+        if !is_plain_dir(entry.attributes) {
+            continue;
+        }
+        let Ok(child) = dispose::open_child_for_listing(&top.folder, &entry.name) else {
             return true;
         };
-        for entry in entries.iter().filter(|e| !e.is_dot()) {
-            if is_cloud_entry(entry.attributes, entry.reparse_tag) {
-                return true;
-            }
-            let child_path = entry_path(&path, entry);
-            if ctx.protects(&child_path) {
-                return true;
-            }
-            if !is_plain_dir(entry.attributes) {
-                continue;
-            }
-            let Ok(child) = dispose::open_child_for_listing(&folder, &entry.name) else {
-                return true;
-            };
-            // What counts is what the handle says now, not the listing.
-            match file_info::attribute_tag(&child) {
-                Ok((attributes, tag)) if is_cloud_entry(attributes, tag) => return true,
-                Ok((attributes, _)) if !is_plain_dir(attributes) => continue,
-                Ok(_) => {}
-                Err(_) => return true,
-            }
-            match final_path::final_path(&child) {
-                Ok(p) if !ctx.protects(&p) => stack.push((child, p)),
-                _ => return true,
-            }
+        // What counts is what the handle says now, not the listing.
+        match file_info::attribute_tag(&child) {
+            Ok((attributes, tag)) if is_cloud_entry(attributes, tag) => return true,
+            Ok((attributes, _)) if !is_plain_dir(attributes) => continue,
+            Ok(_) => {}
+            Err(_) => return true,
         }
+        let path = match final_path::final_path(&child) {
+            Ok(p) if !ctx.protects(&p) => p,
+            _ => return true,
+        };
+        let Ok(listed) = dispose::list_dir(&child) else {
+            return true;
+        };
+        stack.push(ScanFrame {
+            folder: child,
+            path,
+            entries: listed.into_iter(),
+        });
     }
     false
 }

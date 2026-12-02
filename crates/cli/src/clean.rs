@@ -112,11 +112,12 @@ pub fn run_plan(
                 .to_owned(),
         ));
     }
-    let built = load_plan(svc.data.data_root(), plan_id, svc.runner).map_err(|e| match e {
-        LoadError::NotAnId => CleanFail::Usage("not a plan id".to_owned()),
-        LoadError::Unknown => CleanFail::Other(format!("no saved plan with id {plan_id}")),
-        LoadError::Bad(m) => CleanFail::Other(m),
-    })?;
+    let built =
+        load_plan(svc.data.data_root(), plan_id, svc.runner, svc.rules).map_err(|e| match e {
+            LoadError::NotAnId => CleanFail::Usage("not a plan id".to_owned()),
+            LoadError::Unknown => CleanFail::Other(format!("no saved plan with id {plan_id}")),
+            LoadError::Bad(m) => CleanFail::Other(m),
+        })?;
     let cleaner = Cleaner::new(svc.lock, svc.log, svc.executor);
     let ids: Vec<u32> = built.items.iter().map(|i| i.id).collect();
     if ids.is_empty() {

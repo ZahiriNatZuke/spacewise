@@ -2,12 +2,15 @@
 //!
 //! Everything here is read-only: no file is created or changed and the registry is only read.
 
-use windows::Win32::Foundation::{ERROR_NO_MORE_ITEMS, ERROR_SUCCESS, LPARAM};
+use windows::Win32::Foundation::{
+    ERROR_FILE_NOT_FOUND, ERROR_MORE_DATA, ERROR_NO_MORE_ITEMS, ERROR_SUCCESS, LPARAM, WIN32_ERROR,
+};
 use windows::Win32::Globalization::{LCMAP_UPPERCASE, LCMapStringEx, LOCALE_NAME_INVARIANT};
 use windows::Win32::Storage::FileSystem::GetLongPathNameW;
+use windows::Win32::System::Environment::ExpandEnvironmentStringsW;
 use windows::Win32::System::Registry::{
-    HKEY, HKEY_LOCAL_MACHINE, KEY_READ, REG_SZ, RegCloseKey, RegEnumKeyExW, RegEnumValueW,
-    RegOpenKeyExW,
+    HKEY, HKEY_LOCAL_MACHINE, KEY_READ, REG_EXPAND_SZ, REG_SZ, RegCloseKey, RegEnumKeyExW,
+    RegEnumValueW, RegOpenKeyExW,
 };
 use windows::core::{PCWSTR, PWSTR};
 
@@ -105,11 +108,20 @@ struct Key(HKEY);
 
 impl Key {
     fn open(parent: HKEY, path: &str) -> Option<Self> {
+        Self::open_rc(parent, path).ok()
+    }
+
+    /// As `open`, with the registry code when it fails.
+    fn open_rc(parent: HKEY, path: &str) -> Result<Self, WIN32_ERROR> {
         let p = wide(path);
         let mut h = HKEY::default();
         // SAFETY: `p` is NUL-terminated; `h` is a valid out pointer; access is KEY_READ only.
         let rc = unsafe { RegOpenKeyExW(parent, PCWSTR(p.as_ptr()), None, KEY_READ, &mut h) };
-        (rc == ERROR_SUCCESS).then_some(Self(h))
+        if rc == ERROR_SUCCESS {
+            Ok(Self(h))
+        } else {
+            Err(rc)
+        }
     }
 }
 
@@ -155,48 +167,120 @@ fn enum_subkeys(key: &Key) -> Vec<String> {
     out
 }
 
-fn enum_string_values(key: &Key) -> Vec<String> {
+/// Warning channel of this crate. It has no logger (and no dependency to add one), so a sync
+/// root that cannot be read is reported on stderr: the protected list is then incomplete and
+/// whoever runs the app from a console, or reads the CI log, sees it (H12).
+fn warn(message: &str) {
+    eprintln!("spacewise-rules: warning: {message}");
+}
+
+/// Upper bound of one registry value, in bytes. A path is at most `MAX_CHARS` UTF-16 units.
+const MAX_VALUE_BYTES: usize = MAX_CHARS * 2;
+
+/// Expands `%VAR%` references with `ExpandEnvironmentStringsW`.
+fn expand_env(s: &str) -> Option<String> {
+    let src = wide(s);
+    let mut buf = vec![0u16; 1024];
+    loop {
+        // SAFETY: `src` is NUL-terminated and outlives the call; `buf` is a valid writable
+        // slice whose length the API receives through the slice.
+        let n = unsafe { ExpandEnvironmentStringsW(PCWSTR(src.as_ptr()), Some(&mut buf)) } as usize;
+        if n == 0 {
+            return None;
+        }
+        if n > buf.len() {
+            if n > MAX_CHARS {
+                return None;
+            }
+            buf.resize(n, 0);
+            continue;
+        }
+        // `n` counts the terminating NUL.
+        return String::from_utf16(buf.get(..n - 1)?).ok();
+    }
+}
+
+/// Turns a registry value into a sync root path. `Ok(None)` is an empty value (nothing to
+/// protect); `Err` is a value that cannot be read, which the caller reports. `REG_SZ` is taken
+/// as is and `REG_EXPAND_SZ` goes through `expand`.
+fn decode_root_value(
+    kind: u32,
+    bytes: &[u8],
+    expand: &dyn Fn(&str) -> Option<String>,
+) -> Result<Option<String>, &'static str> {
+    if kind != REG_SZ.0 && kind != REG_EXPAND_SZ.0 {
+        return Err("value is not a string");
+    }
+    let (pairs, _) = bytes.as_chunks::<2>();
+    let units: Vec<u16> = pairs
+        .iter()
+        .map(|b| u16::from_le_bytes(*b))
+        .take_while(|&u| u != 0)
+        .collect();
+    let s = String::from_utf16(&units).map_err(|_| "value is not valid UTF-16")?;
+    if s.is_empty() {
+        return Ok(None);
+    }
+    if kind == REG_EXPAND_SZ.0 {
+        return expand(&s)
+            .map(Some)
+            .ok_or("environment variables in the value cannot be expanded");
+    }
+    Ok(Some(s))
+}
+
+fn enum_string_values(key: &Key, provider: &str) -> Vec<String> {
     let mut out = Vec::new();
     let mut index = 0u32;
     while index < 4096 {
-        let mut name = vec![0u16; 512];
-        let mut name_len = 512u32;
+        // 16 383 is the longest value name the registry allows.
+        let mut name = vec![0u16; 16_384];
         let mut data = vec![0u8; 4096];
-        let mut data_len = 4096u32;
-        let mut kind = 0u32;
-        // SAFETY: `name` and `data` are writable for the lengths passed; the type out pointer
-        // is valid; reserved is `None`.
-        let rc = unsafe {
-            RegEnumValueW(
-                key.0,
-                index,
-                Some(PWSTR(name.as_mut_ptr())),
-                &mut name_len,
-                None,
-                Some(&mut kind),
-                Some(data.as_mut_ptr()),
-                Some(&mut data_len),
-            )
+        let (rc, kind, data_len) = loop {
+            let mut name_len = name.len() as u32;
+            let mut data_len = data.len() as u32;
+            let mut kind = 0u32;
+            // SAFETY: `name` and `data` are writable for the lengths passed; the type out
+            // pointer is valid; reserved is `None`.
+            let rc = unsafe {
+                RegEnumValueW(
+                    key.0,
+                    index,
+                    Some(PWSTR(name.as_mut_ptr())),
+                    &mut name_len,
+                    None,
+                    Some(&mut kind),
+                    Some(data.as_mut_ptr()),
+                    Some(&mut data_len),
+                )
+            };
+            // A bigger value is read again with a buffer of the size the registry reported.
+            if rc == ERROR_MORE_DATA && (data_len as usize) > data.len() {
+                if data_len as usize > MAX_VALUE_BYTES {
+                    break (rc, kind, data_len);
+                }
+                data.resize(data_len as usize, 0);
+                continue;
+            }
+            break (rc, kind, data_len);
         };
         if rc == ERROR_NO_MORE_ITEMS {
             break;
         }
-        // A value larger than the buffer (ERROR_MORE_DATA) is skipped: not a plausible path.
-        if rc == ERROR_SUCCESS
-            && kind == REG_SZ.0
-            && let Some(bytes) = data.get(..data_len as usize)
-        {
-            let (pairs, _) = bytes.as_chunks::<2>();
-            let units: Vec<u16> = pairs
-                .iter()
-                .map(|b| u16::from_le_bytes(*b))
-                .take_while(|&u| u != 0)
-                .collect();
-            if let Ok(s) = String::from_utf16(&units)
-                && !s.is_empty()
-            {
-                out.push(s);
+        if rc == ERROR_SUCCESS {
+            let bytes = data.get(..data_len as usize).unwrap_or_default();
+            match decode_root_value(kind, bytes, &expand_env) {
+                Ok(Some(s)) => out.push(s),
+                Ok(None) => {}
+                Err(why) => warn(&format!(
+                    "sync root provider `{provider}`: value {index} skipped, {why}"
+                )),
             }
+        } else {
+            warn(&format!(
+                "sync root provider `{provider}`: value {index} cannot be read (code {})",
+                rc.0
+            ));
         }
         index += 1;
     }
@@ -205,15 +289,26 @@ fn enum_string_values(key: &Key) -> Vec<String> {
 
 impl SyncRootSource for RegistrySyncRoots {
     fn sync_roots(&self) -> Vec<String> {
-        let Some(root) = Key::open(HKEY_LOCAL_MACHINE, SYNC_ROOT_KEY) else {
-            return Vec::new();
+        let root = match Key::open_rc(HKEY_LOCAL_MACHINE, SYNC_ROOT_KEY) {
+            Ok(root) => root,
+            // No sync client registered: nothing to protect.
+            Err(rc) if rc == ERROR_FILE_NOT_FOUND => return Vec::new(),
+            Err(rc) => {
+                warn(&format!("SyncRootManager cannot be opened (code {})", rc.0));
+                return Vec::new();
+            }
         };
         let mut paths = Vec::new();
         for provider in enum_subkeys(&root) {
-            let Some(user_roots) = Key::open(root.0, &format!("{provider}\\UserSyncRoots")) else {
-                continue;
-            };
-            paths.extend(enum_string_values(&user_roots));
+            match Key::open_rc(root.0, &format!("{provider}\\UserSyncRoots")) {
+                Ok(user_roots) => paths.extend(enum_string_values(&user_roots, &provider)),
+                // A provider without per-user roots is normal.
+                Err(rc) if rc == ERROR_FILE_NOT_FOUND => {}
+                Err(rc) => warn(&format!(
+                    "sync root provider `{provider}` cannot be read (code {})",
+                    rc.0
+                )),
+            }
         }
         paths.sort();
         paths.dedup();
@@ -234,4 +329,48 @@ pub fn sync_root_providers() -> Vec<String> {
     v.sort();
     v.dedup();
     v
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn utf16(s: &str) -> Vec<u8> {
+        s.encode_utf16()
+            .chain(std::iter::once(0))
+            .flat_map(u16::to_le_bytes)
+            .collect()
+    }
+
+    fn fake_expand(s: &str) -> Option<String> {
+        Some(s.replace("%FOO%", r"C:\Users\x"))
+    }
+
+    #[test]
+    fn a_reg_sz_value_is_taken_as_is() {
+        let got = decode_root_value(REG_SZ.0, &utf16(r"C:\Users\x\OneDrive"), &fake_expand);
+        assert_eq!(got, Ok(Some(r"C:\Users\x\OneDrive".to_owned())));
+    }
+
+    #[test]
+    fn a_reg_expand_sz_value_is_expanded() {
+        let got = decode_root_value(REG_EXPAND_SZ.0, &utf16(r"%FOO%\Sync"), &fake_expand);
+        assert_eq!(got, Ok(Some(r"C:\Users\x\Sync".to_owned())));
+    }
+
+    #[test]
+    fn an_unexpandable_or_odd_value_is_an_error_not_a_silent_skip() {
+        let never = |_: &str| None;
+        assert!(decode_root_value(REG_EXPAND_SZ.0, &utf16("%X%"), &never).is_err());
+        assert!(decode_root_value(4, &[1, 0, 0, 0], &fake_expand).is_err());
+        // An unpaired surrogate is not UTF-16.
+        assert!(decode_root_value(REG_SZ.0, &[0x00, 0xD8, 0, 0], &fake_expand).is_err());
+        assert_eq!(decode_root_value(REG_SZ.0, &[0, 0], &fake_expand), Ok(None));
+    }
+
+    #[test]
+    fn the_real_expander_resolves_a_system_variable() {
+        let got = expand_env("%SystemRoot%\\x");
+        assert!(got.is_some_and(|s| !s.contains('%') && s.ends_with("\\x")));
+    }
 }

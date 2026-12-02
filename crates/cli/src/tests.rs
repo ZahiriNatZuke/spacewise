@@ -19,19 +19,21 @@ use spacewise_cleaner::command::{
 use spacewise_cleaner::decide::{Order, RejectReason};
 use spacewise_cleaner::delete::CleanOutcome;
 use spacewise_cleaner::engine::{
-    CancelToken, Cleaner, ConfirmError, ConfirmRequest, Executor, RejectedRequest,
+    CancelToken, Cleaner, ConfirmError, ConfirmRequest, Executor, RejectedRequest, SystemExecutor,
 };
 use spacewise_cleaner::env::CleanEnv;
 use spacewise_cleaner::lock::{CleanupLock, TryAcquire};
 use spacewise_cleaner::oplog::OpLog;
 use spacewise_cleaner::plan::{PlannedCommand, PlannedItem};
-use spacewise_cleaner::recycle::RecycleOutcome;
+use spacewise_cleaner::recycle::{RecycleOutcome, Recycler};
+use spacewise_cleaner::revalidate::{Context, SystemVolumes};
 use spacewise_cleaner::scheduled_store::{
     Outcome, ScheduledStore, ScheduledTask, TaskMode, TaskResult,
 };
 use spacewise_cleaner::unattended::History;
 use spacewise_rules::detect::RealProbe;
 use spacewise_rules::estimate::SystemLinks;
+use spacewise_rules::ffi::system::{SystemShortNames, SystemUpCase};
 use spacewise_rules::normalize::{NoShortNames, UnicodeUpCase};
 use spacewise_rules::protected::{FixedSyncRoots, MapEnv, ProtectedSet};
 use spacewise_testkit::tree::SyntheticTree;
@@ -358,9 +360,13 @@ fn a_tampered_plan_file_is_dropped_item_by_item_or_rejected() {
     let dir = plans_dir(fx.data.data_root());
     fs::create_dir_all(&dir).unwrap();
     let id = "b".repeat(32);
+    let dumps = format!(r"{}\{}\CrashDumps", fx.target(), fx.local());
+    let root = spacewise_rules::normalize::normalize_basic(&dumps)
+        .unwrap()
+        .to_string();
     let item = |rule: &str| {
         serde_json::json!({
-            "rule_id": rule, "path": r"C:\x\y", "rule_root": r"C:\x", "size_on_disk": 1,
+            "rule_id": rule, "path": dumps, "rule_root": root, "size_on_disk": 1,
             "volume_serial": 1, "file_id": "10", "is_link": false, "command_sha256": null
         })
     };
@@ -369,8 +375,8 @@ fn a_tampered_plan_file_is_dropped_item_by_item_or_rejected() {
         "items": [item("no-such-rule"), item("pnpm-store-prune"), item("crashdumps")]
     });
     fs::write(dir.join(format!("{id}.json")), plan.to_string()).unwrap();
-    let Built { items, warnings } = load_plan(fx.data.data_root(), &id, None).unwrap();
-    assert_eq!(items.len(), 1);
+    let Built { items, warnings } = load_plan(fx.data.data_root(), &id, None, &fx.rules).unwrap();
+    assert_eq!(items.len(), 1, "{warnings:?}");
     assert_eq!(items[0].rule_id, "crashdumps");
     assert!(!items[0].permanent_allowed);
     assert_eq!(warnings.len(), 2);
@@ -384,13 +390,48 @@ fn a_tampered_plan_file_is_dropped_item_by_item_or_rejected() {
     let id2 = "c".repeat(32);
     fs::write(dir.join(format!("{id2}.json")), injected.to_string()).unwrap();
     assert!(matches!(
-        load_plan(fx.data.data_root(), &id2, None),
+        load_plan(fx.data.data_root(), &id2, None, &fx.rules),
         Err(LoadError::Bad(_))
     ));
     assert!(matches!(
-        load_plan(fx.data.data_root(), r"..\..\evil", None),
+        load_plan(fx.data.data_root(), r"..\..\evil", None, &fx.rules),
         Err(LoadError::NotAnId)
     ));
+}
+
+/// REQ-028 / REQ-030 (H9): the root of an item comes from the rules, not from the file. A plan
+/// whose root is the parent of the real one, or whose path is outside the rule, drops the item.
+#[test]
+fn a_stored_root_that_is_not_the_rule_root_drops_the_item() {
+    let fx = Fx::new();
+    let dir = plans_dir(fx.data.data_root());
+    fs::create_dir_all(&dir).unwrap();
+    let local = format!(r"{}\{}", fx.target(), fx.local());
+    let dumps = format!(r"{local}\CrashDumps");
+    let root = spacewise_rules::normalize::normalize_basic(&dumps)
+        .unwrap()
+        .to_string();
+    let item = |path: &str, root: &str| {
+        serde_json::json!({
+            "rule_id": "crashdumps", "path": path, "rule_root": root, "size_on_disk": 1,
+            "volume_serial": 1, "file_id": "10", "is_link": false, "command_sha256": null
+        })
+    };
+    let id = "d".repeat(32);
+    let plan = serde_json::json!({
+        "version": 1, "target": "C:",
+        "items": [
+            item(&dumps, &local),
+            item(&format!(r"{local}\Elsewhere"), &root),
+            item(&dumps, &root),
+        ]
+    });
+    fs::write(dir.join(format!("{id}.json")), plan.to_string()).unwrap();
+    let Built { items, warnings } = load_plan(fx.data.data_root(), &id, None, &fx.rules).unwrap();
+    assert_eq!(items.len(), 1, "{warnings:?}");
+    assert!(items[0].path.ends_with("CrashDumps"));
+    assert_eq!(items[0].rule_root, root);
+    assert_eq!(warnings.len(), 2, "{warnings:?}");
 }
 
 /// REQ-068: a permanent-delete order from an unattended run is refused by the engine and
@@ -705,4 +746,112 @@ fn a_command_with_a_verified_tool_runs() {
     assert_eq!(commands.len(), 1, "{result:?}");
     assert!(commands[0].contains("uv.exe"));
     assert_eq!(result.items_done, 1);
+}
+
+// --- unattended run with the real executor (T19 round 3) ---------------------------------------
+
+/// The real [`SystemExecutor`], recording where each entry landed in the Recycle Bin so the
+/// test can remove its own entries afterwards.
+struct RealRecording<'a> {
+    inner: SystemExecutor<'a>,
+    in_bin: RefCell<Vec<PathBuf>>,
+}
+
+impl Executor for RealRecording<'_> {
+    fn clean_file(&self, item: &PlannedItem, order: &Order<'_>) -> CleanOutcome {
+        let outcome = self.inner.clean_file(item, order);
+        match &outcome {
+            CleanOutcome::Recycled(RecycleOutcome::Recycled { bin_path }) => {
+                self.in_bin.borrow_mut().push(bin_path.clone());
+            }
+            CleanOutcome::Recycled(RecycleOutcome::Contents(report)) => {
+                self.in_bin.borrow_mut().extend(report.recycled.clone());
+            }
+            _ => {}
+        }
+        outcome
+    }
+
+    fn run_command(
+        &self,
+        command: &PlannedCommand,
+        expect: &RunExpectation,
+    ) -> Result<RunOutcome, CommandError> {
+        self.inner.run_command(command, expect)
+    }
+}
+
+/// REQ-030 end to end, as `spacewise-cli clean <plan>` and the scheduled task run it: `plan`
+/// saves the plan, `clean` loads it again, and the real executor sends the rule root's entries
+/// to the Recycle Bin. A `.git` folder and a `.env` file inside stay, the root stays, and only
+/// the entries this test created go to the Recycle Bin (and are removed from it afterwards).
+#[test]
+fn the_unattended_run_keeps_protected_entries_inside_a_candidate() {
+    let fx = Fx::new();
+    let a = fx.local_file(r"CrashDumps\a.dmp", 8 * KB);
+    let log = fx.local_file(r"CrashDumps\proyecto\build.log", KB);
+    let head = fx.local_file(r"CrashDumps\proyecto\.git\HEAD", 20);
+    let env = fx.local_file(r"CrashDumps\.env", 16);
+    let out = crate::plan::run(
+        &PlanArgs {
+            target: fx.target(),
+        },
+        &fx.rules,
+        None,
+        fx.data.data_root(),
+    )
+    .unwrap();
+    assert!(out.items.iter().any(|i| i.rule_id == "crashdumps"));
+
+    let ctx = Context {
+        protected: &fx.rules.protected,
+        upcase: &SystemUpCase,
+        short: &SystemShortNames,
+        volumes: &SystemVolumes,
+    };
+    let recycler = Recycler::start().unwrap();
+    let exec = RealRecording {
+        inner: SystemExecutor {
+            ctx: &ctx,
+            recycler: &recycler,
+            runner: None,
+        },
+        in_bin: RefCell::new(Vec::new()),
+    };
+    let svc = Services {
+        executor: &exec,
+        ..fx.services(None)
+    };
+    let done = run_plan(&out.plan_id, false, &svc);
+
+    // Remove this test's own Recycle Bin entries ($R and its $I twin) before asserting.
+    for bin_path in exec.in_bin.borrow().iter() {
+        let text = bin_path.to_string_lossy().to_ascii_uppercase();
+        assert!(text.contains(r"\$RECYCLE.BIN\"), "{}", bin_path.display());
+        let name = bin_path.file_name().unwrap().to_string_lossy().into_owned();
+        let rest = name.strip_prefix("$R").unwrap().to_owned();
+        if bin_path.is_dir() {
+            fs::remove_dir_all(bin_path).unwrap();
+        } else {
+            fs::remove_file(bin_path).unwrap();
+        }
+        let info = bin_path.with_file_name(format!("$I{rest}"));
+        if info.exists() {
+            fs::remove_file(&info).unwrap();
+        }
+    }
+    let done = done.unwrap();
+
+    assert!(
+        done.items
+            .iter()
+            .all(|i| i.result == "contents_moved_to_recycle_bin"),
+        "{done:?}"
+    );
+    assert!(!exists(&a), "the loose entries went");
+    assert!(!exists(&log));
+    assert!(exists(&head), "`.git` stays");
+    assert_eq!(fs::read(&head).unwrap().len(), 20);
+    assert!(exists(&env), "`.env` stays");
+    assert!(exists(a.parent().unwrap()), "the rule root stays");
 }

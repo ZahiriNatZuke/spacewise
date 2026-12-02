@@ -19,7 +19,7 @@ use std::os::windows::fs::{MetadataExt, OpenOptionsExt};
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 
-use spacewise_cleaner::decide::{Order, Requested};
+use spacewise_cleaner::decide::{Order, RejectReason, Requested};
 use spacewise_cleaner::delete::{CleanOutcome, DeleteOutcome, clean_item};
 use spacewise_cleaner::recycle::{ContentsReport, RecycleOutcome, Recycler};
 use spacewise_cleaner::revalidate::{Context, Expected, VolumeProbe, identify};
@@ -27,6 +27,7 @@ use spacewise_rules::ffi::system::{SystemShortNames, SystemUpCase};
 use spacewise_rules::protected::{FixedSyncRoots, MapEnv, ProtectedSet};
 use spacewise_scanner::volumes::VolumeClass;
 use spacewise_testkit::sandbox::SandboxRoot;
+use spacewise_testkit::tree::SyntheticTree;
 
 struct FixedVolumes;
 
@@ -293,4 +294,195 @@ fn recycle_of_a_clean_folder_still_sends_it_whole() {
         ..ContentsReport::default()
     });
     assert!(!item.exists());
+}
+
+// --- T19 round 3: spellings of a protected name, links inside, and the unattended run -----------
+
+/// `cache\` with local entries and a `.GIT\` folder spelled in capitals.
+fn uppercase_git_cache(sandbox: &SandboxRoot) -> PathBuf {
+    write(sandbox, r"cache\a.bin", b"a");
+    write(sandbox, r"cache\proyecto\build.log", b"log");
+    write(
+        sandbox,
+        r"cache\proyecto\.GIT\HEAD",
+        b"ref: refs/heads/main",
+    );
+    sandbox.guard(&sandbox.path().join("cache"))
+}
+
+// REQ-030: the protected name is compared without case, in the Recycle Bin walk.
+#[test]
+fn recycle_keeps_an_uppercase_dot_git() {
+    let sandbox = SandboxRoot::new();
+    let item = uppercase_git_cache(&sandbox);
+
+    let report = contents(clean(&item, sandbox.path(), Requested::Recycle));
+    remove_from_bin(&report);
+
+    assert!(report.all_sent(), "{report:?}");
+    assert_eq!(report.kept_protected, 1, "`.GIT`");
+    let root = sandbox.path();
+    assert_eq!(
+        fs::read(root.join(r"cache\proyecto\.GIT\HEAD")).unwrap(),
+        b"ref: refs/heads/main"
+    );
+    assert!(!root.join(r"cache\a.bin").exists());
+    assert!(!root.join(r"cache\proyecto\build.log").exists());
+}
+
+// REQ-030: the same, in the permanent-delete walk.
+#[test]
+fn permanent_delete_keeps_an_uppercase_dot_git() {
+    let sandbox = SandboxRoot::new();
+    let item = uppercase_git_cache(&sandbox);
+
+    let outcome = clean(&item, sandbox.path(), Requested::PermanentDelete);
+
+    let CleanOutcome::Deleted(DeleteOutcome::Partial(report)) = outcome else {
+        panic!("expected a partial delete, got {outcome:?}");
+    };
+    assert_eq!(report.kept_protected, 1, "{report:?}");
+    assert_eq!(report.failed, 0, "{report:?}");
+    let root = sandbox.path();
+    assert_eq!(
+        fs::read(root.join(r"cache\proyecto\.GIT\HEAD")).unwrap(),
+        b"ref: refs/heads/main"
+    );
+    assert!(!root.join(r"cache\a.bin").exists());
+}
+
+/// The 8.3 name of `parent\long`, read with `dir /x`; `None` when the volume has none.
+fn short_name_of(parent: &Path, long: &str) -> Option<String> {
+    let out = std::process::Command::new("cmd.exe")
+        .args(["/C", "dir", "/x", "/a:d"])
+        .arg(parent)
+        .output()
+        .ok()?;
+    let text = String::from_utf8_lossy(&out.stdout).into_owned();
+    text.lines().find_map(|line| {
+        let head = line.strip_suffix(long)?;
+        let short = head.split_whitespace().last()?;
+        (short.contains('~') && short.len() <= 12).then(|| short.to_owned())
+    })
+}
+
+// REQ-030, REQ-031: a protected folder named by its 8.3 name is still protected, and a clean
+// of a candidate reached by the short name of its folder still keeps the `.git` inside.
+#[test]
+fn a_short_name_does_not_hide_a_protected_folder() {
+    let sandbox = SandboxRoot::new();
+    write(
+        &sandbox,
+        r"cache\.env-production-settings\a.bin",
+        b"secret-ish",
+    );
+    write(&sandbox, r"long-candidate-folder\x.bin", b"x");
+    write(
+        &sandbox,
+        r"long-candidate-folder\proyecto\.git\HEAD",
+        b"ref",
+    );
+    let cache = sandbox.guard(&sandbox.path().join("cache"));
+    let Some(short_env) = short_name_of(&cache, ".env-production-settings") else {
+        eprintln!("skipped: the test volume does not generate 8.3 names");
+        return;
+    };
+    let Some(short_candidate) = short_name_of(sandbox.path(), "long-candidate-folder") else {
+        eprintln!("skipped: the test volume does not generate 8.3 names");
+        return;
+    };
+
+    // The protected folder itself, spelled with its short name, is rejected.
+    let by_short = sandbox.guard(&cache.join(&short_env));
+    let outcome = clean(&by_short, sandbox.path(), Requested::PermanentDelete);
+    assert_eq!(
+        outcome,
+        CleanOutcome::Rejected(RejectReason::Protected),
+        "{outcome:?}"
+    );
+    assert_eq!(
+        fs::read(cache.join(r".env-production-settings\a.bin")).unwrap(),
+        b"secret-ish"
+    );
+
+    // A candidate reached by a short name: the `.git` inside stays.
+    let candidate = sandbox.guard(&sandbox.path().join(&short_candidate));
+    let outcome = clean(&candidate, sandbox.path(), Requested::PermanentDelete);
+    let CleanOutcome::Deleted(DeleteOutcome::Partial(report)) = outcome else {
+        panic!("expected a partial delete, got {outcome:?}");
+    };
+    assert_eq!(report.kept_protected, 1, "{report:?}");
+    let root = sandbox.path();
+    assert_eq!(
+        fs::read(root.join(r"long-candidate-folder\proyecto\.git\HEAD")).unwrap(),
+        b"ref"
+    );
+    assert!(!root.join(r"long-candidate-folder\x.bin").exists());
+}
+
+#[derive(Clone, Copy, Debug)]
+enum LinkKind {
+    Junction,
+    Symlink,
+}
+
+/// A link inside the candidate points at a protected folder outside it: the link goes as an
+/// entry (REQ-032), the folder it points at is never entered or touched (REQ-030).
+fn link_to_a_protected_folder(requested: Requested, kind: LinkKind) {
+    let tree = SyntheticTree::new().unwrap();
+    tree.file(r"cache\a.bin", b"a").unwrap();
+    let head = tree
+        .file(r"outside\.git\HEAD", b"ref: refs/heads/main")
+        .unwrap();
+    let target = tree.path(r"outside\.git");
+    let link = match kind {
+        LinkKind::Junction => Some(tree.junction(r"cache\link", &target).unwrap()),
+        LinkKind::Symlink => tree.symlink_dir(r"cache\link", &target).unwrap(),
+    };
+    let Some(link) = link else {
+        eprintln!("skipped: symlink privilege not available (developer mode off)");
+        return;
+    };
+    let item = tree.path("cache");
+
+    let outcome = clean(&item, tree.root(), requested);
+
+    match outcome {
+        CleanOutcome::Recycled(RecycleOutcome::Recycled { bin_path }) => {
+            // The folder went whole, link included. Take the link out first so that clearing
+            // the Recycle Bin entry cannot follow it, then remove the entry.
+            let moved = bin_path.join("link");
+            if moved.exists() {
+                fs::remove_dir(&moved).unwrap();
+            }
+            remove_from_bin(&ContentsReport {
+                recycled: vec![bin_path],
+                ..ContentsReport::default()
+            });
+        }
+        CleanOutcome::Recycled(RecycleOutcome::Contents(report)) => remove_from_bin(&report),
+        CleanOutcome::Deleted(DeleteOutcome::Deleted { .. }) => {}
+        other => panic!("{kind:?}: unexpected outcome {other:?}"),
+    }
+    assert!(!link.exists(), "{kind:?}: the link is gone as an entry");
+    assert!(!item.join("a.bin").exists());
+    assert_eq!(
+        fs::read(&head).unwrap(),
+        b"ref: refs/heads/main",
+        "{kind:?}: the target stays intact"
+    );
+}
+
+// REQ-030, REQ-032: junction and symlink inside the candidate, permanent delete.
+#[test]
+fn permanent_delete_removes_a_link_to_a_protected_folder_and_keeps_the_target() {
+    link_to_a_protected_folder(Requested::PermanentDelete, LinkKind::Junction);
+    link_to_a_protected_folder(Requested::PermanentDelete, LinkKind::Symlink);
+}
+
+// REQ-030, REQ-032: junction and symlink inside the candidate, Recycle Bin.
+#[test]
+fn recycle_removes_a_link_to_a_protected_folder_and_keeps_the_target() {
+    link_to_a_protected_folder(Requested::Recycle, LinkKind::Junction);
+    link_to_a_protected_folder(Requested::Recycle, LinkKind::Symlink);
 }

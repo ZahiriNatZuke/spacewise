@@ -371,6 +371,7 @@ pub fn load_plan(
     data_root: &Path,
     id: &str,
     runner: Option<&Runner<'_>>,
+    env: &RuleEnv,
 ) -> Result<Built, LoadError> {
     if !is_plan_id(id) {
         return Err(LoadError::NotAnId);
@@ -396,6 +397,16 @@ pub fn load_plan(
         return Err(LoadError::Bad("unsupported plan".to_owned()));
     }
     let set = load_embedded().map_err(|e| LoadError::Bad(format!("embedded rules: {e}")))?;
+    let resolver = Resolver::with_normalizers(
+        env.env.as_ref(),
+        &env.protected,
+        env.probe.as_ref(),
+        &MarkerSettings::new(),
+        (env.upcase)(),
+        (env.short_names)(),
+    );
+    let upcase = (env.upcase)();
+    let short = (env.short_names)();
     let mut builder = PlanBuilder::new();
     let mut warnings = Vec::new();
     for item in stored.items {
@@ -456,11 +467,34 @@ pub fn load_plan(
                 warnings.push(format!("item `{}`: bad identity: dropped", item.path));
                 continue;
             };
+            // The root is never taken from the file: it is worked out again from the rule and the
+            // path, as `build_items` does, and an item that does not agree is dropped (REQ-028).
+            let Some(root) = rule_root(
+                &set,
+                &item.rule_id,
+                &item.path,
+                &resolver,
+                upcase.as_ref(),
+                short.as_ref(),
+            ) else {
+                warnings.push(format!(
+                    "item `{}`: not under a root of rule `{}`: dropped",
+                    item.path, item.rule_id
+                ));
+                continue;
+            };
+            if root != item.rule_root {
+                warnings.push(format!(
+                    "item `{}`: the stored root does not match the rule: dropped",
+                    item.path
+                ));
+                continue;
+            }
             let identity = FileIdentity {
                 volume_serial: item.volume_serial,
                 file_id,
             };
-            if let Err(e) = builder.add_file(&candidate, &item.rule_root, identity, item.is_link) {
+            if let Err(e) = builder.add_file(&candidate, &root, identity, item.is_link) {
                 warnings.push(format!("item `{}`: {e}", item.path));
             }
         }

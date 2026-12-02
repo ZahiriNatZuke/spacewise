@@ -1,0 +1,206 @@
+//! Win32 and native calls used to walk a directory tree (T6). Declared by
+//! hand, like `ffi::enum`, so the crate needs no binding crate.
+//!
+//! Read-only and metadata-only (REQ-002): directories are opened with
+//! `NtOpenFile` and `FILE_DIRECTORY_FILE`, so the call fails on anything that
+//! is not a directory (a file swapped in after the listing is never opened),
+//! with `FILE_LIST_DIRECTORY | SYNCHRONIZE` only and without following a
+//! reparse point (`FILE_OPEN_REPARSE_POINT`). Regular files are never opened.
+
+use std::ffi::c_void;
+
+const FILE_LIST_DIRECTORY: u32 = 0x0001;
+const SYNCHRONIZE: u32 = 0x0010_0000;
+const FILE_SHARE_ALL: u32 = 0x1 | 0x2 | 0x4;
+const FILE_DIRECTORY_FILE: u32 = 0x0000_0001;
+const FILE_SYNCHRONOUS_IO_NONALERT: u32 = 0x0000_0020;
+const FILE_OPEN_FOR_BACKUP_INTENT: u32 = 0x0000_4000;
+const FILE_OPEN_REPARSE_POINT: u32 = 0x0020_0000;
+const OBJ_CASE_INSENSITIVE: u32 = 0x40;
+
+const BACKSLASH: u16 = b'\\' as u16;
+const QUESTION: u16 = b'?' as u16;
+
+/// `ERROR_INVALID_PARAMETER`.
+pub const ERROR_INVALID_PARAMETER: u32 = 87;
+/// `ERROR_NO_MORE_FILES`: the enumeration is complete.
+pub const ERROR_NO_MORE_FILES: u32 = 18;
+/// `ERROR_ACCESS_DENIED`.
+pub const ERROR_ACCESS_DENIED: u32 = 5;
+/// `ERROR_FILENAME_EXCED_RANGE`: the path does not fit a native path.
+pub const ERROR_FILENAME_EXCED_RANGE: u32 = 206;
+/// `ERROR_DIRECTORY`: the entry is not a directory.
+pub const ERROR_DIRECTORY: u32 = 267;
+
+/// `FILE_INFO_BY_HANDLE_CLASS` values used by the walk.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[repr(u32)]
+pub enum InfoClass {
+    /// `FileIdBothDirectoryInfo` (64-bit ids; FAT/exFAT fallback).
+    IdBothDirectory = 10,
+    /// `FileIdBothDirectoryRestartInfo`.
+    IdBothDirectoryRestart = 11,
+    /// `FileIdExtdDirectoryInfo` (128-bit ids and the reparse tag).
+    IdExtdDirectory = 19,
+}
+
+const FILE_ID_INFO_CLASS: u32 = 18;
+
+#[repr(C)]
+struct UnicodeString {
+    length: u16,
+    maximum_length: u16,
+    buffer: *const u16,
+}
+
+#[repr(C)]
+struct ObjectAttributes {
+    length: u32,
+    root_directory: isize,
+    object_name: *const UnicodeString,
+    attributes: u32,
+    security_descriptor: *const c_void,
+    security_quality_of_service: *const c_void,
+}
+
+#[link(name = "ntdll")]
+unsafe extern "system" {
+    fn NtOpenFile(
+        handle: *mut isize,
+        access: u32,
+        attributes: *const ObjectAttributes,
+        io_status: *mut [usize; 2],
+        share: u32,
+        options: u32,
+    ) -> i32;
+    fn RtlNtStatusToDosError(status: i32) -> u32;
+}
+
+#[link(name = "kernel32")]
+unsafe extern "system" {
+    fn GetFileInformationByHandleEx(h: isize, class: u32, buf: *mut c_void, size: u32) -> i32;
+    fn GetLastError() -> u32;
+    fn CloseHandle(h: isize) -> i32;
+}
+
+/// An open directory handle, closed on drop.
+#[derive(Debug)]
+pub struct DirHandle(isize);
+
+/// Opens a directory for listing only, without following a reparse point.
+/// `path` is a Win32 extended path (`\\?\C:\...` or `\\?\UNC\...`), without
+/// a trailing NUL.
+///
+/// # Errors
+/// The Win32 error code (`ERROR_ACCESS_DENIED` for REQ-004,
+/// `ERROR_DIRECTORY` when the entry is not a directory,
+/// `ERROR_FILENAME_EXCED_RANGE` past 32 767 characters).
+pub fn open_dir(path: &[u16]) -> Result<DirHandle, u32> {
+    // `\\?\` -> `\??\`: the NT form of the same extended path.
+    let mut nt: Vec<u16> = path.to_vec();
+    match nt.as_mut_slice() {
+        [BACKSLASH, b1, QUESTION, BACKSLASH, ..] if *b1 == BACKSLASH || *b1 == QUESTION => {
+            *b1 = QUESTION;
+        }
+        _ => return Err(ERROR_INVALID_PARAMETER),
+    }
+    let bytes = nt
+        .len()
+        .checked_mul(2)
+        .and_then(|b| u16::try_from(b).ok())
+        .ok_or(ERROR_FILENAME_EXCED_RANGE)?;
+    let name = UnicodeString {
+        length: bytes,
+        maximum_length: bytes,
+        buffer: nt.as_ptr(),
+    };
+    let attrs = ObjectAttributes {
+        length: std::mem::size_of::<ObjectAttributes>() as u32,
+        root_directory: 0,
+        object_name: &name,
+        attributes: OBJ_CASE_INSENSITIVE,
+        security_descriptor: std::ptr::null(),
+        security_quality_of_service: std::ptr::null(),
+    };
+    let mut handle: isize = 0;
+    let mut io = [0usize; 2];
+    // SAFETY: `attrs` and `name` are live locals; `name.buffer` points at
+    // `nt`, which outlives the call and holds exactly `bytes` bytes; `handle`
+    // and `io` are live writable locals; null security fields are valid.
+    let status = unsafe {
+        NtOpenFile(
+            &mut handle,
+            FILE_LIST_DIRECTORY | SYNCHRONIZE,
+            &attrs,
+            &mut io,
+            FILE_SHARE_ALL,
+            FILE_DIRECTORY_FILE
+                | FILE_SYNCHRONOUS_IO_NONALERT
+                | FILE_OPEN_FOR_BACKUP_INTENT
+                | FILE_OPEN_REPARSE_POINT,
+        )
+    };
+    if status < 0 {
+        // SAFETY: pure translation of a status code; no pointers involved.
+        return Err(unsafe { RtlNtStatusToDosError(status) });
+    }
+    Ok(DirHandle(handle))
+}
+
+impl DirHandle {
+    /// Fills `buf` with the next batch of directory records of `class`.
+    /// `Ok(true)` when records were written, `Ok(false)` at the end.
+    ///
+    /// # Errors
+    /// The Win32 error code of the call.
+    pub fn read_batch(&self, class: InfoClass, buf: &mut [u64]) -> Result<bool, u32> {
+        let len = u32::try_from(std::mem::size_of_val(buf)).unwrap_or(!7);
+        // SAFETY: `self.0` is a valid open handle; `buf` is a live, writable,
+        // 8-byte aligned buffer of at least `len` bytes.
+        let ok = unsafe {
+            GetFileInformationByHandleEx(self.0, class as u32, buf.as_mut_ptr().cast(), len)
+        };
+        if ok != 0 {
+            return Ok(true);
+        }
+        // SAFETY: no arguments; reads the calling thread's last error.
+        match unsafe { GetLastError() } {
+            ERROR_NO_MORE_FILES => Ok(false),
+            code => Err(code),
+        }
+    }
+
+    /// Volume serial number from `FileIdInfo`, if the file system reports it.
+    #[must_use]
+    pub fn volume_serial(&self) -> Option<u64> {
+        // FILE_ID_INFO: u64 VolumeSerialNumber, then a 16-byte FILE_ID_128.
+        let mut info = [0u64; 3];
+        // SAFETY: `self.0` is a valid open handle; `info` is a live, 8-byte
+        // aligned 24-byte buffer, the exact size of FILE_ID_INFO.
+        let ok = unsafe {
+            GetFileInformationByHandleEx(
+                self.0,
+                FILE_ID_INFO_CLASS,
+                info.as_mut_ptr().cast(),
+                std::mem::size_of_val(&info) as u32,
+            )
+        };
+        (ok != 0).then_some(info[0])
+    }
+}
+
+impl Drop for DirHandle {
+    fn drop(&mut self) {
+        // SAFETY: `self.0` is a valid handle owned by this value and closed
+        // exactly once, here.
+        unsafe { CloseHandle(self.0) };
+    }
+}
+
+/// Byte view of an aligned record buffer, for safe parsing elsewhere.
+#[must_use]
+pub fn as_bytes(buf: &[u64]) -> &[u8] {
+    // SAFETY: `u8` has no alignment or validity requirements; the slice covers
+    // exactly the memory of `buf` and borrows it for the same lifetime.
+    unsafe { std::slice::from_raw_parts(buf.as_ptr().cast::<u8>(), std::mem::size_of_val(buf)) }
+}

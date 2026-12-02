@@ -9,3 +9,9 @@ publish = false
 
 [lints]
 workspace = true
+
+[dependencies]
+rayon = { workspace = true }
+
+[dev-dependencies]
+spacewise-testkit = { workspace = true }

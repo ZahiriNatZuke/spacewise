@@ -96,3 +96,15 @@ el árbol, 2026-12-02 15:40 hora de Uruguay:
   publicar entran en T35/T39.
 
 - Record skipped checks, known limitations, and why the evidence is still sufficient or not.
+
+## T24 — sin probar hasta la primera release
+
+El updater (T24) no se puede probar del todo hasta que exista una release publicada. Quedan pendientes estos puntos:
+
+- La petición real a `latest.json` contra el endpoint publicado.
+- El rechazo de un paquete con un byte alterado (firma minisign no válida → instalación bloqueada).
+- La instalación con `installMode: passive`.
+- Comprobar con `netstat` que con el interruptor de actualizaciones apagado no hay ninguna conexión.
+- Pasar gitleaks para confirmar que la clave privada del updater no está en el repo.
+- Activar `bundle.createUpdaterArtifacts` al activar el bundle.
+- Subir la clave privada como secreto cifrado del repo cuando haya remoto.

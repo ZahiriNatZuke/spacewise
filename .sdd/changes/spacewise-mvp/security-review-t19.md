@@ -65,9 +65,11 @@ desatendido pasa por la misma protección (`cli/src/scheduled.rs:116`, `engine.r
 
 | # | Gravedad | Dónde | Qué falla | REQ | Vuelve a | Estado |
 |---|---|---|---|---|---|---|
-| H9 | Menor | `crates/cli/src/plan.rs:401-466` | `load_plan` toma `rule_root` y `path` del plan guardado sin recalcularlos. | REQ-028, REQ-030 | T18 | abierto |
+| H9 | Menor | `crates/cli/src/plan.rs:401-466` | `load_plan` toma `rule_root` y `path` del plan guardado sin recalcularlos. | REQ-028, REQ-030 | T18 | cerrado |
 | H10 | Menor | `crates/cleaner/src/recycle.rs:227-238`, `walk_delete.rs:89-99` | Entre la comprobación por handle y el movimiento del shell por ruta, algo protegido creado o una carpeta cambiada viaja a la Papelera. | REQ-030, REQ-033 | T15 | residual aceptado (recuperable; mismo usuario) |
-| H11 | Menor | `recycle.rs:343-344`, `walk_delete.rs:84, 111` | Recorrido repetido por subcarpeta marcada (n·profundidad) y muchos handles abiertos. | — | T15 | abierto |
-| H12 | Menor | `crates/rules/src/ffi/system.rs:185-210` | Las raíces de `SyncRootManager` fallan en abierto con `REG_EXPAND_SZ`, valores > 4096 B o errores de lectura. | REQ-033 | T13 | abierto |
+| H11 | Menor | `recycle.rs:343-344`, `walk_delete.rs:84, 111` | Recorrido repetido por subcarpeta marcada (n·profundidad) y muchos handles abiertos. | — | T15 | parcial: handles abiertos solo en la cadena actual; sin memoizar (veredictos viejos en el camino destructivo) |
+| H12 | Menor | `crates/rules/src/ffi/system.rs:185-210` | Las raíces de `SyncRootManager` fallan en abierto con `REG_EXPAND_SZ`, valores > 4096 B o errores de lectura. | REQ-033 | T13 | cerrado |
 
 Tests recomendados: `.GIT` y nombre 8.3, enlace dentro que apunte a algo protegido, y desatendido de punta a punta.
+
+H9, H11 (parcial) y H12 cerrados en el commit siguiente a `c0e5c13`; tests de `.GIT`, nombre 8.3, enlaces y desatendido de punta a punta añadidos. El aviso de H12 sale por stderr (`spacewise-rules` no tiene logger): decidir en T28+ si se propaga al log.

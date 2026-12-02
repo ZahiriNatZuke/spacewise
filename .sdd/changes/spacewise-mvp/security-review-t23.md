@@ -1,0 +1,46 @@
+# Checkpoint de seguridad T23 (2026-12-02)
+
+Dos revisores `personal-security-reviewer` (Opus `medium`), solo lectura: parte A (IPC, capabilities, CSP, ajustes,
+instancia única, DLL, updater) y parte B (tareas programadas).
+
+## Parte B — tareas programadas
+
+Veredicto: **dos bloqueantes (B1, B2)**.
+
+| # | Gravedad | Dónde | Qué falla | REQ | Vuelve a | Estado |
+|---|---|---|---|---|---|---|
+| B1 | Bloqueante | `crates/scheduler/src/definition.rs:155`, `xml.rs:186`; `crates/cli/src/main.rs:30-52`, `clean.rs:20-22` | La tarea lanza `spacewise-cli.exe --task <id>`, pero el CLI solo acepta `--task` dentro de `clean`: cada ejecución programada muere con error de uso, sin resultado ni aviso. Ningún test pasa `def.arguments` por el `Cli` de clap. | REQ-067, REQ-069 | T22 | abierto |
+| B2 | Bloqueante | `src-tauri/src/scheduled_ipc.rs:206-210`, `state.rs:103`, `main.rs:84-87` | `installed_cli()` acepta la carpeta del `.exe` en marcha: una copia portable o copiada reescribe todas las tareas para que apunten a ella (contra `spec.md:444-445` y REQ-079); con la carpeta escribible por otro usuario, ejecución de código ajeno con la cuenta de la víctima. | REQ-070, REQ-079 | T22 (T42) | abierto |
+| B3 | Media (falta confirmar en Windows) | `crates/scheduler/src/ffi/com.rs:111-122`, `xml.rs:141-205`, `real.rs:83-109` | `\Spacewise\` es común al equipo: se usa sin mirar dueño ni DACL; `list`, `correct_cli_paths` y `remove_all` tocan tareas de otros usuarios y `parse` ignora `<UserId>`. | REQ-067, REQ-070, REQ-072 | T22 | abierto |
+| B4 | Baja | `crates/scheduler/src/scheduler.rs:58`, `real.rs:103-107` | `correct_cli_paths` y `remove_all` se cortan en el primer error. | REQ-070, REQ-072 | T22 | abierto |
+| B5 | Baja | `src-tauri/src/scheduled_ipc.rs:424-448` | La corrección de arranque no toma `WRITE_LOCK`: puede revertir una edición concurrente del horario. | REQ-070, REQ-071 | T22 | abierto |
+| B6 | Baja | `crates/scheduler/src/scheduler.rs:57-58`, `xml.rs:191-204` | La corrección conserva campos cambiados de la tarea y `parse` admite más de un `<Exec>`. | REQ-067 | T22 | abierto |
+
+Correcto: cuenta y privilegios (`InteractiveToken` + `LeastPrivilege`), escapado e ids, la UI no manda rutas, COM y
+`unsafe`, sin `unwrap`, rollback de `tasks.json`, id en el CLI.
+
+Para el modelo de amenazas: amenaza nueva de carpeta `\Spacewise\` común (F6); F6-5 con `InstallLocation` de `HKCU`
+y nunca `current_exe`; F3-6 sin borrar tareas ajenas ni cortarse por un error; verificar la acción registrada con el
+lector de argumentos real del CLI y dejar rastro de un fallo antes de `run_task`.
+
+## Parte A — IPC, ajustes y updater
+
+Veredicto: **sin bloqueantes de seguridad**; A1 deja el updater sin funcionar y reabre T24.
+
+| # | Gravedad | Dónde | Qué falla | REQ | Vuelve a | Estado |
+|---|---|---|---|---|---|---|
+| A1 | Importante (falla cerrado) | `src-tauri/src/updater_ipc.rs:161, 198` | Funciones síncronas con `#[tauri::command(async)]` llaman a `async_runtime::block_on` dentro de tokio: panic «Cannot start a runtime from within a runtime» en cada llamada; los tests usan `Fake`. | REQ-046, REQ-052, REQ-061 | T24 | abierto |
+| A2 | Importante | `src-tauri/src/ipc/app.rs:86-100` | `delete_local_data` no mira `is_busy` ni toma el mutex de limpieza: borra `operations\`, aprobaciones y `scheduled\` a mitad de una limpieza. | REQ-034, REQ-049, REQ-078 | T21 | abierto |
+| A3 | Menor | `src-tauri/src/updater.rs:64-97`, `updater_ipc.rs:170-176` | Las redirecciones de la descarga no se filtran por dominio; la integridad la da minisign. | REQ-048, REQ-058 | T24 | aceptado: se corrige el plan y el modelo de amenazas |
+| A4 | Menor | `src-tauri/src/ffi/dialogs.rs:103-113, 204` | Diálogos nativos sin ventana dueña: pueden quedar detrás y no son modales. | REQ-050, REQ-076 | T20 | abierto |
+| A5 | Menor (doc) | `src-tauri/src/ipc/guard.rs:4-5` | El comentario dice `panic = "abort"`; el perfil tiene `unwind`, del que depende REQ-061. | REQ-061 | T20 | abierto |
+
+Correcto: ningún comando recibe rutas, URLs ni flags; errores cerrados; ajustes con `deny_unknown_fields` y límites;
+capabilities mínimas sin permisos de plugin; CSP estricta; navegación cerrada; updater con endpoint fijo, sin downgrade,
+interruptor y portable respetados; diálogos con «Cancelar» por defecto; instancia única; DLL. Pendiente de otras
+tareas: `/DEPENDENTLOADFLAG` y `/DELAYLOAD` (T35), DLL y DACL en portable (T42). No revisado: `logging.rs`,
+`platform.rs`, `state.rs`, `scan.rs`, `cleanup.rs`, `webview2.rs`, `app.manifest`.
+
+Para el modelo de amenazas: redirecciones sin filtrar (la garantía es la firma); `delete_local_data` sin diálogo
+nativo (riesgo residual, serializado con el mutex); notas de versión como texto no confiable en T28; no usar
+`block_on` en comandos `async`; la protección de panics depende de `panic = "unwind"`; flags de enlazado pendientes de T35.

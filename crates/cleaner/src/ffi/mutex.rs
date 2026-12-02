@@ -7,10 +7,16 @@ use std::io;
 use std::marker::PhantomData;
 
 use windows::Win32::Foundation::{
-    CloseHandle, HANDLE, HLOCAL, LocalFree, WAIT_ABANDONED, WAIT_OBJECT_0, WAIT_TIMEOUT,
+    CloseHandle, ERROR_ALREADY_EXISTS, GetLastError, HANDLE, HLOCAL, LocalFree, WAIT_ABANDONED,
+    WAIT_OBJECT_0, WAIT_TIMEOUT,
 };
-use windows::Win32::Security::Authorization::ConvertSidToStringSidW;
-use windows::Win32::Security::{GetTokenInformation, TOKEN_QUERY, TOKEN_USER, TokenUser};
+use windows::Win32::Security::Authorization::{
+    ConvertSidToStringSidW, GetSecurityInfo, SE_KERNEL_OBJECT,
+};
+use windows::Win32::Security::{
+    GetTokenInformation, OWNER_SECURITY_INFORMATION, PSECURITY_DESCRIPTOR, PSID, TOKEN_QUERY,
+    TOKEN_USER, TokenUser,
+};
 use windows::Win32::System::Threading::{
     CreateMutexW, GetCurrentProcess, OpenProcessToken, ReleaseMutex, WaitForSingleObject,
 };
@@ -38,6 +44,66 @@ pub struct Mutex {
 // mutex itself is per thread and is only taken through `Held`, which is not `Send`.
 unsafe impl Send for Mutex {}
 unsafe impl Sync for Mutex {}
+
+/// The named object already existed and belongs to someone else (possible squatting, H5).
+#[derive(Debug)]
+pub struct ForeignOwner {
+    /// String SID of the owner found.
+    pub owner: String,
+}
+
+impl std::fmt::Display for ForeignOwner {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(
+            f,
+            "the named object already exists and is owned by {}, not by the current user",
+            self.owner
+        )
+    }
+}
+
+impl std::error::Error for ForeignOwner {}
+
+/// Whether `e` (from [`Mutex::open`]) is a [`ForeignOwner`] failure.
+#[must_use]
+pub fn is_foreign_owner(e: &io::Error) -> bool {
+    e.get_ref().is_some_and(|i| i.is::<ForeignOwner>())
+}
+
+/// An object is trusted when its owner is the user or the Administrators group (an elevated
+/// process of the same user owns what it creates through that group).
+#[must_use]
+pub fn owner_is_trusted(owner: &str, user: &str) -> bool {
+    owner.eq_ignore_ascii_case(user) || owner.eq_ignore_ascii_case("S-1-5-32-544")
+}
+
+fn object_owner_sid(handle: HANDLE) -> io::Result<String> {
+    let mut owner = PSID::default();
+    let mut sd = PSECURITY_DESCRIPTOR::default();
+    // SAFETY: `handle` is an open kernel object; `owner` and `sd` are valid out pointers. The SID
+    // points into `sd`, which is freed below after it is converted to text.
+    let status = unsafe {
+        GetSecurityInfo(
+            handle,
+            SE_KERNEL_OBJECT,
+            OWNER_SECURITY_INFORMATION,
+            Some(&mut owner),
+            None,
+            None,
+            None,
+            Some(&mut sd),
+        )
+    };
+    if status.0 != 0 {
+        return Err(io::Error::from_raw_os_error(
+            i32::try_from(status.0).unwrap_or(i32::MAX),
+        ));
+    }
+    let text = sid_to_string(owner);
+    // SAFETY: `sd` was allocated by GetSecurityInfo with LocalAlloc and is freed once.
+    let _ = unsafe { LocalFree(Some(HLOCAL(sd.0))) };
+    text
+}
 
 /// Result of a wait of 0 ms.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -70,15 +136,33 @@ impl Drop for Held {
 impl Mutex {
     /// Creates or opens the mutex `name` (`Local\...`), not owned.
     ///
+    /// When the object already existed, its owner must be the current user (or the Administrators
+    /// group, which owns objects of elevated processes of the same user); otherwise another
+    /// account of the session created it first and the call fails with [`ForeignOwner`] (H5).
+    ///
     /// # Errors
-    /// Win32 error.
+    /// Win32 error, or [`ForeignOwner`] (kind `PermissionDenied`, see [`is_foreign_owner`]).
     pub fn open(name: &str) -> io::Result<Self> {
         let name = wide(name);
         // SAFETY: `name` is a NUL-terminated wide string that lives through the call; no
         // security attributes means the default DACL of the user's token.
         let handle = unsafe { CreateMutexW(None, false, PCWSTR(name.as_ptr())) }
             .map_err(|e| win32_error(&e))?;
-        Ok(Self { handle })
+        // SAFETY: reads the thread's last error right after the call above.
+        let existed = unsafe { GetLastError() } == ERROR_ALREADY_EXISTS;
+        let this = Self { handle };
+        if existed {
+            // On failure `this` is dropped and closes the handle.
+            let owner = object_owner_sid(handle)?;
+            let user = current_user_sid()?;
+            if !owner_is_trusted(&owner, &user) {
+                return Err(io::Error::new(
+                    io::ErrorKind::PermissionDenied,
+                    ForeignOwner { owner },
+                ));
+            }
+        }
+        Ok(this)
     }
 
     /// Tries to take it without waiting.
@@ -149,9 +233,14 @@ fn sid_of_token(token: HANDLE) -> io::Result<String> {
     .map_err(|e| win32_error(&e))?;
     // SAFETY: the buffer now holds a TOKEN_USER; it is 8-aligned and `buf` outlives the use.
     let user = unsafe { &*buf.as_ptr().cast::<TOKEN_USER>() };
+    sid_to_string(user.User.Sid)
+}
+
+fn sid_to_string(sid: PSID) -> io::Result<String> {
     let mut text = PWSTR::null();
-    // SAFETY: `Sid` points into `buf`; `text` receives a LocalAlloc'd string freed below.
-    unsafe { ConvertSidToStringSidW(user.User.Sid, &mut text) }.map_err(|e| win32_error(&e))?;
+    // SAFETY: `sid` is a valid SID that outlives the call; `text` receives a LocalAlloc'd string
+    // freed below.
+    unsafe { ConvertSidToStringSidW(sid, &mut text) }.map_err(|e| win32_error(&e))?;
     // SAFETY: `text` is a NUL-terminated wide string until it is freed.
     let s = unsafe { text.to_string() }.map_err(io::Error::other);
     // SAFETY: allocated by ConvertSidToStringSidW with LocalAlloc; freed once.
@@ -190,4 +279,50 @@ pub fn empty_recycle_bin() -> Result<(), i32> {
         )
     }
     .map_err(|e| e.code().0)
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::expect_used, clippy::unwrap_used)]
+
+    use super::*;
+
+    fn unique(tag: &str) -> String {
+        format!("Local\\Spacewise-test-{tag}-{}", std::process::id())
+    }
+
+    /// H5: an object that already exists and is owned by the same user opens fine.
+    #[test]
+    fn an_existing_object_of_the_same_owner_opens() {
+        let name = unique("same");
+        let first = Mutex::open(&name).expect("create");
+        let second = Mutex::open(&name).expect("open existing, same owner");
+        drop((first, second));
+    }
+
+    /// H5: the comparison trusts the user and the Administrators group, nobody else.
+    #[test]
+    fn owner_comparison_accepts_user_and_admins_only() {
+        let me = current_user_sid().unwrap();
+        assert!(owner_is_trusted(&me, &me));
+        assert!(owner_is_trusted("S-1-5-32-544", &me));
+        assert!(!owner_is_trusted(
+            "S-1-5-21-1-2-3-1001",
+            "S-1-5-21-1-2-3-1000"
+        ));
+        assert!(!owner_is_trusted("S-1-1-0", &me));
+    }
+
+    /// H5: the foreign-owner error is distinguishable from other failures.
+    #[test]
+    fn foreign_owner_error_is_recognizable() {
+        let e = io::Error::new(
+            io::ErrorKind::PermissionDenied,
+            ForeignOwner {
+                owner: "S-1-5-18".into(),
+            },
+        );
+        assert!(is_foreign_owner(&e));
+        assert!(!is_foreign_owner(&io::Error::from_raw_os_error(5)));
+    }
 }

@@ -327,7 +327,10 @@ impl<'a> Verifier<'a> {
     fn writable_dirs(&self, tool: &ResolvedTool, final_dir: &Path) -> Verdict {
         let mut dirs: Vec<PathBuf> = vec![final_dir.to_path_buf()];
         match (tool.form, tool.tool) {
-            (LaunchForm::PythonPip, _) => dirs.push(final_dir.join("Lib")),
+            (LaunchForm::PythonPip, _) => {
+                dirs.push(final_dir.join("Lib"));
+                dirs.push(final_dir.join("DLLs"));
+            }
             (_, ToolId::Dotnet) => dirs.push(final_dir.join("sdk")),
             _ => {}
         }

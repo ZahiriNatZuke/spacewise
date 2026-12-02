@@ -1,5 +1,5 @@
 //! Folders the current user can write (REQ-074, REQ-077, F5-18): a tool whose final folder (or,
-//! for `python.exe`/`dotnet.exe`, whose `Lib`/`sdk`) admits writes by the current user stays in
+//! for `python.exe`/`dotnet.exe`, whose `Lib`/`DLLs`/`sdk`) admits writes by the current user stays in
 //! «versión desconocida»: code loaded from there is never verified.
 
 use std::io;

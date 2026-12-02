@@ -951,6 +951,23 @@ fn f5_18_writable_tool_folder_lib_or_sdk_is_unknown_with_the_reason() {
     assert_unknown(&v.verify(&resolve(&host, ToolId::Dotnet)), "sdk");
 }
 
+/// H6 (REQ-077): a writable `DLLs` folder of Python (extension modules loaded at startup) also
+/// leaves the tool as «versión desconocida».
+#[test]
+fn h6_writable_python_dlls_folder_is_unknown_with_the_reason() {
+    let (m, site, table) = pip_machine();
+    let py_dir = site.parent().unwrap().parent().unwrap().to_path_buf();
+    std::fs::create_dir_all(py_dir.join("DLLs")).unwrap();
+    let host = m.host(&[&py_dir]);
+    let v = Verifier::new(&table, &SIGNED_PYTHON, &Acl(&["DLLs"]));
+    assert_unknown(&v.verify(&resolve(&host, ToolId::Pip)), "DLLs");
+    let v = Verifier::new(&table, &SIGNED_PYTHON, &READ_ONLY);
+    assert_eq!(
+        v.verify(&resolve(&host, ToolId::Pip)).status,
+        VerificationStatus::Verified
+    );
+}
+
 fn icacls(dir: &Path, args: &[&str]) {
     let system = std::env::var("SystemRoot").unwrap_or_else(|_| "C:\\Windows".into());
     let out = std::process::Command::new(Path::new(&system).join("System32").join("icacls.exe"))

@@ -91,6 +91,12 @@ pub enum SkipKind {
     NotSafe,
     /// A command whose tool is not `Verified` in this run (REQ-076).
     ToolNotVerified,
+    /// The brake is on but there is nothing to compare with (no history and no preview) and the
+    /// run is over the absolute minimum: fail closed (H4).
+    NoReference {
+        /// Bytes the run was going to move.
+        planned: u64,
+    },
     /// The relative brake stopped the rule.
     Brake {
         /// Bytes the run was going to move.
@@ -187,18 +193,31 @@ pub fn select(
             let reference = history
                 .median(rule_id, task.brake.runs as usize)
                 .or_else(|| task.preview_bytes.get(rule_id).copied());
-            if let Some(reference) = reference
-                && planned > reference.saturating_mul(u64::from(task.brake.factor))
-                && planned > task.brake.min_bytes
-            {
-                selection.skipped.push(Skipped {
-                    rule_id: rule_id.clone(),
-                    kind: SkipKind::Brake { planned, reference },
-                    message: format!(
-                        "Regla `{rule_id}` frenada: iba a mover {planned} bytes y lo normal son {reference}."
-                    ),
-                });
-                continue;
+            match reference {
+                Some(reference)
+                    if planned > reference.saturating_mul(u64::from(task.brake.factor))
+                        && planned > task.brake.min_bytes =>
+                {
+                    selection.skipped.push(Skipped {
+                        rule_id: rule_id.clone(),
+                        kind: SkipKind::Brake { planned, reference },
+                        message: format!(
+                            "Regla `{rule_id}` frenada: iba a mover {planned} bytes y lo normal son {reference}."
+                        ),
+                    });
+                    continue;
+                }
+                None if planned > task.brake.min_bytes => {
+                    selection.skipped.push(Skipped {
+                        rule_id: rule_id.clone(),
+                        kind: SkipKind::NoReference { planned },
+                        message: format!(
+                            "Regla `{rule_id}` saltada: no hay historial ni vista previa con que comparar y iba a mover {planned} bytes."
+                        ),
+                    });
+                    continue;
+                }
+                _ => {}
             }
         }
         selection.chosen.extend(runnable.iter().map(|i| i.id));
@@ -300,10 +319,25 @@ mod tests {
         let s = select(&t, &[item(0, "cache", 2 * GB)], &History::default(), &safe);
         assert!(s.chosen.is_empty());
         assert_eq!(s.braked()[0].reference_bytes, 100 * MB);
-        // Without a preview nor history there is nothing to compare with.
+    }
+
+    /// H4: without history nor preview, a run over the minimum is skipped with a notice (fail
+    /// closed); one under the minimum cannot trip the brake and runs.
+    #[test]
+    fn without_any_reference_a_big_run_is_skipped_and_a_small_one_runs() {
         let s = select(
             &task(&["cache"]),
             &[item(0, "cache", 2 * GB)],
+            &History::default(),
+            &safe,
+        );
+        assert!(s.chosen.is_empty());
+        assert_eq!(s.skipped.len(), 1);
+        assert_eq!(s.skipped[0].kind, SkipKind::NoReference { planned: 2 * GB });
+        assert!(s.skipped[0].message.contains("no hay historial"));
+        let s = select(
+            &task(&["cache"]),
+            &[item(0, "cache", 200 * MB)],
             &History::default(),
             &safe,
         );

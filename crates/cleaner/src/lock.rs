@@ -22,6 +22,8 @@ pub fn mutex_name(sid: &str) -> String {
 pub enum LockError {
     /// Win32 failure.
     Os(io::Error),
+    /// The object already existed and is owned by another account (H5): not trusted.
+    ForeignOwner(io::Error),
     /// Only Windows has the mutex.
     Unsupported,
 }
@@ -30,6 +32,7 @@ impl fmt::Display for LockError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::Os(e) => write!(f, "cleanup lock: {e}"),
+            Self::ForeignOwner(e) => write!(f, "cleanup lock refused: {e}"),
             Self::Unsupported => f.write_str("cleanup lock: unsupported platform"),
         }
     }
@@ -87,7 +90,13 @@ impl CleanupLock {
     /// The mutex could not be created.
     pub fn with_name(name: &str) -> Result<Self, LockError> {
         Ok(Self {
-            mutex: mutex::Mutex::open(name).map_err(LockError::Os)?,
+            mutex: mutex::Mutex::open(name).map_err(|e| {
+                if mutex::is_foreign_owner(&e) {
+                    LockError::ForeignOwner(e)
+                } else {
+                    LockError::Os(e)
+                }
+            })?,
         })
     }
 

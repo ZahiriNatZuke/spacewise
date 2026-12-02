@@ -364,6 +364,12 @@ siempre de uno en uno con `pesado.sh`), estos grupos no comparten ficheros y pue
 - **UI, tras T9, T23 y T27**: T28; luego T29, T30 y T31 en paralelo; T32 cuando además esté T24; T33 cuando además esté T22.
 - **Cierre**: T35 (tras T18, T22, T24 y T41) y T36 en paralelo; T42 (portable) tras T35, T32 y T33, en paralelo con T36; T37 empieza cuando T42 cierra sus cambios de `src/features/` (T36 cierra sus pasos de instalación al terminar
   T35); T37 y después T38, que revisa el código ya pulido; T39 al final.
+- **Adelantos (2026-12-02, para paralelizar al máximo)**: T15, T21 y T22 empiezan antes de que cierren sus
+  dependencias, solo con la parte que no las necesita y en sus propios ficheros. T15 escribe `recycle.rs` y
+  `delete.rs` sin llamar todavía a la revalidación de T14; T21 escribe `settings.rs`, `data_dir.rs`, `logging.rs` y
+  la instancia única sin exponerlos por IPC (T20); T22 escribe el crate `scheduler` sin el subcomando `tasks` de la
+  CLI (T18). El cableado pendiente de cada una se hace cuando cierra su dependencia, y la tarea no se marca hecha
+  hasta entonces.
 - **Cesiones de ficheros**: T16 cede `crates/cleaner/src/command.rs` a T40; T9 cede `crates/cli/src/main.rs` a
   T18, y T18 a T22 el registro del subcomando `tasks`. Para la portable, T21 cede `src-tauri/src/data_dir.rs` y
   `settings.rs`, T20 y T18 la rutina de DLL de sus `main.rs`, T18 y T22 `crates/cli/src/main.rs`,

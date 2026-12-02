@@ -4,7 +4,9 @@
 //! comparison is done on the upper-cased form that [`crate::normalize`] produces, so the literal
 //! pieces must be upper-cased with the same table (the resolver does it).
 
-use crate::normalize::NormalizedPath;
+use spacewise_scanner::tree::{NodeId, ROOT, Tree};
+
+use crate::normalize::{NormalizedPath, UpCase};
 
 /// A piece of a path component: literal text or a `*`.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -113,6 +115,53 @@ impl PatternMatcher {
             .zip(&below)
             .all(|(pieces, comp)| component_matches(pieces, comp))
     }
+}
+
+/// Nodes of `tree` that the pattern designates exactly (REQ-020). Names are compared in the
+/// upper-cased form of `upcase`; the walk only enters the directories that can lead to a match.
+/// The result is in tree order and has no duplicates.
+#[must_use]
+pub fn find_matches(tree: &Tree, matcher: &PatternMatcher, upcase: &dyn UpCase) -> Vec<NodeId> {
+    let mut comps: Vec<Vec<Piece>> = parts(matcher.root())
+        .into_iter()
+        .map(|c| vec![Piece::Lit(c.to_owned())])
+        .collect();
+    comps.extend(matcher.rest().iter().cloned());
+
+    // The root of the tree may be a whole path (a folder, not a drive): it consumes several components.
+    let root_name = tree.name_lossy(ROOT);
+    let root_parts: Vec<String> = root_name
+        .split('\\')
+        .filter(|c| !c.is_empty())
+        .map(|c| upcase.upper(c))
+        .collect();
+    if root_parts.len() > comps.len()
+        || !root_parts
+            .iter()
+            .zip(&comps)
+            .all(|(name, pieces)| component_matches(pieces, name))
+    {
+        return Vec::new();
+    }
+    let mut out = Vec::new();
+    let mut stack = vec![(ROOT, root_parts.len())];
+    while let Some((node, depth)) = stack.pop() {
+        if depth == comps.len() {
+            out.push(node);
+            continue;
+        }
+        if !tree.is_dir(node) {
+            continue;
+        }
+        for child in tree.children(node) {
+            let name = upcase.upper(&tree.name_lossy(child));
+            if component_matches(&comps[depth], &name) {
+                stack.push((child, depth + 1));
+            }
+        }
+    }
+    out.sort_unstable();
+    out
 }
 
 #[cfg(test)]

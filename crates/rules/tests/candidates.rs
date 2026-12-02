@@ -1,0 +1,677 @@
+//! T13: candidates, real freeable space, project manifests and protected paths
+//! (REQ-015, REQ-021, REQ-022, REQ-023, REQ-025, REQ-050) on synthetic trees.
+#![allow(clippy::expect_used, clippy::unwrap_used)]
+
+use std::cell::RefCell;
+use std::collections::{BTreeSet, HashMap};
+
+use spacewise_rules::candidates::{Candidate, CandidateInputs, CandidateReport, build_candidates};
+use spacewise_rules::detect::Probe;
+use spacewise_rules::estimate::{LinkSource, estimate_one, estimate_selection};
+use spacewise_rules::ffi::links::LinkInfo;
+use spacewise_rules::load::{load_embedded, load_seed_str};
+use spacewise_rules::normalize::{UnicodeUpCase, normalize_basic};
+use spacewise_rules::policy::{Actionability, InformativeReason};
+use spacewise_rules::protected::{FixedSyncRoots, MapEnv, ProtectedSet};
+use spacewise_rules::resolve::{MarkerSettings, Resolver};
+use spacewise_scanner::tree::{NodeFlags, NodeId, NodeInfo, Tree, TreeBuilder};
+use spacewise_scanner::volumes::VolumeClass;
+
+const MIB: u64 = 1024 * 1024;
+
+fn w(s: &str) -> Vec<u16> {
+    s.encode_utf16().collect()
+}
+
+/// Builds a tree from relative paths under a root name; directories are created on demand.
+struct Builder {
+    b: TreeBuilder,
+    dirs: HashMap<String, NodeId>,
+}
+
+impl Builder {
+    fn new(root: &str) -> Self {
+        let mut b = TreeBuilder::new();
+        let id = b
+            .add(
+                None,
+                &w(root),
+                NodeInfo {
+                    flags: NodeFlags::DIR,
+                    ..NodeInfo::default()
+                },
+            )
+            .unwrap();
+        Self {
+            b,
+            dirs: HashMap::from([(String::new(), id)]),
+        }
+    }
+
+    fn dir(&mut self, rel: &str) -> NodeId {
+        if let Some(id) = self.dirs.get(rel) {
+            return *id;
+        }
+        let (parent, name) = rel.rsplit_once('\\').unwrap_or(("", rel));
+        let parent_id = self.dir(parent);
+        let id = self
+            .b
+            .add(
+                Some(parent_id),
+                &w(name),
+                NodeInfo {
+                    flags: NodeFlags::DIR,
+                    ..NodeInfo::default()
+                },
+            )
+            .unwrap();
+        self.dirs.insert(rel.to_owned(), id);
+        id
+    }
+
+    fn file_with(&mut self, rel: &str, bytes: u64, flags: NodeFlags) -> NodeId {
+        let (parent, name) = rel.rsplit_once('\\').unwrap_or(("", rel));
+        let parent_id = self.dir(parent);
+        self.b
+            .add(
+                Some(parent_id),
+                &w(name),
+                NodeInfo {
+                    flags,
+                    logical: bytes,
+                    on_disk: bytes,
+                },
+            )
+            .unwrap()
+    }
+
+    fn file(&mut self, rel: &str, bytes: u64) -> NodeId {
+        self.file_with(rel, bytes, NodeFlags::NONE)
+    }
+
+    fn finish(self) -> Tree {
+        self.b.finish()
+    }
+}
+
+/// Link counts by full path (upper-case); a file not listed has one link.
+#[derive(Default)]
+struct FakeLinks {
+    info: HashMap<String, LinkInfo>,
+    queried: RefCell<Vec<String>>,
+}
+
+impl FakeLinks {
+    fn set(&mut self, path: &str, file_index: u64, links: u32) {
+        self.info.insert(
+            path.to_uppercase(),
+            LinkInfo {
+                volume_serial: 7,
+                file_index,
+                links,
+            },
+        );
+    }
+}
+
+impl LinkSource for FakeLinks {
+    fn link_info(&self, path: &str) -> Option<LinkInfo> {
+        self.queried.borrow_mut().push(path.to_uppercase());
+        Some(
+            self.info
+                .get(&path.to_uppercase())
+                .copied()
+                .unwrap_or_else(|| {
+                    // Unique identity, one link.
+                    let index = path.bytes().fold(1u64, |h, b| {
+                        h.wrapping_mul(1_099_511_628_211).wrapping_add(u64::from(b))
+                    });
+                    LinkInfo {
+                        volume_serial: 7,
+                        file_index: index,
+                        links: 1,
+                    }
+                }),
+        )
+    }
+}
+
+struct DirsProbe(BTreeSet<String>);
+
+impl DirsProbe {
+    fn new(dirs: &[&str]) -> Self {
+        Self(
+            dirs.iter()
+                .map(|d| normalize_basic(d).unwrap().as_str().to_owned())
+                .collect(),
+        )
+    }
+}
+
+impl Probe for DirsProbe {
+    fn dir_exists(&self, path: &str) -> bool {
+        normalize_basic(path).is_ok_and(|p| self.0.contains(p.as_str()))
+    }
+
+    fn read_text(&self, _path: &str, _max: usize) -> Option<String> {
+        None
+    }
+}
+
+const ENV: &[(&str, &str)] = &[
+    ("USERPROFILE", r"C:\Users\usuario"),
+    ("APPDATA", r"C:\Users\usuario\AppData\Roaming"),
+    ("LOCALAPPDATA", r"C:\Users\usuario\AppData\Local"),
+    ("TEMP", r"C:\Users\usuario\AppData\Local\Temp"),
+    ("SystemRoot", r"C:\Windows"),
+    ("SystemDrive", "C:"),
+    ("ProgramData", r"C:\ProgramData"),
+    ("ProgramFiles", r"C:\Program Files"),
+    ("ProgramFiles(x86)", r"C:\Program Files (x86)"),
+];
+
+fn run_with(
+    seed: Option<&str>,
+    tree: &Tree,
+    volume: VolumeClass,
+    links: &dyn LinkSource,
+) -> CandidateReport {
+    let env = MapEnv::new(ENV);
+    let protected = ProtectedSet::build_basic(&env, &FixedSyncRoots::default());
+    let probe = DirsProbe::new(&[r"C:\Users\usuario", r"D:\", r"D:\Projects"]);
+    let resolver = Resolver::new(&env, &protected, &probe, &MarkerSettings::new());
+    let rules = seed.map_or_else(|| load_embedded().unwrap(), |s| load_seed_str(s).unwrap());
+    build_candidates(&CandidateInputs {
+        rules: &rules,
+        resolver: &resolver,
+        protected: &protected,
+        tree,
+        volume,
+        upcase: &UnicodeUpCase,
+        links,
+    })
+}
+
+fn run(tree: &Tree, volume: VolumeClass) -> CandidateReport {
+    run_with(None, tree, volume, &FakeLinks::default())
+}
+
+fn find<'a>(report: &'a CandidateReport, rule_id: &str) -> Vec<&'a Candidate> {
+    report
+        .candidates
+        .iter()
+        .filter(|c| c.rule_id == rule_id)
+        .collect()
+}
+
+const LOCAL: &str = r"Users\usuario\AppData\Local";
+
+fn c_tree() -> Tree {
+    let mut b = Builder::new(r"C:\");
+    b.file(&format!(r"{LOCAL}\CrashDumps\a.dmp"), 50 * MIB);
+    b.file(&format!(r"{LOCAL}\D3DSCache\a.bin"), 30 * MIB);
+    b.file(&format!(r"{LOCAL}\NVIDIA\DXCache\a.bin"), 10 * MIB);
+    b.file(&format!(r"{LOCAL}\pnpm\store\a.bin"), 20 * MIB);
+    b.file(&format!(r"{LOCAL}\ms-playwright\chromium\a.bin"), 5 * MIB);
+    b.file(&format!(r"{LOCAL}\Microsoft\Windows\WER\a.wer"), 7 * MIB);
+    b.finish()
+}
+
+#[test]
+fn req015_candidates_are_ordered_by_freeable_space_with_their_fields() {
+    let report = run(&c_tree(), VolumeClass::Fixed);
+    let order: Vec<&str> = report
+        .candidates
+        .iter()
+        .map(|c| c.rule_id.as_str())
+        .collect();
+    assert_eq!(
+        order,
+        [
+            "crashdumps",
+            "d3d-shader-cache",
+            "pnpm-store-prune",
+            "nvidia-dxcache",
+            "wer-reports",
+            "playwright-browsers"
+        ]
+    );
+    let top = &report.candidates[0];
+    assert_eq!(top.freeable_bytes(), 50 * MIB);
+    assert_eq!(top.estimate.logical, 50 * MIB);
+    assert!(top.path.ends_with(r"AppData\Local\CrashDumps"));
+    assert!(top.regenerates);
+    assert!(top.permanent_delete_allowed);
+    // Descending by freeable space.
+    assert!(
+        report
+            .candidates
+            .windows(2)
+            .all(|p| p[0].freeable_bytes() >= p[1].freeable_bytes())
+    );
+}
+
+#[test]
+fn req022_actionability_of_matched_candidates() {
+    let report = run(&c_tree(), VolumeClass::Fixed);
+    assert_eq!(
+        find(&report, "crashdumps")[0].actionability,
+        Actionability::Executable
+    );
+    assert_eq!(
+        find(&report, "pnpm-store-prune")[0].actionability,
+        Actionability::Executable
+    );
+    assert_eq!(
+        find(&report, "playwright-browsers")[0].actionability,
+        Actionability::Guide
+    );
+    assert_eq!(
+        find(&report, "wer-reports")[0].actionability,
+        Actionability::Informative(InformativeReason::RequiresAdmin)
+    );
+}
+
+#[test]
+fn req022_the_same_candidates_on_a_removable_volume_are_all_informative() {
+    let report = run(&c_tree(), VolumeClass::Removable);
+    assert!(report.candidates.len() >= 5);
+    for c in &report.candidates {
+        assert_eq!(
+            c.actionability,
+            Actionability::Informative(InformativeReason::RemovableVolume),
+            "{}",
+            c.rule_id
+        );
+        assert!(!c.preselected, "{}", c.rule_id);
+        assert!(!c.permanent_delete_allowed, "{}", c.rule_id);
+    }
+}
+
+#[test]
+fn req023_only_safe_candidates_are_preselected() {
+    let report = run(&c_tree(), VolumeClass::Fixed);
+    let selected: BTreeSet<&str> = report
+        .candidates
+        .iter()
+        .filter(|c| c.preselected)
+        .map(|c| c.rule_id.as_str())
+        .collect();
+    assert_eq!(
+        selected,
+        BTreeSet::from(["crashdumps", "d3d-shader-cache", "nvidia-dxcache"])
+    );
+    // `pnpm-store-prune` is executable but `revisar`: the user must tick it.
+    let pnpm = &find(&report, "pnpm-store-prune")[0];
+    assert!(!pnpm.preselected);
+    assert!(!pnpm.permanent_delete_allowed);
+}
+
+#[test]
+fn req050_command_candidates_do_not_offer_permanent_delete() {
+    let mut b = Builder::new(r"C:\");
+    b.file(&format!(r"{LOCAL}\npm-cache\a.bin"), MIB);
+    b.file(&format!(r"{LOCAL}\D3DSCache\a.bin"), MIB);
+    let report = run(&b.finish(), VolumeClass::Fixed);
+    assert!(!find(&report, "npm-cache")[0].permanent_delete_allowed);
+    assert!(find(&report, "d3d-shader-cache")[0].permanent_delete_allowed);
+}
+
+#[test]
+fn req025_node_modules_needs_package_json_next_to_it() {
+    let mut b = Builder::new(r"D:\");
+    b.file(r"Projects\with\node_modules\x.js", 4 * MIB);
+    b.file(r"Projects\with\package.json", 1);
+    b.file(r"Projects\without\node_modules\x.js", 4 * MIB);
+    // `package.json` is not a sibling: it is inside another folder.
+    b.file(r"Projects\elsewhere\src\package.json", 1);
+    b.file(r"Projects\elsewhere\node_modules\x.js", 4 * MIB);
+    let report = run(&b.finish(), VolumeClass::Fixed);
+    let found: Vec<&str> = find(&report, "node-modules-projects")
+        .iter()
+        .map(|c| c.path.as_str())
+        .collect();
+    assert_eq!(found, [r"D:\Projects\with\node_modules"]);
+}
+
+#[test]
+fn req025_other_generated_folders_need_their_own_manifest() {
+    let mut b = Builder::new(r"D:\");
+    b.file(r"Projects\rs\target\a.rlib", MIB);
+    b.file(r"Projects\rs\Cargo.toml", 1);
+    b.file(r"Projects\py\.venv\a.py", MIB);
+    b.file(r"Projects\py\pyproject.toml", 1);
+    b.file(r"Projects\web\dist\a.js", MIB);
+    b.file(r"Projects\web\package.json", 1);
+    b.file(r"Projects\nomanifest\target\a.rlib", MIB);
+    b.file(r"Projects\nomanifest\dist\a.js", MIB);
+    let report = run(&b.finish(), VolumeClass::Fixed);
+    let found: BTreeSet<&str> = find(&report, "node-modules-projects")
+        .iter()
+        .map(|c| c.path.as_str())
+        .collect();
+    assert_eq!(
+        found,
+        BTreeSet::from([
+            r"D:\Projects\rs\target",
+            r"D:\Projects\py\.venv",
+            r"D:\Projects\web\dist"
+        ])
+    );
+}
+
+#[test]
+fn req025_angular_cache_needs_angular_json_next_to_the_dot_angular_folder() {
+    let mut b = Builder::new(r"D:\");
+    b.file(r"Projects\ng\.angular\cache\a.bin", 8 * MIB);
+    b.file(r"Projects\ng\angular.json", 1);
+    b.file(r"Projects\other\.angular\cache\a.bin", 8 * MIB);
+    // Two levels below `{Projects}` (the second pattern of the rule).
+    b.file(r"Projects\mono\app\.angular\cache\a.bin", 8 * MIB);
+    b.file(r"Projects\mono\app\angular.json", 1);
+    // `angular.json` inside `.angular` does not count: it must be next to it.
+    b.file(r"Projects\odd\.angular\angular.json", 1);
+    b.file(r"Projects\odd\.angular\cache\a.bin", 8 * MIB);
+    let report = run(&b.finish(), VolumeClass::Fixed);
+    let found: BTreeSet<&str> = find(&report, "angular-cache")
+        .iter()
+        .map(|c| c.path.as_str())
+        .collect();
+    assert_eq!(
+        found,
+        BTreeSet::from([
+            r"D:\Projects\ng\.angular\cache",
+            r"D:\Projects\mono\app\.angular\cache"
+        ])
+    );
+}
+
+#[test]
+fn nothing_protected_becomes_a_candidate() {
+    let seed = r#"[
+      {"id":"proj-secrets","name_es":"n","name_en":"n","category":"dev",
+       "path_patterns":["{Projects}\\*\\.ssh","{Projects}\\*\\.scratch"],
+       "risk":"seguro","method":"delete","requires_admin":false,"regenerates":true},
+      {"id":"in-documents","name_es":"n","name_en":"n","category":"dev",
+       "path_patterns":["%USERPROFILE%\\Documents\\cache"],
+       "risk":"seguro","method":"delete","requires_admin":false,"regenerates":true}
+    ]"#;
+    let mut b = Builder::new(r"D:\");
+    b.file(r"Projects\a\.ssh\id_rsa", MIB);
+    b.file(r"Projects\a\.scratch\x", MIB);
+    let report = run_with(
+        Some(seed),
+        &b.finish(),
+        VolumeClass::Fixed,
+        &FakeLinks::default(),
+    );
+    let paths: Vec<&str> = report.candidates.iter().map(|c| c.path.as_str()).collect();
+    assert_eq!(paths, [r"D:\Projects\a\.scratch"], "`.ssh` is protected");
+    // A pattern whose root is inside a protected zone is disabled with a reason.
+    assert!(report.disabled.iter().any(|d| d.id == "in-documents"));
+
+    let mut c = Builder::new(r"C:\");
+    c.file(r"Users\usuario\Documents\cache\x", MIB);
+    let report = run_with(
+        Some(seed),
+        &c.finish(),
+        VolumeClass::Fixed,
+        &FakeLinks::default(),
+    );
+    assert!(report.candidates.is_empty());
+}
+
+#[test]
+fn rules_that_do_not_resolve_are_reported_not_matched() {
+    // No Steam in the fake machine: `{SteamLibrary}` rules are off with a reason.
+    let report = run(&c_tree(), VolumeClass::Fixed);
+    assert!(
+        report
+            .disabled
+            .iter()
+            .any(|d| d.id == "steam-shadercache" && !d.reason.is_empty())
+    );
+    assert!(find(&report, "steam-shadercache").is_empty());
+}
+
+// ---- REQ-021: real freeable space -------------------------------------------------------
+
+fn d3d_tree(extra: impl FnOnce(&mut Builder)) -> Tree {
+    let mut b = Builder::new(r"C:\");
+    for i in 0..10 {
+        b.file(&format!(r"{LOCAL}\D3DSCache\f{i}.bin"), 10 * MIB);
+    }
+    extra(&mut b);
+    b.finish()
+}
+
+fn d3d_root(tree: &Tree) -> NodeId {
+    let report = run(tree, VolumeClass::Fixed);
+    find(&report, "d3d-shader-cache")[0].node
+}
+
+#[test]
+fn req021_hardlinks_outside_the_selection_count_zero_and_are_flagged() {
+    let tree = d3d_tree(|_| {});
+    let mut links = FakeLinks::default();
+    for i in 0..10 {
+        links.set(
+            &format!(r"C:\{LOCAL}\D3DSCache\f{i}.bin"),
+            100 + i,
+            2, // the other link lives outside the scanned root
+        );
+    }
+    let root = d3d_root(&tree);
+    let est = estimate_one(&tree, root, &links);
+    assert_eq!(est.on_disk, 0);
+    assert_eq!(est.logical, 0);
+    assert_eq!(est.shared_files, 10);
+    assert_eq!(est.shared_on_disk, 100 * MIB);
+    assert!(est.has_shared());
+
+    let report = run_with(None, &tree, VolumeClass::Fixed, &links);
+    let c = &find(&report, "d3d-shader-cache")[0];
+    assert_eq!(c.freeable_bytes(), 0);
+    assert!(c.estimate.has_shared());
+}
+
+#[test]
+fn req021_without_external_hardlinks_the_whole_100_mib_is_freed() {
+    let tree = d3d_tree(|_| {});
+    let est = estimate_one(&tree, d3d_root(&tree), &FakeLinks::default());
+    assert_eq!(est.on_disk, 100 * MIB);
+    assert_eq!(est.files, 10);
+    assert!(!est.has_shared());
+}
+
+#[test]
+fn req021_hardlinks_all_inside_the_selection_free_the_file_once() {
+    // Each file has a second link in the same folder; the tree holds the size on one link.
+    let tree = d3d_tree(|b| {
+        for i in 0..10 {
+            b.file_with(
+                &format!(r"{LOCAL}\D3DSCache\link{i}.bin"),
+                0,
+                NodeFlags::HARDLINK,
+            );
+        }
+    });
+    let mut links = FakeLinks::default();
+    for i in 0..10 {
+        links.set(&format!(r"C:\{LOCAL}\D3DSCache\f{i}.bin"), 200 + i, 2);
+        links.set(&format!(r"C:\{LOCAL}\D3DSCache\link{i}.bin"), 200 + i, 2);
+    }
+    let est = estimate_one(&tree, d3d_root(&tree), &links);
+    assert_eq!(est.on_disk, 100 * MIB);
+    assert_eq!(est.files, 10);
+    assert_eq!(est.shared_files, 0);
+}
+
+#[test]
+fn req021_a_link_in_another_candidate_counts_when_both_are_selected() {
+    let mut b = Builder::new(r"C:\");
+    b.file(&format!(r"{LOCAL}\D3DSCache\a.bin"), 40 * MIB);
+    b.file_with(
+        &format!(r"{LOCAL}\CrashDumps\a.bin"),
+        0,
+        NodeFlags::HARDLINK,
+    );
+    b.file(&format!(r"{LOCAL}\CrashDumps\own.bin"), MIB);
+    let tree = b.finish();
+    let mut links = FakeLinks::default();
+    links.set(&format!(r"C:\{LOCAL}\D3DSCache\a.bin"), 9, 2);
+    links.set(&format!(r"C:\{LOCAL}\CrashDumps\a.bin"), 9, 2);
+    let report = run_with(None, &tree, VolumeClass::Fixed, &links);
+    let d3d = find(&report, "d3d-shader-cache")[0].node;
+    let dumps = find(&report, "crashdumps")[0].node;
+
+    // Alone, each candidate frees nothing: the other link keeps the data.
+    assert_eq!(estimate_one(&tree, d3d, &links).on_disk, 0);
+    assert_eq!(estimate_one(&tree, dumps, &links).on_disk, MIB);
+    // Selected together, the bytes are attributed once, to the first path in ordinal order
+    // (`CrashDumps` < `D3DSCache`), whatever the order of the selection.
+    for order in [[d3d, dumps], [dumps, d3d]] {
+        let est = estimate_selection(&tree, &order, &links);
+        let by_node = |n: NodeId| est[order.iter().position(|&x| x == n).unwrap()].on_disk;
+        assert_eq!(by_node(dumps), 41 * MIB);
+        assert_eq!(by_node(d3d), 0);
+    }
+}
+
+#[test]
+fn req021_cloud_only_files_are_never_opened_and_count_zero() {
+    let tree = d3d_tree(|b| {
+        b.file_with(
+            &format!(r"{LOCAL}\D3DSCache\cloud.bin"),
+            0,
+            NodeFlags::CLOUD_ONLY,
+        );
+    });
+    let links = FakeLinks::default();
+    let est = estimate_one(&tree, d3d_root(&tree), &links);
+    assert_eq!(est.cloud_files, 1);
+    assert_eq!(est.on_disk, 100 * MIB);
+    let queried = links.queried.borrow();
+    assert_eq!(queried.len(), 10);
+    assert!(queried.iter().all(|p| !p.ends_with("CLOUD.BIN")));
+}
+
+#[test]
+fn req021_a_file_that_cannot_be_opened_counts_zero() {
+    struct Unreadable;
+    impl LinkSource for Unreadable {
+        fn link_info(&self, _path: &str) -> Option<LinkInfo> {
+            None
+        }
+    }
+    let tree = d3d_tree(|_| {});
+    let est = estimate_one(&tree, d3d_root(&tree), &Unreadable);
+    assert_eq!(est.on_disk, 0);
+    assert_eq!(est.unreadable_files, 10);
+}
+
+#[test]
+fn req021_attribution_is_stable_across_two_runs() {
+    let tree = d3d_tree(|b| {
+        b.file_with(&format!(r"{LOCAL}\D3DSCache\z.bin"), 0, NodeFlags::HARDLINK);
+    });
+    let mut links = FakeLinks::default();
+    links.set(&format!(r"C:\{LOCAL}\D3DSCache\f0.bin"), 5, 2);
+    links.set(&format!(r"C:\{LOCAL}\D3DSCache\z.bin"), 5, 2);
+    let root = d3d_root(&tree);
+    let first = estimate_one(&tree, root, &links);
+    let second = estimate_one(&tree, root, &links);
+    assert_eq!(first, second);
+    assert_eq!(first.on_disk, 100 * MIB);
+}
+
+/// The same estimate through the real Windows file system: real hardlinks, real opens.
+#[cfg(windows)]
+mod windows_files {
+    use super::*;
+    use spacewise_rules::estimate::SystemLinks;
+    use spacewise_testkit::tree::SyntheticTree;
+
+    /// Mirrors a real directory in a tree: files get `size` bytes each (nominal).
+    fn mirror(root: &std::path::Path, size: u64, hardlink_dup: &[&str]) -> Tree {
+        let mut b = Builder::new(&root.to_string_lossy());
+        for entry in walk(root) {
+            let rel = entry
+                .strip_prefix(root)
+                .unwrap()
+                .to_string_lossy()
+                .into_owned();
+            let dup = hardlink_dup.iter().any(|d| rel.ends_with(d));
+            b.file_with(
+                &rel,
+                if dup { 0 } else { size },
+                if dup {
+                    NodeFlags::HARDLINK
+                } else {
+                    NodeFlags::NONE
+                },
+            );
+        }
+        b.finish()
+    }
+
+    fn walk(dir: &std::path::Path) -> Vec<std::path::PathBuf> {
+        let mut out = Vec::new();
+        for e in std::fs::read_dir(dir).unwrap() {
+            let p = e.unwrap().path();
+            if p.is_dir() {
+                out.extend(walk(&p));
+            } else {
+                out.push(p);
+            }
+        }
+        out.sort();
+        out
+    }
+
+    fn node(tree: &Tree, rel: &str) -> NodeId {
+        let mut cur = 0;
+        for part in rel.split('\\') {
+            cur = tree
+                .children(cur)
+                .find(|&c| tree.name_lossy(c) == part)
+                .unwrap();
+        }
+        cur
+    }
+
+    #[test]
+    fn req021_real_hardlinks_outside_the_folder_count_zero() {
+        let t = SyntheticTree::new().unwrap();
+        // 100 "MiB" folder whose files are linked from `outside`.
+        let mut originals = Vec::new();
+        for i in 0..4 {
+            originals.push(t.file(&format!(r"cand\f{i}.bin"), b"data").unwrap());
+        }
+        for (i, original) in originals.iter().enumerate() {
+            t.hardlink(&format!(r"outside\l{i}.bin"), original).unwrap();
+        }
+        // A folder with no external links.
+        for i in 0..4 {
+            t.file(&format!(r"plain\f{i}.bin"), b"data").unwrap();
+        }
+        let tree = mirror(t.root(), 25 * MIB, &[r"outside\l0.bin"]);
+
+        let linked = estimate_one(&tree, node(&tree, "cand"), &SystemLinks);
+        assert_eq!(linked.on_disk, 0);
+        assert_eq!(linked.shared_files, 4, "{linked:?}");
+
+        let plain = estimate_one(&tree, node(&tree, "plain"), &SystemLinks);
+        assert_eq!(plain.on_disk, 100 * MIB);
+        assert_eq!(plain.shared_files, 0);
+
+        // Selecting both folders puts all links inside the selection.
+        let both = estimate_selection(
+            &tree,
+            &[node(&tree, "cand"), node(&tree, "outside")],
+            &SystemLinks,
+        );
+        assert_eq!(both[0].shared_files + both[1].shared_files, 0);
+        assert_eq!(both[0].on_disk + both[1].on_disk, 100 * MIB);
+    }
+}

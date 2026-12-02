@@ -1,5 +1,6 @@
 //! Spacewise rules crate.
 
+pub mod candidates;
 pub mod detect;
 pub mod estimate;
 pub mod ffi;

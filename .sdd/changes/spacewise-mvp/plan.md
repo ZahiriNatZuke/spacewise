@@ -370,7 +370,9 @@ siempre de uno en uno con `pesado.sh`), estos grupos no comparten ficheros y pue
   `delete.rs` sin llamar todavía a la revalidación de T14; T21 escribe `settings.rs`, `data_dir.rs`, `logging.rs` y
   la instancia única sin exponerlos por IPC (T20); T22 escribe el crate `scheduler` sin el subcomando `tasks` de la
   CLI (T18). El cableado pendiente de cada una se hace cuando cierra su dependencia, y la tarea no se marca hecha
-  hasta entonces.
+  hasta entonces. Tras T9 y T14 se adelantan también T20 (arranque, ajustes, escaneo, exploración y recomendaciones,
+  capabilities, CSP, WebView2 y DLL; sin los comandos de limpieza, que esperan a T17 y T19) y T24 (`updater.rs` y el
+  script de la clave, sin generarla ni cablearlo).
 - **Cesiones de ficheros**: T16 cede `crates/cleaner/src/command.rs` a T40; T9 cede `crates/cli/src/main.rs` a
   T18, y T18 a T22 el registro del subcomando `tasks`. Para la portable, T21 cede `src-tauri/src/data_dir.rs` y
   `settings.rs`, T20 y T18 la rutina de DLL de sus `main.rs`, T18 y T22 `crates/cli/src/main.rs`,

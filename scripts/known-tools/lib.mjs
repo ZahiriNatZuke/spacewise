@@ -19,6 +19,7 @@ export const ALLOWED_HOSTS = new Set([
   'pypi.org',
   'files.pythonhosted.org',
   'github.com',
+  'nodejs.org',
   'api.github.com',
   'objects.githubusercontent.com',
   'release-assets.githubusercontent.com',
@@ -231,6 +232,16 @@ export function readZip(buf, what) {
   }
   if (files.length === 0) fail(`${what}: zip vacío`);
   return files;
+}
+
+/** Línea `<sha256>  <nombre>` de un `SHASUMS256.txt` de Node: exactamente una por fichero. */
+export function shasumOf(text, fileName, what) {
+  const hits = text
+    .split(String.fromCharCode(10))
+    .map((l) => /^([0-9a-f]{64}) [ *](.+)$/.exec(l.trim()))
+    .filter((m) => m && m[2] === fileName);
+  if (hits.length !== 1) fail(`${what}: SHASUMS256.txt no tiene una línea única para ${fileName}`);
+  return hits[0][1];
 }
 
 export function compareVersions(a, b) {

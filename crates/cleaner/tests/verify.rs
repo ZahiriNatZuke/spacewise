@@ -23,6 +23,7 @@ use spacewise_cleaner::verify::corepack::default_home;
 use spacewise_cleaner::verify::final_path::open_final;
 use spacewise_cleaner::verify::hash::{Digest, hex, parse_hex, sha256_bytes};
 use spacewise_cleaner::verify::known::KnownTools;
+use spacewise_cleaner::verify::package::{PackageOrigin, verify_js_package};
 use spacewise_cleaner::verify::publishers::{DOTNET, NODE};
 use spacewise_cleaner::verify::{
     CRYPT_E_REVOCATION_OFFLINE, REASON_REVOCATION_UNCHECKED, TRUST_E_BAD_DIGEST,
@@ -574,6 +575,69 @@ fn f5_3_any_change_to_the_npm_package_is_untrusted() {
             "{what}: ran"
         );
     }
+}
+
+// The Node.js zip repackages npm: same version, other bytes (CRLF, an empty `.npmrc`, ...).
+const REGISTRY_CLI: &[u8] = b"module.exports = 1;\n";
+const NODE_CLI: &[u8] = b"module.exports = 1;\r\n";
+
+/// A package as it is in the Node zip (CRLF `lib/cli.js`, empty `.npmrc`) and a table that knows
+/// both variants of the same npm version: the registry one and the Node one.
+fn node_zip_npm_machine() -> (Machine, PathBuf, KnownTools) {
+    let m = Machine::new();
+    install(&m.bin, "node.exe");
+    let root = npm_package(&m.bin, "npm", "11.0.0", "npm-cli.js");
+    // Registry variant: LF in `lib/cli.js` and no `.npmrc`.
+    write(&root.join("lib").join("cli.js"), REGISTRY_CLI);
+    let registry = listing(&root, &[]);
+    // Node variant: what the zip ships.
+    write(&root.join("lib").join("cli.js"), NODE_CLI);
+    write(&root.join(".npmrc"), b"");
+    let node = listing(&root, &[]);
+    let mut t = KnownTools::new();
+    t.insert("npm", "11.0.0", "npm", registry);
+    t.insert("npm-node", "11.0.0", "node-npm", node);
+    (m, root, t)
+}
+
+fn npm_verdict(root: &Path, table: &KnownTools) -> Verdict {
+    verify_js_package(root, "npm", PackageOrigin::Npm, table).verdict
+}
+
+#[test]
+fn the_npm_of_the_node_zip_matches_only_its_variant_and_the_registry_one_still_verifies() {
+    let (_m, root, table) = node_zip_npm_machine();
+    assert_eq!(npm_verdict(&root, &table), Verdict::Verified);
+    // The registry package of the same version still verifies on its own.
+    write(&root.join("lib").join("cli.js"), REGISTRY_CLI);
+    std::fs::remove_file(root.join(".npmrc")).unwrap();
+    assert_eq!(npm_verdict(&root, &table), Verdict::Verified);
+}
+
+#[test]
+fn a_changed_js_file_in_the_node_zip_npm_is_untrusted() {
+    let (_m, root, table) = node_zip_npm_machine();
+    write(&root.join("lib").join("cli.js"), b"evil();\r\n");
+    match npm_verdict(&root, &table) {
+        Verdict::Untrusted(why) => assert!(why.contains("hash mismatch in `lib/cli.js`"), "{why}"),
+        other => panic!("expected Untrusted, got {other:?}"),
+    }
+}
+
+#[test]
+fn a_package_mixing_files_of_the_registry_and_the_node_variants_is_untrusted() {
+    let (_m, root, table) = node_zip_npm_machine();
+    // `lib/cli.js` of the registry variant plus the `.npmrc` of the Node variant: it completely
+    // matches neither of the two.
+    write(&root.join("lib").join("cli.js"), REGISTRY_CLI);
+    match npm_verdict(&root, &table) {
+        Verdict::Untrusted(why) => assert!(why.contains("`"), "{why}"),
+        other => panic!("expected Untrusted, got {other:?}"),
+    }
+    // And the reverse: the Node `lib/cli.js` without the `.npmrc`.
+    write(&root.join("lib").join("cli.js"), NODE_CLI);
+    std::fs::remove_file(root.join(".npmrc")).unwrap();
+    assert!(matches!(npm_verdict(&root, &table), Verdict::Untrusted(_)));
 }
 
 #[test]

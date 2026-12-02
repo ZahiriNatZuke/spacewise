@@ -63,6 +63,12 @@ La verificación de herramientas externas (firma Authenticode con el publisher e
 paquete completo, tres estados y confirmación en manual) **protege de herramientas manipuladas o suplantadas en
 el `PATH`** (AT5): un `.exe` falso puesto antes en el `PATH`, un `npm-cli.js` o un `lib\*.js` cambiados, un
 paquete con ficheros de más, un shim que apunta a otro sitio, una versión recién publicada y envenenada.
+El `npm` que trae el zip oficial de Node no es byte a byte el del registro (saltos de línea CRLF, espacios finales
+recortados, carpetas `test` podadas y un `.npmrc` vacío). Por eso la tabla guarda de él una segunda variante,
+`npm-node` (hashes sacados del zip oficial, comprobado contra su `SHASUMS256.txt`, solo de las últimas versiones
+de las líneas 22, 24 y 26 de Node). El verificador acepta un `npm` si coincide **entero y sin normalizar** con una de las
+dos variantes (ficheros presentes, ausentes y hashes); un paquete que mezcla ficheros de las dos no coincide con
+ninguna y es «no confiable», igual que un `.js` cambiado. No hay ninguna normalización ni ficheros tolerados.
 
 **No protege de un atacante que ya ejecuta código con la cuenta del usuario**: ese atacante puede cambiar la
 configuración de usuario de la herramienta, el fichero de tareas, los ajustes de Spacewise o el propio

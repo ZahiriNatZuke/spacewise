@@ -8,7 +8,7 @@ import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, before, test } from 'node:test';
-import { gzipSync } from 'node:zlib';
+import { crc32, gzipSync } from 'node:zlib';
 import { propose } from './propose.mjs';
 
 const UPDATE = join(import.meta.dirname, 'update.mjs');
@@ -183,4 +183,124 @@ test('propose: 3 días no entra y 8 días sí', async () => {
     added.map((a) => a.version),
     ['1.0.0'],
   );
+});
+
+function makeZip(files) {
+  const locals = [];
+  const central = [];
+  let offset = 0;
+  for (const [name, content] of Object.entries(files)) {
+    const data = Buffer.from(content);
+    const nameBuf = Buffer.from(name);
+    const crc = crc32(data);
+    const local = Buffer.alloc(30);
+    local.writeUInt32LE(0x04034b50, 0);
+    local.writeUInt16LE(20, 4);
+    local.writeUInt32LE(crc, 14);
+    local.writeUInt32LE(data.length, 18);
+    local.writeUInt32LE(data.length, 22);
+    local.writeUInt16LE(nameBuf.length, 26);
+    const cen = Buffer.alloc(46);
+    cen.writeUInt32LE(0x02014b50, 0);
+    cen.writeUInt16LE(20, 4);
+    cen.writeUInt16LE(20, 6);
+    cen.writeUInt32LE(crc, 16);
+    cen.writeUInt32LE(data.length, 20);
+    cen.writeUInt32LE(data.length, 24);
+    cen.writeUInt16LE(nameBuf.length, 28);
+    cen.writeUInt32LE(offset, 42);
+    locals.push(local, nameBuf, data);
+    central.push(cen, nameBuf);
+    offset += 30 + nameBuf.length + data.length;
+  }
+  const cd = Buffer.concat(central);
+  const eocd = Buffer.alloc(22);
+  eocd.writeUInt32LE(0x06054b50, 0);
+  eocd.writeUInt16LE(Object.keys(files).length, 8);
+  eocd.writeUInt16LE(Object.keys(files).length, 10);
+  eocd.writeUInt32LE(cd.length, 12);
+  eocd.writeUInt32LE(offset, 16);
+  return Buffer.concat([...locals, cd, eocd]);
+}
+
+const sha256 = (buf) => `sha256:${createHash('sha256').update(buf).digest('hex')}`;
+
+function nodeVersions(version, integrity) {
+  const path = join(dir, 'versions-node.json');
+  writeFileSync(
+    path,
+    JSON.stringify({
+      schema: 1,
+      minAgeDays: 7,
+      sources: [{ id: 'node-npm', tool: 'npm-node', kind: 'node-zip', branches: ['9'], max: 1 }],
+      entries: [
+        {
+          source: 'node-npm',
+          version,
+          url: `${origin}/dist/v${version}/node-v${version}-win-x64.zip`,
+          integrity,
+        },
+      ],
+    }),
+  );
+  return path;
+}
+
+function serveNodeZip(version, files, sumsIntegrity) {
+  const zip = makeZip(files);
+  const name = `node-v${version}-win-x64.zip`;
+  routes.set(`/dist/v${version}/${name}`, zip);
+  routes.set(
+    `/dist/v${version}/SHASUMS256.txt`,
+    `${(sumsIntegrity ?? sha256(zip)).replace('sha256:', '')}  ${name}\n`,
+  );
+  return zip;
+}
+
+test('zip de Node: solo node_modules/npm entra, como npm-node y con la versión de su package.json', async () => {
+  const root = 'node-v9.1.0-win-x64';
+  const zip = serveNodeZip('9.1.0', {
+    [`${root}/node.exe`]: 'no entra',
+    [`${root}/node_modules/npm/package.json`]: '{"version":"9.9.9"}',
+    [`${root}/node_modules/npm/lib/a.js`]: 'a',
+    [`${root}/node_modules/corepack/package.json`]: '{}',
+  });
+  const out = join(dir, 'node.json');
+  const versions = nodeVersions('9.1.0', sha256(zip));
+  assert.equal((await run(['--versions', versions, '--out', out])).code, 0);
+  const table = JSON.parse(readFileSync(out, 'utf8'));
+  assert.deepEqual(Object.keys(table.tools), ['npm-node']);
+  assert.deepEqual(
+    table.tools['npm-node']['9.9.9'].files.map((f) => f[0]),
+    ['lib/a.js', 'package.json'],
+  );
+});
+
+test('zip de Node: integridad fijada o SHASUMS256.txt que no cuadran: falla sin escribir', async () => {
+  const root = 'node-v9.2.0-win-x64';
+  const zip = serveNodeZip('9.2.0', {
+    [`${root}/node_modules/npm/package.json`]: '{"version":"9.9.9"}',
+  });
+  const wrongPinned = join(dir, 'node-bad1.json');
+  let r = await run([
+    '--versions',
+    nodeVersions('9.2.0', sha256(Buffer.from('otro'))),
+    '--out',
+    wrongPinned,
+  ]);
+  assert.equal(r.code, 1);
+  assert.match(r.stderr, /la integridad no cuadra/);
+  assert.throws(() => readFileSync(wrongPinned));
+  // El zip cuadra con la integridad fijada pero el SHASUMS256.txt publicado dice otra cosa.
+  serveNodeZip(
+    '9.2.0',
+    { [`${root}/node_modules/npm/package.json`]: '{"version":"9.9.9"}' },
+    sha256(Buffer.from('x')),
+  );
+  routes.set(`/dist/v9.2.0/node-v9.2.0-win-x64.zip`, zip);
+  const wrongSums = join(dir, 'node-bad2.json');
+  r = await run(['--versions', nodeVersions('9.2.0', sha256(zip)), '--out', wrongSums]);
+  assert.equal(r.code, 1);
+  assert.match(r.stderr, /SHASUMS256.txt no cuadra/);
+  assert.throws(() => readFileSync(wrongSums));
 });

@@ -60,6 +60,13 @@
       "asset": "pnpm-win32-x64.zip",
       "branches": ["11", "12"],
       "max": 1
+    },
+    {
+      "id": "node-npm",
+      "tool": "npm-node",
+      "kind": "node-zip",
+      "branches": ["22", "24", "26"],
+      "max": 1
     }
   ],
   "entries": [
@@ -194,6 +201,24 @@
       "version": "12.23.0",
       "url": "https://github.com/pnpm/pnpm/releases/download/v12.23.0/pnpm-win32-x64.zip",
       "integrity": "sha256:1a954bdc1b15ff036294279391d01a09407b7d46ff972a59d81f23becce96c1c"
+    },
+    {
+      "source": "node-npm",
+      "version": "22.23.5",
+      "url": "https://nodejs.org/dist/v22.23.5/node-v22.23.5-win-x64.zip",
+      "integrity": "sha256:4a191082e9706866830379d577d2cc8a50c776fcd9436a8d061b063ed0d9a0e3"
+    },
+    {
+      "source": "node-npm",
+      "version": "24.22.3",
+      "url": "https://nodejs.org/dist/v24.22.3/node-v24.22.3-win-x64.zip",
+      "integrity": "sha256:e612af99f626ab415ea225af6bce5c971feb448cb5cae250bb1c3fa50c5f7d9f"
+    },
+    {
+      "source": "node-npm",
+      "version": "26.13.1",
+      "url": "https://nodejs.org/dist/v26.13.1/node-v26.13.1-win-x64.zip",
+      "integrity": "sha256:e2edda75bfb089654705cf65a13b58933bfd5f57148e8ebda916f58a2474f1f7"
     }
   ]
 }

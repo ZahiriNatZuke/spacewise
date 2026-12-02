@@ -9,7 +9,9 @@
 //!   way is «no confiable».
 //! - The version comes from `package.json` (read through its held handle) or from the single
 //!   `pip-<version>.dist-info` folder.
-//! - A file more, a file less or another hash → «no confiable»; a version missing from the table
+//! - A file more, a file less or another hash → «no confiable»; for `npm` the package may match
+//!   either the registry variant or the Node-zip variant (`npm-node`), always completely and byte
+//!   for byte, never a mix of both; a version missing from the table
 //!   → «versión desconocida».
 //! - Closed list of extras: only a regular `.corepack` of at most 4 KiB at the root of a package
 //!   from the corepack cache. `pip`: `__pycache__` folders are skipped (never read, REQ-077).
@@ -175,7 +177,11 @@ fn list_digest(actual: &BTreeMap<String, Digest>) -> Option<Digest> {
     sha256_bytes(text.as_bytes()).ok()
 }
 
-fn compare(actual: &BTreeMap<String, Digest>, expected: &BTreeMap<String, Digest>) -> Verdict {
+/// Differences between a package on disk and one listed version (empty = identical).
+fn differences(
+    actual: &BTreeMap<String, Digest>,
+    expected: &BTreeMap<String, Digest>,
+) -> Vec<String> {
     let mut problems = Vec::new();
     for (p, d) in actual {
         match expected.get(p) {
@@ -189,20 +195,56 @@ fn compare(actual: &BTreeMap<String, Digest>, expected: &BTreeMap<String, Digest
             problems.push(format!("missing file `{p}`"));
         }
     }
+    problems
+}
+
+fn verdict_of(mut problems: Vec<String>) -> Verdict {
     if problems.is_empty() {
-        Verdict::Verified
+        return Verdict::Verified;
+    }
+    let total = problems.len();
+    problems.truncate(5);
+    let more = if total > 5 {
+        format!(" (+{} more)", total - 5)
     } else {
-        let total = problems.len();
-        problems.truncate(5);
-        let more = if total > 5 {
-            format!(" (+{} more)", total - 5)
-        } else {
-            String::new()
-        };
-        untrusted(format!(
-            "package does not match its version in the table: {}{more}",
-            problems.join(", ")
-        ))
+        String::new()
+    };
+    untrusted(format!(
+        "package does not match its version in the table: {}{more}",
+        problems.join(", ")
+    ))
+}
+
+fn compare(actual: &BTreeMap<String, Digest>, expected: &BTreeMap<String, Digest>) -> Verdict {
+    verdict_of(differences(actual, expected))
+}
+
+/// Table key of the variant of `key` repackaged by the Node.js zip (same version, other bytes:
+/// CRLF line endings, trailing whitespace trimmed, some test folders pruned, an empty `.npmrc`).
+const NODE_VARIANT_KEY: &str = "npm-node";
+
+/// Compares `actual` with every variant of `key` at `version` (the registry package and, for
+/// `npm`, the one bundled with Node). The package is accepted only if it matches ONE variant
+/// completely (files present, files absent and every hash, byte for byte, no normalization);
+/// a package that mixes files of two variants matches none and is untrusted.
+fn compare_variants(
+    actual: &BTreeMap<String, Digest>,
+    key: &str,
+    version: &str,
+    table: &KnownTools,
+) -> Verdict {
+    let mut candidates = vec![table.get(key, version)];
+    if key == "npm" {
+        candidates.push(table.get(NODE_VARIANT_KEY, version));
+    }
+    let best = candidates
+        .into_iter()
+        .flatten()
+        .map(|known| differences(actual, &known.files))
+        .min_by_key(Vec::len);
+    match best {
+        None => Verdict::Unknown(format!("version {version} of {key} is not in the table")),
+        Some(problems) => verdict_of(problems),
     }
 }
 
@@ -309,10 +351,7 @@ pub fn verify_js_package(
     } else {
         match &version {
             Err(e) => Verdict::Unknown(format!("package version unknown: {e}")),
-            Ok(v) => match table.get(key, v) {
-                None => Verdict::Unknown(format!("version {v} of {key} is not in the table")),
-                Some(known) => compare(&actual, &known.files),
-            },
+            Ok(v) => compare_variants(&actual, key, v, table),
         }
     };
     PackageResult {

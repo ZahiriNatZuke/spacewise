@@ -11,7 +11,18 @@ use std::fmt::Write as _;
 pub const MAX_TABLE_BYTES: usize = 2 * 1024 * 1024;
 
 /// Tool keys the executor knows how to use.
-pub const KNOWN_KEYS: [&str; 6] = ["npm", "pnpm", "pnpm-standalone", "yarn", "pip", "uv"];
+///
+/// `npm-node` is the `npm` repackaged inside the official Node.js zip (same version as `npm`, other
+/// bytes); the verifier accepts a package that matches exactly one variant of `npm`.
+pub const KNOWN_KEYS: [&str; 7] = [
+    "npm",
+    "npm-node",
+    "pnpm",
+    "pnpm-standalone",
+    "yarn",
+    "pip",
+    "uv",
+];
 
 /// What `build.rs` writes to `OUT_DIR`.
 pub struct Generated {

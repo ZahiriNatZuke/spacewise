@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Propone versiones nuevas para `versions.json` (REQ-075, T41). No descarga paquetes: solo consulta
-// los registros (npm, PyPI, releases de GitHub) y añade las versiones que:
+// los registros (npm, PyPI, releases de GitHub, índice de nodejs.org) y añade las versiones que:
 //  - se publicaron hace al menos `minAgeDays` días (campo `time` de npm, fecha de subida de PyPI,
 //    `published_at` de la release);
 //  - pertenecen a una rama mantenida de la fuente (`branches`) y, dentro de cada rama, a las
@@ -13,7 +13,7 @@
 import { readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { compareVersions, download, downloadJson, fail } from './lib.mjs';
+import { compareVersions, download, downloadJson, fail, shasumOf } from './lib.mjs';
 
 const HERE = import.meta.dirname;
 const DAY_MS = 86_400_000;
@@ -110,7 +110,34 @@ async function listGithub(source, testOrigin) {
   return out;
 }
 
-const LISTERS = { npm: listNpm, pypi: listPypi, github: listGithub };
+/** Zips de Node de win-x64: solo se piden los SHASUMS de las `NODE_LOOKBACK` últimas de cada rama. */
+const NODE_LOOKBACK = 4;
+
+async function listNodeZip(source, testOrigin) {
+  const origin = testOrigin ?? 'https://nodejs.org';
+  const index = await downloadJson(`${origin}/dist/index.json`, { testOrigin });
+  const out = [];
+  for (const branch of source.branches) {
+    const recent = index
+      .filter((r) => r.version.startsWith(`v${branch}.`) && r.files?.includes('win-x64-zip'))
+      .sort((a, b) => compareVersions(b.version.slice(1), a.version.slice(1)))
+      .slice(0, NODE_LOOKBACK);
+    for (const r of recent) {
+      const zip = `node-${r.version}-win-x64.zip`;
+      const base = `${origin}/dist/${r.version}/`;
+      const sums = (await download(`${base}SHASUMS256.txt`, { testOrigin })).toString('utf8');
+      out.push({
+        version: r.version.slice(1),
+        publishedAt: r.date,
+        url: `${base}${zip}`,
+        integrity: `sha256:${shasumOf(sums, zip, `${source.id} ${r.version}`)}`,
+      });
+    }
+  }
+  return out;
+}
+
+const LISTERS = { npm: listNpm, pypi: listPypi, github: listGithub, 'node-zip': listNodeZip };
 
 export function select(source, candidates, now, minAgeDays) {
   const limit = now.getTime() - minAgeDays * DAY_MS;

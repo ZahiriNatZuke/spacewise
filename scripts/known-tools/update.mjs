@@ -2,6 +2,7 @@
 // Genera la tabla de hashes conocidos de herramientas externas (REQ-074, REQ-075, T41).
 // - Solo descarga las versiones fijadas en `versions.json` (nunca «la última»), por HTTPS y solo
 //   desde los orígenes de `lib.mjs`.
+// - El `npm` del zip oficial de Node se guarda como la herramienta `npm-node` (variante del `npm`).
 // - Verifica cada descarga contra la integridad fijada (sha512 del registro npm, sha256 de PyPI o de
 //   la release oficial) y, en las releases con fichero `.sha256` publicado, contra ese fichero.
 // - Todo se procesa en memoria: no escribe lo descargado a disco ni lo ejecuta.
@@ -15,12 +16,15 @@ import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import {
   buildTable,
+  compareBytes,
   download,
   fail,
+  shasumOf,
   stats,
   readTgz,
   readZip,
   serializeTable,
+  sha256Hex,
   verifyIntegrity,
 } from './lib.mjs';
 
@@ -65,15 +69,55 @@ function checkPrimaryUrl(source, entry, testOrigin) {
     npm: 'https://registry.npmjs.org/',
     pypi: 'https://files.pythonhosted.org/',
     github: `https://github.com/${source.repo}/releases/download/`,
+    'node-zip': 'https://nodejs.org/dist/',
   }[source.kind];
   if (!prefix || !entry.url.startsWith(prefix)) {
     fail(`${source.id} ${entry.version}: la URL no está bajo el origen oficial (${prefix})`);
   }
 }
 
+/**
+ * El `npm` que trae el zip oficial de Node (variante `npm-node`): el zip se descarga, su SHA-256
+ * se comprueba contra la integridad fijada Y contra el `SHASUMS256.txt` de la misma release ANTES
+ * de leer ningún fichero; nada se escribe a disco ni se ejecuta. Solo se queda con
+ * `node_modules/npm/` y la versión de la tabla es la de su `package.json`.
+ */
+async function fetchNodeZipNpm(source, entry, testOrigin) {
+  const what = `${source.id} ${entry.version}`;
+  const zipName = `node-v${entry.version}-win-x64.zip`;
+  const dir = `/dist/v${entry.version}/`;
+  if (new URL(entry.url).pathname !== `${dir}${zipName}`) {
+    fail(`${what}: la URL no es el zip de win-x64 de esa versión de Node`);
+  }
+  const buf = await download(entry.url, { testOrigin });
+  verifyIntegrity(buf, entry.integrity, what);
+  const sums = await download(new URL('SHASUMS256.txt', entry.url).href, { testOrigin });
+  if (`sha256:${shasumOf(sums.toString('utf8'), zipName, what)}` !== entry.integrity) {
+    fail(`${what}: SHASUMS256.txt no cuadra con la integridad fijada`);
+  }
+  const root = `node-v${entry.version}-win-x64/node_modules/npm/`;
+  const files = readZip(buf, what)
+    .filter((f) => f.path.startsWith(root))
+    .map((f) => ({ path: f.path.slice(root.length), data: f.data }));
+  const pkg = files.find((f) => f.path === 'package.json');
+  if (!pkg) fail(`${what}: el zip no trae node_modules/npm/package.json`);
+  const npmVersion = JSON.parse(pkg.data.toString('utf8')).version;
+  if (typeof npmVersion !== 'string' || !/^\d+\.\d+\.\d+$/.test(npmVersion)) {
+    fail(`${what}: versión de npm no válida en el zip`);
+  }
+  return {
+    tool: source.tool,
+    version: npmVersion,
+    source: source.id,
+    integrity: entry.integrity,
+    files,
+  };
+}
+
 async function fetchPackage(source, entry, testOrigin) {
   const what = `${source.id} ${entry.version}`;
   checkPrimaryUrl(source, entry, testOrigin);
+  if (source.kind === 'node-zip') return fetchNodeZipNpm(source, entry, testOrigin);
   const buf = await download(entry.url, { testOrigin });
   verifyIntegrity(buf, entry.integrity, what);
   if (source.kind === 'github' && source.checksumAsset) {
@@ -104,6 +148,18 @@ export async function generate({ versionsPath, testOrigin }) {
   for (const entry of entries) {
     const pkg = await fetchPackage(sources.get(entry.source), entry, testOrigin);
     bytes += pkg.files.reduce((n, f) => n + f.data.length, 0);
+    const same = packages.find((p) => p.tool === pkg.tool && p.version === pkg.version);
+    if (same) {
+      // Dos zips de Node con el mismo npm: valen si los ficheros son idénticos; si no, se para.
+      const key = (p) =>
+        JSON.stringify(
+          p.files.map((f) => [f.path, sha256Hex(f.data)]).sort(([a], [b]) => compareBytes(a, b)),
+        );
+      if (key(same) !== key(pkg))
+        fail(`${pkg.tool} ${pkg.version}: dos orígenes con ficheros distintos`);
+      console.error(`ok ${pkg.source} ${entry.version} (igual que ${same.source}, se omite)`);
+      continue;
+    }
     packages.push(pkg);
     console.error(`ok ${pkg.source} ${pkg.version} (${pkg.files.length} ficheros)`);
   }

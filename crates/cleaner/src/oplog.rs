@@ -202,7 +202,8 @@ impl OpLog {
 }
 
 /// `YYYY-MM-DDTHH:MM:SSZ` (UTC) for now.
-fn utc_now() -> String {
+#[must_use]
+pub fn utc_now() -> String {
     let secs = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map_or(0, |d| d.as_secs());

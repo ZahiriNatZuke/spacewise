@@ -1,0 +1,707 @@
+//! T18 verification: `plan`, `clean` and scheduled runs on a `TempDir` tree with doubles for the
+//! executor (the "Papelera doble": nothing is ever moved, deleted or emptied), the notifier and
+//! the Task Scheduler. Real drives, the real Recycle Bin and the real Task Scheduler are never
+//! touched. Profile paths are always `usuario`.
+#![allow(clippy::expect_used, clippy::unwrap_used)]
+
+use std::cell::RefCell;
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::mpsc;
+use std::thread;
+
+use spacewise_cleaner::child_env::HostEnv;
+use spacewise_cleaner::command::{
+    CommandError, ResolvedTool, Resolver, RunConfig, RunExpectation, RunOutcome, Runner,
+    ToolVerifier, Verification, VerificationStatus,
+};
+use spacewise_cleaner::decide::{Order, RejectReason};
+use spacewise_cleaner::delete::CleanOutcome;
+use spacewise_cleaner::engine::{
+    CancelToken, Cleaner, ConfirmError, ConfirmRequest, Executor, RejectedRequest,
+};
+use spacewise_cleaner::env::CleanEnv;
+use spacewise_cleaner::lock::{CleanupLock, TryAcquire};
+use spacewise_cleaner::oplog::OpLog;
+use spacewise_cleaner::plan::{PlannedCommand, PlannedItem};
+use spacewise_cleaner::recycle::RecycleOutcome;
+use spacewise_cleaner::scheduled_store::{
+    Outcome, ScheduledStore, ScheduledTask, TaskMode, TaskResult,
+};
+use spacewise_cleaner::unattended::History;
+use spacewise_rules::detect::RealProbe;
+use spacewise_rules::estimate::SystemLinks;
+use spacewise_rules::normalize::{NoShortNames, UnicodeUpCase};
+use spacewise_rules::protected::{FixedSyncRoots, MapEnv, ProtectedSet};
+use spacewise_testkit::tree::SyntheticTree;
+
+use crate::clean::{CleanFail, run_plan};
+use crate::notify::RecordingNotifier;
+use crate::plan::{
+    Built, LoadError, PlanArgs, RuleEnv, build_items, is_plan_id, load_plan, plans_dir, scan_target,
+};
+use crate::scheduled::{BUSY_REASON, run_task};
+use crate::services::Services;
+
+// --- doubles ---------------------------------------------------------------------------------
+
+/// Records every call and never touches the disk. A path that contains one of `refuse` is
+/// answered as the protected list would answer it.
+#[derive(Default)]
+struct FakeExecutor {
+    cleaned: RefCell<Vec<String>>,
+    commands: RefCell<Vec<String>>,
+    refuse: Vec<String>,
+}
+
+impl Executor for FakeExecutor {
+    fn clean_file(&self, item: &PlannedItem, _order: &Order<'_>) -> CleanOutcome {
+        self.cleaned.borrow_mut().push(item.path.clone());
+        if self.refuse.iter().any(|r| item.path.contains(r.as_str())) {
+            return CleanOutcome::Rejected(RejectReason::Protected);
+        }
+        CleanOutcome::Recycled(RecycleOutcome::Recycled {
+            bin_path: PathBuf::from(r"C:\$Recycle.Bin\S-1-5-21-test\$R0001"),
+        })
+    }
+
+    fn run_command(
+        &self,
+        command: &PlannedCommand,
+        _expect: &RunExpectation,
+    ) -> Result<RunOutcome, CommandError> {
+        self.commands
+            .borrow_mut()
+            .push(command.command_line.clone());
+        Ok(RunOutcome {
+            exit_code: Some(0),
+            timed_out: false,
+            stdout: String::new(),
+            stderr: String::new(),
+            truncated: false,
+            sha256: command.sha256.clone(),
+            approved_by_user: false,
+        })
+    }
+}
+
+struct Fixed(VerificationStatus);
+
+impl ToolVerifier for Fixed {
+    fn verify(&self, _tool: &ResolvedTool) -> Verification {
+        Verification::of(self.0.clone())
+    }
+}
+
+const KB: usize = 1024;
+
+/// A synthetic profile under a `TempDir`, a separate data folder, and the doubles.
+struct Fx {
+    tree: SyntheticTree,
+    _data_dir: tempfile::TempDir,
+    data: CleanEnv,
+    rules: RuleEnv,
+    lock: CleanupLock,
+    lock_name: String,
+    log: OpLog,
+    exec: FakeExecutor,
+    notifier: RecordingNotifier,
+}
+
+fn unique_lock_name() -> String {
+    static N: AtomicU32 = AtomicU32::new(0);
+    format!(
+        r"Local\Spacewise-test-cli-{}-{}-{}",
+        std::process::id(),
+        N.fetch_add(1, Ordering::Relaxed),
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos()
+    )
+}
+
+impl Fx {
+    fn new() -> Self {
+        Self::with_executor(FakeExecutor::default())
+    }
+
+    fn with_executor(exec: FakeExecutor) -> Self {
+        let tree = SyntheticTree::new().unwrap();
+        let data_dir = tempfile::tempdir().unwrap();
+        let data = CleanEnv::new(data_dir.path().join("Spacewise"));
+        let root = tree.root().to_string_lossy().into_owned();
+        let user = format!(r"{root}\usuario");
+        let local = format!(r"{user}\AppData\Local");
+        let vars: Vec<(String, String)> = [
+            ("USERPROFILE", user.clone()),
+            ("APPDATA", format!(r"{user}\AppData\Roaming")),
+            ("LOCALAPPDATA", local.clone()),
+            ("TEMP", format!(r"{local}\Temp")),
+            ("SystemRoot", r"C:\Windows".to_owned()),
+            ("SystemDrive", "C:".to_owned()),
+            ("ProgramData", r"C:\ProgramData".to_owned()),
+            ("ProgramFiles", r"C:\Program Files".to_owned()),
+            ("ProgramFiles(x86)", r"C:\Program Files (x86)".to_owned()),
+        ]
+        .into_iter()
+        .map(|(k, v)| (k.to_owned(), v))
+        .collect();
+        let pairs: Vec<(&str, &str)> = vars.iter().map(|(k, v)| (k.as_str(), v.as_str())).collect();
+        let map = MapEnv::new(&pairs);
+        let protected = ProtectedSet::build_basic(&map, &FixedSyncRoots::default());
+        let rules = RuleEnv {
+            env: Box::new(map),
+            protected,
+            probe: Box::new(RealProbe),
+            upcase: || Box::new(UnicodeUpCase),
+            short_names: || Box::new(NoShortNames),
+            links: Box::new(SystemLinks),
+        };
+        let lock_name = unique_lock_name();
+        Self {
+            log: OpLog::new(data.operations_dir()),
+            lock: CleanupLock::with_name(&lock_name).unwrap(),
+            lock_name,
+            tree,
+            _data_dir: data_dir,
+            data,
+            rules,
+            exec,
+            notifier: RecordingNotifier::default(),
+        }
+    }
+
+    fn local(&self) -> String {
+        r"usuario\AppData\Local".to_owned()
+    }
+
+    /// A file of `bytes` under the profile's `AppData\Local`.
+    fn local_file(&self, rel: &str, bytes: usize) -> PathBuf {
+        self.tree
+            .file(&format!(r"{}\{rel}", self.local()), &vec![7u8; bytes])
+            .unwrap()
+    }
+
+    fn target(&self) -> String {
+        self.tree.root().to_string_lossy().into_owned()
+    }
+
+    fn services<'a>(&'a self, runner: Option<&'a Runner<'a>>) -> Services<'a> {
+        Services {
+            data: &self.data,
+            lock: &self.lock,
+            log: &self.log,
+            executor: &self.exec,
+            runner,
+            rules: &self.rules,
+            notifier: &self.notifier,
+        }
+    }
+
+    fn store(&self) -> ScheduledStore {
+        ScheduledStore::new(&self.data)
+    }
+
+    fn write_tasks(&self, tasks: &[ScheduledTask]) {
+        self.store().save_tasks(tasks).unwrap();
+    }
+
+    fn task(&self, id: &str, mode: TaskMode, rules: &[&str]) -> ScheduledTask {
+        let mut t = ScheduledTask::new(id, rules);
+        t.mode = mode;
+        t.target = self.target();
+        t
+    }
+
+    fn oplog_lines(&self) -> Vec<serde_json::Value> {
+        match fs::read_to_string(self.log.file_path(0)) {
+            Ok(text) => text
+                .lines()
+                .map(|l| serde_json::from_str(l).unwrap())
+                .collect(),
+            Err(_) => Vec::new(),
+        }
+    }
+
+    fn history_path(&self) -> PathBuf {
+        self.store().history_path()
+    }
+}
+
+fn exists(p: &Path) -> bool {
+    p.exists()
+}
+
+// --- plan and clean ----------------------------------------------------------------------------
+
+/// REQ-066: `plan` saves the executable `seguro` candidates; `clean <plan_id>` runs them with one
+/// log line per item and leaves the tree and the mutex as they were.
+#[test]
+fn plan_then_clean_runs_the_saved_plan_with_one_log_line_per_item() {
+    let fx = Fx::new();
+    let dumps = fx.local_file(r"CrashDumps\a.dmp", 40 * KB);
+    fx.local_file(r"D3DSCache\b.bin", 20 * KB);
+    // A folder no rule knows: never part of a plan.
+    let other = fx.local_file(r"Unrelated\c.bin", 10 * KB);
+
+    let out = crate::plan::run(
+        &PlanArgs {
+            target: fx.target(),
+        },
+        &fx.rules,
+        None,
+        fx.data.data_root(),
+    )
+    .unwrap();
+    assert!(is_plan_id(&out.plan_id));
+    let rules: Vec<&str> = out.items.iter().map(|i| i.rule_id.as_str()).collect();
+    assert_eq!(rules, ["crashdumps", "d3d-shader-cache"]);
+    assert!(out.items.iter().all(|i| i.action == "recycle"));
+    assert!(out.total_freeable_bytes >= 60 * 1024);
+    assert!(exists(
+        &plans_dir(fx.data.data_root()).join(format!("{}.json", out.plan_id))
+    ));
+    // `plan` itself changes nothing.
+    assert!(exists(&dumps) && exists(&other));
+    assert!(fx.exec.cleaned.borrow().is_empty());
+
+    let done = run_plan(&out.plan_id, false, &fx.services(None)).unwrap();
+    assert_eq!(done.items.len(), 2);
+    assert!(
+        done.items
+            .iter()
+            .all(|i| i.result == "moved_to_recycle_bin")
+    );
+    assert!(done.moved_to_recycle_bin_bytes >= 60 * 1024);
+    assert_eq!(fx.exec.cleaned.borrow().len(), 2);
+    let lines = fx.oplog_lines();
+    assert_eq!(lines.len(), 2, "one log line per item");
+    for line in &lines {
+        assert_eq!(line["action"], "recycle");
+        assert_eq!(line["result"], "moved_to_recycle_bin");
+        assert!(line["path"].as_str().unwrap().contains("AppData"));
+    }
+    // The plan was consumed; the mutex is free again.
+    assert!(!exists(
+        &plans_dir(fx.data.data_root()).join(format!("{}.json", out.plan_id))
+    ));
+    assert!(matches!(
+        fx.lock.try_acquire().unwrap(),
+        TryAcquire::Acquired(_)
+    ));
+}
+
+/// REQ-027 through the CLI: a dry run changes and logs nothing as done, and keeps the plan.
+#[test]
+fn clean_dry_run_touches_nothing_and_keeps_the_plan() {
+    let fx = Fx::new();
+    fx.local_file(r"CrashDumps\a.dmp", 8 * KB);
+    let out = crate::plan::run(
+        &PlanArgs {
+            target: fx.target(),
+        },
+        &fx.rules,
+        None,
+        fx.data.data_root(),
+    )
+    .unwrap();
+    let dry = run_plan(&out.plan_id, true, &fx.services(None)).unwrap();
+    assert!(dry.dry_run);
+    assert_eq!(dry.items[0].result, "dry_run");
+    assert!(fx.exec.cleaned.borrow().is_empty());
+    assert!(exists(
+        &plans_dir(fx.data.data_root()).join(format!("{}.json", out.plan_id))
+    ));
+}
+
+/// REQ-066: `clean` takes only a plan id. Paths, patterns and flags are usage errors and nothing
+/// is built, scanned or touched.
+#[test]
+fn clean_with_a_path_is_a_usage_error_and_touches_nothing() {
+    let fx = Fx::new();
+    let victim = fx.local_file(r"CrashDumps\a.dmp", 8 * KB);
+    for arg in [
+        r"C:\algo",
+        victim.to_str().unwrap(),
+        r"..\..\x",
+        "*",
+        "",
+        "ABCDEF0123456789ABCDEF0123456789",
+        "0123456789abcdef0123456789abcde",
+    ] {
+        match run_plan(arg, false, &fx.services(None)) {
+            Err(CleanFail::Usage(_)) => {}
+            other => panic!("`{arg}` should be a usage error, got {other:?}"),
+        }
+    }
+    assert!(exists(&victim));
+    assert!(fx.exec.cleaned.borrow().is_empty());
+    assert!(fx.oplog_lines().is_empty());
+}
+
+/// REQ-066: an unknown (well-formed) id is an error, not a silent success.
+#[test]
+fn an_unknown_plan_id_is_an_error() {
+    let fx = Fx::new();
+    let r = run_plan(&"a".repeat(32), false, &fx.services(None));
+    assert!(matches!(r, Err(CleanFail::Other(_))), "{r:?}");
+}
+
+/// REQ-066 / REQ-062: a saved plan is untrusted. Unknown rules, `revisar` rules and unknown
+/// fields (an injected `argv`) do not get into the engine.
+#[test]
+fn a_tampered_plan_file_is_dropped_item_by_item_or_rejected() {
+    let fx = Fx::new();
+    let dir = plans_dir(fx.data.data_root());
+    fs::create_dir_all(&dir).unwrap();
+    let id = "b".repeat(32);
+    let item = |rule: &str| {
+        serde_json::json!({
+            "rule_id": rule, "path": r"C:\x\y", "rule_root": r"C:\x", "size_on_disk": 1,
+            "volume_serial": 1, "file_id": "10", "is_link": false, "command_sha256": null
+        })
+    };
+    let plan = serde_json::json!({
+        "version": 1, "target": "C:",
+        "items": [item("no-such-rule"), item("pnpm-store-prune"), item("crashdumps")]
+    });
+    fs::write(dir.join(format!("{id}.json")), plan.to_string()).unwrap();
+    let Built { items, warnings } = load_plan(fx.data.data_root(), &id, None).unwrap();
+    assert_eq!(items.len(), 1);
+    assert_eq!(items[0].rule_id, "crashdumps");
+    assert!(!items[0].permanent_allowed);
+    assert_eq!(warnings.len(), 2);
+
+    let injected = serde_json::json!({
+        "version": 1, "target": "C:",
+        "items": [{"rule_id": "crashdumps", "path": "C:\\x", "rule_root": "C:\\x", "size_on_disk": 1,
+            "volume_serial": 1, "file_id": "1", "is_link": false, "command_sha256": null,
+            "argv": ["--evil"]}]
+    });
+    let id2 = "c".repeat(32);
+    fs::write(dir.join(format!("{id2}.json")), injected.to_string()).unwrap();
+    assert!(matches!(
+        load_plan(fx.data.data_root(), &id2, None),
+        Err(LoadError::Bad(_))
+    ));
+    assert!(matches!(
+        load_plan(fx.data.data_root(), r"..\..\evil", None),
+        Err(LoadError::NotAnId)
+    ));
+}
+
+/// REQ-068: a permanent-delete order from an unattended run is refused by the engine and
+/// nothing runs.
+#[test]
+fn permanent_delete_is_rejected_in_an_unattended_run() {
+    let fx = Fx::new();
+    fx.local_file(r"CrashDumps\a.dmp", 8 * KB);
+    let scanned = scan_target(&fx.target()).unwrap();
+    let built = build_items(&scanned, &fx.rules, None, None).unwrap();
+    assert!(
+        built.items[0].permanent_allowed,
+        "the seed offers it for this rule"
+    );
+    let cleaner = Cleaner::new(&fx.lock, &fx.log, &fx.exec);
+    let id = cleaner.plans.insert(built.items);
+    let err = cleaner
+        .confirm(
+            &ConfirmRequest {
+                plan_id: id.as_str(),
+                candidate_ids: &[0],
+                permanent_ids: &[0],
+                permanent_confirmed: true,
+                dry_run: false,
+                unattended: true,
+            },
+            &CancelToken::new(),
+        )
+        .unwrap_err();
+    assert!(matches!(
+        err,
+        ConfirmError::Rejected(RejectedRequest::PermanentInUnattended)
+    ));
+    assert!(fx.exec.cleaned.borrow().is_empty());
+}
+
+// --- scheduled runs ------------------------------------------------------------------------------
+
+/// REQ-068 / REQ-069: a task without a mode only scans and warns. The tree is intact, nothing
+/// reaches the executor, the result file exists and the notifier got the summary.
+#[test]
+fn a_task_without_mode_only_scans_and_warns() {
+    let fx = Fx::new();
+    let dumps = fx.local_file(r"CrashDumps\a.dmp", 40 * KB);
+    fs::create_dir_all(fx.store().dir()).unwrap();
+    fs::write(
+        fx.store().tasks_path(),
+        r#"{"tasks":[{"id":"nightly","rules":["crashdumps"]}]}"#,
+    )
+    .unwrap();
+    // Point the task at the synthetic tree through the stored definition.
+    let mut t = fx.store().load_task("nightly").unwrap();
+    t.target = fx.target();
+    fx.write_tasks(&[t]);
+
+    let r = run_task("nightly", &fx.services(None));
+    assert_eq!(r.outcome, Outcome::Scanned);
+    assert_eq!(r.mode, TaskMode::ScanOnly);
+    assert!(r.found_bytes >= 40 * 1024);
+    assert!(exists(&dumps));
+    assert!(fx.exec.cleaned.borrow().is_empty());
+    assert!(!exists(&fx.history_path()), "a scan changes no history");
+    let saved = fx.store().latest_result("nightly").unwrap().unwrap();
+    assert_eq!(saved, r);
+    assert!(saved.log_ref.is_some());
+    let got = fx.notifier.received.borrow();
+    assert_eq!(got.len(), 1);
+    assert!(got[0].1.contains("solo escaneo"), "{}", got[0].1);
+}
+
+/// REQ-068: a `revisar` rule in the definition is refused: nothing runs, the result says why.
+#[test]
+fn a_task_with_a_review_rule_is_refused_and_nothing_runs() {
+    let fx = Fx::new();
+    fx.local_file(r"CrashDumps\a.dmp", 8 * KB);
+    fs::create_dir_all(fx.store().dir()).unwrap();
+    fs::write(
+        fx.store().tasks_path(),
+        r#"{"tasks":[{"id":"bad","mode":"clean","rules":["crashdumps","pnpm-store-prune"]}]}"#,
+    )
+    .unwrap();
+    let r = run_task("bad", &fx.services(None));
+    assert_eq!(r.outcome, Outcome::Invalid);
+    assert!(r.reason.as_deref().unwrap().contains("not `seguro`"));
+    assert!(fx.exec.cleaned.borrow().is_empty());
+    assert_eq!(fx.notifier.received.borrow().len(), 1);
+    assert_eq!(
+        fx.store().latest_result("bad").unwrap().unwrap().outcome,
+        Outcome::Invalid
+    );
+}
+
+/// REQ-068 / REQ-069: a clean run moves the chosen rules, logs each item, writes `history.json`
+/// and the result, and notifies. Rules the task does not list are left alone.
+#[test]
+fn a_clean_task_runs_only_its_rules_and_records_history_result_and_toast() {
+    let fx = Fx::new();
+    fx.local_file(r"CrashDumps\a.dmp", 40 * KB);
+    fx.local_file(r"D3DSCache\b.bin", 20 * KB);
+    fx.write_tasks(&[fx.task("daily", TaskMode::Clean, &["crashdumps"])]);
+
+    let r = run_task("daily", &fx.services(None));
+    assert_eq!(r.outcome, Outcome::Cleaned, "{r:?}");
+    assert_eq!(r.items_done, 1);
+    assert!(r.moved_to_recycle_bin_bytes >= 40 * 1024);
+    assert_eq!(fx.exec.cleaned.borrow().len(), 1);
+    assert!(fx.exec.cleaned.borrow()[0].contains("CrashDumps"));
+    let lines = fx.oplog_lines();
+    assert_eq!(lines.len(), 1);
+    assert_eq!(lines[0]["rule"], "crashdumps");
+    let (history, warn) = {
+        let guard = match fx.lock.try_acquire().unwrap() {
+            TryAcquire::Acquired(g) => g,
+            TryAcquire::Busy => panic!("mutex must be free after the run"),
+        };
+        History::load(&fx.history_path(), &guard)
+    };
+    assert!(warn.is_none());
+    assert_eq!(history.rules["crashdumps"].len(), 1);
+    assert!(!history.rules.contains_key("d3d-shader-cache"));
+    let body = &fx.notifier.received.borrow()[0].1;
+    assert!(body.contains("Papelera"), "{body}");
+}
+
+/// REQ-068: with a history of small runs, a rule that now moves much more is braked with a
+/// warning while another rule is cleaned (sizes scaled down: the thresholds are settings).
+#[test]
+fn the_brake_skips_the_rule_that_grew_and_cleans_the_other() {
+    let fx = Fx::new();
+    fx.local_file(r"CrashDumps\a.dmp", 200 * KB);
+    fx.local_file(r"D3DSCache\b.bin", 20 * KB);
+    let mut task = fx.task(
+        "brake",
+        TaskMode::Clean,
+        &["crashdumps", "d3d-shader-cache"],
+    );
+    task.brake.min_bytes = 50 * 1024;
+    fx.write_tasks(&[task]);
+    let mut h = History::default();
+    for _ in 0..5 {
+        h.record("crashdumps", 10 * 1024);
+        h.record("d3d-shader-cache", 20 * 1024);
+    }
+    fs::write(fx.history_path(), serde_json::to_vec(&h).unwrap()).unwrap();
+
+    let r = run_task("brake", &fx.services(None));
+    assert_eq!(r.outcome, Outcome::Cleaned, "{r:?}");
+    assert_eq!(r.braked.len(), 1);
+    assert_eq!(r.braked[0].rule_id, "crashdumps");
+    assert_eq!(r.braked[0].reference_bytes, 10 * 1024);
+    assert!(r.warnings.iter().any(|w| w.contains("frenada")));
+    assert_eq!(fx.exec.cleaned.borrow().len(), 1);
+    assert!(fx.exec.cleaned.borrow()[0].contains("D3DSCache"));
+    // The braked rule is in the log as a note.
+    assert!(
+        fx.oplog_lines()
+            .iter()
+            .any(|l| l["rule"] == "crashdumps" && l["result"] == "unattended_skip")
+    );
+    let body = &fx.notifier.received.borrow()[0].1;
+    assert!(body.contains("frenada"), "{body}");
+}
+
+/// REQ-068: over 3x the median but under the absolute minimum: it is cleaned.
+#[test]
+fn over_three_times_the_median_but_under_the_minimum_is_cleaned() {
+    let fx = Fx::new();
+    fx.local_file(r"CrashDumps\a.dmp", 200 * KB);
+    fx.write_tasks(&[fx.task("t", TaskMode::Clean, &["crashdumps"])]);
+    let mut h = History::default();
+    h.record("crashdumps", 10 * 1024);
+    fs::write(fx.history_path(), serde_json::to_vec(&h).unwrap()).unwrap();
+    let r = run_task("t", &fx.services(None));
+    assert!(r.braked.is_empty());
+    assert_eq!(r.items_done, 1);
+}
+
+/// REQ-068: the first run compares with the preview saved at creation; a disabled brake skips
+/// nothing by size.
+#[test]
+fn the_first_run_uses_the_preview_and_a_disabled_brake_skips_nothing() {
+    let fx = Fx::new();
+    fx.local_file(r"CrashDumps\a.dmp", 200 * KB);
+    let mut t = fx.task("first", TaskMode::Clean, &["crashdumps"]);
+    t.brake.min_bytes = 0;
+    t.preview_bytes.insert("crashdumps".to_owned(), 10 * 1024);
+    fx.write_tasks(&[t.clone()]);
+    let r = run_task("first", &fx.services(None));
+    assert_eq!(r.braked.len(), 1);
+    assert_eq!(r.braked[0].reference_bytes, 10 * 1024);
+    assert!(fx.exec.cleaned.borrow().is_empty());
+
+    t.brake.enabled = false;
+    fx.write_tasks(&[t]);
+    let r = run_task("first", &fx.services(None));
+    assert!(r.braked.is_empty());
+    assert_eq!(r.items_done, 1);
+}
+
+/// REQ-068: a path the protected list refuses is skipped, logged, and the run goes on.
+#[test]
+fn a_protected_item_is_skipped_and_logged() {
+    let fx = Fx::with_executor(FakeExecutor {
+        refuse: vec!["CrashDumps".to_owned()],
+        ..FakeExecutor::default()
+    });
+    fx.local_file(r"CrashDumps\a.dmp", 8 * KB);
+    fx.local_file(r"D3DSCache\b.bin", 8 * KB);
+    fx.write_tasks(&[fx.task("p", TaskMode::Clean, &["crashdumps", "d3d-shader-cache"])]);
+    let r = run_task("p", &fx.services(None));
+    assert_eq!(r.items_total, 2);
+    assert_eq!(r.items_done, 1);
+    assert_eq!(r.items_skipped, 1);
+    let lines = fx.oplog_lines();
+    assert!(
+        lines
+            .iter()
+            .any(|l| l["rule"] == "crashdumps" && l["result"] == "rejected")
+    );
+    assert_eq!(lines.len(), 2);
+}
+
+/// REQ-078: with the cleanup mutex held by another thread, the run is skipped with the reason,
+/// saved and notified, and touches neither the tree, the log nor `history.json`.
+#[test]
+fn a_busy_mutex_skips_the_run_without_touching_anything() {
+    let fx = Fx::new();
+    let dumps = fx.local_file(r"CrashDumps\a.dmp", 8 * KB);
+    fx.write_tasks(&[fx.task("busy", TaskMode::Clean, &["crashdumps"])]);
+    fs::write(fx.history_path(), b"{\"rules\":{}}").unwrap();
+    let history_before = fs::read(fx.history_path()).unwrap();
+
+    let (held_tx, held_rx) = mpsc::channel();
+    let (release_tx, release_rx) = mpsc::channel::<()>();
+    let name = fx.lock_name.clone();
+    let holder = thread::spawn(move || {
+        let other = CleanupLock::with_name(&name).unwrap();
+        let TryAcquire::Acquired(guard) = other.try_acquire().unwrap() else {
+            panic!("the holder must get the mutex");
+        };
+        held_tx.send(()).unwrap();
+        release_rx.recv().unwrap();
+        drop(guard);
+    });
+    held_rx.recv().unwrap();
+
+    let r = run_task("busy", &fx.services(None));
+    release_tx.send(()).unwrap();
+    holder.join().unwrap();
+
+    assert_eq!(r.outcome, Outcome::Skipped);
+    assert_eq!(r.reason.as_deref(), Some(BUSY_REASON));
+    assert!(exists(&dumps));
+    assert!(fx.exec.cleaned.borrow().is_empty());
+    assert!(fx.oplog_lines().is_empty());
+    assert_eq!(fs::read(fx.history_path()).unwrap(), history_before);
+    let saved = fx.store().latest_result("busy").unwrap().unwrap();
+    assert_eq!(saved.outcome, Outcome::Skipped);
+    assert_eq!(fx.notifier.received.borrow().len(), 1);
+    assert!(
+        fx.notifier.received.borrow()[0]
+            .1
+            .contains("otra limpieza en curso")
+    );
+}
+
+// --- command rules -----------------------------------------------------------------------------
+
+/// Plans and runs the `uv-cache` command rule with a tool whose verdict is `status`.
+/// Returns `(commands launched, warnings)`.
+fn run_uv_task(status: VerificationStatus) -> (Vec<String>, Vec<String>, TaskResult) {
+    let fx = Fx::new();
+    fx.local_file(r"uv\cache\pkg.bin", 30 * KB);
+    // A fake `uv.exe` on a private PATH; it is never launched (the executor double answers).
+    let bin = fx.tree.dir("bin").unwrap();
+    // Any bytes will do: the verifier and the executor are doubles. Copying the test binary under
+    // another name looked like self-replication to the antivirus, which then blocked the CLI.
+    fs::write(bin.join("uv.exe"), b"MZ placeholder").unwrap();
+    let host = HostEnv::from_vars([("PATH", bin.as_os_str())]);
+    let verifier = Fixed(status);
+    let runner = Runner::new(
+        &host,
+        Resolver::new(host.search_path(), &[]),
+        &verifier,
+        RunConfig::default(),
+    );
+    fx.write_tasks(&[fx.task("cmd", TaskMode::Clean, &["uv-cache"])]);
+    let result = run_task("cmd", &fx.services(Some(&runner)));
+    let commands = fx.exec.commands.borrow().clone();
+    (commands, result.warnings.clone(), result)
+}
+
+/// REQ-068 / REQ-076: a command whose tool is «versión desconocida» is skipped with a warning.
+#[test]
+fn a_command_with_an_unknown_version_tool_is_skipped_with_a_warning() {
+    let (commands, warnings, result) = run_uv_task(VerificationStatus::Unknown {
+        reason: "no version".to_owned(),
+    });
+    assert!(commands.is_empty());
+    assert!(
+        warnings.iter().any(|w| w.contains("no esta verificada")),
+        "{warnings:?}"
+    );
+    assert_eq!(result.outcome, Outcome::Cleaned);
+    assert_eq!(result.items_done, 0);
+}
+
+/// REQ-068: with a verified tool (double of the verifier) the command runs.
+#[test]
+fn a_command_with_a_verified_tool_runs() {
+    let (commands, _warnings, result) = run_uv_task(VerificationStatus::Verified);
+    assert_eq!(commands.len(), 1, "{result:?}");
+    assert!(commands[0].contains("uv.exe"));
+    assert_eq!(result.items_done, 1);
+}

@@ -1,1 +1,181 @@
-//! TODO(Tn): filled in by the task that owns this module.
+//! Toast notification with the summary of a scheduled run (REQ-069).
+//!
+//! [`Notifier`] is the seam: the real one raises a Windows toast under the AppUserModelID the
+//! installer's shortcut registers; the tests use a double that keeps what it received. A
+//! notification that cannot be shown never fails the run: the result file is the record.
+
+use spacewise_cleaner::scheduled_store::{Outcome, TaskMode, TaskResult};
+
+/// AppUserModelID of the installed app (the identifier the installer's shortcut registers).
+pub const APP_USER_MODEL_ID: &str = "io.github.spacewise.app";
+
+/// Shows a summary to the user.
+pub trait Notifier {
+    /// Shows `title` and `body`. Errors are swallowed by the implementation.
+    fn notify(&self, title: &str, body: &str);
+}
+
+/// `1,2 GB`, `340 MB`... for the summary text.
+#[must_use]
+pub fn human_bytes(bytes: u64) -> String {
+    const UNITS: [&str; 5] = ["B", "KB", "MB", "GB", "TB"];
+    #[allow(clippy::cast_precision_loss)]
+    let mut value = bytes as f64;
+    let mut unit = 0;
+    while value >= 1024.0 && unit < UNITS.len() - 1 {
+        value /= 1024.0;
+        unit += 1;
+    }
+    if unit == 0 {
+        format!("{bytes} B")
+    } else {
+        format!("{value:.1} {}", UNITS[unit]).replace('.', ",")
+    }
+}
+
+/// Title and body of the toast for a result (Spanish, like the UI).
+#[must_use]
+pub fn summary(result: &TaskResult) -> (String, String) {
+    let title = "Spacewise".to_owned();
+    let mut lines: Vec<String> = Vec::new();
+    match result.outcome {
+        Outcome::Scanned => lines.push(format!(
+            "Se pueden liberar {} (solo escaneo, no se tocó nada).",
+            human_bytes(result.found_bytes)
+        )),
+        Outcome::Cleaned => lines.push(format!(
+            "Se movieron {} a la Papelera ({} elementos).",
+            human_bytes(result.moved_to_recycle_bin_bytes),
+            result.items_done
+        )),
+        Outcome::Skipped => lines.push(
+            result
+                .reason
+                .clone()
+                .unwrap_or_else(|| "Tarea saltada.".to_owned()),
+        ),
+        Outcome::Invalid => lines.push(format!(
+            "La tarea no es válida: {}",
+            result.reason.as_deref().unwrap_or("definición rechazada")
+        )),
+        Outcome::Failed => lines.push(format!(
+            "La tarea falló: {}",
+            result.reason.as_deref().unwrap_or("error interno")
+        )),
+    }
+    if result.items_skipped > 0 && result.outcome == Outcome::Cleaned {
+        lines.push(format!("{} elementos saltados.", result.items_skipped));
+    }
+    if !result.braked.is_empty() {
+        lines.push(format!("{} regla(s) frenada(s).", result.braked.len()));
+    }
+    for w in result.warnings.iter().take(3) {
+        lines.push(w.clone());
+    }
+    if result.mode == TaskMode::ScanOnly && result.outcome == Outcome::Scanned {
+        lines.push("Modo «solo escanear y avisar».".to_owned());
+    }
+    (title, lines.join("\n"))
+}
+
+/// The real toast.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct ToastNotifier;
+
+impl Notifier for ToastNotifier {
+    fn notify(&self, title: &str, body: &str) {
+        let _ = show_toast(title, body);
+    }
+}
+
+fn xml_escape(text: &str) -> String {
+    text.replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;")
+        .replace('"', "&quot;")
+        .replace('\'', "&apos;")
+}
+
+fn show_toast(title: &str, body: &str) -> windows::core::Result<()> {
+    use windows::Data::Xml::Dom::XmlDocument;
+    use windows::UI::Notifications::{ToastNotification, ToastNotificationManager};
+    use windows::core::HSTRING;
+
+    crate::ffi::init_winrt();
+    let xml = format!(
+        "<toast><visual><binding template=\"ToastGeneric\"><text>{}</text><text>{}</text></binding></visual></toast>",
+        xml_escape(title),
+        xml_escape(body)
+    );
+    let doc = XmlDocument::new()?;
+    doc.LoadXml(&HSTRING::from(xml))?;
+    let toast = ToastNotification::CreateToastNotification(&doc)?;
+    let notifier =
+        ToastNotificationManager::CreateToastNotifierWithId(&HSTRING::from(APP_USER_MODEL_ID))?;
+    notifier.Show(&toast)?;
+    // The shell takes the toast over asynchronously; leaving at once can drop it.
+    std::thread::sleep(std::time::Duration::from_millis(800));
+    Ok(())
+}
+
+/// Keeps what it received, for the tests.
+#[cfg(test)]
+#[derive(Debug, Default)]
+pub struct RecordingNotifier {
+    /// `(title, body)` of each notification.
+    pub received: std::cell::RefCell<Vec<(String, String)>>,
+}
+
+#[cfg(test)]
+impl Notifier for RecordingNotifier {
+    fn notify(&self, title: &str, body: &str) {
+        self.received
+            .borrow_mut()
+            .push((title.to_owned(), body.to_owned()));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::expect_used, clippy::unwrap_used)]
+
+    use super::*;
+
+    #[test]
+    fn bytes_are_human_readable() {
+        assert_eq!(human_bytes(512), "512 B");
+        assert_eq!(human_bytes(1536 * 1024 * 1024), "1,5 GB");
+    }
+
+    /// REQ-069: the summary carries what was found or moved, skips and braked rules.
+    #[test]
+    fn summary_mentions_moved_bytes_skips_and_braked_rules() {
+        let mut r = TaskResult::new(
+            "t",
+            "2026-12-02T10:00:00Z",
+            TaskMode::Clean,
+            Outcome::Cleaned,
+        );
+        r.moved_to_recycle_bin_bytes = 2 * 1024 * 1024;
+        r.items_done = 3;
+        r.items_skipped = 1;
+        r.braked
+            .push(spacewise_cleaner::scheduled_store::BrakedRule {
+                rule_id: "x".into(),
+                planned_bytes: 1,
+                reference_bytes: 1,
+            });
+        let (_, body) = summary(&r);
+        assert!(
+            body.contains("2,0 MB a la Papelera (3 elementos)"),
+            "{body}"
+        );
+        assert!(body.contains("1 elementos saltados"), "{body}");
+        assert!(body.contains("1 regla(s) frenada(s)"), "{body}");
+    }
+
+    #[test]
+    fn xml_is_escaped() {
+        assert_eq!(xml_escape("a<b>&\"'"), "a&lt;b&gt;&amp;&quot;&apos;");
+    }
+}

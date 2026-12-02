@@ -1,0 +1,220 @@
+//! `spacewise-cli clean --task <id>`: one unattended scheduled run (REQ-067 to REQ-069, REQ-078).
+//!
+//! Order: read the validated definition, take the cleanup mutex **without waiting** (busy: record
+//! "saltada: otra limpieza en curso", save the result, notify, touch nothing else), and only
+//! then read `history.json`, scan, apply the unattended policy and confirm. Nothing is written
+//! to stdout: the result goes to `scheduled\results\` and the summary to the notifier.
+
+use std::collections::{BTreeMap, BTreeSet};
+
+use spacewise_cleaner::dry_run::ItemResult;
+use spacewise_cleaner::engine::{CancelToken, Cleaner, ConfirmError, ConfirmRequest};
+use spacewise_cleaner::lock::{CleanupGuard, TryAcquire};
+use spacewise_cleaner::oplog::{OpRecord, utc_now};
+use spacewise_cleaner::scheduled_store::{
+    Outcome, RuleBytes, ScheduledStore, ScheduledTask, StoreError, TaskMode, TaskResult,
+};
+use spacewise_cleaner::unattended::{History, select};
+use spacewise_rules::load::load_embedded;
+use spacewise_rules::model::Risk;
+
+use crate::clean::done_bytes;
+use crate::notify::summary;
+use crate::plan::{build_items, scan_target};
+use crate::services::Services;
+
+/// Reason recorded when the mutex is taken (REQ-078).
+pub const BUSY_REASON: &str = "saltada: otra limpieza en curso";
+
+/// Runs the task, saves its result and notifies. Always returns the result.
+#[must_use]
+pub fn run_task(task_id: &str, svc: &Services<'_>) -> TaskResult {
+    let started = utc_now();
+    let store = ScheduledStore::new(svc.data);
+    let task = match store.load_task(task_id) {
+        Ok(t) => t,
+        Err(e) => {
+            let outcome = match e {
+                StoreError::Io(_) => Outcome::Failed,
+                _ => Outcome::Invalid,
+            };
+            let mut r = TaskResult::new(task_id, &started, TaskMode::ScanOnly, outcome);
+            r.reason = Some(e.to_string());
+            return finish(&store, svc, r);
+        }
+    };
+    let mut result = TaskResult::new(&task.id, &started, task.mode, Outcome::Failed);
+    result.log_ref = Some(svc.log.dir().to_string_lossy().into_owned());
+
+    let guard = match svc.lock.try_acquire() {
+        Ok(TryAcquire::Acquired(g)) => g,
+        Ok(TryAcquire::Busy) => {
+            result.outcome = Outcome::Skipped;
+            result.reason = Some(BUSY_REASON.to_owned());
+            return finish(&store, svc, result);
+        }
+        Err(e) => {
+            result.reason = Some(e.to_string());
+            return finish(&store, svc, result);
+        }
+    };
+    if guard.was_abandoned() {
+        result.lock_was_abandoned = true;
+        note(
+            svc,
+            &guard,
+            "mutex_abandoned",
+            None,
+            "the previous cleanup died without releasing the mutex",
+        );
+    }
+    if let Err(reason) = execute(&task, svc, &store, &guard, &mut result) {
+        result.outcome = Outcome::Failed;
+        result.reason = Some(reason);
+    }
+    drop(guard);
+    finish(&store, svc, result)
+}
+
+fn finish(store: &ScheduledStore, svc: &Services<'_>, mut result: TaskResult) -> TaskResult {
+    if let Err(e) = store.write_result(&result) {
+        result
+            .warnings
+            .push(format!("the result file could not be saved: {e}"));
+    }
+    let (title, body) = summary(&result);
+    svc.notifier.notify(&title, &body);
+    result
+}
+
+fn note(
+    svc: &Services<'_>,
+    guard: &CleanupGuard<'_>,
+    kind: &str,
+    rule: Option<&str>,
+    detail: &str,
+) {
+    let mut record = OpRecord::note(kind, Some(detail.to_owned()));
+    if let Some(rule) = rule {
+        rule.clone_into(&mut record.rule_id);
+    }
+    let _ = svc.log.append(guard, &record);
+}
+
+fn execute(
+    task: &ScheduledTask,
+    svc: &Services<'_>,
+    store: &ScheduledStore,
+    guard: &CleanupGuard<'_>,
+    result: &mut TaskResult,
+) -> Result<(), String> {
+    let (mut history, warning) = History::load(&store.history_path(), guard);
+    result.warnings.extend(warning);
+
+    let scanned = scan_target(&task.target)?;
+    let only: BTreeSet<String> = task.rules.iter().cloned().collect();
+    let built = build_items(&scanned, svc.rules, svc.runner, Some(&only))?;
+    result.warnings.extend(built.warnings.iter().cloned());
+
+    if task.mode == TaskMode::ScanOnly {
+        let mut per_rule = BTreeMap::<String, u64>::new();
+        for item in &built.items {
+            *per_rule.entry(item.rule_id.clone()).or_default() += item.size_on_disk;
+        }
+        result.found_bytes = per_rule.values().sum();
+        result.rules = per_rule
+            .into_iter()
+            .map(|(rule_id, bytes)| RuleBytes { rule_id, bytes })
+            .collect();
+        result.outcome = Outcome::Scanned;
+        return Ok(());
+    }
+
+    let seed = load_embedded().map_err(|e| format!("embedded rules: {e}"))?;
+    let is_safe = |rule_id: &str| {
+        seed.active()
+            .any(|r| r.id == rule_id && r.risk == Risk::Safe)
+    };
+    let selection = select(task, &built.items, &history, &is_safe);
+    for skipped in &selection.skipped {
+        note(
+            svc,
+            guard,
+            "unattended_skip",
+            Some(&skipped.rule_id),
+            &skipped.message,
+        );
+        result.warnings.push(skipped.message.clone());
+    }
+    result.braked = selection.braked();
+    result.found_bytes = selection.per_rule.values().sum();
+    result.rules = selection
+        .per_rule
+        .iter()
+        .map(|(rule_id, bytes)| RuleBytes {
+            rule_id: rule_id.clone(),
+            bytes: *bytes,
+        })
+        .collect();
+    result.outcome = Outcome::Cleaned;
+    result.items_skipped = selection.skipped.len() as u64;
+    if selection.chosen.is_empty() {
+        return Ok(());
+    }
+
+    let cleaner = Cleaner::new(svc.lock, svc.log, svc.executor);
+    let plan_id = cleaner.plans.insert(built.items);
+    let request = ConfirmRequest {
+        plan_id: plan_id.as_str(),
+        candidate_ids: &selection.chosen,
+        permanent_ids: &[],
+        permanent_confirmed: false,
+        dry_run: false,
+        // REQ-068: no permanent delete and no manual approval of a tool, ever.
+        unattended: true,
+    };
+    let report = cleaner
+        .confirm(&request, &CancelToken::new())
+        .map_err(|e| match e {
+            ConfirmError::Busy => BUSY_REASON.to_owned(),
+            ConfirmError::Lock(e) => e.to_string(),
+            ConfirmError::Rejected(r) => format!("the engine refused the order: {r:?}"),
+        })?;
+
+    result.items_total = report.items.len() as u64;
+    result.moved_to_recycle_bin_bytes = report.moved_to_recycle_bin_bytes();
+    let mut moved_per_rule = BTreeMap::<String, u64>::new();
+    for item in &report.items {
+        let done = matches!(
+            item.result,
+            ItemResult::MovedToRecycleBin { .. }
+                | ItemResult::Freed { .. }
+                | ItemResult::PartiallyFreed { .. }
+                | ItemResult::CommandRan { .. }
+        );
+        if done {
+            result.items_done += 1;
+        } else {
+            result.items_skipped += 1;
+        }
+        let bytes = done_bytes(&item.result, item.size_on_disk);
+        if bytes > 0 {
+            *moved_per_rule.entry(item.rule_id.clone()).or_default() += bytes;
+        }
+    }
+    for (rule_id, bytes) in moved_per_rule {
+        history.record(&rule_id, bytes);
+    }
+    if let Err(e) = history.save(&store.history_path(), guard) {
+        result
+            .warnings
+            .push(format!("history.json could not be saved: {e}"));
+    }
+    if report.log_errors > 0 {
+        result.warnings.push(format!(
+            "{} log line(s) could not be written",
+            report.log_errors
+        ));
+    }
+    Ok(())
+}

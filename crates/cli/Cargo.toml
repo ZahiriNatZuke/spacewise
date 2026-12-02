@@ -16,6 +16,8 @@ workspace = true
 
 [dependencies]
 spacewise-scanner = { workspace = true }
+spacewise-rules = { workspace = true }
+spacewise-cleaner = { workspace = true }
 spacewise-scheduler = { workspace = true }
 clap = { workspace = true, features = ["derive"] }
 serde = { workspace = true, features = ["derive"] }
@@ -25,9 +27,13 @@ serde_json = { workspace = true }
 windows = { workspace = true, features = [
   "Win32_Foundation",
   "Win32_System_Console",
+  "Data_Xml_Dom",
+  "UI_Notifications",
+  "Win32_System_WinRT",
   "Win32_System_ProcessStatus",
   "Win32_System_Threading",
 ] }
 
 [dev-dependencies]
-spacewise-testkit = { workspace = true }
+tempfile = { workspace = true }
+spacewise-testkit = { workspace = true, features = ["sandbox"] }

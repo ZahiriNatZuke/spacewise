@@ -85,4 +85,12 @@ el árbol, 2026-12-02 15:40 hora de Uruguay:
 
 ## Deviations and residual risk
 
+- **Entorno (2026-12-02):** en esta máquina, tras `cargo test -p spacewise-cli` el ejecutable
+  `target\debug\spacewise-cli.exe` recién enlazado queda sin poder leerse ni ejecutarse («Acceso denegado», os
+  error 5), así que fallan los tests de integración que lo lanzan (`bench`, `clean_cli`, `scan_tasks`). Con
+  `cargo build` no pasa, y ejecutados directamente desde `target\debuguild\spacewise-cli\<hash>\out\` los 10
+  pasan. Mismo síntoma que el `cargo install cargo-deny` fallido (script de build recién enlazado). Sospecha:
+  Kaspersky (`avp` activo; Defender en tiempo real apagado), sin confirmar. Pendiente: confirmarlo en CI y en los
+  informes del antivirus.
+
 - Record skipped checks, known limitations, and why the evidence is still sufficient or not.

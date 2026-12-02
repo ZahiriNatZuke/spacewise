@@ -1,1 +1,630 @@
-//! TODO(Tn): filled in by the task that owns this module.
+//! Scheduled task definitions and per-run results (REQ-062, REQ-067, REQ-068, REQ-069, T18).
+//!
+//! Definitions live in `<data>\scheduled\tasks.json` and are untrusted input: size limit before
+//! parsing, field limits, and every rule must be an active `seguro` rule of the embedded seed
+//! (REQ-068: never `revisar` nor `peligroso`). A task without `mode` is «only scan and warn».
+//! Results are written to `<data>\scheduled\results\`, rotated per task; nothing here prints.
+
+use std::collections::BTreeMap;
+use std::fs;
+use std::io::{self, Read, Write};
+use std::path::{Path, PathBuf};
+
+use serde::{Deserialize, Serialize};
+use spacewise_rules::load::load_embedded;
+use spacewise_rules::model::Risk;
+
+use crate::env::CleanEnv;
+
+/// Maximum bytes read from `tasks.json` or `history.json` before parsing (REQ-062).
+pub const MAX_JSON_BYTES: u64 = 256 * 1024;
+/// Maximum tasks in `tasks.json`.
+pub const MAX_TASKS: usize = 50;
+/// Maximum rules in one task.
+pub const MAX_RULES_PER_TASK: usize = 200;
+/// Maximum length of a task id.
+pub const MAX_ID_LEN: usize = 64;
+/// Maximum length of the scan target of a task.
+pub const MAX_TARGET_LEN: usize = 260;
+/// Result files kept per task (REQ-060: rotated, at most 5).
+pub const MAX_RESULTS_PER_TASK: usize = 5;
+/// Default braking factor (REQ-068).
+pub const DEFAULT_BRAKE_FACTOR: u32 = 3;
+/// Default absolute minimum of the brake: 1 GiB (REQ-068).
+pub const DEFAULT_BRAKE_MIN_BYTES: u64 = 1024 * 1024 * 1024;
+/// Default number of past runs behind the median (REQ-068).
+pub const DEFAULT_BRAKE_RUNS: u32 = 5;
+
+/// What an unattended run does.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum TaskMode {
+    /// Scan and warn; nothing is touched (default).
+    #[default]
+    ScanOnly,
+    /// Clean the chosen `seguro` rules.
+    Clean,
+}
+
+/// Relative brake per rule (REQ-068).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Brake {
+    /// The brake is on.
+    pub enabled: bool,
+    /// A rule that would move more than `factor` times its reference is skipped...
+    pub factor: u32,
+    /// ...when it also moves more than this many bytes.
+    pub min_bytes: u64,
+    /// Runs behind the median (N).
+    pub runs: u32,
+}
+
+impl Default for Brake {
+    fn default() -> Self {
+        Self {
+            enabled: true,
+            factor: DEFAULT_BRAKE_FACTOR,
+            min_bytes: DEFAULT_BRAKE_MIN_BYTES,
+            runs: DEFAULT_BRAKE_RUNS,
+        }
+    }
+}
+
+/// One scheduled task as the user defined it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ScheduledTask {
+    /// Id the Task Scheduler passes as the only argument.
+    pub id: String,
+    /// Mode; absent means «only scan and warn».
+    #[serde(default)]
+    pub mode: TaskMode,
+    /// Drive (`C:`) or folder to scan.
+    #[serde(default = "default_target")]
+    pub target: String,
+    /// Rule ids the user chose (`seguro` only).
+    #[serde(default)]
+    pub rules: Vec<String>,
+    /// Brake settings.
+    #[serde(default)]
+    pub brake: Brake,
+    /// Bytes the preview showed per rule when the task was created: the reference of the first
+    /// run (REQ-068).
+    #[serde(default)]
+    pub preview_bytes: BTreeMap<String, u64>,
+}
+
+fn default_target() -> String {
+    r"C:\".to_owned()
+}
+
+impl ScheduledTask {
+    /// A task in the default mode.
+    #[must_use]
+    pub fn new(id: &str, rules: &[&str]) -> Self {
+        Self {
+            id: id.to_owned(),
+            mode: TaskMode::default(),
+            target: default_target(),
+            rules: rules.iter().map(|r| (*r).to_owned()).collect(),
+            brake: Brake::default(),
+            preview_bytes: BTreeMap::new(),
+        }
+    }
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct TasksFile {
+    tasks: Vec<ScheduledTask>,
+}
+
+/// Why a store file or definition was refused.
+#[derive(Debug, thiserror::Error)]
+pub enum StoreError {
+    /// The file is larger than [`MAX_JSON_BYTES`].
+    #[error("file too large ({0} bytes)")]
+    TooLarge(u64),
+    /// The JSON is malformed or has unknown fields.
+    #[error("malformed JSON: {0}")]
+    Malformed(String),
+    /// A definition breaks a limit or a rule.
+    #[error("invalid task `{task}`: {reason}")]
+    Invalid {
+        /// Task id (as written).
+        task: String,
+        /// Why.
+        reason: String,
+    },
+    /// No task has that id.
+    #[error("task `{0}` does not exist")]
+    NotFound(String),
+    /// I/O error.
+    #[error("i/o: {0}")]
+    Io(#[from] io::Error),
+}
+
+/// A task id is 1 to 64 characters of `[A-Za-z0-9_-]`; it becomes part of file names.
+#[must_use]
+pub fn is_valid_task_id(id: &str) -> bool {
+    !id.is_empty()
+        && id.len() <= MAX_ID_LEN
+        && id
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
+}
+
+/// Checks one definition against the limits and the embedded seed (REQ-062, REQ-068).
+///
+/// # Errors
+/// [`StoreError::Invalid`] with the reason.
+pub fn validate_task(task: &ScheduledTask) -> Result<(), StoreError> {
+    let bad = |reason: String| StoreError::Invalid {
+        task: task.id.chars().take(MAX_ID_LEN).collect(),
+        reason,
+    };
+    if !is_valid_task_id(&task.id) {
+        return Err(bad(
+            "the id must be 1-64 characters of A-Z a-z 0-9 _ -".into()
+        ));
+    }
+    if task.target.trim().is_empty()
+        || task.target.len() > MAX_TARGET_LEN
+        || task.target.contains('\0')
+    {
+        return Err(bad("the scan target is empty, too long or invalid".into()));
+    }
+    if task.rules.len() > MAX_RULES_PER_TASK {
+        return Err(bad(format!("more than {MAX_RULES_PER_TASK} rules")));
+    }
+    if !(1..=1000).contains(&task.brake.factor) {
+        return Err(bad("the brake factor must be between 1 and 1000".into()));
+    }
+    if !(1..=50).contains(&task.brake.runs) {
+        return Err(bad("the brake runs must be between 1 and 50".into()));
+    }
+    let seed = load_embedded().map_err(|e| bad(format!("the embedded rules failed: {e}")))?;
+    for id in &task.rules {
+        match seed.active().find(|r| &r.id == id) {
+            None => return Err(bad(format!("rule `{id}` is not an active rule"))),
+            Some(rule) if rule.risk != Risk::Safe => {
+                return Err(bad(format!(
+                    "rule `{id}` is not `seguro`: a scheduled task never runs it"
+                )));
+            }
+            Some(_) => {}
+        }
+    }
+    Ok(())
+}
+
+/// Reads a JSON file with a size limit before parsing.
+///
+/// # Errors
+/// [`StoreError::TooLarge`] or [`StoreError::Io`].
+pub fn read_limited(path: &Path) -> Result<Option<String>, StoreError> {
+    let file = match fs::File::open(path) {
+        Ok(f) => f,
+        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(None),
+        Err(e) => return Err(e.into()),
+    };
+    let mut text = String::new();
+    let read = file.take(MAX_JSON_BYTES + 1).read_to_string(&mut text)?;
+    if read as u64 > MAX_JSON_BYTES {
+        return Err(StoreError::TooLarge(read as u64));
+    }
+    Ok(Some(text))
+}
+
+/// Writes a file through a temporary sibling and a rename, so a reader never sees half of it.
+///
+/// # Errors
+/// I/O error.
+pub fn write_atomic(path: &Path, bytes: &[u8]) -> io::Result<()> {
+    if let Some(dir) = path.parent() {
+        fs::create_dir_all(dir)?;
+    }
+    let tmp = path.with_extension("tmp");
+    let mut file = fs::File::create(&tmp)?;
+    file.write_all(bytes)?;
+    file.sync_all()?;
+    drop(file);
+    fs::rename(&tmp, path)
+}
+
+/// How a run ended.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Outcome {
+    /// Scan only: nothing was touched.
+    Scanned,
+    /// The chosen rules were cleaned (to the Recycle Bin).
+    Cleaned,
+    /// Not run (for example another cleanup was running).
+    Skipped,
+    /// The task definition was refused.
+    Invalid,
+    /// An internal error stopped the run.
+    Failed,
+}
+
+/// A rule the brake stopped (REQ-068).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct BrakedRule {
+    /// Rule id.
+    pub rule_id: String,
+    /// Bytes the run was going to move.
+    pub planned_bytes: u64,
+    /// Reference it was compared with (median or preview).
+    pub reference_bytes: u64,
+}
+
+/// Bytes found per rule.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RuleBytes {
+    /// Rule id.
+    pub rule_id: String,
+    /// Bytes on disk.
+    pub bytes: u64,
+}
+
+/// What a run left (REQ-069); the app shows the latest one when it opens.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TaskResult {
+    /// Task id.
+    pub task_id: String,
+    /// UTC start, `YYYY-MM-DDTHH:MM:SSZ`.
+    pub started_utc: String,
+    /// Mode of the task at run time.
+    pub mode: TaskMode,
+    /// How it ended.
+    pub outcome: Outcome,
+    /// Why it was skipped, refused or failed.
+    pub reason: Option<String>,
+    /// Bytes the chosen rules could free (scan) or were going to move.
+    pub found_bytes: u64,
+    /// Bytes moved to the Recycle Bin (not free until the bin is emptied).
+    pub moved_to_recycle_bin_bytes: u64,
+    /// Items processed.
+    pub items_total: u64,
+    /// Items moved or run.
+    pub items_done: u64,
+    /// Items skipped, rejected or failed, plus the ones the policy left out.
+    pub items_skipped: u64,
+    /// Per rule.
+    pub rules: Vec<RuleBytes>,
+    /// Rules the brake stopped.
+    pub braked: Vec<BrakedRule>,
+    /// Warnings shown with the summary.
+    pub warnings: Vec<String>,
+    /// Folder of the operations log with the line of each item (REQ-034).
+    pub log_ref: Option<String>,
+    /// The cleanup mutex was abandoned by a dead process and taken (REQ-078).
+    pub lock_was_abandoned: bool,
+}
+
+impl TaskResult {
+    /// An empty result for `task_id` that started at `started_utc`.
+    #[must_use]
+    pub fn new(task_id: &str, started_utc: &str, mode: TaskMode, outcome: Outcome) -> Self {
+        Self {
+            task_id: task_id.to_owned(),
+            started_utc: started_utc.to_owned(),
+            mode,
+            outcome,
+            reason: None,
+            found_bytes: 0,
+            moved_to_recycle_bin_bytes: 0,
+            items_total: 0,
+            items_done: 0,
+            items_skipped: 0,
+            rules: Vec::new(),
+            braked: Vec::new(),
+            warnings: Vec::new(),
+            log_ref: None,
+            lock_was_abandoned: false,
+        }
+    }
+}
+
+/// The `scheduled\` folder of the data root.
+#[derive(Debug, Clone)]
+pub struct ScheduledStore {
+    dir: PathBuf,
+}
+
+impl ScheduledStore {
+    /// `<data_root>\scheduled`.
+    #[must_use]
+    pub fn new(env: &CleanEnv) -> Self {
+        Self {
+            dir: env.data_root().join("scheduled"),
+        }
+    }
+
+    /// Folder of the store.
+    #[must_use]
+    pub fn dir(&self) -> &Path {
+        &self.dir
+    }
+
+    /// `tasks.json`.
+    #[must_use]
+    pub fn tasks_path(&self) -> PathBuf {
+        self.dir.join("tasks.json")
+    }
+
+    /// `history.json` (read and written only with the cleanup mutex, REQ-078).
+    #[must_use]
+    pub fn history_path(&self) -> PathBuf {
+        self.dir.join("history.json")
+    }
+
+    /// Folder of the results.
+    #[must_use]
+    pub fn results_dir(&self) -> PathBuf {
+        self.dir.join("results")
+    }
+
+    /// All the definitions; each one is validated. A missing file is an empty list.
+    ///
+    /// # Errors
+    /// The file is too large, malformed, or a task is invalid.
+    pub fn load_tasks(&self) -> Result<Vec<ScheduledTask>, StoreError> {
+        let Some(text) = read_limited(&self.tasks_path())? else {
+            return Ok(Vec::new());
+        };
+        let file: TasksFile =
+            serde_json::from_str(&text).map_err(|e| StoreError::Malformed(e.to_string()))?;
+        if file.tasks.len() > MAX_TASKS {
+            return Err(StoreError::Invalid {
+                task: String::new(),
+                reason: format!("more than {MAX_TASKS} tasks"),
+            });
+        }
+        let mut seen = std::collections::BTreeSet::new();
+        for task in &file.tasks {
+            validate_task(task)?;
+            if !seen.insert(task.id.clone()) {
+                return Err(StoreError::Invalid {
+                    task: task.id.clone(),
+                    reason: "duplicate id".into(),
+                });
+            }
+        }
+        Ok(file.tasks)
+    }
+
+    /// One validated definition. Other tasks of the file must be valid too: a file that does not
+    /// comply is rejected as a whole (REQ-062).
+    ///
+    /// # Errors
+    /// [`StoreError::NotFound`] or the errors of [`ScheduledStore::load_tasks`].
+    pub fn load_task(&self, id: &str) -> Result<ScheduledTask, StoreError> {
+        self.load_tasks()?
+            .into_iter()
+            .find(|t| t.id == id)
+            .ok_or_else(|| StoreError::NotFound(id.chars().take(MAX_ID_LEN).collect()))
+    }
+
+    /// Replaces `tasks.json` with `tasks` after validating them.
+    ///
+    /// # Errors
+    /// An invalid task or an I/O error.
+    pub fn save_tasks(&self, tasks: &[ScheduledTask]) -> Result<(), StoreError> {
+        if tasks.len() > MAX_TASKS {
+            return Err(StoreError::Invalid {
+                task: String::new(),
+                reason: format!("more than {MAX_TASKS} tasks"),
+            });
+        }
+        for task in tasks {
+            validate_task(task)?;
+        }
+        let json = serde_json::to_vec_pretty(&TasksFile {
+            tasks: tasks.to_vec(),
+        })
+        .map_err(|e| StoreError::Malformed(e.to_string()))?;
+        write_atomic(&self.tasks_path(), &json)?;
+        Ok(())
+    }
+
+    /// Writes the result of a run and rotates the older ones of the same task (at most
+    /// [`MAX_RESULTS_PER_TASK`] stay). Returns the file written.
+    ///
+    /// # Errors
+    /// I/O error or an invalid task id.
+    pub fn write_result(&self, result: &TaskResult) -> Result<PathBuf, StoreError> {
+        if !is_valid_task_id(&result.task_id) {
+            return Err(StoreError::Invalid {
+                task: result.task_id.chars().take(MAX_ID_LEN).collect(),
+                reason: "invalid id for a result file".into(),
+            });
+        }
+        let dir = self.results_dir();
+        fs::create_dir_all(&dir)?;
+        let stamp: String = result
+            .started_utc
+            .chars()
+            .filter(char::is_ascii_digit)
+            .collect();
+        let mut path = dir.join(format!("{}.{stamp}.json", result.task_id));
+        let mut n = 1;
+        while path.exists() {
+            path = dir.join(format!("{}.{stamp}.{n}.json", result.task_id));
+            n += 1;
+        }
+        let json =
+            serde_json::to_vec_pretty(result).map_err(|e| StoreError::Malformed(e.to_string()))?;
+        write_atomic(&path, &json)?;
+        self.rotate_results(&result.task_id)?;
+        Ok(path)
+    }
+
+    fn result_files(&self, task_id: &str) -> io::Result<Vec<PathBuf>> {
+        let prefix = format!("{task_id}.");
+        let mut files: Vec<PathBuf> = match fs::read_dir(self.results_dir()) {
+            Ok(rd) => rd
+                .filter_map(Result::ok)
+                .map(|e| e.path())
+                .filter(|p| {
+                    p.extension().is_some_and(|x| x == "json")
+                        && p.file_name().and_then(|n| n.to_str()).is_some_and(|n| {
+                            // `<id>.<digits>...`: ids hold no dot, so a longer id never
+                            // matches the shorter one.
+                            n.strip_prefix(&prefix).is_some_and(|rest| {
+                                rest.bytes().next().is_some_and(|b| b.is_ascii_digit())
+                            })
+                        })
+                })
+                .collect(),
+            Err(e) if e.kind() == io::ErrorKind::NotFound => Vec::new(),
+            Err(e) => return Err(e),
+        };
+        // The stamp is fixed-width digits, so the name order is the time order.
+        files.sort();
+        Ok(files)
+    }
+
+    fn rotate_results(&self, task_id: &str) -> io::Result<()> {
+        let files = self.result_files(task_id)?;
+        let extra = files.len().saturating_sub(MAX_RESULTS_PER_TASK);
+        for old in files.into_iter().take(extra) {
+            fs::remove_file(old)?;
+        }
+        Ok(())
+    }
+
+    /// The most recent result of a task, if any (the app shows it when it opens).
+    ///
+    /// # Errors
+    /// I/O error, size limit or malformed JSON.
+    pub fn latest_result(&self, task_id: &str) -> Result<Option<TaskResult>, StoreError> {
+        let Some(path) = self.result_files(task_id)?.pop() else {
+            return Ok(None);
+        };
+        let Some(text) = read_limited(&path)? else {
+            return Ok(None);
+        };
+        serde_json::from_str(&text)
+            .map(Some)
+            .map_err(|e| StoreError::Malformed(e.to_string()))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::expect_used, clippy::unwrap_used)]
+
+    use super::*;
+
+    fn store() -> (tempfile::TempDir, ScheduledStore) {
+        let dir = tempfile::tempdir().unwrap();
+        let store = ScheduledStore::new(&CleanEnv::new(dir.path()));
+        (dir, store)
+    }
+
+    /// REQ-068: a task without `mode` scans only.
+    #[test]
+    fn a_task_without_mode_is_scan_only_with_the_default_brake() {
+        let (_d, s) = store();
+        fs::create_dir_all(s.dir()).unwrap();
+        fs::write(
+            s.tasks_path(),
+            r#"{"tasks":[{"id":"nightly","rules":["crashdumps"]}]}"#,
+        )
+        .unwrap();
+        let t = s.load_task("nightly").unwrap();
+        assert_eq!(t.mode, TaskMode::ScanOnly);
+        assert_eq!(t.brake, Brake::default());
+        assert_eq!(t.brake.factor, 3);
+        assert_eq!(t.brake.min_bytes, 1024 * 1024 * 1024);
+    }
+
+    /// REQ-068 / REQ-062: a `revisar` rule in the definition is refused.
+    #[test]
+    fn a_review_rule_is_refused_on_load() {
+        let (_d, s) = store();
+        fs::create_dir_all(s.dir()).unwrap();
+        fs::write(
+            s.tasks_path(),
+            r#"{"tasks":[{"id":"t","mode":"clean","rules":["pnpm-store-prune"]}]}"#,
+        )
+        .unwrap();
+        let err = s.load_tasks().unwrap_err();
+        assert!(err.to_string().contains("not `seguro`"), "{err}");
+    }
+
+    /// REQ-062: unknown rule, bad id, unknown field, oversized and malformed files.
+    #[test]
+    fn untrusted_definitions_are_refused_with_a_reason() {
+        let (_d, s) = store();
+        fs::create_dir_all(s.dir()).unwrap();
+        for (json, needle) in [
+            (
+                r#"{"tasks":[{"id":"t","rules":["no-such-rule"]}]}"#,
+                "not an active",
+            ),
+            (r#"{"tasks":[{"id":"..\\x","rules":[]}]}"#, "id must be"),
+            (
+                r#"{"tasks":[{"id":"t","rules":[],"extra":1}]}"#,
+                "malformed",
+            ),
+            ("{not json", "malformed"),
+            (
+                r#"{"tasks":[{"id":"t","rules":[],"brake":{"factor":0}}]}"#,
+                "factor",
+            ),
+        ] {
+            fs::write(s.tasks_path(), json).unwrap();
+            let err = s.load_tasks().unwrap_err().to_string();
+            assert!(err.contains(needle), "{json}: {err}");
+        }
+        fs::write(s.tasks_path(), vec![b' '; (MAX_JSON_BYTES + 10) as usize]).unwrap();
+        assert!(matches!(s.load_tasks(), Err(StoreError::TooLarge(_))));
+    }
+
+    #[test]
+    fn save_then_load_round_trips_and_missing_file_is_empty() {
+        let (_d, s) = store();
+        assert!(s.load_tasks().unwrap().is_empty());
+        assert!(matches!(s.load_task("x"), Err(StoreError::NotFound(_))));
+        let mut t = ScheduledTask::new("daily", &["crashdumps", "d3d-shader-cache"]);
+        t.mode = TaskMode::Clean;
+        t.preview_bytes.insert("crashdumps".into(), 10);
+        s.save_tasks(std::slice::from_ref(&t)).unwrap();
+        assert_eq!(s.load_task("daily").unwrap(), t);
+    }
+
+    /// REQ-069 / REQ-060: results are rotated per task and the latest one is readable.
+    #[test]
+    fn results_rotate_to_five_per_task_and_the_latest_is_read_back() {
+        let (_d, s) = store();
+        for i in 0..8 {
+            let mut r = TaskResult::new(
+                "daily",
+                &format!("2026-12-02T10:00:0{i}Z"),
+                TaskMode::ScanOnly,
+                Outcome::Scanned,
+            );
+            r.found_bytes = i;
+            s.write_result(&r).unwrap();
+        }
+        let other = TaskResult::new(
+            "daily-2",
+            "2026-12-02T10:00:00Z",
+            TaskMode::Clean,
+            Outcome::Skipped,
+        );
+        s.write_result(&other).unwrap();
+        let n = fs::read_dir(s.results_dir()).unwrap().count();
+        assert_eq!(n, MAX_RESULTS_PER_TASK + 1);
+        assert_eq!(s.latest_result("daily").unwrap().unwrap().found_bytes, 7);
+        assert_eq!(
+            s.latest_result("daily-2").unwrap().unwrap().outcome,
+            Outcome::Skipped
+        );
+        assert!(s.latest_result("none").unwrap().is_none());
+    }
+}

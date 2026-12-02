@@ -1,0 +1,5 @@
+Dirección visual aprobada por el usuario: 2026-12-02 13:39 (hora de Uruguay).
+Contrato: design/direction.md. Maquetas: design/mockups/. Capturas: design/screens/.
+Pendiente de corregir en la implementación (decidido al aprobar):
+- La categoría de una carpeta se reparte por subcarpetas (C:\Users no puede salir entera como «Documentos y medios» cuando gran parte es caché de AppData).
+- Revisar la profundidad visible del anillo exterior del explorador (la poda deja solo 2-3 carpetas detalladas).

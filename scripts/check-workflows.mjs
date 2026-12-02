@@ -15,6 +15,11 @@ import { join, resolve } from 'node:path';
 const root = resolve(process.argv[2] ?? join(import.meta.dirname, '..'));
 const SKIP_DIRS = new Set(['node_modules', 'target', '.git', 'dist', 'gen']);
 const RELEASE_JOB = 'release';
+// Excepción acotada (T41): el job que abre el PR semanal de la tabla de hashes solo puede pedir
+// estos dos permisos de escritura, y solo en ese workflow.
+const PR_JOB_WRITES = new Map([
+  ['known-tools.yml', { job: 'open-pr', perms: new Set(['contents', 'pull-requests']) }],
+]);
 const SHA40 = /^[0-9a-f]{40}$/;
 const DIGEST = /^sha256:[0-9a-f]{64}$/;
 
@@ -126,7 +131,9 @@ for (const file of workflows) {
     }
     if (inPermissionsBlock) {
       const perm = /^ {2,6}([a-z-]+):\s*(\S+)\s*$/.exec(line);
-      if (perm && perm[2] === 'write' && permScope !== RELEASE_JOB) {
+      const prJob = PR_JOB_WRITES.get(file.split('/').at(-1));
+      const allowedPrWrite = prJob && permScope === prJob.job && perm && prJob.perms.has(perm[1]);
+      if (perm && perm[2] === 'write' && permScope !== RELEASE_JOB && !allowedPrWrite) {
         findings.push(
           `${where}: permiso "${perm[1]}: write" fuera del job ${RELEASE_JOB} (ámbito: ${permScope})`,
         );

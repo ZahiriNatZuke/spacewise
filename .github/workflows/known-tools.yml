@@ -1,0 +1,103 @@
+name: known-tools
+
+# Tabla de hashes conocidos de herramientas externas (REQ-063, REQ-074, REQ-075, T41).
+# - `check` (pull_request que toca la lista o la tabla): regenera la tabla desde versions.json y
+#   falla si no es idéntica a la versionada. Solo lectura.
+# - `open-pr` (semanal o a mano): propone versiones nuevas (solo con >= 7 días de publicadas),
+#   regenera la tabla y abre un PR. NUNCA activa auto-merge: lo revisa y fusiona una persona.
+
+on:
+  schedule:
+    - cron: '17 6 * * 1'
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - 'scripts/known-tools/**'
+      - 'crates/cleaner/data/known-tools.json'
+      - '.github/workflows/known-tools.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: known-tools-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  check:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Clonar el repositorio
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Instalar Node (requerido por package.json)
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+
+      - name: Pruebas del script contra un registro simulado
+        run: node --test scripts/known-tools/update.test.mjs
+
+      - name: Regenerar la tabla y comparar byte a byte
+        run: node scripts/known-tools/update.mjs --check
+
+  open-pr:
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: write
+      pull-requests: write
+    steps:
+      - name: Clonar el repositorio
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Instalar Node (requerido por package.json)
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+
+      - name: Proponer versiones nuevas (solo las publicadas hace 7 días o más)
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: node scripts/known-tools/propose.mjs --write
+
+      - name: Regenerar la tabla desde la lista fijada
+        run: node scripts/known-tools/update.mjs
+
+      - name: Abrir el PR si hay cambios
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          RUN_ID: ${{ github.run_id }}
+          BASE: ${{ github.event.repository.default_branch }}
+        run: |
+          if [ -z "$(git status --porcelain -- scripts/known-tools/versions.json crates/cleaner/data/known-tools.json)" ]; then
+            echo "Sin cambios: no hay versiones nuevas que cumplan la antigüedad."
+            exit 0
+          fi
+          branch="known-tools/update-${RUN_ID}"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git switch -c "$branch"
+          git add scripts/known-tools/versions.json crates/cleaner/data/known-tools.json
+          git commit -m "chore(known-tools): actualizar la lista fijada y la tabla de hashes"
+          auth="$(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)"
+          git -c "http.https://github.com/.extraheader=AUTHORIZATION: basic ${auth}" push origin "$branch"
+          cat > "$RUNNER_TEMP/pr-body.md" <<'BODY'
+          Actualización automática de `scripts/known-tools/versions.json` y de la tabla `crates/cleaner/data/known-tools.json` (REQ-075).
+
+          - Solo entran versiones publicadas hace 7 días o más, de las ramas mantenidas.
+          - Cada paquete se verificó contra su `sha512` del registro o su checksum publicado.
+          - **No se fusiona solo.** Revisa el diff de la lista y de la tabla.
+          - Un PR abierto con `GITHUB_TOKEN` no dispara CI: antes de fusionar, lanza `ci.yml` a mano con `workflow_dispatch` sobre esta rama.
+          BODY
+          gh pr create --repo "$REPO" --base "$BASE" --head "$branch" \
+            --title "chore(known-tools): actualizar la lista fijada y la tabla de hashes" \
+            --body-file "$RUNNER_TEMP/pr-body.md"

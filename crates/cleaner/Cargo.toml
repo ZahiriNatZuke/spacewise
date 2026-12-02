@@ -9,3 +9,21 @@ publish = false
 
 [lints]
 workspace = true
+
+[dependencies]
+spacewise-rules = { workspace = true }
+thiserror = { workspace = true }
+
+[target.'cfg(windows)'.dependencies]
+windows = { workspace = true, features = [
+  "Win32_Foundation",
+  "Win32_Security",
+  "Win32_Storage_FileSystem",
+  "Win32_System_JobObjects",
+  "Win32_System_Pipes",
+  "Win32_System_Threading",
+] }
+
+[dev-dependencies]
+spacewise-testkit = { workspace = true, features = ["sandbox"] }
+tempfile = { workspace = true }

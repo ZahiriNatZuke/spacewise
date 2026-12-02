@@ -1,1 +1,646 @@
-//! TODO(Tn): filled in by the task that owns this module.
+//! Executor of external-tool commands (REQ-024, REQ-074, REQ-077).
+//!
+//! Only tools of the compiled allow-list ([`ToolId`]) run, each with its own launch form:
+//! a direct `.exe`, `node.exe` + the package's JS entry point, or an isolated `python.exe` for
+//! `pip`. Tools are looked up by our own search over the absolute entries of `PATH` (never the
+//! current or application directory, never `.cmd`/`.bat`/`.ps1`), so `cmd.exe` is never in the
+//! chain. The process gets a from-scratch environment and an empty working directory
+//! ([`crate::child_env`]), no inherited handles, no window and a time limit.
+//!
+//! Integration point for the verifier (T40): implement [`ToolVerifier`] and pass it to
+//! [`Runner::new`]. The executor refuses to launch anything whose status is not
+//! [`VerificationStatus::Verified`], and keeps [`Verification::hold`] (for example file handles
+//! opened without write sharing, REQ-074) alive until the child has finished.
+
+use std::any::Any;
+use std::ffi::{OsStr, OsString};
+use std::path::{Path, PathBuf};
+use std::time::Duration;
+
+use spacewise_rules::model::ToolId;
+
+use crate::child_env::{
+    BlockKind, Blocked, ChildEnv, ChildEnvError, HostEnv, WorkDir, check_ancestors,
+};
+
+/// Every tool of the allow-list.
+pub const ALL_TOOLS: [ToolId; 7] = [
+    ToolId::Uv,
+    ToolId::Npm,
+    ToolId::Pnpm,
+    ToolId::Yarn,
+    ToolId::Pip,
+    ToolId::Dotnet,
+    ToolId::CargoCache,
+];
+
+/// Fixed code given to `python.exe -c`: appends the verified `site-packages` (from
+/// `SPACEWISE_PIP_SITE`, never from this text) at the END of `sys.path` and runs `pip`.
+pub const PIP_BOOTSTRAP: &str = "import os,runpy,sys;sys.path.append(os.environ['SPACEWISE_PIP_SITE']);runpy.run_module('pip',run_name='__main__',alter_sys=True)";
+
+/// Shown in previews where the per-launch `pycache_prefix` folder is not yet known.
+pub const PYCACHE_PLACEHOLDER: &str = "<carpeta vacia propia>";
+
+/// Name of a tool as written in rules.
+#[must_use]
+pub fn tool_name(tool: ToolId) -> &'static str {
+    match tool {
+        ToolId::Uv => "uv",
+        ToolId::Npm => "npm",
+        ToolId::Pnpm => "pnpm",
+        ToolId::Yarn => "yarn",
+        ToolId::Pip => "pip",
+        ToolId::Dotnet => "dotnet",
+        ToolId::CargoCache => "cargo-cache",
+    }
+}
+
+/// Maps a program name to the allow-list. Anything else (including `ng`, `cmd`, `powershell`,
+/// a path, or a name with an extension) is rejected.
+///
+/// # Errors
+/// [`CommandError::Rejected`].
+pub fn parse_program(name: &str) -> Result<ToolId, CommandError> {
+    ALL_TOOLS
+        .into_iter()
+        .find(|t| tool_name(*t) == name)
+        .ok_or_else(|| CommandError::Rejected(name.to_owned()))
+}
+
+/// How one candidate form of a tool is launched.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LaunchForm {
+    /// `<exe_name>` found on `PATH`, run directly.
+    Exe {
+        /// File name, always ending in `.exe`.
+        exe_name: &'static str,
+    },
+    /// `node.exe` + `node_modules\<package>\bin\<entry>` (no `.cmd` is read or run).
+    NodeScript {
+        /// npm package folder.
+        package: &'static str,
+        /// File inside `bin`.
+        entry: &'static str,
+    },
+    /// `python.exe -I -S -B -X pycache_prefix=<empty> -c <fixed code>` with the `pip` package.
+    PythonPip,
+}
+
+/// Launch forms of a tool, in order of preference.
+#[must_use]
+pub fn launch_forms(tool: ToolId) -> &'static [LaunchForm] {
+    match tool {
+        ToolId::Uv => &[LaunchForm::Exe { exe_name: "uv.exe" }],
+        ToolId::Dotnet => &[LaunchForm::Exe {
+            exe_name: "dotnet.exe",
+        }],
+        ToolId::CargoCache => &[LaunchForm::Exe {
+            exe_name: "cargo-cache.exe",
+        }],
+        ToolId::Pnpm => &[
+            LaunchForm::Exe {
+                exe_name: "pnpm.exe",
+            },
+            LaunchForm::NodeScript {
+                package: "pnpm",
+                entry: "pnpm.cjs",
+            },
+        ],
+        ToolId::Npm => &[LaunchForm::NodeScript {
+            package: "npm",
+            entry: "npm-cli.js",
+        }],
+        ToolId::Yarn => &[LaunchForm::NodeScript {
+            package: "yarn",
+            entry: "yarn.js",
+        }],
+        ToolId::Pip => &[LaunchForm::PythonPip],
+    }
+}
+
+/// Our own `PATH` search.
+#[derive(Debug, Clone)]
+pub struct Resolver {
+    dirs: Vec<PathBuf>,
+}
+
+fn canon(p: &Path) -> PathBuf {
+    strip_verbatim(&p.canonicalize().unwrap_or_else(|_| p.to_path_buf()))
+}
+
+fn strip_verbatim(p: &Path) -> PathBuf {
+    let s = p.to_string_lossy();
+    if let Some(rest) = s.strip_prefix(r"\\?\UNC\") {
+        PathBuf::from(format!(r"\\{rest}"))
+    } else if let Some(rest) = s.strip_prefix(r"\\?\") {
+        PathBuf::from(rest)
+    } else {
+        p.to_path_buf()
+    }
+}
+
+fn same(a: &Path, b: &Path) -> bool {
+    a.to_string_lossy()
+        .trim_end_matches(['\\', '/'])
+        .eq_ignore_ascii_case(b.to_string_lossy().trim_end_matches(['\\', '/']))
+}
+
+impl Resolver {
+    /// Keeps only the absolute, non-empty entries of `path_var` that are not in `excluded`.
+    #[must_use]
+    pub fn new(path_var: &OsStr, excluded: &[PathBuf]) -> Self {
+        let excluded: Vec<PathBuf> = excluded.iter().map(|p| canon(p)).collect();
+        let dirs = std::env::split_paths(path_var)
+            .filter(|p| !p.as_os_str().is_empty() && p.is_absolute())
+            .filter(|p| {
+                let c = canon(p);
+                !excluded.iter().any(|e| same(e, &c))
+            })
+            .collect();
+        Self { dirs }
+    }
+
+    /// Resolver for the real process: excludes the current directory and the application's own.
+    #[must_use]
+    pub fn from_host(host: &HostEnv) -> Self {
+        let mut excluded = Vec::new();
+        if let Ok(cwd) = std::env::current_dir() {
+            excluded.push(cwd);
+        }
+        if let Some(app) = std::env::current_exe()
+            .ok()
+            .and_then(|e| e.parent().map(Path::to_path_buf))
+        {
+            excluded.push(app);
+        }
+        Self::new(host.search_path(), &excluded)
+    }
+
+    /// The directories that survive the filter, in `PATH` order.
+    #[must_use]
+    pub fn dirs(&self) -> &[PathBuf] {
+        &self.dirs
+    }
+
+    /// First `exe_name` found in the filtered directories. Only `.exe` names are ever asked
+    /// for, so `.cmd`/`.bat`/`.ps1` can never be returned.
+    #[must_use]
+    pub fn find_exe(&self, exe_name: &str) -> Option<PathBuf> {
+        debug_assert!(exe_name.to_ascii_lowercase().ends_with(".exe"));
+        self.dirs
+            .iter()
+            .map(|d| d.join(exe_name))
+            .find(|p| p.is_file())
+    }
+}
+
+/// A tool found on this machine, ready to be verified and launched.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ResolvedTool {
+    /// Which tool.
+    pub tool: ToolId,
+    /// How it is launched.
+    pub form: LaunchForm,
+    /// Absolute path of the executable that is started.
+    pub exe: PathBuf,
+    /// Absolute path of the JS entry point (Node tools).
+    pub script: Option<PathBuf>,
+    /// Verified-later `site-packages` folder (`pip`).
+    pub pip_site: Option<PathBuf>,
+    /// Final folder of the executable: becomes the child's `PATH`.
+    pub tool_dir: PathBuf,
+}
+
+/// The tool could not be found; the rule stays a guide with its `command` text.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct GuideReason(pub String);
+
+fn dir_of(exe: &Path) -> PathBuf {
+    let c = canon(exe);
+    c.parent().map_or_else(|| c.clone(), Path::to_path_buf)
+}
+
+impl Resolver {
+    /// Finds `tool` following its launch forms.
+    ///
+    /// # Errors
+    /// [`GuideReason`] when no form can be satisfied.
+    pub fn resolve(&self, tool: ToolId) -> Result<ResolvedTool, GuideReason> {
+        for form in launch_forms(tool) {
+            match *form {
+                LaunchForm::Exe { exe_name } => {
+                    if let Some(found) = self.find_exe(exe_name) {
+                        let exe = canon(&found);
+                        let tool_dir = dir_of(&exe);
+                        return Ok(ResolvedTool {
+                            tool,
+                            form: *form,
+                            exe,
+                            script: None,
+                            pip_site: None,
+                            tool_dir,
+                        });
+                    }
+                }
+                LaunchForm::NodeScript { package, entry } => {
+                    let Some(node) = self.find_exe("node.exe") else {
+                        continue;
+                    };
+                    let node = canon(&node);
+                    let node_dir = dir_of(&node);
+                    let rel = Path::new("node_modules")
+                        .join(package)
+                        .join("bin")
+                        .join(entry);
+                    let script = std::iter::once(node_dir.clone())
+                        .chain(self.dirs.iter().cloned())
+                        .map(|d| d.join(&rel))
+                        .find(|p| p.is_file());
+                    if let Some(script) = script {
+                        return Ok(ResolvedTool {
+                            tool,
+                            form: *form,
+                            exe: node,
+                            script: Some(canon(&script)),
+                            pip_site: None,
+                            tool_dir: node_dir,
+                        });
+                    }
+                }
+                LaunchForm::PythonPip => {
+                    let Some(py) = self.find_exe("python.exe") else {
+                        continue;
+                    };
+                    let py = canon(&py);
+                    let py_dir = dir_of(&py);
+                    let site = py_dir.join("Lib").join("site-packages");
+                    if site.join("pip").join("__main__.py").is_file() {
+                        return Ok(ResolvedTool {
+                            tool,
+                            form: *form,
+                            exe: py,
+                            script: None,
+                            pip_site: Some(site),
+                            tool_dir: py_dir,
+                        });
+                    }
+                }
+            }
+        }
+        Err(GuideReason(format!(
+            "`{}` was not found in an absolute PATH directory",
+            tool_name(tool)
+        )))
+    }
+}
+
+/// State of the verification of REQ-073 to REQ-076, filled by the verifier (T40).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum VerificationStatus {
+    /// No verifier has looked at the tool yet. Never allowed to run.
+    NotVerified,
+    /// Passed the verification.
+    Verified,
+    /// Version or identity could not be established.
+    Unknown {
+        /// Why.
+        reason: String,
+    },
+    /// Failed the verification.
+    Untrusted {
+        /// Why.
+        reason: String,
+    },
+}
+
+impl VerificationStatus {
+    /// Only `Verified` lets a launch go ahead.
+    #[must_use]
+    pub fn allows_run(&self) -> bool {
+        matches!(self, Self::Verified)
+    }
+}
+
+/// Result of [`ToolVerifier::verify`].
+pub struct Verification {
+    /// Verdict.
+    pub status: VerificationStatus,
+    /// Anything the verifier must keep alive until the child exits (REQ-074: handles open with
+    /// only `FILE_SHARE_READ`). Dropped by the executor after the child finishes.
+    pub hold: Option<Box<dyn Any + Send>>,
+}
+
+impl Verification {
+    /// A verdict with nothing to hold.
+    #[must_use]
+    pub fn of(status: VerificationStatus) -> Self {
+        Self { status, hold: None }
+    }
+}
+
+/// Extension point for the verifier of T40.
+pub trait ToolVerifier {
+    /// Verifies the resolved tool (executable, JS package or `pip` package).
+    fn verify(&self, tool: &ResolvedTool) -> Verification;
+}
+
+/// Default verifier of T16: verifies nothing, so nothing runs until T40 replaces it.
+#[derive(Debug, Default, Clone, Copy)]
+pub struct NoVerifier;
+
+impl ToolVerifier for NoVerifier {
+    fn verify(&self, _tool: &ResolvedTool) -> Verification {
+        Verification::of(VerificationStatus::NotVerified)
+    }
+}
+
+/// Errors of the executor.
+#[derive(Debug, thiserror::Error)]
+pub enum CommandError {
+    /// The program is not in the allow-list.
+    #[error("program `{0}` is not in the allow-list")]
+    Rejected(String),
+    /// An argument is empty or has control characters.
+    #[error("invalid argument: {0}")]
+    BadArgument(String),
+    /// The tool is not installed: the rule stays a guide.
+    #[error("tool not found, the rule stays a guide: {}", .0.0)]
+    Guide(GuideReason),
+    /// The verifier did not approve the tool.
+    #[error("tool is not verified: {0:?}")]
+    NotVerified(VerificationStatus),
+    /// An ancestor folder holds configuration the tool would pick up.
+    #[error("skipped: {0}")]
+    Blocked(Blocked),
+    /// Environment or working directory problem.
+    #[error(transparent)]
+    Env(#[from] ChildEnvError),
+    /// The process could not be started or waited for.
+    #[error("process error: {0}")]
+    Io(#[from] std::io::Error),
+}
+
+impl CommandError {
+    /// The `.NET` rule is skipped (not "unknown version") when `global.json` is found.
+    #[must_use]
+    pub fn is_global_json_skip(&self) -> bool {
+        matches!(self, Self::Blocked(b) if b.kind == BlockKind::GlobalJson)
+    }
+}
+
+/// Time and output limits of a launch.
+#[derive(Debug, Clone, Copy)]
+pub struct RunConfig {
+    /// Maximum run time; afterwards the process tree is killed.
+    pub timeout: Duration,
+    /// Maximum bytes kept of each of `stdout` and `stderr`.
+    pub output_cap: usize,
+}
+
+impl Default for RunConfig {
+    fn default() -> Self {
+        Self {
+            timeout: Duration::from_secs(15 * 60),
+            output_cap: 64 * 1024,
+        }
+    }
+}
+
+/// What the preview shows (REQ-024).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LaunchPlan {
+    /// Tool.
+    pub tool: ToolId,
+    /// Absolute path of the executable.
+    pub exe: PathBuf,
+    /// Absolute path of the JS entry point, if any.
+    pub script: Option<PathBuf>,
+    /// Exact command line (quoted as it is passed to the process).
+    pub command_line: String,
+    /// Verification state at preview time.
+    pub verification: VerificationStatus,
+}
+
+/// Result of a preview.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Preview {
+    /// The tool is installed.
+    Ready(LaunchPlan),
+    /// The tool is missing: show the rule as a guide.
+    Guide(GuideReason),
+}
+
+/// Result of one finished launch.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RunOutcome {
+    /// Exit code, `None` if unreadable.
+    pub exit_code: Option<u32>,
+    /// The time limit expired and the process tree was killed.
+    pub timed_out: bool,
+    /// Captured `stdout` (lossy UTF-8, capped).
+    pub stdout: String,
+    /// Captured `stderr` (lossy UTF-8, capped).
+    pub stderr: String,
+    /// An output stream was cut at the cap.
+    pub truncated: bool,
+}
+
+/// Checks the fixed arguments: non-empty, no `NUL`, no line breaks.
+///
+/// # Errors
+/// [`CommandError::BadArgument`].
+pub fn validate_argv(argv: &[String]) -> Result<(), CommandError> {
+    for a in argv {
+        if a.is_empty() || a.chars().any(|c| c == '\0' || c == '\r' || c == '\n') {
+            return Err(CommandError::BadArgument(format!("{a:?}")));
+        }
+    }
+    Ok(())
+}
+
+/// Quotes one argument following the `CommandLineToArgvW` / MSVCRT rules, so the child parses
+/// back exactly `arg` and nothing can split into extra arguments.
+#[must_use]
+pub fn quote_arg(arg: &str) -> String {
+    if !arg.is_empty() && !arg.contains([' ', '\t', '"']) {
+        return arg.to_owned();
+    }
+    let mut out = String::from("\"");
+    let mut backslashes = 0usize;
+    for c in arg.chars() {
+        match c {
+            '\\' => backslashes += 1,
+            '"' => {
+                out.extend(std::iter::repeat_n('\\', backslashes * 2 + 1));
+                out.push('"');
+                backslashes = 0;
+            }
+            _ => {
+                out.extend(std::iter::repeat_n('\\', backslashes));
+                out.push(c);
+                backslashes = 0;
+            }
+        }
+    }
+    out.extend(std::iter::repeat_n('\\', backslashes * 2));
+    out.push('"');
+    out
+}
+
+/// Arguments after the executable for `resolved` and the fixed `argv`.
+#[must_use]
+pub fn build_args(resolved: &ResolvedTool, argv: &[String], pycache: &str) -> Vec<String> {
+    let mut args = Vec::new();
+    match resolved.form {
+        LaunchForm::Exe { .. } => {}
+        LaunchForm::NodeScript { .. } => {
+            if let Some(s) = &resolved.script {
+                args.push(s.to_string_lossy().into_owned());
+            }
+        }
+        LaunchForm::PythonPip => {
+            for a in ["-I", "-S", "-B", "-X"] {
+                args.push(a.to_owned());
+            }
+            args.push(format!("pycache_prefix={pycache}"));
+            args.push("-c".to_owned());
+            args.push(PIP_BOOTSTRAP.to_owned());
+        }
+    }
+    args.extend(argv.iter().cloned());
+    args
+}
+
+/// Full command line: quoted executable path followed by the quoted arguments.
+#[must_use]
+pub fn command_line(exe: &Path, args: &[String]) -> String {
+    let mut line = quote_arg(&exe.to_string_lossy());
+    for a in args {
+        line.push(' ');
+        line.push_str(&quote_arg(a));
+    }
+    line
+}
+
+/// Resolves, previews and runs allow-listed tools.
+pub struct Runner<'a> {
+    host: &'a HostEnv,
+    resolver: Resolver,
+    verifier: &'a dyn ToolVerifier,
+    config: RunConfig,
+}
+
+impl<'a> Runner<'a> {
+    /// A runner over `host` using `resolver` and `verifier`.
+    #[must_use]
+    pub fn new(
+        host: &'a HostEnv,
+        resolver: Resolver,
+        verifier: &'a dyn ToolVerifier,
+        config: RunConfig,
+    ) -> Self {
+        Self {
+            host,
+            resolver,
+            verifier,
+            config,
+        }
+    }
+
+    /// Builds the preview without running anything.
+    ///
+    /// # Errors
+    /// Program not in the allow-list or a bad argument.
+    pub fn preview(&self, program: &str, argv: &[String]) -> Result<Preview, CommandError> {
+        let tool = parse_program(program)?;
+        validate_argv(argv)?;
+        match self.resolver.resolve(tool) {
+            Err(g) => Ok(Preview::Guide(g)),
+            Ok(resolved) => {
+                let verification = self.verifier.verify(&resolved);
+                let args = build_args(&resolved, argv, PYCACHE_PLACEHOLDER);
+                Ok(Preview::Ready(LaunchPlan {
+                    tool,
+                    command_line: command_line(&resolved.exe, &args),
+                    exe: resolved.exe,
+                    script: resolved.script,
+                    verification: verification.status,
+                }))
+            }
+        }
+    }
+
+    /// Runs `program` with the fixed `argv`.
+    ///
+    /// # Errors
+    /// Rejected program, bad argument, tool missing, not verified, blocked by an ancestor
+    /// folder, environment failure or process failure.
+    pub fn run(&self, program: &str, argv: &[String]) -> Result<RunOutcome, CommandError> {
+        let tool = parse_program(program)?;
+        validate_argv(argv)?;
+        let resolved = self.resolver.resolve(tool).map_err(CommandError::Guide)?;
+        let verification = self.verifier.verify(&resolved);
+        if !verification.status.allows_run() {
+            return Err(CommandError::NotVerified(verification.status));
+        }
+        let work = WorkDir::create(self.host, resolved.form == LaunchForm::PythonPip)?;
+        check_ancestors(work.path(), tool, self.host).map_err(CommandError::Blocked)?;
+        let env = ChildEnv::build(
+            tool,
+            self.host,
+            &resolved.tool_dir,
+            resolved.pip_site.as_deref(),
+        )?;
+        let pycache = work
+            .pycache()
+            .map_or_else(OsString::new, |p| p.as_os_str().to_owned())
+            .to_string_lossy()
+            .into_owned();
+        let args = build_args(&resolved, argv, &pycache);
+        let line = command_line(&resolved.exe, &args);
+        let outcome = launch(&resolved.exe, &line, &env, work.path(), &self.config)?;
+        // The verifier's hold and the working folder end only after the child is gone.
+        drop(verification.hold);
+        drop(work);
+        Ok(outcome)
+    }
+}
+
+#[cfg(windows)]
+fn launch(
+    exe: &Path,
+    line: &str,
+    env: &ChildEnv,
+    cwd: &Path,
+    cfg: &RunConfig,
+) -> Result<RunOutcome, CommandError> {
+    let raw = crate::ffi::process::spawn_capture(
+        exe,
+        line,
+        &env.to_block(),
+        cwd,
+        cfg.timeout,
+        cfg.output_cap,
+    )?;
+    Ok(RunOutcome {
+        exit_code: raw.exit_code,
+        timed_out: raw.timed_out,
+        stdout: String::from_utf8_lossy(&raw.stdout).into_owned(),
+        stderr: String::from_utf8_lossy(&raw.stderr).into_owned(),
+        truncated: raw.stdout_truncated || raw.stderr_truncated,
+    })
+}
+
+#[cfg(not(windows))]
+fn launch(
+    _exe: &Path,
+    _line: &str,
+    _env: &ChildEnv,
+    _cwd: &Path,
+    _cfg: &RunConfig,
+) -> Result<RunOutcome, CommandError> {
+    Err(CommandError::Io(std::io::Error::new(
+        std::io::ErrorKind::Unsupported,
+        "external tools only run on Windows",
+    )))
+}

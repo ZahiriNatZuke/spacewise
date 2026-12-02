@@ -1,0 +1,354 @@
+//! Process launch for allow-listed external tools (REQ-024, REQ-077).
+//!
+//! `CreateProcessW` is called directly (never through a shell or `cmd.exe`) with:
+//! - an explicit application path and a command line built by the caller;
+//! - `bInheritHandles = TRUE` limited by `PROC_THREAD_ATTRIBUTE_HANDLE_LIST` to a null `stdin` and
+//!   the two output pipes, so no other inheritable handle of the parent leaks into the child;
+//! - `CREATE_NO_WINDOW`, `CREATE_UNICODE_ENVIRONMENT` and `CREATE_SUSPENDED` (the child only runs
+//!   after it is inside a kill-on-close job object);
+//! - a caller-built environment block and working directory (never the parent's).
+//!
+//! On timeout the whole job (the child and its descendants) is terminated.
+
+#![cfg(windows)]
+
+use std::ffi::{OsStr, c_void};
+use std::fs::File;
+use std::io::{self, Read};
+use std::mem::{size_of, size_of_val, zeroed};
+use std::os::windows::ffi::OsStrExt;
+use std::os::windows::io::{FromRawHandle, OwnedHandle};
+use std::path::Path;
+use std::ptr::null_mut;
+use std::thread;
+use std::time::Duration;
+
+use windows::Win32::Foundation::{
+    CloseHandle, HANDLE, HANDLE_FLAG_INHERIT, HANDLE_FLAGS, SetHandleInformation, WAIT_TIMEOUT,
+};
+use windows::Win32::Security::SECURITY_ATTRIBUTES;
+use windows::Win32::Storage::FileSystem::{
+    CreateFileW, FILE_ATTRIBUTE_NORMAL, FILE_GENERIC_READ, FILE_SHARE_READ, FILE_SHARE_WRITE,
+    OPEN_EXISTING,
+};
+use windows::Win32::System::JobObjects::{
+    AssignProcessToJobObject, CreateJobObjectW, JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE,
+    JOBOBJECT_EXTENDED_LIMIT_INFORMATION, JobObjectExtendedLimitInformation,
+    SetInformationJobObject, TerminateJobObject,
+};
+use windows::Win32::System::Pipes::CreatePipe;
+use windows::Win32::System::Threading::{
+    CREATE_NO_WINDOW, CREATE_SUSPENDED, CREATE_UNICODE_ENVIRONMENT, CreateProcessW,
+    DeleteProcThreadAttributeList, EXTENDED_STARTUPINFO_PRESENT, GetExitCodeProcess,
+    InitializeProcThreadAttributeList, LPPROC_THREAD_ATTRIBUTE_LIST,
+    PROC_THREAD_ATTRIBUTE_HANDLE_LIST, PROCESS_INFORMATION, ResumeThread, STARTF_USESTDHANDLES,
+    STARTUPINFOEXW, STARTUPINFOW, TerminateProcess, UpdateProcThreadAttribute, WaitForSingleObject,
+};
+use windows::core::{PCWSTR, PWSTR};
+
+/// Result of one launch.
+#[derive(Debug)]
+pub struct RawOutcome {
+    /// Exit code, or `None` when it could not be read.
+    pub exit_code: Option<u32>,
+    /// The time limit expired and the job was terminated.
+    pub timed_out: bool,
+    /// Captured `stdout` (at most `cap` bytes).
+    pub stdout: Vec<u8>,
+    /// Captured `stderr` (at most `cap` bytes).
+    pub stderr: Vec<u8>,
+    /// More than `cap` bytes were written to `stdout`.
+    pub stdout_truncated: bool,
+    /// More than `cap` bytes were written to `stderr`.
+    pub stderr_truncated: bool,
+}
+
+/// Owns a Win32 handle and closes it on drop.
+struct Handle(HANDLE);
+
+impl Handle {
+    fn is_valid(&self) -> bool {
+        !self.0.is_invalid() && !self.0.0.is_null()
+    }
+
+    /// Gives the handle to std as a `File`; the guard no longer closes it.
+    fn into_file(mut self) -> File {
+        let raw = std::mem::replace(&mut self.0, HANDLE(null_mut()));
+        // SAFETY: `raw` is a valid handle we own; ownership moves to the `OwnedHandle` and
+        // `self.0` was reset so `Drop` does not close it twice.
+        let owned = unsafe { OwnedHandle::from_raw_handle(raw.0) };
+        File::from(owned)
+    }
+}
+
+impl Drop for Handle {
+    fn drop(&mut self) {
+        if self.is_valid() {
+            // SAFETY: the handle is valid and owned by this guard; it is closed exactly once.
+            // A failed close cannot be recovered here.
+            let _ = unsafe { CloseHandle(self.0) };
+        }
+    }
+}
+
+/// Frees a process attribute list on drop.
+struct AttrList {
+    _storage: Vec<u64>,
+    list: LPPROC_THREAD_ATTRIBUTE_LIST,
+}
+
+impl Drop for AttrList {
+    fn drop(&mut self) {
+        // SAFETY: `list` was initialised by `InitializeProcThreadAttributeList` over `_storage`,
+        // which is still alive at this point, and it is deleted once.
+        unsafe { DeleteProcThreadAttributeList(self.list) };
+    }
+}
+
+fn os_err(e: &windows::core::Error) -> io::Error {
+    io::Error::other(e.to_string())
+}
+
+fn wide(s: &OsStr) -> Vec<u16> {
+    s.encode_wide().chain(std::iter::once(0)).collect()
+}
+
+fn inheritable() -> SECURITY_ATTRIBUTES {
+    SECURITY_ATTRIBUTES {
+        nLength: size_of::<SECURITY_ATTRIBUTES>() as u32,
+        lpSecurityDescriptor: null_mut(),
+        bInheritHandle: true.into(),
+    }
+}
+
+/// Pipe whose write end is inheritable and whose read end is not.
+fn make_pipe() -> io::Result<(Handle, Handle)> {
+    let sa = inheritable();
+    let mut read = HANDLE::default();
+    let mut write = HANDLE::default();
+    // SAFETY: both out-pointers point to live locals and `sa` outlives the call.
+    unsafe { CreatePipe(&mut read, &mut write, Some(&sa), 0) }.map_err(|e| os_err(&e))?;
+    let (read, write) = (Handle(read), Handle(write));
+    // SAFETY: `read` is the valid handle just created; clearing the inherit flag is always allowed.
+    unsafe { SetHandleInformation(read.0, HANDLE_FLAG_INHERIT.0, HANDLE_FLAGS(0)) }
+        .map_err(|e| os_err(&e))?;
+    Ok((read, write))
+}
+
+/// Inheritable read-only handle to `NUL` for the child's `stdin`.
+fn open_nul() -> io::Result<Handle> {
+    let sa = inheritable();
+    let name = wide(OsStr::new("NUL"));
+    // SAFETY: `name` is a NUL-terminated wide string that outlives the call; `sa` is valid.
+    let h = unsafe {
+        CreateFileW(
+            PCWSTR(name.as_ptr()),
+            FILE_GENERIC_READ.0,
+            FILE_SHARE_READ | FILE_SHARE_WRITE,
+            Some(&sa),
+            OPEN_EXISTING,
+            FILE_ATTRIBUTE_NORMAL,
+            None,
+        )
+    }
+    .map_err(|e| os_err(&e))?;
+    Ok(Handle(h))
+}
+
+/// Job object that kills every process in it when the last handle closes.
+fn make_job() -> io::Result<Handle> {
+    // SAFETY: no attributes and no name; the returned handle is owned by the guard.
+    let job = Handle(unsafe { CreateJobObjectW(None, PCWSTR::null()) }.map_err(|e| os_err(&e))?);
+    // SAFETY: an all-zero JOBOBJECT_EXTENDED_LIMIT_INFORMATION is a valid value (plain integers).
+    let mut info: JOBOBJECT_EXTENDED_LIMIT_INFORMATION = unsafe { zeroed() };
+    info.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
+    // SAFETY: `info` is live, correctly typed for the class, and the length matches its size.
+    unsafe {
+        SetInformationJobObject(
+            job.0,
+            JobObjectExtendedLimitInformation,
+            (&raw const info).cast::<c_void>(),
+            size_of::<JOBOBJECT_EXTENDED_LIMIT_INFORMATION>() as u32,
+        )
+    }
+    .map_err(|e| os_err(&e))?;
+    Ok(job)
+}
+
+/// Attribute list restricting inheritance to `handles`.
+fn handle_list(handles: &[HANDLE; 3]) -> io::Result<AttrList> {
+    let mut size = 0usize;
+    // SAFETY: the first call only queries the required size; it is expected to fail with
+    // ERROR_INSUFFICIENT_BUFFER, so its result is ignored.
+    let _ = unsafe { InitializeProcThreadAttributeList(None, 1, None, &mut size) };
+    if size == 0 {
+        return Err(io::Error::other("attribute list size query returned 0"));
+    }
+    let mut storage = vec![0u64; size.div_ceil(8)];
+    let list = LPPROC_THREAD_ATTRIBUTE_LIST(storage.as_mut_ptr().cast::<c_void>());
+    // SAFETY: `storage` is at least `size` bytes, 8-aligned, and lives as long as the `AttrList`.
+    unsafe { InitializeProcThreadAttributeList(Some(list), 1, None, &mut size) }
+        .map_err(|e| os_err(&e))?;
+    let attr = AttrList {
+        _storage: storage,
+        list,
+    };
+    // SAFETY: `list` is initialised; `handles` is a live array of valid inheritable handles and
+    // the caller keeps it alive until `CreateProcessW` returns (Windows reads it by pointer).
+    unsafe {
+        UpdateProcThreadAttribute(
+            attr.list,
+            0,
+            PROC_THREAD_ATTRIBUTE_HANDLE_LIST as usize,
+            Some(handles.as_ptr().cast::<c_void>()),
+            size_of_val(handles),
+            None,
+            None,
+        )
+    }
+    .map_err(|e| os_err(&e))?;
+    Ok(attr)
+}
+
+fn read_capped(mut file: File, cap: usize) -> (Vec<u8>, bool) {
+    let mut out = Vec::new();
+    let mut truncated = false;
+    let mut buf = [0u8; 8192];
+    // Keeps draining past `cap` so the child never blocks on a full pipe.
+    while let Ok(n) = file.read(&mut buf) {
+        if n == 0 {
+            break;
+        }
+        let room = cap.saturating_sub(out.len());
+        if room >= n {
+            out.extend_from_slice(&buf[..n]);
+        } else {
+            out.extend_from_slice(&buf[..room]);
+            truncated = true;
+        }
+    }
+    (out, truncated)
+}
+
+/// Launches `exe` with `command_line`, `env_block` and `cwd`, captures its output and waits up
+/// to `timeout`. The environment block must be UTF-16, `NUL`-separated and double-`NUL` ended.
+///
+/// # Errors
+/// Any Win32 failure while preparing or starting the process.
+pub fn spawn_capture(
+    exe: &Path,
+    command_line: &str,
+    env_block: &[u16],
+    cwd: &Path,
+    timeout: Duration,
+    cap: usize,
+) -> io::Result<RawOutcome> {
+    let nul = open_nul()?;
+    let (out_r, out_w) = make_pipe()?;
+    let (err_r, err_w) = make_pipe()?;
+    let job = make_job()?;
+
+    let handles = [nul.0, out_w.0, err_w.0];
+    let attrs = handle_list(&handles)?;
+
+    // SAFETY: an all-zero STARTUPINFOEXW is a valid initial value (integers and null pointers).
+    let mut si: STARTUPINFOEXW = unsafe { zeroed() };
+    si.StartupInfo.cb = size_of::<STARTUPINFOEXW>() as u32;
+    si.StartupInfo.dwFlags = STARTF_USESTDHANDLES;
+    si.StartupInfo.hStdInput = nul.0;
+    si.StartupInfo.hStdOutput = out_w.0;
+    si.StartupInfo.hStdError = err_w.0;
+    si.lpAttributeList = attrs.list;
+
+    let exe_w = wide(exe.as_os_str());
+    let mut cmd_w = wide(OsStr::new(command_line));
+    let cwd_w = wide(cwd.as_os_str());
+    // SAFETY: an all-zero PROCESS_INFORMATION is valid; it is filled by CreateProcessW.
+    let mut pi: PROCESS_INFORMATION = unsafe { zeroed() };
+
+    // SAFETY: every pointer refers to a live, NUL-terminated buffer that outlives the call
+    // (`exe_w`, `cmd_w` (writable, as the API requires), `cwd_w`, `env_block` double-NUL ended by
+    // contract); `si` really is a STARTUPINFOEXW (EXTENDED_STARTUPINFO_PRESENT) whose attribute
+    // list is initialised; `pi` is a valid out-parameter.
+    unsafe {
+        CreateProcessW(
+            PCWSTR(exe_w.as_ptr()),
+            Some(PWSTR(cmd_w.as_mut_ptr())),
+            None,
+            None,
+            true,
+            CREATE_NO_WINDOW
+                | CREATE_UNICODE_ENVIRONMENT
+                | CREATE_SUSPENDED
+                | EXTENDED_STARTUPINFO_PRESENT,
+            Some(env_block.as_ptr().cast::<c_void>()),
+            PCWSTR(cwd_w.as_ptr()),
+            (&raw const si.StartupInfo).cast::<STARTUPINFOW>(),
+            &mut pi,
+        )
+    }
+    .map_err(|e| os_err(&e))?;
+    let process = Handle(pi.hProcess);
+    let thread_h = Handle(pi.hThread);
+    drop(attrs);
+
+    // The parent no longer needs the child's ends; closing them lets the readers see EOF.
+    drop((nul, out_w, err_w));
+
+    // SAFETY: both handles are valid; the child is still suspended, so it cannot spawn anything
+    // outside the job before the assignment.
+    let assigned = unsafe { AssignProcessToJobObject(job.0, process.0) };
+    if let Err(e) = assigned {
+        // SAFETY: valid process handle; the child never ran.
+        let _ = unsafe { TerminateProcess(process.0, 1) };
+        return Err(os_err(&e));
+    }
+    // SAFETY: valid handle of the suspended primary thread.
+    if unsafe { ResumeThread(thread_h.0) } == u32::MAX {
+        // SAFETY: valid process handle.
+        let _ = unsafe { TerminateProcess(process.0, 1) };
+        return Err(io::Error::other("ResumeThread failed"));
+    }
+    drop(thread_h);
+
+    let out_t = thread::spawn({
+        let f = out_r.into_file();
+        move || read_capped(f, cap)
+    });
+    let err_t = thread::spawn({
+        let f = err_r.into_file();
+        move || read_capped(f, cap)
+    });
+
+    let ms = u32::try_from(timeout.as_millis())
+        .unwrap_or(u32::MAX - 1)
+        .min(u32::MAX - 1);
+    // SAFETY: valid process handle.
+    let waited = unsafe { WaitForSingleObject(process.0, ms) };
+    let timed_out = waited == WAIT_TIMEOUT;
+    if timed_out {
+        // SAFETY: valid job handle; kills the child and all its descendants.
+        let _ = unsafe { TerminateJobObject(job.0, 1) };
+        // SAFETY: valid process handle; bounded wait for the kill to land.
+        let _ = unsafe { WaitForSingleObject(process.0, 5000) };
+    }
+    let mut code = 0u32;
+    // SAFETY: valid process handle and a live out-pointer.
+    let exit_code = unsafe { GetExitCodeProcess(process.0, &mut code) }
+        .ok()
+        .map(|()| code);
+
+    // Closing the job kills leftover descendants that would keep the pipes open.
+    drop(job);
+    drop(process);
+    let (stdout, stdout_truncated) = out_t.join().unwrap_or_default();
+    let (stderr, stderr_truncated) = err_t.join().unwrap_or_default();
+    Ok(RawOutcome {
+        exit_code,
+        timed_out,
+        stdout,
+        stderr,
+        stdout_truncated,
+        stderr_truncated,
+    })
+}

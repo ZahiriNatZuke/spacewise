@@ -19,12 +19,19 @@ allow = [
     "ISC",
     "Unicode-3.0",
     "Zlib",
+    # Copyleft por fichero: se puede enlazar sin cambios en una app MIT. Llega por Tauri
+    # (cssparser, cssparser-macros, dtoa-short, selectors…). Modificar esos crates obligaría a
+    # publicar los ficheros cambiados bajo MPL-2.0.
+    "MPL-2.0",
 ]
 confidence-threshold = 0.9
 
 [bans]
 multiple-versions = "warn"
 wildcards = "deny"
+# Las dependencias internas del workspace van por `path` sin versión; todos los crates llevan
+# `publish = false`, así que no se publican con un comodín.
+allow-wildcard-paths = true
 highlight = "all"
 
 [sources]

@@ -343,19 +343,19 @@ mod tests {
     }
 
     fn fake_expand(s: &str) -> Option<String> {
-        Some(s.replace("%FOO%", r"C:\Users\x"))
+        Some(s.replace("%FOO%", r"C:\Users\user"))
     }
 
     #[test]
     fn a_reg_sz_value_is_taken_as_is() {
-        let got = decode_root_value(REG_SZ.0, &utf16(r"C:\Users\x\OneDrive"), &fake_expand);
-        assert_eq!(got, Ok(Some(r"C:\Users\x\OneDrive".to_owned())));
+        let got = decode_root_value(REG_SZ.0, &utf16(r"C:\Users\user\OneDrive"), &fake_expand);
+        assert_eq!(got, Ok(Some(r"C:\Users\user\OneDrive".to_owned())));
     }
 
     #[test]
     fn a_reg_expand_sz_value_is_expanded() {
         let got = decode_root_value(REG_EXPAND_SZ.0, &utf16(r"%FOO%\Sync"), &fake_expand);
-        assert_eq!(got, Ok(Some(r"C:\Users\x\Sync".to_owned())));
+        assert_eq!(got, Ok(Some(r"C:\Users\user\Sync".to_owned())));
     }
 
     #[test]

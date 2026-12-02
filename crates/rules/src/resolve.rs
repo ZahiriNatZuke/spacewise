@@ -304,8 +304,15 @@ impl<'a> Resolver<'a> {
                 path: value.trim().to_owned(),
             });
         }
-        self.check_root(&root, marker == Marker::DriveD)
-            .map_err(unsafe_marker)?;
+        // Steam's default library lives under `Program Files (x86)`, which is protected; its
+        // cache folders are carved out with exceptions. So `{SteamLibrary}` alone may sit inside
+        // a protected zone: every pattern root built from it goes through `check_root` again and
+        // only that final root decides. Every other marker and problem still disables the rule.
+        match self.check_root(&root, marker == Marker::DriveD) {
+            Ok(()) => {}
+            Err(RootProblem::InsideProtected) if marker == Marker::SteamLibrary => {}
+            Err(problem) => return Err(unsafe_marker(problem)),
+        }
         let probe_path = if is_drive {
             format!("{}\\", root.as_str())
         } else {

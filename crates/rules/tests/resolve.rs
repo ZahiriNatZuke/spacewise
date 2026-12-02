@@ -505,3 +505,18 @@ impl TapDirs for FakeProbe {
         self
     }
 }
+
+#[test]
+fn steam_default_library_inside_program_files_keeps_only_cache_roots() {
+    // `{SteamLibrary}` may sit inside the protected `Program Files (x86)`; only the final
+    // root of each pattern decides, so the carved-out cache stays active and `common` does not.
+    let env = env_with(&[]);
+    let set = protected(&env);
+    let probe = machine();
+    let mut settings = MarkerSettings::new();
+    settings.set(Marker::SteamLibrary, r"C:\Program Files (x86)\Steam");
+    let r = Resolver::new(&env, &set, &probe, &settings);
+    assert!(r.resolve(r"{SteamLibrary}\steamapps\shadercache").is_ok());
+    assert!(r.resolve(r"{SteamLibrary}\steamapps\common").is_err());
+    assert!(r.resolve(r"{SteamLibrary}\config").is_err());
+}

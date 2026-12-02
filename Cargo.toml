@@ -22,6 +22,9 @@ clap = "=4.6.10"
 tauri = "=2.13.0"
 tauri-build = "=2.8.0"
 tauri-plugin-single-instance = "=2.3.2"
+# TLS del sistema (Schannel): con rustls entraría ring 0.17.14, con 0,47 de cadena de suministro en Socket.
+tauri-plugin-updater = { version = "=2.14.1", default-features = false, features = ["native-tls", "system-proxy", "zip"] }
+tauri-plugin-process = "=2.4.0"
 tempfile = "=3.27.0"
 
 # Cross-crate path dependencies
@@ -43,5 +46,6 @@ expect_used = "deny"
 [profile.release]
 lto = "thin"
 codegen-units = 1
-panic = "abort"
+# unwind, no abort: REQ-061 exige que un panic en un comando IPC vuelva como error (catch_unwind) y la app siga.
+panic = "unwind"
 strip = "symbols"

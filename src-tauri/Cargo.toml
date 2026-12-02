@@ -13,15 +13,19 @@ tauri-build.workspace = true
 [dependencies]
 tauri.workspace = true
 spacewise-rules = { workspace = true }
+spacewise-scanner = { workspace = true }
 serde = { workspace = true, features = ["derive"] }
 serde_json = { workspace = true }
 thiserror = { workspace = true }
 tracing = { workspace = true }
 tracing-subscriber = { workspace = true, features = ["fmt", "std"] }
 tauri-plugin-single-instance = { workspace = true }
+tauri-plugin-updater = { workspace = true }
+tauri-plugin-process = { workspace = true }
 
 [dev-dependencies]
 tempfile = { workspace = true }
+spacewise-testkit = { workspace = true }
 
 [lints]
 workspace = true

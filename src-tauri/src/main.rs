@@ -1,20 +1,68 @@
 //! Spacewise desktop app: translates commands and events between the UI and the crates.
 
-#![forbid(unsafe_code)]
+#![deny(unsafe_code)]
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod data_dir;
+mod ffi;
 mod ipc;
 mod logging;
+mod platform;
 mod scheduled_ipc;
 mod settings;
 mod single_instance;
 mod state;
 mod updater;
+mod webview2;
+mod window;
+
+use std::sync::Arc;
+
+use tauri::Manager;
+
+use platform::SystemPlatform;
+use state::AppState;
+
+/// Title of the native error boxes shown when the app cannot start.
+const ERROR_TITLE: &str = "Spacewise";
+
+fn fail_to_start(text: &str) -> ! {
+    ffi::error_box(ERROR_TITLE, text);
+    std::process::exit(1);
+}
 
 fn main() {
-    if let Err(error) = tauri::Builder::default().run(tauri::generate_context!()) {
-        eprintln!("error while running the app: {error}");
-        std::process::exit(1);
+    // First instruction (REQ-059): nothing may load a DLL from the current directory.
+    if let Err(error) = ffi::harden_dll_search() {
+        fail_to_start(&format!(
+            "No se pudo proteger la carga de bibliotecas: {error}"
+        ));
+    }
+    if webview2::installed_version().is_none() {
+        fail_to_start(webview2::MISSING_MESSAGE);
+    }
+    let result = tauri::Builder::default()
+        // The single-instance plugin goes first: a second copy only focuses the first one.
+        .plugin(single_instance::plugin())
+        .invoke_handler(tauri::generate_handler![
+            ipc::commands::list_drives,
+            ipc::commands::start_scan,
+            ipc::commands::cancel_scan,
+            ipc::commands::get_node,
+            ipc::commands::get_recommendations,
+            ipc::commands::get_settings,
+            ipc::commands::set_settings,
+            ipc::commands::delete_local_data,
+        ])
+        .setup(|app| {
+            // After the plugin has had its say: only the first instance touches the data folder.
+            let state = AppState::init(Arc::new(SystemPlatform))?;
+            app.manage(state);
+            window::create_main_window(app)?;
+            Ok(())
+        })
+        .run(tauri::generate_context!());
+    if let Err(error) = result {
+        fail_to_start(&format!("Spacewise no pudo arrancar: {error}"));
     }
 }

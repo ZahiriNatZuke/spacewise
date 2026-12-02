@@ -1,0 +1,734 @@
+//! T20 (early part): the commands run for real over temporary trees, with the machine injected
+//! (REQ-005, REQ-057, REQ-061, REQ-056, REQ-049, REQ-062). No real drive is scanned and no real
+//! profile is read.
+#![allow(clippy::expect_used, clippy::unwrap_used)]
+
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc::{Receiver, Sender, channel};
+use std::sync::{Arc, Condvar, Mutex};
+use std::time::Duration;
+
+use spacewise_rules::detect::Probe;
+use spacewise_rules::estimate::SystemLinks;
+use spacewise_rules::normalize::NoShortNames;
+use spacewise_rules::normalize::{ShortNames, UnicodeUpCase, UpCase, normalize_basic};
+use spacewise_rules::protected::{FixedSyncRoots, MapEnv, ProtectedSet};
+use spacewise_scanner::volumes::{Volume, VolumeClass};
+use spacewise_scanner::walk::ScanConfig;
+use spacewise_testkit::tree::SyntheticTree;
+
+use super::app;
+use super::error::{ErrorCode, IpcError};
+use super::guard;
+use super::read;
+use super::scan::{EventSink, FinishedEvent, Outcome, ProgressEvent};
+use crate::data_dir::{DataDir, DataMode};
+use crate::logging::{RotatingLog, Sanitizer};
+use crate::platform::{Platform, RuleEnv};
+use crate::settings::{Settings, ValidationContext};
+use crate::state::AppState;
+
+const WAIT: Duration = Duration::from_secs(30);
+
+// ---- the injected machine -------------------------------------------------------------------
+
+struct DirsProbe(Vec<String>);
+
+impl Probe for DirsProbe {
+    fn dir_exists(&self, path: &str) -> bool {
+        normalize_basic(path).is_ok_and(|p| self.0.iter().any(|d| d.as_str() == p.as_str()))
+    }
+
+    fn read_text(&self, _path: &str, _max: usize) -> Option<String> {
+        None
+    }
+}
+
+fn probe() -> DirsProbe {
+    DirsProbe(
+        [r"C:\Users\usuario", r"D:\", r"D:\Projects"]
+            .iter()
+            .map(|p| normalize_basic(p).expect("path").as_str().to_owned())
+            .collect(),
+    )
+}
+
+/// Opens when the test says so; `rule_env` waits for it, which keeps a scan "running" on demand.
+#[derive(Default)]
+struct Gate {
+    open: Mutex<bool>,
+    changed: Condvar,
+}
+
+impl Gate {
+    fn set(&self, value: bool) {
+        *self.open.lock().unwrap() = value;
+        self.changed.notify_all();
+    }
+
+    fn wait_open(&self) {
+        let guard = self.open.lock().unwrap();
+        let _ = self
+            .changed
+            .wait_timeout_while(guard, WAIT, |open| !*open)
+            .unwrap();
+    }
+}
+
+struct TestPlatform {
+    /// Root of the temporary tree that plays `C:\` (and `R:\`).
+    root: PathBuf,
+    gate: Arc<Gate>,
+    panic_on_volumes: AtomicBool,
+}
+
+impl TestPlatform {
+    fn new(root: &Path) -> Arc<Self> {
+        let gate = Arc::new(Gate::default());
+        gate.set(true);
+        Arc::new(Self {
+            root: root.to_owned(),
+            gate,
+            panic_on_volumes: AtomicBool::new(false),
+        })
+    }
+
+    fn env_pairs(&self) -> Vec<(String, String)> {
+        let profile = self.root.join("Users").join("usuario");
+        let local = profile.join("AppData").join("Local");
+        let s = |p: &Path| p.to_string_lossy().into_owned();
+        vec![
+            ("USERPROFILE".into(), s(&profile)),
+            (
+                "APPDATA".into(),
+                s(&profile.join("AppData").join("Roaming")),
+            ),
+            ("LOCALAPPDATA".into(), s(&local)),
+            ("TEMP".into(), s(&local.join("Temp"))),
+            ("SystemRoot".into(), r"C:\Windows".into()),
+            ("SystemDrive".into(), "C:".into()),
+            ("ProgramData".into(), r"C:\ProgramData".into()),
+            ("ProgramFiles".into(), r"C:\Program Files".into()),
+            ("ProgramFiles(x86)".into(), r"C:\Program Files (x86)".into()),
+        ]
+    }
+
+    fn map_env(&self) -> MapEnv {
+        let pairs = self.env_pairs();
+        let refs: Vec<(&str, &str)> = pairs
+            .iter()
+            .map(|(k, v)| (k.as_str(), v.as_str()))
+            .collect();
+        MapEnv::new(&refs)
+    }
+}
+
+impl Platform for TestPlatform {
+    fn volumes(&self) -> Vec<Volume> {
+        assert!(
+            !self.panic_on_volumes.load(Ordering::SeqCst),
+            "volumes exploded"
+        );
+        let root = self.root.to_string_lossy().into_owned();
+        vec![
+            Volume {
+                letter: 'C',
+                root: root.clone(),
+                class: VolumeClass::Fixed,
+                total_bytes: 1000,
+                free_bytes: 400,
+            },
+            Volume {
+                letter: 'R',
+                root,
+                class: VolumeClass::Removable,
+                total_bytes: 500,
+                free_bytes: 100,
+            },
+        ]
+    }
+
+    fn scan_config(&self, _letter: char) -> ScanConfig {
+        ScanConfig::default()
+    }
+
+    fn validation_context(&self) -> ValidationContext {
+        let env = self.map_env();
+        let protected = ProtectedSet::build_basic(&env, &FixedSyncRoots::default());
+        ValidationContext::new(Box::new(env), protected, Box::new(probe()))
+    }
+
+    fn rule_env(&self) -> RuleEnv {
+        self.gate.wait_open();
+        let env = self.map_env();
+        RuleEnv {
+            protected: ProtectedSet::build_basic(&env, &FixedSyncRoots::default()),
+            env: Box::new(env),
+            probe: Box::new(probe()),
+            upcase: || Box::new(UnicodeUpCase) as Box<dyn UpCase + Send + Sync>,
+            short_names: || Box::new(NoShortNames) as Box<dyn ShortNames + Send + Sync>,
+            links: Box::new(SystemLinks),
+        }
+    }
+}
+
+// ---- events ----------------------------------------------------------------------------------
+
+struct Recorder {
+    progress: Mutex<Vec<ProgressEvent>>,
+    finished: Mutex<Sender<FinishedEvent>>,
+}
+
+impl EventSink for Recorder {
+    fn progress(&self, event: &ProgressEvent) {
+        self.progress.lock().unwrap().push(event.clone());
+    }
+
+    fn finished(&self, event: &FinishedEvent) {
+        let _ = self.finished.lock().unwrap().send(event.clone());
+    }
+}
+
+fn recorder() -> (Arc<Recorder>, Receiver<FinishedEvent>) {
+    let (tx, rx) = channel();
+    (
+        Arc::new(Recorder {
+            progress: Mutex::new(Vec::new()),
+            finished: Mutex::new(tx),
+        }),
+        rx,
+    )
+}
+
+// ---- fixtures --------------------------------------------------------------------------------
+
+struct Fixture {
+    tree: SyntheticTree,
+    data: tempfile::TempDir,
+    platform: Arc<TestPlatform>,
+    state: AppState,
+}
+
+fn state_over(data: &Path, platform: &Arc<TestPlatform>) -> AppState {
+    let dir = DataDir::at_root(data.to_owned(), DataMode::Installed);
+    dir.ensure().expect("data dir");
+    AppState::with_data_dir(dir, None, Arc::clone(platform) as Arc<dyn Platform>)
+}
+
+fn fixture() -> Fixture {
+    let tree = SyntheticTree::new().expect("tree");
+    let data = tempfile::tempdir().expect("data dir");
+    let platform = TestPlatform::new(tree.root());
+    let state = state_over(data.path(), &platform);
+    Fixture {
+        tree,
+        data,
+        platform,
+        state,
+    }
+}
+
+const CRASH: &str = r"Users\usuario\AppData\Local\CrashDumps";
+
+fn populate(tree: &SyntheticTree) -> u64 {
+    let mut total = 0;
+    for (rel, len) in [
+        (format!(r"{CRASH}\a.dmp"), 100_000_usize),
+        (format!(r"{CRASH}\b.dmp"), 50_000),
+        (r"Users\usuario\Documents\nota.txt".to_owned(), 2_000),
+        (r"otros\x.bin".to_owned(), 1_000),
+    ] {
+        tree.file(&rel, &vec![7u8; len]).expect("file");
+        total += len as u64;
+    }
+    total
+}
+
+fn scan_and_wait(f: &Fixture, letter: &str) -> (u64, FinishedEvent, Arc<Recorder>) {
+    let (sink, rx) = recorder();
+    let started =
+        read::start_scan(&f.state, Arc::clone(&sink) as Arc<dyn EventSink>, letter).expect("start");
+    let finished = rx.recv_timeout(WAIT).expect("finished event");
+    assert_eq!(finished.scan_id, started.scan_id);
+    (started.scan_id, finished, sink)
+}
+
+fn code<T: std::fmt::Debug>(result: Result<T, IpcError>) -> ErrorCode {
+    result.expect_err("must fail").code
+}
+
+// ---- REQ-005: scan, progress, explorer ------------------------------------------------------
+
+#[test]
+fn req005_scan_reports_progress_and_the_explorer_reads_the_result() {
+    let f = fixture();
+    let total = populate(&f.tree);
+    let (scan_id, finished, sink) = scan_and_wait(&f, "c");
+    assert_eq!(finished.outcome, Outcome::Completed);
+    assert!(finished.entries >= 8);
+    let progress = sink.progress.lock().unwrap();
+    assert!(!progress.is_empty(), "the scan emitted no progress");
+    assert!(progress.iter().all(|p| p.scan_id == scan_id));
+    assert!(progress.last().expect("last").done);
+    drop(progress);
+
+    let root = read::get_node(&f.state, scan_id, 0, None).expect("root");
+    assert_eq!(root.root.logical, total);
+    assert_eq!(root.root.kind, "dir");
+    // Every file here is far below the 64 MiB floor: they are grouped, not listed.
+    assert!(root.root.others.is_some());
+    for depth in [3, 8] {
+        assert!(read::get_node(&f.state, scan_id, 0, Some(depth)).is_ok());
+    }
+    assert!(!f.state.hub.is_running());
+}
+
+#[test]
+fn req005_cancel_stops_the_scan_and_discards_the_partial_tree() {
+    let f = fixture();
+    populate(&f.tree);
+    let (sink, rx) = recorder();
+    // Hold the scan open after the walk so the cancel call finds it running.
+    f.platform.gate.set(false);
+    let started = read::start_scan(&f.state, sink, "C").expect("start");
+    assert!(read::cancel_scan(&f.state, started.scan_id).is_ok());
+    f.platform.gate.set(true);
+    let finished = rx.recv_timeout(WAIT).expect("finished");
+    assert!(matches!(
+        finished.outcome,
+        Outcome::Cancelled | Outcome::Completed
+    ));
+    if finished.outcome == Outcome::Cancelled {
+        assert_eq!(
+            code(read::get_node(&f.state, started.scan_id, 0, None)),
+            ErrorCode::NoScan
+        );
+    }
+    assert!(!f.state.hub.is_running());
+    // Nothing is running now: cancelling is a typed error.
+    assert_eq!(
+        code(read::cancel_scan(&f.state, started.scan_id)),
+        ErrorCode::NotFound
+    );
+}
+
+#[test]
+fn a_second_scan_while_one_runs_is_busy_and_so_is_deleting_local_data() {
+    let f = fixture();
+    populate(&f.tree);
+    f.platform.gate.set(false);
+    let (sink, rx) = recorder();
+    let started =
+        read::start_scan(&f.state, Arc::clone(&sink) as Arc<dyn EventSink>, "C").expect("start");
+    // The walk has finished or will: `rule_env` holds the scan until the gate opens.
+    assert_eq!(
+        code(read::start_scan(
+            &f.state,
+            Arc::clone(&sink) as Arc<dyn EventSink>,
+            "C"
+        )),
+        ErrorCode::Busy
+    );
+    assert_eq!(code(app::delete_local_data(&f.state)), ErrorCode::Busy);
+    f.platform.gate.set(true);
+    assert_eq!(
+        rx.recv_timeout(WAIT).expect("finished").outcome,
+        Outcome::Completed
+    );
+    assert!(read::get_node(&f.state, started.scan_id, 0, None).is_ok());
+}
+
+// ---- recommendations ------------------------------------------------------------------------
+
+#[test]
+fn recommendations_come_from_the_rules_with_ids_and_pages() {
+    let f = fixture();
+    populate(&f.tree);
+    let (scan_id, _, _) = scan_and_wait(&f, "C");
+    let page = read::get_recommendations(&f.state, scan_id, 0, 50).expect("page");
+    let crash = page
+        .items
+        .iter()
+        .find(|c| c.rule_id == "crashdumps")
+        .expect("crashdumps candidate");
+    assert!(
+        crash.path.ends_with(r"AppData\Local\CrashDumps"),
+        "{}",
+        crash.path
+    );
+    assert_eq!(crash.actionability.kind, "executable");
+    assert!(crash.freeable_bytes >= 150_000);
+    assert!(crash.logical_bytes == 150_000);
+    assert_eq!(
+        crash.id as usize,
+        page.items
+            .iter()
+            .position(|c| c.rule_id == "crashdumps")
+            .unwrap()
+    );
+    assert!(page.total >= 1 && page.total_freeable_bytes >= crash.freeable_bytes);
+    // Paging: one item per page, then past the end.
+    let one = read::get_recommendations(&f.state, scan_id, 0, 1).expect("one");
+    assert_eq!(one.items.len(), 1);
+    let past = read::get_recommendations(&f.state, scan_id, page.total, 10).expect("past");
+    assert!(past.items.is_empty());
+
+    // The same tree behind a removable drive: informative only, and the old scan is gone.
+    let (second, _, _) = scan_and_wait(&f, "R");
+    assert_ne!(second, scan_id);
+    assert_eq!(
+        code(read::get_recommendations(&f.state, scan_id, 0, 10)),
+        ErrorCode::NotFound
+    );
+    let removable = read::get_recommendations(&f.state, second, 0, 50).expect("removable");
+    let crash = removable
+        .items
+        .iter()
+        .find(|c| c.rule_id == "crashdumps")
+        .expect("candidate");
+    assert_eq!(crash.actionability.kind, "informative");
+    assert_eq!(crash.actionability.reason, Some("removable_volume"));
+}
+
+// ---- REQ-057: arguments out of bounds -> typed error, no effects ------------------------------
+
+#[test]
+fn req057_start_scan_rejects_bad_drives_without_starting_anything() {
+    let f = fixture();
+    let (sink, _rx) = recorder();
+    let big = "C".repeat(1_000_000);
+    for bad in [
+        "",
+        "CC",
+        "1",
+        "C:",
+        "C:\\",
+        "é",
+        "\u{202e}",
+        "\0",
+        "..",
+        big.as_str(),
+    ] {
+        assert_eq!(
+            code(read::start_scan(
+                &f.state,
+                Arc::clone(&sink) as Arc<dyn EventSink>,
+                bad
+            )),
+            ErrorCode::InvalidArgument,
+            "{:?}",
+            bad.chars().take(5).collect::<String>()
+        );
+    }
+    // A well-formed letter of a drive that is not mounted.
+    assert_eq!(
+        code(read::start_scan(&f.state, sink, "Z")),
+        ErrorCode::NotFound
+    );
+    assert!(!f.state.hub.is_running());
+    assert_eq!(code(read::cancel_scan(&f.state, 1)), ErrorCode::NotFound);
+}
+
+#[test]
+fn req057_node_and_page_arguments_are_checked() {
+    let f = fixture();
+    populate(&f.tree);
+    // Bounds are checked before anything else, even with no scan.
+    for depth in [0, 2, 9, u32::MAX] {
+        assert_eq!(
+            code(read::get_node(&f.state, 1, 0, Some(depth))),
+            ErrorCode::InvalidArgument
+        );
+    }
+    for (offset, limit) in [
+        (0, 0),
+        (0, 501),
+        (0, u32::MAX),
+        (1_000_001, 10),
+        (u32::MAX, 10),
+    ] {
+        assert_eq!(
+            code(read::get_recommendations(&f.state, 1, offset, limit)),
+            ErrorCode::InvalidArgument,
+            "{offset} {limit}"
+        );
+    }
+    // No scan yet.
+    assert_eq!(
+        code(read::get_node(&f.state, 1, 0, None)),
+        ErrorCode::NoScan
+    );
+    assert_eq!(
+        code(read::get_recommendations(&f.state, 1, 0, 10)),
+        ErrorCode::NoScan
+    );
+    let (scan_id, _, _) = scan_and_wait(&f, "C");
+    // Unknown node ids and scan ids.
+    for node in [4_000_000_000_u32, u32::MAX, 10_000_000] {
+        assert_eq!(
+            code(read::get_node(&f.state, scan_id, node, None)),
+            ErrorCode::NotFound
+        );
+    }
+    assert_eq!(
+        code(read::get_node(&f.state, scan_id + 99, 0, None)),
+        ErrorCode::NotFound
+    );
+    assert_eq!(
+        code(read::get_recommendations(&f.state, u64::MAX, 0, 10)),
+        ErrorCode::NotFound
+    );
+}
+
+#[test]
+fn req057_settings_arguments_are_checked_and_nothing_is_written() {
+    let f = fixture();
+    let file = f.state.data_dir.settings_file();
+    let with = |pairs: Vec<(String, String)>| Settings {
+        version: 1,
+        markers: pairs.into_iter().collect::<BTreeMap<_, _>>(),
+    };
+    let one = |k: &str, v: &str| with(vec![(k.to_owned(), v.to_owned())]);
+    let many: Vec<(String, String)> = (0..100_000)
+        .map(|i| (format!("m{i}"), "x".to_owned()))
+        .collect();
+    let cases = [
+        with(many),
+        one("Projects", &"D".repeat(1_000_000)),
+        one(&"P".repeat(1_000_000), "D:\\Projects"),
+        one("Inventado", r"D:\Projects"),
+        one("Projects", "D:\\Pro\njects"),
+        one("Projects", r"C:\Windows"),
+        one("Projects", r"..\..\Windows"),
+    ];
+    for bad in &cases {
+        assert_eq!(
+            code(app::set_settings(&f.state, bad)),
+            ErrorCode::InvalidArgument
+        );
+    }
+    assert!(!file.exists(), "a rejected setting reached the disk");
+    assert!(app::get_settings(&f.state).settings.markers.is_empty());
+}
+
+// ---- settings (REQ-062) -----------------------------------------------------------------------
+
+#[test]
+fn settings_round_trip_and_survive_a_restart() {
+    let f = fixture();
+    let wanted = Settings {
+        version: 7,
+        markers: BTreeMap::from([("Projects".to_owned(), r"D:\Projects".to_owned())]),
+    };
+    let saved = app::set_settings(&f.state, &wanted).expect("save");
+    assert_eq!(saved.settings.version, crate::settings::CURRENT_VERSION);
+    assert_eq!(app::get_settings(&f.state).settings.markers, wanted.markers);
+    let restarted = state_over(f.data.path(), &f.platform);
+    let dto = app::get_settings(&restarted);
+    assert_eq!(dto.settings.markers, wanted.markers);
+    assert!(dto.rejected.is_none() && !dto.read_only);
+}
+
+#[test]
+fn a_newer_settings_file_is_read_only_and_never_rewritten() {
+    let tree = SyntheticTree::new().expect("tree");
+    let data = tempfile::tempdir().expect("data");
+    let platform = TestPlatform::new(tree.root());
+    let file = data.path().join("settings.json");
+    let original = r#"{"version": 99, "markers": {}}"#;
+    std::fs::write(&file, original).expect("write");
+    let state = state_over(data.path(), &platform);
+    let dto = app::get_settings(&state);
+    assert!(dto.read_only);
+    assert!(dto.rejected.is_some());
+    assert_eq!(
+        code(app::set_settings(&state, &Settings::default())),
+        ErrorCode::ReadOnly
+    );
+    assert_eq!(std::fs::read_to_string(&file).expect("read"), original);
+}
+
+#[test]
+fn a_broken_settings_file_starts_with_defaults_and_says_why() {
+    let tree = SyntheticTree::new().expect("tree");
+    let data = tempfile::tempdir().expect("data");
+    let platform = TestPlatform::new(tree.root());
+    std::fs::write(data.path().join("settings.json"), "{ esto no es json").expect("write");
+    let state = state_over(data.path(), &platform);
+    let dto = app::get_settings(&state);
+    assert_eq!(dto.settings, Settings::default());
+    assert!(dto.rejected.is_some());
+}
+
+// ---- REQ-049: delete local data ---------------------------------------------------------------
+
+#[test]
+fn req049_delete_local_data_closes_the_log_and_empties_the_folder() {
+    let tree = SyntheticTree::new().expect("tree");
+    let data = tempfile::tempdir().expect("data");
+    let platform = TestPlatform::new(tree.root());
+    let dir = DataDir::at_root(data.path().to_owned(), DataMode::Installed);
+    dir.ensure().expect("ensure");
+    let log = Arc::new(
+        RotatingLog::open(&dir.logs_dir(), 1024, 3, Sanitizer::new(Vec::new())).expect("log"),
+    );
+    log.write_bytes(b"linea de prueba\n").expect("write");
+    let state = AppState::with_data_dir(
+        dir,
+        Some(Arc::clone(&log)),
+        Arc::clone(&platform) as Arc<dyn Platform>,
+    );
+    app::set_settings(
+        &state,
+        &Settings {
+            version: 1,
+            markers: BTreeMap::from([("Projects".to_owned(), r"D:\Projects".to_owned())]),
+        },
+    )
+    .expect("save");
+
+    let report = app::delete_local_data(&state).expect("delete");
+    assert!(report.removed_files >= 2, "{report:?}");
+    assert_eq!(report.failed_count, 0, "{report:?}");
+    assert!(!data.path().join("settings.json").exists());
+    assert!(!data.path().join("logs").join("spacewise.log").exists());
+    // The folder is usable again, the settings are back to the defaults and the closed log does
+    // not come back to life.
+    assert!(data.path().is_dir());
+    assert_eq!(app::get_settings(&state).settings, Settings::default());
+    log.write_bytes(b"despues\n")
+        .expect("closed write is a no-op");
+    assert!(!data.path().join("logs").join("spacewise.log").exists());
+}
+
+// ---- REQ-061: the panic fence ----------------------------------------------------------------
+
+#[test]
+fn req061_a_panicking_command_returns_an_error_and_the_app_keeps_working() {
+    let f = fixture();
+    f.platform.panic_on_volumes.store(true, Ordering::SeqCst);
+    let failed = guard::run(|| Ok(read::list_drives(&f.state)));
+    assert_eq!(failed.expect_err("panic").code, ErrorCode::Internal);
+    // A panic inside the fence of a start also leaves no scan "running".
+    let (sink, _rx) = recorder();
+    let failed = guard::run(|| read::start_scan(&f.state, sink, "C"));
+    assert_eq!(failed.expect_err("panic").code, ErrorCode::Internal);
+    assert!(!f.state.hub.is_running());
+    f.platform.panic_on_volumes.store(false, Ordering::SeqCst);
+    let drives = guard::run(|| Ok(read::list_drives(&f.state))).expect("works again");
+    assert_eq!(drives.len(), 2);
+    assert_eq!(drives[0].letter, "C");
+    assert_eq!(drives[0].class, "fixed");
+    assert_eq!(drives[1].class, "removable");
+}
+
+// ---- wiring: capabilities, manifest, CSP (REQ-056, REQ-057) -------------------------------------
+
+const BUILD_RS: &str = include_str!("../../build.rs");
+const MAIN_RS: &str = include_str!("../main.rs");
+const CAPABILITY: &str = include_str!("../../capabilities/main.json");
+const CONF: &str = include_str!("../../tauri.conf.json");
+const CARGO_TOML: &str = include_str!("../../Cargo.toml");
+
+#[test]
+fn req057_the_command_list_is_the_same_everywhere() {
+    use super::commands::COMMAND_NAMES;
+    let mut expected: Vec<String> = COMMAND_NAMES.iter().map(|s| (*s).to_owned()).collect();
+    expected.sort();
+
+    let quoted = |text: &str| -> Vec<String> {
+        let mut names: Vec<String> = text
+            .split('"')
+            .skip(1)
+            .step_by(2)
+            .map(str::to_owned)
+            .collect();
+        names.sort();
+        names
+    };
+    let build = BUILD_RS
+        .split("const COMMANDS")
+        .nth(1)
+        .and_then(|t| t.split("];").next())
+        .expect("COMMANDS in build.rs");
+    assert_eq!(quoted(build), expected, "build.rs");
+
+    let mut handler: Vec<String> = MAIN_RS
+        .split("generate_handler![")
+        .nth(1)
+        .and_then(|t| t.split(']').next())
+        .expect("handler")
+        .split(',')
+        .filter_map(|s| s.trim().strip_prefix("ipc::commands::"))
+        .map(str::to_owned)
+        .collect();
+    handler.sort();
+    assert_eq!(handler, expected, "generate_handler!");
+
+    let capability: serde_json::Value = serde_json::from_str(CAPABILITY).expect("json");
+    let mut allowed: Vec<String> = capability["permissions"]
+        .as_array()
+        .expect("permissions")
+        .iter()
+        .filter_map(|p| p.as_str()?.strip_prefix("allow-"))
+        .map(|p| p.replace('-', "_"))
+        .collect();
+    allowed.sort();
+    assert_eq!(allowed, expected, "capability");
+}
+
+#[test]
+fn req057_the_capability_is_minimal_and_only_for_the_main_window() {
+    let capability: serde_json::Value = serde_json::from_str(CAPABILITY).expect("json");
+    assert_eq!(capability["windows"], serde_json::json!(["main"]));
+    assert!(capability.get("webviews").is_none() && capability.get("remote").is_none());
+    for perm in capability["permissions"].as_array().expect("permissions") {
+        let perm = perm.as_str().expect("string");
+        let own = perm.starts_with("allow-");
+        let event = matches!(
+            perm,
+            "core:event:allow-listen" | "core:event:allow-unlisten"
+        );
+        assert!(own || event, "unexpected permission {perm}");
+    }
+    // No forbidden plugin in the manifest.
+    for plugin in ["plugin-fs", "plugin-shell", "plugin-http", "plugin-opener"] {
+        assert!(!CARGO_TOML.contains(plugin), "{plugin}");
+    }
+}
+
+#[test]
+fn req056_the_csp_is_strict_and_the_window_is_built_in_code() {
+    let conf: serde_json::Value = serde_json::from_str(CONF).expect("json");
+    let csp = conf["app"]["security"]["csp"].as_str().expect("csp");
+    let directive = |name: &str| -> String {
+        csp.split(';')
+            .map(str::trim)
+            .find(|d| d.split(' ').next() == Some(name))
+            .unwrap_or_default()
+            .to_owned()
+    };
+    assert!(!csp.contains("unsafe-eval"));
+    assert!(!directive("script-src").contains("unsafe-inline"));
+    assert_eq!(directive("script-src"), "script-src 'self'");
+    assert_eq!(
+        directive("connect-src"),
+        "connect-src ipc: http://ipc.localhost"
+    );
+    for remote in ["http://", "https://", "ws://", "wss://", "*"] {
+        let outside_connect = csp.replace("http://ipc.localhost", "");
+        assert!(!outside_connect.contains(remote), "{remote}");
+    }
+    assert_eq!(directive("object-src"), "object-src 'none'");
+    assert_eq!(directive("frame-src"), "frame-src 'none'");
+    assert_eq!(directive("base-uri"), "base-uri 'none'");
+    let window = &conf["app"]["windows"][0];
+    assert_eq!(window["label"], "main");
+    assert_eq!(window["create"], false, "the window is created in code");
+    // The dev CSP only adds the dev server to connect-src.
+    let dev = conf["app"]["security"]["devCsp"].as_str().expect("devCsp");
+    assert!(!dev.contains("unsafe-eval"));
+    assert!(dev.contains("script-src 'self';"));
+}

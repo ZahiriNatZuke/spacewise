@@ -1,0 +1,336 @@
+//! The scan hub: runs one scan at a time on its own thread, reports progress as events and keeps
+//! the finished tree with its candidates for `get_node` and `get_recommendations`
+//! (REQ-005, REQ-057).
+//!
+//! The UI never sends a path: it names a drive letter, and the root is built here.
+
+use std::panic::{self, AssertUnwindSafe};
+use std::path::PathBuf;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Mutex, MutexGuard};
+
+use serde::Serialize;
+use spacewise_rules::candidates::{CandidateInputs, CandidateReport, build_candidates};
+use spacewise_rules::load::load_embedded;
+use spacewise_rules::pattern::Marker;
+use spacewise_rules::resolve::{MarkerSettings, Resolver};
+use spacewise_scanner::cancel::CancelToken;
+use spacewise_scanner::progress::{Progress, SystemClock};
+use spacewise_scanner::tree::Tree;
+use spacewise_scanner::volumes::VolumeClass;
+use spacewise_scanner::walk::{self, ScanConfig};
+
+use super::error::{IpcError, IpcResult};
+use crate::platform::Platform;
+use crate::settings::Settings;
+
+/// Event with the partial result of a running scan (REQ-005: at least once per second).
+pub const PROGRESS_EVENT: &str = "scan://progress";
+/// Event emitted once when a scan ends, whatever the outcome.
+pub const FINISHED_EVENT: &str = "scan://finished";
+
+/// One of the largest nodes found so far.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct TopDto {
+    pub name: String,
+    pub allocated_bytes: u64,
+}
+
+/// Payload of [`PROGRESS_EVENT`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct ProgressEvent {
+    pub scan_id: u64,
+    pub entries: u64,
+    pub directories: u64,
+    pub logical_bytes: u64,
+    pub allocated_bytes: u64,
+    pub access_denied: u64,
+    pub elapsed_ms: u64,
+    pub top: Vec<TopDto>,
+    pub done: bool,
+    pub cancelled: bool,
+}
+
+impl ProgressEvent {
+    fn from_progress(scan_id: u64, p: &Progress) -> Self {
+        Self {
+            scan_id,
+            entries: p.entries,
+            directories: p.directories,
+            logical_bytes: p.logical_bytes,
+            allocated_bytes: p.allocated_bytes,
+            access_denied: p.access_denied,
+            elapsed_ms: u64::try_from(p.elapsed.as_millis()).unwrap_or(u64::MAX),
+            top: p
+                .top
+                .iter()
+                .map(|t| TopDto {
+                    name: t.name.clone(),
+                    allocated_bytes: t.allocated_bytes,
+                })
+                .collect(),
+            done: p.done,
+            cancelled: p.cancelled,
+        }
+    }
+}
+
+/// How a scan ended.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Outcome {
+    Completed,
+    Cancelled,
+    Failed,
+}
+
+/// Payload of [`FINISHED_EVENT`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct FinishedEvent {
+    pub scan_id: u64,
+    pub outcome: Outcome,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub message: Option<String>,
+    /// Entries of the finished tree (0 unless completed).
+    pub entries: u64,
+}
+
+/// Where the events go: Tauri in the app, a recorder in the tests.
+pub trait EventSink: Send + Sync {
+    fn progress(&self, event: &ProgressEvent);
+    fn finished(&self, event: &FinishedEvent);
+}
+
+/// A finished scan, kept until the next one starts.
+pub struct Loaded {
+    pub scan_id: u64,
+    pub tree: Tree,
+    pub report: CandidateReport,
+    /// Why the rules could not run, when they could not.
+    pub rules_note: Option<String>,
+}
+
+struct Running {
+    id: u64,
+    cancel: CancelToken,
+}
+
+#[derive(Default)]
+struct HubState {
+    running: Option<Running>,
+    loaded: Option<Arc<Loaded>>,
+}
+
+#[derive(Default)]
+struct HubShared {
+    next_id: AtomicU64,
+    state: Mutex<HubState>,
+}
+
+/// What a scan needs.
+pub struct ScanRequest {
+    pub root: PathBuf,
+    pub volume: VolumeClass,
+    pub config: ScanConfig,
+    /// Settings snapshot (marker values for the rules).
+    pub settings: Settings,
+}
+
+/// Owner of the running scan and of the last finished one.
+#[derive(Clone, Default)]
+pub struct ScanHub(Arc<HubShared>);
+
+impl ScanHub {
+    fn lock(&self) -> MutexGuard<'_, HubState> {
+        self.0
+            .state
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+
+    /// Whether a scan is running.
+    #[must_use]
+    pub fn is_running(&self) -> bool {
+        self.lock().running.is_some()
+    }
+
+    /// Starts a scan on its own thread and returns its id.
+    ///
+    /// # Errors
+    /// `Busy` when another scan is running; `Failed` when the thread cannot start.
+    pub fn start(
+        &self,
+        platform: Arc<dyn Platform>,
+        sink: Arc<dyn EventSink>,
+        request: ScanRequest,
+    ) -> IpcResult<u64> {
+        let cancel = CancelToken::new();
+        let id = {
+            let mut state = self.lock();
+            if state.running.is_some() {
+                return Err(IpcError::busy("ya hay un análisis en curso"));
+            }
+            let id = self.0.next_id.fetch_add(1, Ordering::Relaxed) + 1;
+            state.running = Some(Running {
+                id,
+                cancel: cancel.clone(),
+            });
+            // The ids of the previous tree are stale from now on: free it.
+            state.loaded = None;
+            id
+        };
+        let hub = self.clone();
+        let spawned = std::thread::Builder::new()
+            .name("scan".to_owned())
+            .spawn(move || {
+                let result = panic::catch_unwind(AssertUnwindSafe(|| {
+                    run_scan(id, &cancel, platform.as_ref(), sink.as_ref(), request)
+                }));
+                let (event, loaded) = match result {
+                    Ok(done) => done,
+                    Err(_) => (
+                        FinishedEvent {
+                            scan_id: id,
+                            outcome: Outcome::Failed,
+                            message: Some(IpcError::internal().message),
+                            entries: 0,
+                        },
+                        None,
+                    ),
+                };
+                {
+                    let mut state = hub.lock();
+                    state.running = None;
+                    state.loaded = loaded.map(Arc::new);
+                }
+                sink.finished(&event);
+            });
+        if spawned.is_err() {
+            self.lock().running = None;
+            return Err(IpcError::failed("no se pudo iniciar el análisis"));
+        }
+        Ok(id)
+    }
+
+    /// Asks the running scan `id` to stop.
+    ///
+    /// # Errors
+    /// `NotFound` when `id` is not the running scan.
+    pub fn cancel(&self, id: u64) -> IpcResult<()> {
+        match &self.lock().running {
+            Some(running) if running.id == id => {
+                running.cancel.cancel();
+                Ok(())
+            }
+            _ => Err(IpcError::not_found(
+                "no hay un análisis en curso con ese id",
+            )),
+        }
+    }
+
+    /// The finished scan `id`.
+    ///
+    /// # Errors
+    /// `NoScan` when nothing has finished, `NotFound` when `id` is an older scan.
+    pub fn loaded(&self, id: u64) -> IpcResult<Arc<Loaded>> {
+        match &self.lock().loaded {
+            None => Err(IpcError::no_scan()),
+            Some(l) if l.scan_id == id => Ok(Arc::clone(l)),
+            Some(_) => Err(IpcError::not_found("ese análisis ya no está disponible")),
+        }
+    }
+}
+
+fn run_scan(
+    id: u64,
+    cancel: &CancelToken,
+    platform: &dyn Platform,
+    sink: &dyn EventSink,
+    request: ScanRequest,
+) -> (FinishedEvent, Option<Loaded>) {
+    let failed = |message: String| FinishedEvent {
+        scan_id: id,
+        outcome: Outcome::Failed,
+        message: Some(message),
+        entries: 0,
+    };
+    let progress = |p: &Progress| sink.progress(&ProgressEvent::from_progress(id, p));
+    let result = walk::scan(
+        &request.root,
+        &request.config,
+        cancel,
+        &progress,
+        &SystemClock::new(),
+    );
+    let scan = match result {
+        Ok(scan) => scan,
+        Err(error) => return (failed(error.to_string()), None),
+    };
+    if scan.cancelled {
+        let event = FinishedEvent {
+            scan_id: id,
+            outcome: Outcome::Cancelled,
+            message: None,
+            entries: 0,
+        };
+        return (event, None);
+    }
+    let tree = Tree::from_scan(scan);
+    let (report, rules_note) = build_report(platform, &tree, request.volume, &request.settings);
+    let event = FinishedEvent {
+        scan_id: id,
+        outcome: Outcome::Completed,
+        message: rules_note.clone(),
+        entries: tree.len() as u64,
+    };
+    let loaded = Loaded {
+        scan_id: id,
+        tree,
+        report,
+        rules_note,
+    };
+    (event, Some(loaded))
+}
+
+fn build_report(
+    platform: &dyn Platform,
+    tree: &Tree,
+    volume: VolumeClass,
+    settings: &Settings,
+) -> (CandidateReport, Option<String>) {
+    let rules = match load_embedded() {
+        Ok(rules) => rules,
+        Err(error) => {
+            return (
+                CandidateReport::default(),
+                Some(format!("no se pudieron cargar las reglas: {}", error.0)),
+            );
+        }
+    };
+    let rule_env = platform.rule_env();
+    let mut markers = MarkerSettings::new();
+    for (name, value) in &settings.markers {
+        if let Some(marker) = Marker::from_name(name) {
+            markers.set(marker, value);
+        }
+    }
+    let resolver = Resolver::with_normalizers(
+        rule_env.env.as_ref(),
+        &rule_env.protected,
+        rule_env.probe.as_ref(),
+        &markers,
+        (rule_env.upcase)(),
+        (rule_env.short_names)(),
+    );
+    let upcase = (rule_env.upcase)();
+    let report = build_candidates(&CandidateInputs {
+        rules: &rules,
+        resolver: &resolver,
+        protected: &rule_env.protected,
+        tree,
+        volume,
+        upcase: upcase.as_ref(),
+        links: rule_env.links.as_ref(),
+    });
+    (report, None)
+}

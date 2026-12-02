@@ -1,0 +1,66 @@
+//! Everything the commands read from the machine, behind one trait so the tests run on a
+//! temporary tree with an injected environment and never touch the real drives or profile.
+
+use spacewise_rules::detect::{Probe, RealProbe};
+use spacewise_rules::estimate::{LinkSource, SystemLinks};
+use spacewise_rules::ffi::system::{SystemShortNames, SystemUpCase};
+use spacewise_rules::normalize::{ShortNames, UpCase};
+use spacewise_rules::protected::{EnvSource, ProcessEnv, ProtectedSet};
+use spacewise_scanner::strategy::{SystemProbe, select_strategy};
+use spacewise_scanner::volumes::{self, Volume};
+use spacewise_scanner::walk::ScanConfig;
+
+use crate::settings::ValidationContext;
+
+/// What the rules need to turn a scanned tree into candidates.
+pub struct RuleEnv {
+    pub env: Box<dyn EnvSource>,
+    pub protected: ProtectedSet,
+    pub probe: Box<dyn Probe>,
+    pub upcase: fn() -> Box<dyn UpCase + Send + Sync>,
+    pub short_names: fn() -> Box<dyn ShortNames + Send + Sync>,
+    pub links: Box<dyn LinkSource>,
+}
+
+/// The machine the app runs on.
+pub trait Platform: Send + Sync {
+    /// Mounted fixed and removable drives, `C:` first.
+    fn volumes(&self) -> Vec<Volume>;
+    /// Scan limits for a drive (strategy by disk type).
+    fn scan_config(&self, letter: char) -> ScanConfig;
+    /// Context to validate the settings markers.
+    fn validation_context(&self) -> ValidationContext;
+    /// Environment of the rules. Built inside the scan thread, so it needs no `Send`.
+    fn rule_env(&self) -> RuleEnv;
+}
+
+/// The real machine.
+pub struct SystemPlatform;
+
+impl Platform for SystemPlatform {
+    fn volumes(&self) -> Vec<Volume> {
+        volumes::enumerate()
+    }
+
+    fn scan_config(&self, letter: char) -> ScanConfig {
+        ScanConfig {
+            strategy: select_strategy(&SystemProbe, letter),
+            ..ScanConfig::default()
+        }
+    }
+
+    fn validation_context(&self) -> ValidationContext {
+        ValidationContext::system()
+    }
+
+    fn rule_env(&self) -> RuleEnv {
+        RuleEnv {
+            env: Box::new(ProcessEnv),
+            protected: ProtectedSet::build_system(),
+            probe: Box::new(RealProbe),
+            upcase: || Box::new(SystemUpCase),
+            short_names: || Box::new(SystemShortNames),
+            links: Box::new(SystemLinks),
+        }
+    }
+}

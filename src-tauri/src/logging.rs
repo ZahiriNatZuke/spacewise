@@ -4,11 +4,6 @@
 //! backups, `spacewise.1.log` the newest). Every line is sanitized before it is written: the
 //! user name, the computer name and the domain are replaced, and anything that looks like a
 //! token or a secret is redacted. The log never leaves the machine and has no telemetry.
-#![allow(
-    dead_code,
-    reason = "T20 / main start the logger once the app wiring exists"
-)]
-
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
@@ -147,6 +142,8 @@ struct State {
     file: Option<File>,
     size: u64,
     sanitizer: Sanitizer,
+    /// After [`RotatingLog::close`] nothing is written and the file is never reopened.
+    closed: bool,
 }
 
 /// A size-rotated log file (`<dir>\spacewise.log`, backups `spacewise.1.log` ...).
@@ -173,6 +170,7 @@ impl RotatingLog {
             file: None,
             size: 0,
             sanitizer,
+            closed: false,
         };
         state.open_current()?;
         Ok(Self {
@@ -196,6 +194,9 @@ impl RotatingLog {
             .sanitizer
             .sanitize(&String::from_utf8_lossy(bytes));
         let mut state = self.lock();
+        if state.closed {
+            return Ok(());
+        }
         let len = text.len() as u64;
         if state.size > 0 && state.size + len > state.max_bytes {
             state.rotate()?;
@@ -208,6 +209,17 @@ impl RotatingLog {
         }
         state.size += len;
         Ok(())
+    }
+
+    /// Flushes and closes the file for good: later writes are dropped. "Borrar datos locales"
+    /// calls it first so the open log does not block the delete.
+    pub fn close(&self) {
+        let mut state = self.lock();
+        if let Some(file) = state.file.as_mut() {
+            let _ = file.flush();
+        }
+        state.file = None;
+        state.closed = true;
     }
 
     /// Flushes the current file.
@@ -282,21 +294,25 @@ pub enum LoggingError {
 
 /// Starts the global `tracing` subscriber writing to the rotated, sanitized log in `dir`.
 ///
+/// Returns the log so the caller can close it before deleting the data folder.
+///
 /// # Errors
 /// The log file cannot be opened or a subscriber is already installed.
-pub fn init(dir: &Path) -> Result<(), LoggingError> {
+pub fn init(dir: &Path) -> Result<Arc<RotatingLog>, LoggingError> {
     let log = Arc::new(RotatingLog::open(
         dir,
         MAX_LOG_BYTES,
         MAX_LOG_FILES,
         Sanitizer::from_env(),
     )?);
+    let writer_log = Arc::clone(&log);
     tracing_subscriber::fmt()
-        .with_writer(move || LogHandle(Arc::clone(&log)))
+        .with_writer(move || LogHandle(Arc::clone(&writer_log)))
         .with_ansi(false)
         .with_max_level(tracing::Level::INFO)
         .try_init()
-        .map_err(|_| LoggingError::AlreadySet)
+        .map_err(|_| LoggingError::AlreadySet)?;
+    Ok(log)
 }
 
 #[cfg(test)]

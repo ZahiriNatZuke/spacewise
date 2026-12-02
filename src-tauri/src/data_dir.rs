@@ -8,10 +8,6 @@
 //!
 //! "Borrar datos locales" removes the contents without following reparse points: a junction or
 //! symlink inside the folder is removed as a link and its target is never entered.
-#![allow(
-    dead_code,
-    reason = "T20 wires delete_local_data over IPC; T42 adds portable mode"
-)]
 
 use std::fs;
 use std::io::Write;
@@ -26,6 +22,7 @@ pub enum DataMode {
     /// `%LOCALAPPDATA%\Spacewise\`.
     Installed,
     /// `data\` next to the executable (T42).
+    #[allow(dead_code, reason = "T42 (portable mode) uses it")]
     Portable,
 }
 
@@ -82,11 +79,13 @@ impl DataDir {
         Ok(Self::installed(&base))
     }
 
+    #[allow(dead_code, reason = "T42 (portable mode) uses it")]
     #[must_use]
     pub fn root(&self) -> &Path {
         &self.root
     }
 
+    #[allow(dead_code, reason = "T42 (portable mode) uses it")]
     #[must_use]
     pub fn mode(&self) -> DataMode {
         self.mode
@@ -102,6 +101,7 @@ impl DataDir {
         self.root.join("logs")
     }
 
+    #[allow(dead_code, reason = "T42 (portable mode) uses it")]
     /// Definitions and history of scheduled tasks (T22); kept by the portable delete.
     #[must_use]
     pub fn scheduled_dir(&self) -> PathBuf {

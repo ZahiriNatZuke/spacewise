@@ -4,9 +4,8 @@
 //! without being read, parsed or logged, and the only effect is to bring the main window of the
 //! first instance to the front. They are never interpreted as paths, commands or URLs.
 //!
-//! Wiring pending for T20 / `main.rs`: `builder.plugin(single_instance::plugin())`, registered
-//! before any other plugin.
-#![allow(dead_code, reason = "T20 registers the plugin in main.rs")]
+//! Registered in `main.rs` with `builder.plugin(single_instance::plugin())`, before any other
+//! plugin.
 
 use tauri::{AppHandle, Manager, Runtime};
 

@@ -6,8 +6,7 @@
 //! default values. A file written by a newer format version is opened read-only and is never
 //! rewritten.
 //!
-//! Not yet exposed over IPC: T20 wires `get_settings`, `set_settings` and `delete_local_data`.
-#![allow(dead_code, reason = "T20 wires the settings commands over IPC")]
+//! Exposed over IPC by `ipc/app.rs` (`get_settings`, `set_settings`).
 
 use std::collections::BTreeMap;
 use std::fs;

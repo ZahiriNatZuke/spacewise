@@ -1,0 +1,113 @@
+//! Settings and local data commands (REQ-049, REQ-062).
+
+use serde::Serialize;
+
+use super::error::{IpcError, IpcResult};
+use super::validate;
+use crate::settings::{self, Settings, SettingsError};
+use crate::state::AppState;
+
+/// Settings as the UI sees them.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct SettingsDto {
+    pub settings: Settings,
+    pub read_only: bool,
+    /// Why the file on disk was not honoured, when it was not.
+    pub rejected: Option<String>,
+}
+
+/// What "Borrar datos locales" did.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct DeleteLocalDataDto {
+    pub removed_files: u64,
+    pub removed_dirs: u64,
+    pub failed_count: u64,
+    /// The first reasons (capped at 20).
+    pub failed: Vec<String>,
+}
+
+fn map_error(error: SettingsError) -> IpcError {
+    match error {
+        SettingsError::ReadOnly => IpcError::read_only(error.to_string()),
+        SettingsError::Io(_) | SettingsError::TooLarge { .. } => {
+            IpcError::failed(error.to_string())
+        }
+        other => IpcError::invalid(other.to_string()),
+    }
+}
+
+/// `get_settings`.
+#[must_use]
+pub fn get_settings(state: &AppState) -> SettingsDto {
+    let held = state.lock_settings();
+    SettingsDto {
+        settings: held.settings.clone(),
+        read_only: held.read_only,
+        rejected: held.rejected.clone(),
+    }
+}
+
+/// `set_settings(settings)`: validated, written atomically and kept in memory.
+///
+/// # Errors
+/// `InvalidArgument` (sizes, unknown or unsafe marker), `ReadOnly` or `Failed`.
+pub fn set_settings(state: &AppState, new: &Settings) -> IpcResult<SettingsDto> {
+    if new.markers.len() > validate::MAX_MARKER_ENTRIES {
+        return Err(IpcError::invalid("demasiados marcadores"));
+    }
+    for (name, value) in &new.markers {
+        validate::text("marcador", name, validate::MAX_MARKER_NAME_CHARS)?;
+        validate::text(
+            "valor del marcador",
+            value,
+            validate::MAX_MARKER_VALUE_CHARS,
+        )?;
+    }
+    let ctx = state.platform.validation_context();
+    let mut held = state.lock_settings();
+    settings::save(&state.data_dir.settings_file(), new, &ctx, held.read_only)
+        .map_err(map_error)?;
+    let mut stored = new.clone();
+    stored.version = settings::CURRENT_VERSION;
+    held.settings = stored;
+    held.rejected = None;
+    Ok(SettingsDto {
+        settings: held.settings.clone(),
+        read_only: held.read_only,
+        rejected: None,
+    })
+}
+
+/// `delete_local_data`: closes the log, empties the data folder without following links and
+/// recreates it. Settings go back to the defaults; the log stays closed until the next start.
+///
+/// # Errors
+/// `Busy` while a scan runs, `Failed` when the folder is not usable.
+pub fn delete_local_data(state: &AppState) -> IpcResult<DeleteLocalDataDto> {
+    if state.hub.is_running() {
+        return Err(IpcError::busy("hay un análisis en curso"));
+    }
+    if let Some(log) = &state.log {
+        log.close();
+    }
+    let report = state
+        .data_dir
+        .delete_local_data(&[])
+        .map_err(|e| IpcError::failed(e.to_string()))?;
+    state
+        .data_dir
+        .ensure()
+        .map_err(|e| IpcError::failed(e.to_string()))?;
+    {
+        let mut held = state.lock_settings();
+        held.settings = Settings::default();
+        held.read_only = false;
+        held.rejected = None;
+    }
+    Ok(DeleteLocalDataDto {
+        removed_files: report.removed_files,
+        removed_dirs: report.removed_dirs,
+        failed_count: report.failed.len() as u64,
+        failed: report.failed.into_iter().take(20).collect(),
+    })
+}

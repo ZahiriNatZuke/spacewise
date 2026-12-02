@@ -602,3 +602,14 @@ Revisión adversarial corta del 2026-12-02 sobre REQ-079 y T42; 8 hallazgos, tod
 | 6 — búsqueda de escrituras en el registro y Procmon no prueban lo que dicen | Búsqueda ampliada (`RegSetKeyValue`, `winreg::`…) y Procmon filtrado por claves propias; las escrituras de Windows no cuentan |
 | 7 — WebView2 sin verificación y carpetas por defecto de Tauri | test de `webview_check` con detector simulado; manual de `data\EBWebView` y ausencia de `%LOCALAPPDATA%\<identifier>\` y `%APPDATA%\<identifier>\` |
 | 8 — choque de T42 con T37 y cesiones sin anotar | T37 depende de T42; «Paralelismo» y cesiones actualizados; excepción del `mod` en `crates/cleaner/src/lib.rs` anotada |
+
+## Decisiones del usuario del 2026-12-02 (tarde)
+
+| Tema | Decisión | Tareas |
+|---|---|---|
+| Umbral de agrupación «otros» del gráfico | Relativo al disco: agrupa lo que pesa menos del 1 % de la capacidad, con un mínimo de 64 MiB; configurable en `PruneConfig`. Sustituye al 64 MiB fijo del spec y al 1,5 GB de `design/dataviz.md` | T28 (actualizar spec y `design/dataviz.md`) |
+| Carpeta del instalador | Fija en `%LOCALAPPDATA%\Programs\Spacewise`, sin página para elegirla (las tareas programadas exigen una carpeta cerrada a otras cuentas, T23 C1) | T35 |
+| Repositorio remoto | Crear ya el repo en GitHub, **privado**, subir la rama y que corra la CI; la clave del updater como secreto cifrado del repo. Publicarlo cuando el usuario lo decida | siguiente sesión |
+| Verificación del zip de Node en CI | Añadir la comprobación de la firma GPG de `SHASUMS256.txt.sig`, con las claves públicas de los publicadores de Node fijadas en el repo | T40 |
+| Aviso de raíces de nube ilegibles (T19 H12) | Al log de diagnóstico rotado, sin aviso en la UI | T13, T21 |
+| «Borrar datos locales» con tareas activas | Borra también las tareas del Programador del usuario (`\Spacewise\<SID>\`), avisándolo en el mismo diálogo de confirmación | T21, T22, T33 |

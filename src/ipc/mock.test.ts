@@ -1,0 +1,205 @@
+import { describe, expect, it, vi } from 'vitest';
+
+import { createMockIpc } from './mock';
+import { IpcError, type FinishedEvent, type NodeView } from './types';
+
+async function scanned() {
+  const mock = createMockIpc();
+  const { scan_id } = await mock.api.startScan('C');
+  await Promise.resolve();
+  return { ...mock, scanId: scan_id };
+}
+
+async function codeOf(promise: Promise<unknown>): Promise<string> {
+  const error: unknown = await promise.catch((e: unknown) => e);
+  expect(error).toBeInstanceOf(IpcError);
+  return (error as IpcError).code;
+}
+
+function depthOf(node: NodeView): number {
+  return 1 + Math.max(0, ...(node.children ?? []).map(depthOf));
+}
+
+describe('mock data', () => {
+  it('lists drives and is deterministic', async () => {
+    const a = await createMockIpc().api.listDrives();
+    const b = await createMockIpc().api.listDrives();
+    expect(a).toEqual(b);
+    expect(a.map((d) => d.class)).toEqual(['fixed', 'fixed', 'removable']);
+  });
+
+  it('serves a 4-level tree with 40 children per node, largest first', async () => {
+    const { api, scanId } = await scanned();
+    const view = await api.getNode(scanId, 0, 8);
+    expect(depthOf(view.root)).toBe(5);
+    const top = view.root.children?.[0];
+    expect(top?.children).toHaveLength(40);
+    const sizes = (top?.children ?? []).map((c) => c.logical);
+    expect(sizes).toEqual([...sizes].sort((x, y) => y - x));
+    const shallow = await api.getNode(scanId, 0);
+    expect(depthOf(shallow.root)).toBe(4);
+  });
+
+  it('uses only the user name usuario in profile paths', async () => {
+    const { api, scanId } = await scanned();
+    const page = await api.getRecommendations(scanId, 0, 50);
+    const paths = page.items.map((c) => c.path).filter((p) => p.startsWith('C:\\Users\\'));
+    expect(paths.length).toBeGreaterThan(0);
+    expect(paths.every((p) => p.startsWith('C:\\Users\\usuario\\'))).toBe(true);
+  });
+
+  it('marks cut subtrees with more', async () => {
+    const { api, scanId } = await scanned();
+    const view = await api.getNode(scanId, 0, 3);
+    const level2 = (view.root.children ?? []).flatMap((c) => c.children ?? []);
+    const level3 = level2.flatMap((c) => c.children ?? []);
+    expect(level3.some((n) => n.more === true)).toBe(true);
+  });
+
+  it('offers recommendations of several risks and actionabilities', async () => {
+    const { api, scanId } = await scanned();
+    const page = await api.getRecommendations(scanId, 0, 50);
+    expect(new Set(page.items.map((c) => c.risk))).toEqual(
+      new Set(['seguro', 'revisar', 'peligroso']),
+    );
+    expect(new Set(page.items.map((c) => c.actionability.kind))).toEqual(
+      new Set(['executable', 'guide', 'informative']),
+    );
+    expect(page.total).toBe(page.items.length);
+  });
+
+  it('pages the operations log', async () => {
+    const { api } = createMockIpc();
+    const page = await api.getOplog(20, 10);
+    expect(page.total).toBe(25);
+    expect(page.items).toHaveLength(5);
+  });
+});
+
+describe('mock scan flow and events', () => {
+  it('finishes the scan and emits progress then finished', async () => {
+    const mock = createMockIpc();
+    const progress = vi.fn();
+    const finished = vi.fn<(e: FinishedEvent) => void>();
+    await mock.api.onScanProgress(progress);
+    await mock.api.onScanFinished(finished);
+    const { scan_id } = await mock.api.startScan('C');
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(progress).toHaveBeenCalled();
+    expect(finished).toHaveBeenCalledWith({
+      scan_id,
+      outcome: 'completed',
+      entries: expect.any(Number),
+    });
+  });
+
+  it('with autoFinishScan off the scan is not readable until finishScan', async () => {
+    const mock = createMockIpc({ autoFinishScan: false });
+    const { scan_id } = await mock.api.startScan('C');
+    expect(await codeOf(mock.api.getNode(scan_id, 0))).toBe('NoScan');
+    mock.controls.emitProgress({ entries: 5 });
+    mock.controls.finishScan('completed');
+    await expect(mock.api.getNode(scan_id, 0)).resolves.toBeDefined();
+  });
+
+  it('unsubscribes', async () => {
+    const mock = createMockIpc({ autoFinishScan: false });
+    const handler = vi.fn();
+    const off = await mock.api.onScanProgress(handler);
+    off();
+    mock.controls.emitProgress();
+    expect(handler).not.toHaveBeenCalled();
+  });
+});
+
+describe('mock errors', () => {
+  it('validates arguments and ids', async () => {
+    const { api, scanId } = await scanned();
+    expect(await codeOf(api.startScan('1'))).toBe('InvalidArgument');
+    expect(await codeOf(api.startScan('Z'))).toBe('NotFound');
+    expect(await codeOf(api.getNode(scanId, 0, 2))).toBe('InvalidArgument');
+    expect(await codeOf(api.getNode(scanId + 1, 0))).toBe('NotFound');
+    expect(await codeOf(api.getNode(scanId, 999999))).toBe('NotFound');
+    expect(await codeOf(api.getRecommendations(scanId, 0, 0))).toBe('InvalidArgument');
+  });
+
+  it('forces Busy', async () => {
+    const { api, controls } = await scanned();
+    controls.setBusy(true);
+    expect(await api.getCleanupBusy()).toBe(true);
+    expect(await codeOf(api.startScan('C'))).toBe('Busy');
+    expect(await codeOf(api.emptyRecycleBin())).toBe('Busy');
+    controls.setBusy(false);
+    expect(await api.getCleanupBusy()).toBe(false);
+  });
+
+  it('forces any code once or always', async () => {
+    const { api, controls } = createMockIpc();
+    controls.failNext('list_drives', 'Failed', 'disco');
+    expect(await codeOf(api.listDrives())).toBe('Failed');
+    await expect(api.listDrives()).resolves.toHaveLength(3);
+    controls.failAlways('list_drives', 'Internal');
+    expect(await codeOf(api.listDrives())).toBe('Internal');
+    expect(await codeOf(api.listDrives())).toBe('Internal');
+    controls.clearFailures();
+    await expect(api.listDrives()).resolves.toHaveLength(3);
+  });
+
+  it('answers Cancelled when the dialog is cancelled', async () => {
+    const { api, controls, scanId } = await scanned();
+    const plan = await api.buildPreview(scanId, [0]);
+    controls.setDialogAnswer('cancel');
+    expect(await codeOf(api.runCleanup(plan.plan_id, [0], []))).toBe('Cancelled');
+    expect(await codeOf(api.emptyRecycleBin())).toBe('Cancelled');
+    expect(await api.exportOplog()).toEqual({ exported: false, lines: 0 });
+  });
+
+  it('records the calls', async () => {
+    const { api, controls } = createMockIpc();
+    await api.getSettings();
+    expect(controls.calls()).toEqual([{ command: 'get_settings', args: {} }]);
+  });
+});
+
+describe('mock cleanup flow', () => {
+  it('previews, dry-runs and cleans only ids of the plan', async () => {
+    const { api, scanId } = await scanned();
+    const plan = await api.buildPreview(scanId, [0, 3]);
+    expect(plan.items.map((i) => i.candidate_id)).toEqual([0, 3]);
+    const dry = await api.dryRun(plan.plan_id);
+    expect(dry.dry_run).toBe(true);
+    expect(dry.items.every((i) => i.result === 'dry_run')).toBe(true);
+    const done = await api.runCleanup(plan.plan_id, [0, 1], [1]);
+    expect(done.freed_bytes).toBe(plan.items[1]?.size_on_disk);
+    expect(done.moved_to_recycle_bin_bytes).toBe(plan.items[0]?.size_on_disk);
+  });
+
+  it('rejects what the plan does not allow', async () => {
+    const { api, scanId } = await scanned();
+    expect(await codeOf(api.buildPreview(scanId, [4]))).toBe('Rejected');
+    expect(await codeOf(api.buildPreview(scanId, [5]))).toBe('Rejected');
+    expect(await codeOf(api.buildPreview(scanId, [99]))).toBe('NotFound');
+    expect(await codeOf(api.buildPreview(scanId, []))).toBe('InvalidArgument');
+    expect(await codeOf(api.dryRun('plan-inventado'))).toBe('Rejected');
+    const plan = await api.buildPreview(scanId, [0, 3]);
+    expect(await codeOf(api.runCleanup(plan.plan_id, [0], []))).toBe('Rejected');
+    expect(await codeOf(api.runCleanup(plan.plan_id, [0, 1], [0]))).toBe('Rejected');
+  });
+
+  it('confirms an unknown tool only when the plan asks for it', async () => {
+    const { api, scanId } = await scanned();
+    const plan = await api.buildPreview(scanId, [0, 2]);
+    expect(await codeOf(api.confirmUnknownTool(plan.plan_id, 0))).toBe('Rejected');
+    await expect(api.confirmUnknownTool(plan.plan_id, 1)).resolves.toBeUndefined();
+  });
+});
+
+describe('mock settings', () => {
+  it('stores what it is given', async () => {
+    const { api } = createMockIpc();
+    const dto = await api.setSettings({ version: 1, markers: { Projects: 'D:\\Dev' } });
+    expect(dto.settings.markers).toEqual({ Projects: 'D:\\Dev' });
+    expect((await api.getSettings()).settings).toEqual(dto.settings);
+  });
+});

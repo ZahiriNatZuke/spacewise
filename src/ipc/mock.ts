@@ -1,0 +1,585 @@
+// Simulated IPC client: same interface as the real one, deterministic data, and a few controls
+// so tests and the Playwright run can force Busy, Cancelled, Rejected and progress. Profile
+// paths in the data use only the user name `usuario`.
+
+import type { CommandName } from './client';
+import {
+  IpcError,
+  type Category,
+  type CandidateDto,
+  type CleanItemDto,
+  type CleanReportDto,
+  type ErrorCode,
+  type ExplorerView,
+  type FinishedEvent,
+  type IpcApi,
+  type NodeView,
+  type OplogRecord,
+  type PreviewDto,
+  type PreviewItemDto,
+  type ProgressEvent,
+  type ScanOutcome,
+  type Settings,
+  type SettingsDto,
+} from './types';
+
+const MIB = 1024 * 1024;
+const GIB = 1024 * MIB;
+const MAX_CHILDREN = 40;
+const DEFAULT_DEPTH = 3;
+const MIN_DEPTH = 3;
+const MAX_DEPTH = 8;
+const MAX_PAGE_LIMIT = 500;
+const OPLOG_TOTAL = 25;
+
+export type DialogAnswer = 'accept' | 'cancel';
+
+export interface MockCall {
+  command: CommandName;
+  args: Record<string, unknown>;
+}
+
+export interface MockControls {
+  /** The next call of `command` fails with this code (once). */
+  failNext(command: CommandName, code: ErrorCode, message?: string): void;
+  /** Every call of `command` fails until `clearFailures`. */
+  failAlways(command: CommandName, code: ErrorCode, message?: string): void;
+  clearFailures(): void;
+  /** While true, the commands that can answer `Busy` do, and `getCleanupBusy` says true. */
+  setBusy(busy: boolean): void;
+  /** What the native confirmation dialogs answer; `cancel` gives `Cancelled`. */
+  setDialogAnswer(answer: DialogAnswer): void;
+  /** Emits `scan://progress` for the current scan. */
+  emitProgress(partial?: Partial<ProgressEvent>): void;
+  /** Emits `scan://finished` and, when completed, makes the scan readable. */
+  finishScan(outcome?: ScanOutcome, message?: string): void;
+  /** Every command call so far, in order. */
+  calls(): readonly MockCall[];
+}
+
+export interface MockOptions {
+  /** Finish the scan right after `startScan` (default true). */
+  autoFinishScan?: boolean;
+}
+
+export interface MockIpc {
+  api: IpcApi;
+  controls: MockControls;
+}
+
+// ---- Deterministic data ----------------------------------------------------------------------
+
+interface TreeNode {
+  id: number;
+  name: string;
+  kind: 'dir' | 'file';
+  category: Category;
+  size: number;
+  children: TreeNode[];
+}
+
+const TOP_LEVEL: readonly { name: string; category: Category }[] = [
+  { name: 'Users', category: 'personal' },
+  { name: 'Windows', category: 'system' },
+  { name: 'Program Files', category: 'apps' },
+  { name: 'Juegos', category: 'games' },
+  { name: 'ProgramData', category: 'other' },
+];
+
+/**
+ * Four levels: root, 5 folders, 40 children each, then 40 children under the first 3 of those and
+ * 40 files under the first of those. Sizes fall with the index so «largest first» holds.
+ */
+function buildTree(): { byId: Map<number, TreeNode> } {
+  const byId = new Map<number, TreeNode>();
+  let next = 0;
+  const make = (name: string, kind: 'dir' | 'file', category: Category, size: number): TreeNode => {
+    const node: TreeNode = { id: next++, name, kind, category, size, children: [] };
+    byId.set(node.id, node);
+    return node;
+  };
+  const fill = (parent: TreeNode, level: number, seed: number): void => {
+    const withChildren = level === 2 ? 3 : level === 3 ? 1 : 0;
+    for (let i = 0; i < MAX_CHILDREN; i += 1) {
+      const isFile = level === 4;
+      const size = Math.max(1, Math.floor((40 * GIB) / (level * level) / (i + 1)) + seed);
+      const name =
+        level === 2 && parent.name === 'Users' && i === 0
+          ? 'usuario'
+          : `${isFile ? 'archivo' : 'carpeta'}-${String(i).padStart(2, '0')}`;
+      const child = make(name, isFile ? 'file' : 'dir', parent.category, size);
+      parent.children.push(child);
+      if (i < withChildren) fill(child, level + 1, seed);
+    }
+    parent.size = parent.children.reduce((sum, c) => sum + c.size, 0);
+  };
+  const root = make('C:\\', 'dir', 'other', 0);
+  TOP_LEVEL.forEach((top, index) => {
+    const node = make(top.name, 'dir', top.category, 0);
+    root.children.push(node);
+    fill(node, 2, index);
+  });
+  root.size = root.children.reduce((sum, c) => sum + c.size, 0);
+  return { byId };
+}
+
+function toView(node: TreeNode, depth: number): NodeView {
+  const view: NodeView = {
+    id: node.id,
+    name: node.name,
+    kind: node.kind,
+    category: node.category,
+    logical: node.size,
+    on_disk: Math.ceil(node.size / 4096) * 4096,
+  };
+  if (node.children.length > 0) {
+    if (depth > 0) {
+      view.children = node.children
+        .slice(0, MAX_CHILDREN)
+        .sort((a, b) => b.size - a.size || a.id - b.id)
+        .map((child) => toView(child, depth - 1));
+    } else {
+      view.more = true;
+    }
+  }
+  return view;
+}
+
+const DRIVES = [
+  { letter: 'C', root: 'C:\\', class: 'fixed', total_bytes: 476 * GIB, free_bytes: 120 * GIB },
+  { letter: 'D', root: 'D:\\', class: 'fixed', total_bytes: 931 * GIB, free_bytes: 500 * GIB },
+  { letter: 'E', root: 'E:\\', class: 'removable', total_bytes: 64 * GIB, free_bytes: 30 * GIB },
+] as const;
+
+const USER_DIR = 'C:\\Users\\usuario';
+
+function candidate(
+  id: number,
+  fields: Partial<CandidateDto> &
+    Pick<CandidateDto, 'rule_id' | 'path' | 'risk' | 'method' | 'freeable_bytes'>,
+): CandidateDto {
+  return {
+    id,
+    node_id: id + 1,
+    regenerates: false,
+    actionability: { kind: 'executable' },
+    preselected: false,
+    permanent_delete_allowed: false,
+    logical_bytes: fields.freeable_bytes,
+    files: 100 + id,
+    shared_files: 0,
+    cloud_files: 0,
+    unreadable_files: 0,
+    from_tree_only: false,
+    ...fields,
+  };
+}
+
+const CANDIDATES: readonly CandidateDto[] = [
+  candidate(0, {
+    rule_id: 'temp-usuario',
+    path: `${USER_DIR}\\AppData\\Local\\Temp`,
+    risk: 'seguro',
+    method: 'recycle',
+    freeable_bytes: 3 * GIB,
+    regenerates: true,
+    preselected: true,
+  }),
+  candidate(1, {
+    rule_id: 'cache-npm',
+    path: `${USER_DIR}\\AppData\\Local\\npm-cache`,
+    risk: 'seguro',
+    method: 'command',
+    freeable_bytes: 2 * GIB,
+    regenerates: true,
+    preselected: true,
+  }),
+  candidate(2, {
+    rule_id: 'windows-update',
+    path: 'C:\\Windows\\SoftwareDistribution\\Download',
+    risk: 'revisar',
+    method: 'command',
+    freeable_bytes: 1536 * MIB,
+  }),
+  candidate(3, {
+    rule_id: 'descargas-antiguas',
+    path: `${USER_DIR}\\Downloads`,
+    risk: 'revisar',
+    method: 'recycle',
+    freeable_bytes: 900 * MIB,
+    permanent_delete_allowed: true,
+  }),
+  candidate(4, {
+    rule_id: 'hibernacion',
+    path: 'C:\\hiberfil.sys',
+    risk: 'peligroso',
+    method: 'command',
+    freeable_bytes: 6 * GIB,
+    actionability: { kind: 'informative', reason: 'dangerous' },
+  }),
+  candidate(5, {
+    rule_id: 'docker-prune',
+    path: `${USER_DIR}\\AppData\\Local\\Docker`,
+    risk: 'revisar',
+    method: 'command',
+    freeable_bytes: 4 * GIB,
+    actionability: { kind: 'guide' },
+  }),
+];
+
+const UNKNOWN_TOOL_ID = 2;
+
+interface Plan {
+  id: string;
+  items: PreviewItemDto[];
+}
+
+// ---- The mock --------------------------------------------------------------------------------
+
+export function createMockIpc(options: MockOptions = {}): MockIpc {
+  const autoFinish = options.autoFinishScan ?? true;
+  const { byId } = buildTree();
+  const calls: MockCall[] = [];
+  const failOnce = new Map<CommandName, IpcError>();
+  const failEvery = new Map<CommandName, IpcError>();
+  const progressListeners = new Set<(event: ProgressEvent) => void>();
+  const finishedListeners = new Set<(event: FinishedEvent) => void>();
+  const plans = new Map<string, Plan>();
+  let busy = false;
+  let dialog: DialogAnswer = 'accept';
+  let scanCounter = 0;
+  let currentScan = 0;
+  let readableScan = 0;
+  let planCounter = 0;
+  let settings: Settings = { version: 1, markers: {} };
+
+  const enter = (command: CommandName, args: Record<string, unknown> = {}): void => {
+    calls.push({ command, args });
+    const once = failOnce.get(command);
+    if (once) {
+      failOnce.delete(command);
+      throw once;
+    }
+    const always = failEvery.get(command);
+    if (always) throw always;
+  };
+  const guardBusy = (): void => {
+    if (busy) throw new IpcError('Busy', 'hay otra operación en curso');
+  };
+  const guardDialog = (): void => {
+    if (dialog === 'cancel') throw new IpcError('Cancelled', 'cancelado por el usuario');
+  };
+  const requireScan = (scanId: number): void => {
+    if (readableScan === 0) throw new IpcError('NoScan', 'no hay un análisis terminado');
+    if (scanId !== readableScan) throw new IpcError('NotFound', 'el análisis ya no existe');
+  };
+  const range = (name: string, value: number, min: number, max: number): void => {
+    if (!Number.isInteger(value) || value < min || value > max) {
+      throw new IpcError('InvalidArgument', `${name} fuera de rango`);
+    }
+  };
+  const plan = (planId: string): Plan => {
+    const found = plans.get(planId);
+    if (!found) throw new IpcError('Rejected', 'el plan no existe');
+    return found;
+  };
+  const emitProgress = (partial: Partial<ProgressEvent> = {}): void => {
+    const event: ProgressEvent = {
+      scan_id: currentScan,
+      entries: 1200,
+      directories: 150,
+      logical_bytes: 10 * GIB,
+      allocated_bytes: 11 * GIB,
+      access_denied: 3,
+      elapsed_ms: 1500,
+      top: [
+        { name: 'Juegos', allocated_bytes: 6 * GIB },
+        { name: 'Users', allocated_bytes: 3 * GIB },
+      ],
+      done: false,
+      cancelled: false,
+      ...partial,
+    };
+    progressListeners.forEach((handler) => {
+      handler(event);
+    });
+  };
+  const finishScan = (outcome: ScanOutcome = 'completed', message?: string): void => {
+    if (outcome === 'completed') readableScan = currentScan;
+    emitProgress({ done: true, cancelled: outcome === 'cancelled' });
+    const event: FinishedEvent = {
+      scan_id: currentScan,
+      outcome,
+      entries: outcome === 'completed' ? byId.size : 0,
+      ...(message === undefined ? {} : { message }),
+    };
+    finishedListeners.forEach((handler) => {
+      handler(event);
+    });
+  };
+
+  const report = (
+    planId: string,
+    items: CleanItemDto[],
+    dryRun: boolean,
+    permanent: Set<number>,
+  ): CleanReportDto => {
+    const sum = (pick: (i: CleanItemDto) => boolean): number =>
+      items.filter(pick).reduce((total, i) => total + i.size_on_disk, 0);
+    return {
+      plan_id: planId,
+      dry_run: dryRun,
+      items,
+      cancelled: false,
+      lock_was_abandoned: false,
+      log_errors: 0,
+      freed_bytes: dryRun ? 0 : sum((i) => i.action !== 'recycle' || permanent.has(i.id)),
+      moved_to_recycle_bin_bytes: dryRun ? 0 : sum((i) => i.action === 'recycle'),
+    };
+  };
+
+  const raw: IpcApi = {
+    listDrives() {
+      enter('list_drives');
+      return Promise.resolve(DRIVES.map((d) => ({ ...d })));
+    },
+    startScan(letter) {
+      enter('start_scan', { letter });
+      if (!/^[A-Za-z]$/.test(letter)) throw new IpcError('InvalidArgument', 'letra no válida');
+      if (!DRIVES.some((d) => d.letter === letter.toUpperCase())) {
+        throw new IpcError('NotFound', 'la unidad no está disponible');
+      }
+      guardBusy();
+      scanCounter += 1;
+      currentScan = scanCounter;
+      if (autoFinish)
+        queueMicrotask(() => {
+          finishScan('completed');
+        });
+      return Promise.resolve({ scan_id: currentScan });
+    },
+    cancelScan(scanId) {
+      enter('cancel_scan', { scanId });
+      if (scanId !== currentScan) throw new IpcError('NotFound', 'no es el análisis en curso');
+      return Promise.resolve();
+    },
+    getNode(scanId, nodeId, depth) {
+      enter('get_node', { scanId, nodeId, depth });
+      if (depth !== undefined) range('depth', depth, MIN_DEPTH, MAX_DEPTH);
+      requireScan(scanId);
+      const node = byId.get(nodeId);
+      if (!node) throw new IpcError('NotFound', 'el nodo no existe en este análisis');
+      const view: ExplorerView = { version: 1, root: toView(node, depth ?? DEFAULT_DEPTH) };
+      return Promise.resolve(view);
+    },
+    getRecommendations(scanId, offset, limit) {
+      enter('get_recommendations', { scanId, offset, limit });
+      range('limit', limit, 1, MAX_PAGE_LIMIT);
+      range('offset', offset, 0, 1_000_000);
+      requireScan(scanId);
+      return Promise.resolve({
+        scan_id: scanId,
+        total: CANDIDATES.length,
+        offset,
+        total_freeable_bytes: CANDIDATES.reduce((s, c) => s + c.freeable_bytes, 0),
+        items: CANDIDATES.slice(offset, offset + limit).map((c) => ({ ...c })),
+        disabled: [{ id: 'regla-sin-marcador', reason: 'falta el marcador DriveD' }],
+      });
+    },
+    getSettings() {
+      enter('get_settings');
+      const dto: SettingsDto = { settings, read_only: false, rejected: null };
+      return Promise.resolve(dto);
+    },
+    setSettings(next) {
+      enter('set_settings', { settings: next });
+      if (Object.keys(next.markers).length > 16) {
+        throw new IpcError('InvalidArgument', 'demasiados marcadores');
+      }
+      settings = { version: next.version, markers: { ...next.markers } };
+      return Promise.resolve({ settings, read_only: false, rejected: null });
+    },
+    deleteLocalData() {
+      enter('delete_local_data');
+      guardBusy();
+      return Promise.resolve({ removed_files: 4, removed_dirs: 2, failed_count: 0, failed: [] });
+    },
+    buildPreview(scanId, candidateIds) {
+      enter('build_preview', { scanId, candidateIds });
+      if (candidateIds.length === 0 || new Set(candidateIds).size !== candidateIds.length) {
+        throw new IpcError('InvalidArgument', 'ids vacíos o repetidos');
+      }
+      requireScan(scanId);
+      const items: PreviewItemDto[] = candidateIds.map((cid, index) => {
+        const c = CANDIDATES[cid];
+        if (!c) throw new IpcError('NotFound', 'candidato desconocido');
+        if (c.actionability.kind !== 'executable') {
+          throw new IpcError('Rejected', 'este candidato no se puede ejecutar');
+        }
+        const item: PreviewItemDto = {
+          id: index,
+          candidate_id: c.id,
+          rule_id: c.rule_id,
+          path: c.path,
+          size_on_disk: c.freeable_bytes,
+          action: c.method === 'command' ? 'command' : 'recycle',
+          permanent_allowed: c.permanent_delete_allowed,
+        };
+        if (c.method === 'command') {
+          item.command = {
+            command_line: `herramienta-${c.rule_id} --limpiar`,
+            verification: c.id === UNKNOWN_TOOL_ID ? 'unknown' : 'verified',
+            ...(c.id === UNKNOWN_TOOL_ID ? { reason: 'firma no reconocida' } : {}),
+          };
+        }
+        return item;
+      });
+      planCounter += 1;
+      const dto: PreviewDto = {
+        plan_id: `plan-${planCounter}`,
+        items,
+        total_bytes: items.reduce((s, i) => s + i.size_on_disk, 0),
+      };
+      plans.set(dto.plan_id, { id: dto.plan_id, items });
+      return Promise.resolve(dto);
+    },
+    dryRun(planId) {
+      enter('dry_run', { planId });
+      const stored = plan(planId);
+      guardBusy();
+      const items: CleanItemDto[] = stored.items.map((i) => ({
+        id: i.id,
+        rule_id: i.rule_id,
+        path: i.path,
+        size_on_disk: i.size_on_disk,
+        action: i.action,
+        ...(i.command ? { command_line: i.command.command_line } : {}),
+        result: 'dry_run',
+      }));
+      return Promise.resolve(report(planId, items, true, new Set()));
+    },
+    runCleanup(planId, candidateIds, permanentIds) {
+      enter('run_cleanup', { planId, candidateIds, permanentIds });
+      const stored = plan(planId);
+      guardBusy();
+      const ids = stored.items.map((i) => i.id).sort((a, b) => a - b);
+      const asked = [...candidateIds].sort((a, b) => a - b);
+      if (ids.length !== asked.length || ids.some((id, n) => id !== asked[n])) {
+        throw new IpcError('Rejected', 'la orden no coincide con el plan');
+      }
+      const permanent = new Set(permanentIds);
+      for (const id of permanent) {
+        const item = stored.items.find((i) => i.id === id);
+        if (!item?.permanent_allowed) {
+          throw new IpcError('Rejected', 'el borrado permanente no está permitido');
+        }
+      }
+      guardDialog();
+      const items: CleanItemDto[] = stored.items.map((i) => {
+        const action = permanent.has(i.id) ? 'permanent_delete' : i.action;
+        return {
+          id: i.id,
+          rule_id: i.rule_id,
+          path: i.path,
+          size_on_disk: i.size_on_disk,
+          action,
+          ...(i.command ? { command_line: i.command.command_line } : {}),
+          result: action === 'recycle' ? 'recycled' : 'freed',
+        };
+      });
+      return Promise.resolve(report(planId, items, false, permanent));
+    },
+    cancelCleanup() {
+      enter('cancel_cleanup');
+      if (!busy) throw new IpcError('NotFound', 'no hay una limpieza en curso');
+      return Promise.resolve();
+    },
+    confirmUnknownTool(planId, toolId) {
+      enter('confirm_unknown_tool', { planId, toolId });
+      const stored = plan(planId);
+      const item = stored.items.find((i) => i.id === toolId);
+      if (item?.command?.verification !== 'unknown') {
+        throw new IpcError('Rejected', 'la herramienta no pide aprobación');
+      }
+      guardDialog();
+      return Promise.resolve();
+    },
+    emptyRecycleBin() {
+      enter('empty_recycle_bin');
+      guardBusy();
+      guardDialog();
+      return Promise.resolve({ bytes: 2 * GIB, items: 340 });
+    },
+    getOplog(offset, limit) {
+      enter('get_oplog', { offset, limit });
+      range('limit', limit, 1, MAX_PAGE_LIMIT);
+      range('offset', offset, 0, 1_000_000);
+      guardBusy();
+      const all: OplogRecord[] = Array.from({ length: OPLOG_TOTAL }, (_, n) => ({
+        ts: `2026-11-${String(28 - (n % 28)).padStart(2, '0')}T10:00:00Z`,
+        op: 'recycle',
+        rule_id: CANDIDATES[n % CANDIDATES.length]?.rule_id ?? 'desconocida',
+        result: n % 7 === 0 ? 'skipped:in_use' : 'recycled',
+      }));
+      return Promise.resolve({
+        total: OPLOG_TOTAL,
+        offset,
+        items: all.slice(offset, offset + limit),
+      });
+    },
+    exportOplog() {
+      enter('export_oplog');
+      guardBusy();
+      if (dialog === 'cancel') return Promise.resolve({ exported: false, lines: 0 });
+      return Promise.resolve({ exported: true, lines: OPLOG_TOTAL });
+    },
+    getCleanupBusy() {
+      enter('get_cleanup_busy');
+      return Promise.resolve(busy);
+    },
+    onScanProgress(handler) {
+      progressListeners.add(handler);
+      return Promise.resolve(() => {
+        progressListeners.delete(handler);
+      });
+    },
+    onScanFinished(handler) {
+      finishedListeners.add(handler);
+      return Promise.resolve(() => {
+        finishedListeners.delete(handler);
+      });
+    },
+  };
+
+  // A throw inside a method must reject, like a failed `invoke`, never throw synchronously.
+  const api = Object.fromEntries(
+    Object.entries(raw).map(([name, fn]) => [
+      name,
+      async (...args: unknown[]) => (fn as (...a: unknown[]) => unknown)(...args),
+    ]),
+  ) as unknown as IpcApi;
+
+  const controls: MockControls = {
+    failNext(command, code, message = 'fallo simulado') {
+      failOnce.set(command, new IpcError(code, message));
+    },
+    failAlways(command, code, message = 'fallo simulado') {
+      failEvery.set(command, new IpcError(code, message));
+    },
+    clearFailures() {
+      failOnce.clear();
+      failEvery.clear();
+    },
+    setBusy(value) {
+      busy = value;
+    },
+    setDialogAnswer(answer) {
+      dialog = answer;
+    },
+    emitProgress,
+    finishScan,
+    calls: () => calls,
+  };
+
+  return { api, controls };
+}

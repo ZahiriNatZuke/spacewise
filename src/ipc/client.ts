@@ -1,0 +1,93 @@
+import { invoke } from '@tauri-apps/api/core';
+import { listen } from '@tauri-apps/api/event';
+
+import {
+  ERROR_CODES,
+  FINISHED_EVENT,
+  IpcError,
+  PROGRESS_EVENT,
+  type ErrorCode,
+  type FinishedEvent,
+  type IpcApi,
+  type ProgressEvent,
+} from './types';
+
+/** Command names, in step with `COMMAND_NAMES` in src-tauri/src/ipc/commands.rs. */
+export const COMMANDS = [
+  'list_drives',
+  'start_scan',
+  'cancel_scan',
+  'get_node',
+  'get_recommendations',
+  'get_settings',
+  'set_settings',
+  'delete_local_data',
+  'build_preview',
+  'dry_run',
+  'run_cleanup',
+  'cancel_cleanup',
+  'confirm_unknown_tool',
+  'empty_recycle_bin',
+  'get_oplog',
+  'export_oplog',
+  'get_cleanup_busy',
+] as const;
+
+export type CommandName = (typeof COMMANDS)[number];
+
+function isErrorCode(value: unknown): value is ErrorCode {
+  return typeof value === 'string' && (ERROR_CODES as readonly string[]).includes(value);
+}
+
+/** Turns whatever a rejected `invoke` carries into an `IpcError`. */
+export function toIpcError(raw: unknown): IpcError {
+  if (raw instanceof IpcError) return raw;
+  if (typeof raw === 'object' && raw !== null) {
+    const { code, message } = raw as { code?: unknown; message?: unknown };
+    if (isErrorCode(code) && typeof message === 'string') return new IpcError(code, message);
+  }
+  // Not the backend's shape (transport failure, plugin error): never echo it to the UI.
+  return new IpcError('Internal', 'fallo interno inesperado');
+}
+
+async function call<T>(command: CommandName, args?: Record<string, unknown>): Promise<T> {
+  try {
+    return await invoke<T>(command, args);
+  } catch (error) {
+    throw toIpcError(error);
+  }
+}
+
+export function createClient(): IpcApi {
+  return {
+    listDrives: () => call('list_drives'),
+    startScan: (letter) => call('start_scan', { letter }),
+    cancelScan: (scanId) => call('cancel_scan', { scanId }),
+    getNode: (scanId, nodeId, depth) => call('get_node', { scanId, nodeId, depth }),
+    getRecommendations: (scanId, offset, limit) =>
+      call('get_recommendations', { scanId, offset, limit }),
+    getSettings: () => call('get_settings'),
+    setSettings: (settings) => call('set_settings', { settings }),
+    deleteLocalData: () => call('delete_local_data'),
+    buildPreview: (scanId, candidateIds) => call('build_preview', { scanId, candidateIds }),
+    dryRun: (planId) => call('dry_run', { planId }),
+    runCleanup: (planId, candidateIds, permanentIds) =>
+      call('run_cleanup', { planId, candidateIds, permanentIds }),
+    cancelCleanup: () => call('cancel_cleanup'),
+    confirmUnknownTool: (planId, toolId) => call('confirm_unknown_tool', { planId, toolId }),
+    emptyRecycleBin: () => call('empty_recycle_bin'),
+    getOplog: (offset, limit) => call('get_oplog', { offset, limit }),
+    exportOplog: () => call('export_oplog'),
+    getCleanupBusy: () => call('get_cleanup_busy'),
+    onScanProgress: (handler) =>
+      listen<ProgressEvent>(PROGRESS_EVENT, (e) => {
+        handler(e.payload);
+      }),
+    onScanFinished: (handler) =>
+      listen<FinishedEvent>(FINISHED_EVENT, (e) => {
+        handler(e.payload);
+      }),
+  };
+}
+
+export const ipc: IpcApi = createClient();

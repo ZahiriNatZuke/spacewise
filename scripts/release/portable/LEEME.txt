@@ -7,7 +7,8 @@ este texto. Son los mismos programas que lleva el instalador.
 CÓMO USARLA
 1. Descomprime el zip en una carpeta propia y vacía (por ejemplo, una nueva en Documentos). No la
    descomprimas en Descargas ni en una carpeta compartida: cualquier otro programa podría escribir
-   ahí.
+   ahí. Usa una carpeta dentro de tu perfil de usuario: si otros usuarios pueden escribir en la
+   carpeta del programa, Spacewise se niega a arrancar en modo portable.
 2. Abre Spacewise.exe.
 
 DÓNDE GUARDA LOS DATOS

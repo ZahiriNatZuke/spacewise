@@ -30,7 +30,7 @@
   ; spacewise-cli.exe (File in installer.nsi) and set-aumid.ps1 (bundle resource) sit next to the app.
   ; The Start menu shortcut gets the AppUserModelID the toasts use (REQ-069), with stock
   ; PowerShell/COM, no plugin. A failure only costs the toast, so it is logged, not fatal.
-  nsExec::Exec 'powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$INSTDIR\set-aumid.ps1" "$SMPROGRAMS\${PRODUCTNAME}.lnk" "io.github.spacewise.app"'
+  nsExec::Exec '"$SYSDIR\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -ExecutionPolicy Bypass -File "$INSTDIR\set-aumid.ps1" "$SMPROGRAMS\${PRODUCTNAME}.lnk" "io.github.spacewise.app"'
   Pop $0
   DetailPrint "AppUserModelID exit code: $0"
   Delete "$INSTDIR\set-aumid.ps1"

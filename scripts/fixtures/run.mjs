@@ -23,6 +23,8 @@ const cases = [
   ['check-workflows.mjs', 'workflows/bad-write', 1],
   ['check-unsafe.mjs', 'unsafe/good', 0],
   ['check-unsafe.mjs', 'unsafe/bad', 1],
+  ['check-nsis-exec.mjs', 'nsis-exec/good', 0],
+  ['check-nsis-exec.mjs', 'nsis-exec/bad', 1],
 ];
 
 // Nombre de usuario ficticio: los checks lo leen del entorno y no debe aparecer en los ficheros.

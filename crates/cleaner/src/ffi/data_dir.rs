@@ -18,12 +18,13 @@ use windows::Win32::Security::Authorization::{
 };
 use windows::Win32::Security::{
     ACL, DACL_SECURITY_INFORMATION, GetSecurityDescriptorDacl, PROTECTED_DACL_SECURITY_INFORMATION,
-    PSECURITY_DESCRIPTOR,
+    PSECURITY_DESCRIPTOR, SECURITY_ATTRIBUTES,
 };
 use windows::Win32::Storage::FileSystem::{
-    BY_HANDLE_FILE_INFORMATION, FILE_FLAG_BACKUP_SEMANTICS, FILE_FLAG_OPEN_REPARSE_POINT,
-    FILE_NAME_NORMALIZED, GETFINALPATHNAMEBYHANDLE_FLAGS, GetFileInformationByHandle,
-    GetFinalPathNameByHandleW, GetVolumeInformationW, GetVolumePathNameW, VOLUME_NAME_DOS,
+    BY_HANDLE_FILE_INFORMATION, CreateDirectoryW, FILE_FLAG_BACKUP_SEMANTICS,
+    FILE_FLAG_OPEN_REPARSE_POINT, FILE_NAME_NORMALIZED, GETFINALPATHNAMEBYHANDLE_FLAGS,
+    GetFileInformationByHandle, GetFinalPathNameByHandleW, GetVolumeInformationW,
+    GetVolumePathNameW, VOLUME_NAME_DOS,
 };
 use windows::Win32::System::Registry::{HKEY_CURRENT_USER, RRF_RT_REG_SZ, RegGetValueW};
 use windows::core::PCWSTR;
@@ -75,7 +76,7 @@ pub fn protect_dir(dir: &Path, user_sid: &str) -> io::Result<()> {
     if info.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY == 0 {
         return Err(io::Error::other("is not a directory"));
     }
-    let sddl = wide_str(&format!("D:P(A;OICI;FA;;;{user_sid})(A;OICI;FA;;;SY)"));
+    let sddl = protected_sddl(user_sid);
     let mut sd = PSECURITY_DESCRIPTOR::default();
     // SAFETY: `sddl` is NUL-terminated and alive; `sd` receives a LocalAlloc'd block freed below.
     unsafe {
@@ -91,6 +92,42 @@ pub fn protect_dir(dir: &Path, user_sid: &str) -> io::Result<()> {
     // SAFETY: allocated by the conversion with LocalAlloc; freed exactly once.
     let _ = unsafe { LocalFree(Some(HLOCAL(sd.0))) };
     result
+}
+
+/// SDDL of the protected DACL of `data\`: full control for the user and SYSTEM only.
+fn protected_sddl(user_sid: &str) -> Vec<u16> {
+    wide_str(&format!("D:P(A;OICI;FA;;;{user_sid})(A;OICI;FA;;;SY)"))
+}
+
+/// Creates `dir` (one level, it must not exist) already carrying the protected DACL of
+/// [`protect_dir`], so there is no moment in which it exists with an inherited, open DACL.
+///
+/// # Errors
+/// The folder exists, its parent is missing, or an API fails.
+pub fn create_protected_dir(dir: &Path, user_sid: &str) -> io::Result<()> {
+    let sddl = protected_sddl(user_sid);
+    let mut sd = PSECURITY_DESCRIPTOR::default();
+    // SAFETY: `sddl` is NUL-terminated and alive; `sd` receives a LocalAlloc'd block freed below.
+    unsafe {
+        ConvertStringSecurityDescriptorToSecurityDescriptorW(
+            PCWSTR(sddl.as_ptr()),
+            SDDL_REVISION_1,
+            &mut sd,
+            None,
+        )
+    }
+    .map_err(io::Error::other)?;
+    let attributes = SECURITY_ATTRIBUTES {
+        nLength: u32::try_from(std::mem::size_of::<SECURITY_ATTRIBUTES>()).unwrap_or(0),
+        lpSecurityDescriptor: sd.0,
+        bInheritHandle: windows::core::BOOL(0),
+    };
+    let path = wide(dir);
+    // SAFETY: `path` is NUL-terminated; `attributes` points to the live descriptor `sd`.
+    let created = unsafe { CreateDirectoryW(PCWSTR(path.as_ptr()), Some(&raw const attributes)) };
+    // SAFETY: allocated by the conversion with LocalAlloc; freed exactly once.
+    let _ = unsafe { LocalFree(Some(HLOCAL(sd.0))) };
+    created.map_err(io::Error::other)
 }
 
 fn apply_dacl(handle: HANDLE, sd: PSECURITY_DESCRIPTOR) -> io::Result<()> {

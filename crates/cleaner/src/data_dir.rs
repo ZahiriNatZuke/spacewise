@@ -24,6 +24,8 @@ pub const PORTABLE_MARKER: &str = "portable";
 pub const PORTABLE_DATA: &str = "data";
 /// SID of the SYSTEM account.
 const SYSTEM_SID: &str = "S-1-5-18";
+/// SID of the local Administrators group.
+const ADMINISTRATORS_SID: &str = "S-1-5-32-544";
 
 /// Which data layout is in use.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -98,6 +100,9 @@ fn prepare_portable(exe_dir: &Path, data: &Path) -> Result<(), DataDirError> {
         Err(e) => return Err(unavailable(format!("no se pudo leer el volumen: {e}"))),
     }
     let me = current_user_sid().map_err(|e| unavailable(format!("usuario actual: {e}")))?;
+    // Before anything is created: whoever can write in or delete from the folder of the program
+    // can swap the `.exe`, the CLI or `data\` itself, so that folder must be closed too.
+    check_program_folder(exe_dir, &me)?;
     let created = match fs::symlink_metadata(data) {
         Ok(meta) => {
             if is_reparse(&meta) {
@@ -109,7 +114,9 @@ fn prepare_portable(exe_dir: &Path, data: &Path) -> Result<(), DataDirError> {
             false
         }
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
-            fs::create_dir(data).map_err(|e| unavailable(format!("no se pudo crear data: {e}")))?;
+            // Born with its protected DACL: no window with an inherited, open one.
+            sys::create_protected_dir(data, &me)
+                .map_err(|e| unavailable(format!("no se pudo crear data: {e}")))?;
             true
         }
         Err(e) => return Err(unavailable(format!("no se pudo leer data: {e}"))),
@@ -118,11 +125,35 @@ fn prepare_portable(exe_dir: &Path, data: &Path) -> Result<(), DataDirError> {
         // Before touching its DACL: a deny ACE, a foreign owner or a foreign writer is an error.
         write_probe(data)?;
         check_exposure(data, &me)?;
+        sys::protect_dir(data, &me)
+            .map_err(|e| unavailable(format!("no se pudo proteger data: {e}")))?;
     }
-    sys::protect_dir(data, &me)
-        .map_err(|e| unavailable(format!("no se pudo proteger data: {e}")))?;
     check_exposure(data, &me)?;
     write_probe(data)
+}
+
+/// The folder of the program must not let another account write in it or delete its entries
+/// (`FILE_DELETE_CHILD` counts): only the user, SYSTEM and Administrators.
+fn check_program_folder(exe_dir: &Path, me: &str) -> Result<(), DataDirError> {
+    let found = crate::ffi::acl::exposure(exe_dir).map_err(|e| {
+        unavailable(format!(
+            "no se pudo leer el DACL de la carpeta del programa: {e}"
+        ))
+    })?;
+    judge_program_folder(&found.writers, me)
+}
+
+/// The decision of [`check_program_folder`], on plain values.
+fn judge_program_folder(writers: &[String], me: &str) -> Result<(), DataDirError> {
+    if let Some(other) = writers
+        .iter()
+        .find(|s| s.as_str() != me && *s != SYSTEM_SID && *s != ADMINISTRATORS_SID)
+    {
+        return Err(unavailable(format!(
+            "otros usuarios pueden cambiar la carpeta del programa ({other}); muévela a una carpeta de tu perfil de usuario"
+        )));
+    }
+    Ok(())
 }
 
 /// Owner must be the current user and nobody but the user and SYSTEM may write.
@@ -238,6 +269,11 @@ mod tests {
     fn exe_dir_with_marker() -> tempfile::TempDir {
         let dir = tempfile::tempdir().unwrap();
         fs::write(dir.path().join(PORTABLE_MARKER), b"").unwrap();
+        // A closed program folder (user and SYSTEM), whatever the ACL of the temp folder is.
+        set_dacl(
+            dir.path(),
+            &format!("D:P(A;OICI;FA;;;{})(A;OICI;FA;;;SY)", me()),
+        );
         dir
     }
 
@@ -297,14 +333,41 @@ mod tests {
         assert_eq!(fs::read_dir(&got.root).unwrap().count(), 0, "no probe left");
     }
 
-    // The ACL test of REQ-079: a `data\` made under "Everyone: Modify" keeps no ACE for Everyone
-    // and inherits nothing.
+    // F1 of T38: a program folder that others can write in or delete from is refused before
+    // `data\` is created.
     #[test]
-    fn data_created_under_an_open_folder_gets_a_protected_dacl() {
+    fn a_program_folder_open_to_everyone_is_unavailable_and_creates_no_data() {
         let exe = exe_dir_with_marker();
         set_dacl(
             exe.path(),
             &format!("D:(A;OICI;FA;;;{})(A;OICI;0x1301bf;;;WD)", me()),
+        );
+        let reason = unavailable_reason(resolve(exe.path(), Path::new(r"C:\x")));
+        assert!(reason.contains("carpeta del programa"), "{reason}");
+        assert!(!exe.path().join("data").exists());
+    }
+
+    #[test]
+    fn a_program_folder_where_others_can_only_delete_children_is_unavailable() {
+        let exe = exe_dir_with_marker();
+        // FILE_DELETE_CHILD (0x40) alone is enough to rename the `.exe` away.
+        set_dacl(
+            exe.path(),
+            &format!("D:(A;OICI;FA;;;{})(A;OICI;0x40;;;BU)", me()),
+        );
+        let reason = unavailable_reason(resolve(exe.path(), Path::new(r"C:\x")));
+        assert!(reason.contains("carpeta del programa"), "{reason}");
+        assert!(!exe.path().join("data").exists());
+    }
+
+    // The ACL test of REQ-079: in a closed program folder (user and SYSTEM) `data\` is born
+    // protected and what is created inside inherits only the protected entries.
+    #[test]
+    fn data_created_under_a_closed_folder_is_protected_from_the_start() {
+        let exe = exe_dir_with_marker();
+        set_dacl(
+            exe.path(),
+            &format!("D:P(A;OICI;FA;;;{})(A;OICI;FA;;;SY)", me()),
         );
         let got = resolve(exe.path(), Path::new(r"C:\x")).unwrap();
         let found = crate::ffi::acl::exposure(&got.root).unwrap();
@@ -313,15 +376,43 @@ mod tests {
             found.writers.iter().all(|s| *s == me() || s == SYSTEM_SID),
             "{found:?}"
         );
-        assert!(!found.writers.iter().any(|s| s == "S-1-1-0"));
-        // A child created later inherits only the protected entries.
         let child = got.root.join("settings.json");
         fs::write(&child, b"{}").unwrap();
         let child_found = crate::ffi::acl::exposure(&child).unwrap();
         assert!(
-            !child_found.writers.iter().any(|s| s == "S-1-1-0"),
+            child_found
+                .writers
+                .iter()
+                .all(|s| *s == me() || s == SYSTEM_SID),
             "{child_found:?}"
         );
+    }
+
+    #[test]
+    fn create_protected_dir_is_closed_even_when_the_parent_is_open() {
+        let parent = tempfile::tempdir().unwrap();
+        set_dacl(
+            parent.path(),
+            &format!("D:(A;OICI;FA;;;{})(A;OICI;0x1301bf;;;WD)", me()),
+        );
+        let dir = parent.path().join("data");
+        sys::create_protected_dir(&dir, &me()).unwrap();
+        let found = crate::ffi::acl::exposure(&dir).unwrap();
+        assert!(!found.writers.iter().any(|s| s == "S-1-1-0"), "{found:?}");
+        assert!(sys::create_protected_dir(&dir, &me()).is_err(), "exists");
+    }
+
+    #[test]
+    fn the_program_folder_judge_allows_user_system_and_administrators_only() {
+        let me = "S-1-5-21-1-2-3-1000";
+        let ok = [
+            me.to_owned(),
+            "S-1-5-18".to_owned(),
+            "S-1-5-32-544".to_owned(),
+        ];
+        assert!(judge_program_folder(&ok, me).is_ok());
+        assert!(judge_program_folder(&["S-1-5-11".to_owned()], me).is_err());
+        assert!(judge_program_folder(&["S-1-5-21-1-2-3-1001".to_owned()], me).is_err());
     }
 
     #[test]

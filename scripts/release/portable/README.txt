@@ -6,7 +6,8 @@ and this text. They are the same programs the installer ships.
 
 HOW TO USE IT
 1. Unzip it into a folder of its own that is empty (for example, a new one in Documents). Do not
-   unzip it into Downloads or any shared folder: other programs could write there.
+   unzip it into Downloads or any shared folder: other programs could write there. Use a folder inside your user profile: if other users can write
+   in the program folder, Spacewise refuses to start in portable mode.
 2. Open Spacewise.exe.
 
 WHERE IT KEEPS ITS DATA

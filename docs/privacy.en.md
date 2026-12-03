@@ -38,7 +38,9 @@ Notes on this data:
 
 If the app is in portable mode (a file named `portable` next to the `.exe`), the data goes to a `data\` folder next to
 the program instead of `%LOCALAPPDATA%\Spacewise\`. That folder has its own permissions, which limit access to your
-user.
+user. The folder of the program must not be writable by other users: if it is, the app refuses to start in portable
+mode. Put it inside your user profile (for example `C:\Users\user\Spacewise`), not in the root of a drive or in a
+shared folder.
 
 ## Network connections
 

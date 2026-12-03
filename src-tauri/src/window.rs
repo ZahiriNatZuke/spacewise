@@ -98,7 +98,7 @@ pub fn create_main_window(
         .build()?;
     #[cfg(windows)]
     if let Ok(hwnd) = window.hwnd()
-        && let Err(e) = crate::ffi::taskbar_icon::set_big_icon(hwnd.0 as isize)
+        && let Err(e) = crate::ffi::taskbar_icon::set_window_icons(hwnd.0 as isize)
     {
         tracing::warn!("icono de la barra de tareas: {e}");
     }

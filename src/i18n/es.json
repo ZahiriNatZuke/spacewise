@@ -1,0 +1,27 @@
+{
+  "app": { "name": "spacewise", "skipToContent": "Saltar al contenido" },
+  "nav": {
+    "label": "Discos y secciones",
+    "drives": "Discos",
+    "views": "Ver",
+    "summary": "Resumen",
+    "explorer": "Explorar",
+    "cleanup": "Limpieza"
+  },
+  "drives": {
+    "loading": "Buscando discos…",
+    "empty": "No se encontró ningún disco.",
+    "error": "No se pudieron leer los discos.",
+    "free": "{size} libres",
+    "removable": "Extraíble"
+  },
+  "view": {
+    "summaryTitle": "Resumen",
+    "explorerTitle": "Explorar",
+    "cleanupTitle": "Limpieza",
+    "selectDrive": "Elige un disco para empezar.",
+    "comingSoon": "Esta pantalla llega en una tarea posterior."
+  },
+  "language": { "label": "Idioma", "es": "Español", "en": "English" },
+  "unit": { "B": "B", "KB": "KB", "MB": "MB", "GB": "GB", "TB": "TB" }
+}

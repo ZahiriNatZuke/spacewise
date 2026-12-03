@@ -1,0 +1,151 @@
+/* spacewise - estilos base. Todos los valores salen de tokens.css (sin colores ni tamaños literales). */
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+  margin: 0;
+}
+
+body {
+  background: var(--color-bg);
+  color: var(--color-ink);
+  font-family: var(--font-family);
+  font-size: var(--font-size-md);
+  line-height: var(--line-height-normal);
+}
+
+:focus-visible {
+  outline: var(--stroke-focus) solid var(--color-focus);
+  outline-offset: var(--stroke-focus-offset);
+}
+
+.app-shell {
+  display: grid;
+  grid-template-columns: var(--size-rail) 1fr;
+  height: 100%;
+}
+
+.skip-link {
+  position: absolute;
+  left: var(--space-2);
+  top: calc(-1 * var(--space-8) * 2);
+  z-index: 10;
+  padding: var(--space-2) var(--space-3);
+  background: var(--color-action);
+  color: var(--color-action-ink);
+  border-radius: var(--radius-control);
+}
+
+.skip-link:focus {
+  top: var(--space-2);
+}
+
+.rail {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  padding: var(--space-4) var(--space-3);
+  background: var(--color-rail);
+  color: var(--color-rail-ink);
+  overflow-y: auto;
+}
+
+.rail-brand {
+  margin: 0 0 var(--space-4);
+  font-size: var(--font-size-lg);
+  font-weight: var(--font-weight-heavy);
+}
+
+.rail-heading {
+  margin: var(--space-3) 0 var(--space-1);
+  font-size: var(--font-size-xs);
+  font-weight: var(--font-weight-semibold);
+  color: var(--color-rail-ink-2);
+}
+
+.rail-group {
+  display: flex;
+  flex-direction: column;
+  gap: var(--stroke-gap);
+}
+
+.rail-note {
+  margin: 0;
+  font-size: var(--font-size-sm);
+  color: var(--color-rail-ink-2);
+}
+
+.rail-spacer {
+  flex: 1;
+}
+
+.rail-item {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  min-height: var(--size-btn);
+  padding: var(--space-1) var(--space-3);
+  border: 0;
+  border-radius: var(--radius-control);
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: background var(--duration-hover) var(--ease-out);
+}
+
+.rail-item:hover {
+  background: var(--color-rail-hover);
+}
+
+.rail-item[aria-current='page'],
+.rail-item[aria-pressed='true'] {
+  background: var(--color-rail-active);
+}
+
+.rail-item-detail {
+  font-size: var(--font-size-xs);
+  color: var(--color-rail-ink-2);
+}
+
+.content {
+  padding: var(--space-6);
+  overflow: auto;
+  background: var(--color-surface);
+}
+
+.content:focus {
+  outline: none;
+}
+
+.content h1 {
+  margin: 0 0 var(--space-3);
+  font-size: var(--font-size-xl);
+  line-height: var(--line-height-tight);
+  letter-spacing: var(--tracking-display);
+}
+
+/* «Reducir animaciones» de Windows (REQ-017): nada se mueve más de --duration-reduced. */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: var(--duration-reduced) !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: var(--duration-reduced) !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+/* Nombres y rutas del disco: aislados para que un RLO no reordene lo que los rodea (REQ-056). */
+.untrusted {
+  unicode-bidi: isolate;
+  overflow-wrap: anywhere;
+}

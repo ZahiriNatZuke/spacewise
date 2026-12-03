@@ -108,3 +108,10 @@ El updater (T24) no se puede probar del todo hasta que exista una release public
 - Pasar gitleaks para confirmar que la clave privada del updater no está en el repo.
 - Activar `bundle.createUpdaterArtifacts` al activar el bundle.
 - Subir la clave privada como secreto cifrado del repo cuando haya remoto.
+
+## T28 — base de la UI (2026-12-02 21:44, hora de Uruguay)
+
+- `pnpm typecheck` y `vitest run` (102 tests, incluidos cambio de idioma, `1,5 GB` frente a `1.5 GB`, `prefers-color-scheme`, `prefers-reduced-motion`, teclado y `untrusted-text` con `<img src=x onerror=alert(1)>`, `{{7*7}}`, `${x}`, U+202E y `\u0007`) en verde; `check-i18n-keys` y `check-exact-versions` en verde; prettier en verde sobre lo tocado.
+- Las reglas de ESLint nuevas (cadenas literales en JSX, colores literales, `innerHTML`/`insertAdjacentHTML`, `react/no-danger`) se comprobaron con un fichero de prueba que las dispara todas.
+- Fuera de T28 y sin tocar: `pnpm lint` falla en `scripts/known-tools/verify-shasums.mjs` (`preserve-caught-error`) y `prettier --check` marca `src/ipc/mock.ts` y `src/ipc/types.ts`.
+- Pendiente: el criterio de «arranca en el mock con los dos temas» se cubre con tests de jsdom; no se miró en un navegador real. El umbral relativo de «otros» no es de T28 (queda para T29).

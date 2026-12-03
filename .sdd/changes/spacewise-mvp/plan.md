@@ -268,7 +268,7 @@ Los comandos pesados (builds, tests, `tsc`, installs, navegador headless) van de
 
 ### Fase 6 — UI (`src/`), después de la aprobación de T25, la puerta de T9 y el checkpoint T23
 
-- [ ] T28 — Base de la UI: shell, estado, i18n es/en, tema de Windows, teclado, «reducir animaciones» y texto no confiable siempre escapado (REQ-017, REQ-037, REQ-038, REQ-056)
+- [x] T28 — Base de la UI: shell, estado, i18n es/en, tema de Windows, teclado, «reducir animaciones» y texto no confiable siempre escapado (REQ-017, REQ-037, REQ-038, REQ-056)
   - Files or modules: `src/app/` (layout, navegación, estado global), `src/i18n/` (`es.json`, `en.json`, detección `es-*` → español, cambio sin reiniciar, `Intl.NumberFormat`/`DateTimeFormat`, unidades en base 1024), `src/lib/untrusted-text.ts` (muestra nombres y rutas como texto: neutraliza caracteres de control y bidi con su marca visible; se usa en lista, explorador, tooltip, SVG `<title>`, `aria-label` y vista previa), `src/styles/global.css`, reglas de ESLint en `eslint.config.js` (cadenas literales en JSX, colores literales, `react/no-danger` y prohibición de `innerHTML`/`outerHTML`/`insertAdjacentHTML`).
   - Verification: `design/APPROVED` existe; test de cambio de idioma; test de recomendación en `es` y `en` (`1,5 GB` frente a `1.5 GB`); `scripts/check-i18n-keys.mjs` en verde; test de `prefers-reduced-motion` y `prefers-color-scheme`; test de `untrusted-text` con `<img src=x onerror=alert(1)>`, `{{7*7}}`, `${x}`, U+202E y `\u0007`.
   - Depends on: T9, T20, T23, T27

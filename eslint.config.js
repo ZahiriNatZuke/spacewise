@@ -29,6 +29,37 @@ export default tseslint.config(
       ...reactHooks.configs.recommended.rules,
       ...jsxA11y.configs.recommended.rules,
       'react/no-danger': 'error',
+      // Toda cadena visible sale de los catálogos i18n (REQ-037).
+      'react/jsx-no-literals': ['error', { noStrings: false, allowedStrings: ['·', '/'] }],
+      // Sin HTML inyectado (REQ-056) ni colores literales (T27: viven en tokens.css).
+      'no-restricted-syntax': [
+        'error',
+        {
+          selector: 'MemberExpression[property.name=/^(innerHTML|outerHTML)$/]',
+          message: 'Prohibido innerHTML/outerHTML (REQ-056): pinta texto con UntrustedText.',
+        },
+        {
+          selector: 'CallExpression[callee.property.name=/^(insertAdjacentHTML|write|writeln)$/]',
+          message: 'Prohibido insertAdjacentHTML/document.write (REQ-056).',
+        },
+        {
+          selector: 'Literal[value=/^#[0-9a-fA-F]{3,8}$/]',
+          message: 'Sin colores literales: usa las variables de tokens.css.',
+        },
+        {
+          selector: 'Literal[value=/^(rgb|rgba|hsl|hsla|oklch)[(]/]',
+          message: 'Sin colores literales: usa las variables de tokens.css.',
+        },
+        {
+          selector: 'TemplateElement[value.raw=/#[0-9a-fA-F]{6}([^0-9a-fA-F]|$)/]',
+          message: 'Sin colores literales: usa las variables de tokens.css.',
+        },
+      ],
     },
+  },
+  {
+    // Los tests escriben texto y colores de prueba a propósito.
+    files: ['src/**/*.test.{ts,tsx}'],
+    rules: { 'react/jsx-no-literals': 'off', 'no-restricted-syntax': 'off' },
   },
 );

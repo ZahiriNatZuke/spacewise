@@ -1,0 +1,27 @@
+{
+  "app": { "name": "spacewise", "skipToContent": "Skip to content" },
+  "nav": {
+    "label": "Drives and sections",
+    "drives": "Drives",
+    "views": "View",
+    "summary": "Summary",
+    "explorer": "Explore",
+    "cleanup": "Cleanup"
+  },
+  "drives": {
+    "loading": "Looking for drives…",
+    "empty": "No drives found.",
+    "error": "Could not read the drives.",
+    "free": "{size} free",
+    "removable": "Removable"
+  },
+  "view": {
+    "summaryTitle": "Summary",
+    "explorerTitle": "Explore",
+    "cleanupTitle": "Cleanup",
+    "selectDrive": "Pick a drive to start.",
+    "comingSoon": "This screen arrives in a later task."
+  },
+  "language": { "label": "Language", "es": "Español", "en": "English" },
+  "unit": { "B": "B", "KB": "KB", "MB": "MB", "GB": "GB", "TB": "TB" }
+}

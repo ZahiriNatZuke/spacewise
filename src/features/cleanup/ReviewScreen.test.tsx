@@ -7,7 +7,10 @@ import { createMockIpc } from '../../ipc/mock';
 import type { CandidateDto, CleanReportDto, DriveDto, PreviewDto } from '../../ipc/types';
 import { ReviewScreen } from './ReviewScreen';
 
-async function setup(drive: DriveDto | null = null) {
+async function setup(
+  drive: DriveDto | null = null,
+  tweak: (preview: PreviewDto) => void = () => undefined,
+) {
   const mock = createMockIpc();
   const { scan_id } = await mock.api.startScan('C');
   await Promise.resolve();
@@ -17,6 +20,7 @@ async function setup(drive: DriveDto | null = null) {
     .filter((c) => c.actionability.kind === 'executable' && c.preselected)
     .map((c) => c.id);
   const preview: PreviewDto = await mock.api.buildPreview(scan_id, ids);
+  tweak(preview);
   const done: CleanReportDto[] = [];
   const user = userEvent.setup();
   const { unmount } = render(
@@ -83,5 +87,25 @@ describe('ReviewScreen: casillas por limpieza', () => {
     expect(
       (within(panel).getByRole('button', { name: /^Limpiar/ }) as HTMLButtonElement).disabled,
     ).toBe(false);
+  });
+
+  it('el motivo de «versión desconocida» sale en español, compuesto con los datos', async () => {
+    await setup(null, (preview) => {
+      const item = preview.items.find((i) => i.command !== undefined)!;
+      item.command = {
+        ...item.command!,
+        verification: 'unknown',
+        reason:
+          'folder writable by the current user: C:/nvm4w/nodejs; version 11.16.0 of npm is not in the table',
+        reasons: [
+          { code: 'folder_writable', params: { path: 'C:/nvm4w/nodejs' } },
+          { code: 'version_not_in_table', params: { version: '11.16.0', tool: 'npm' } },
+        ],
+      };
+    });
+    const text = document.body.textContent ?? '';
+    expect(text).toContain('La carpeta es escribible por tu usuario: C:/nvm4w/nodejs');
+    expect(text).toContain('La versión 11.16.0 de npm no está en la tabla de versiones conocidas');
+    expect(text).not.toContain('is not in the table');
   });
 });

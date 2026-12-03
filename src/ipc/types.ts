@@ -247,8 +247,16 @@ export type Verification = 'verified' | 'unknown' | 'untrusted' | 'not_verified'
 export interface PreviewCommandDto {
   command_line: string;
   verification: Verification;
+  /** Neutral English text of the reason (log); the screen prefers `reasons`. */
   reason?: string;
+  /** The same reason as codes plus parameters, to be translated by the screen. */
+  reasons?: ReasonDto[];
   sha256?: string;
+}
+
+export interface ReasonDto {
+  code: string;
+  params: Record<string, string>;
 }
 
 export interface PreviewItemDto {

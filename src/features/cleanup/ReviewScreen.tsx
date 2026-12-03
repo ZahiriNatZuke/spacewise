@@ -1,7 +1,7 @@
 import { driveDisplayName } from '../../lib/drive-label';
 import { useEffect, useRef, useState } from 'react';
 
-import { useI18n } from '../../i18n';
+import { useI18n, type MessageKey } from '../../i18n';
 import { IpcError } from '../../ipc/types';
 import type {
   CandidateDto,
@@ -10,6 +10,7 @@ import type {
   IpcApi,
   PreviewDto,
   PreviewItemDto,
+  ReasonDto,
 } from '../../ipc/types';
 import { UntrustedText } from '../../lib/UntrustedText';
 import { untrustedLabel } from '../../lib/untrusted-text';
@@ -61,6 +62,19 @@ function groupByRule(
   }
   return [...groups.values()];
 }
+
+/** Códigos de motivo del verificador (crates/cleaner/src/verify/reason.rs) y su texto. */
+const REASON_KEYS: Record<string, MessageKey | undefined> = {
+  folder_writable: 'cleanup.preview.reasons.folder_writable',
+  cannot_read_permissions: 'cleanup.preview.reasons.cannot_read_permissions',
+  version_not_in_table: 'cleanup.preview.reasons.version_not_in_table',
+  not_signed: 'cleanup.preview.reasons.not_signed',
+  hash_unavailable: 'cleanup.preview.reasons.hash_unavailable',
+  local_build: 'cleanup.preview.reasons.local_build',
+  unexpected_publisher: 'cleanup.preview.reasons.unexpected_publisher',
+  hash_not_in_table: 'cleanup.preview.reasons.hash_not_in_table',
+  revocation_unchecked: 'cleanup.preview.reasons.revocation_unchecked',
+};
 
 function GuideCommand({ text }: { text: string }) {
   const { t } = useI18n();
@@ -271,6 +285,10 @@ export function ReviewScreen({
           : 'cleanup.review.destRecycle',
     );
 
+  const reasonText = (r: ReasonDto): string => {
+    const key = REASON_KEYS[r.code];
+    return key === undefined ? (r.params.text ?? r.code) : t(key, r.params);
+  };
   const filesText = (count: number) =>
     count === 1
       ? t('cleanup.review.filesOne')
@@ -391,7 +409,14 @@ export function ReviewScreen({
               {command.reason !== undefined && (
                 <p className="review-cmd-check">
                   {t('cleanup.preview.reason')}
-                  {':'} <UntrustedText value={command.reason} />
+                  {':'}{' '}
+                  <UntrustedText
+                    value={
+                      command.reasons !== undefined && command.reasons.length > 0
+                        ? command.reasons.map((r) => reasonText(r)).join('; ')
+                        : command.reason
+                    }
+                  />
                 </p>
               )}
               {command.sha256 !== undefined && (

@@ -23,7 +23,7 @@ use spacewise_scanner::view::{ExplorerView, NodeView, OthersView};
 use crate::ipc::app::{DeleteLocalDataDto, SettingsDto};
 use crate::ipc::clean::{
     CleanItemDto, CleanReportDto, EmptiedBinDto, ExportDto, OplogPage, PreviewCommandDto,
-    PreviewDto, PreviewItemDto,
+    PreviewDto, PreviewItemDto, ReasonDto,
 };
 use crate::ipc::error::{ErrorCode, IpcError};
 use crate::ipc::read::{
@@ -264,6 +264,10 @@ fn cases() -> Vec<Case> {
             command_line: "npm cache clean --force".to_owned(),
             verification: "unknown",
             reason: Some("first time".to_owned()),
+            reasons: vec![ReasonDto {
+                code: "folder_writable",
+                params: [("path", r"C:\x".to_owned())].into_iter().collect(),
+            }],
             sha256: Some("0".repeat(64)),
         }),
     };

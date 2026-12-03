@@ -50,8 +50,32 @@ pub struct PreviewCommandDto {
     /// Why, for `unknown` and `untrusted`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub reason: Option<String>,
+    /// The same reason as codes plus parameters, for the screen to translate.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub reasons: Vec<ReasonDto>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub sha256: Option<String>,
+}
+
+/// One reason of a verification: a stable code and the values its sentence needs.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct ReasonDto {
+    pub code: &'static str,
+    pub params: std::collections::BTreeMap<&'static str, String>,
+}
+
+fn reasons_dto(reason: Option<&str>) -> Vec<ReasonDto> {
+    reason
+        .map(|r| {
+            spacewise_cleaner::verify::reason::parse_reason(r)
+                .into_iter()
+                .map(|p| ReasonDto {
+                    code: p.code,
+                    params: p.params,
+                })
+                .collect()
+        })
+        .unwrap_or_default()
 }
 
 /// One line of the preview (REQ-026): path, size and action.
@@ -443,6 +467,7 @@ pub fn build_preview(
                 PreviewCommandDto {
                     command_line: c.command_line.clone(),
                     verification,
+                    reasons: reasons_dto(reason.as_deref()),
                     reason,
                     sha256: c.sha256.clone(),
                 }

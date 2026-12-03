@@ -20,6 +20,7 @@ pub mod hash;
 pub mod known;
 pub mod package;
 pub mod publishers;
+pub mod reason;
 
 use std::fs::File;
 use std::path::{Path, PathBuf};

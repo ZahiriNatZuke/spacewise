@@ -201,6 +201,17 @@
         "untrusted": "Untrusted: it will not run",
         "not_verified": "Not verified: it will not run"
       },
+      "reasons": {
+        "folder_writable": "The folder is writable by your user: {path}",
+        "cannot_read_permissions": "Could not read the permissions of {path}: {error}",
+        "version_not_in_table": "Version {version} of {tool} is not in the table of known versions",
+        "not_signed": "{exe} is not signed",
+        "hash_unavailable": "{exe}: the hash could not be computed",
+        "local_build": "{exe} is a local build without a published hash",
+        "unexpected_publisher": "{exe} is signed by \"{publisher}\", which is not an expected publisher, and its hash is not in the table",
+        "hash_not_in_table": "{exe}: version not in the table (sha256 {sha256})",
+        "revocation_unchecked": "The signature revocation could not be checked"
+      },
       "reason": "Reason",
       "sha": "SHA-256",
       "approve": "Approve this tool",

@@ -7,6 +7,14 @@
         "command": {
           "command_line": "npm cache clean --force",
           "reason": "first time",
+          "reasons": [
+            {
+              "code": "folder_writable",
+              "params": {
+                "path": "C:\\x"
+              }
+            }
+          ],
           "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
           "verification": "unknown"
         },

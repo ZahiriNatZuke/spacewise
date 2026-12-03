@@ -205,6 +205,17 @@
         "untrusted": "No confiable: no se ejecuta",
         "not_verified": "Sin verificar: no se ejecuta"
       },
+      "reasons": {
+        "folder_writable": "La carpeta es escribible por tu usuario: {path}",
+        "cannot_read_permissions": "No se pudieron leer los permisos de {path}: {error}",
+        "version_not_in_table": "La versión {version} de {tool} no está en la tabla de versiones conocidas",
+        "not_signed": "{exe} no está firmado",
+        "hash_unavailable": "{exe}: no se pudo calcular el hash",
+        "local_build": "{exe} es una compilación local sin hash publicado",
+        "unexpected_publisher": "{exe} está firmado por «{publisher}», que no es un editor esperado, y su hash no está en la tabla",
+        "hash_not_in_table": "{exe}: versión que no está en la tabla (sha256 {sha256})",
+        "revocation_unchecked": "No se pudo comprobar la revocación de la firma"
+      },
       "reason": "Motivo",
       "sha": "SHA-256",
       "approve": "Aprobar esta herramienta",

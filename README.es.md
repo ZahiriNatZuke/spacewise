@@ -31,17 +31,36 @@ Hecho con Tauri 2, Rust y React.
 - [Modelo de amenazas](docs/security/threat-model.md)
 - [Formato de las reglas](docs/rules/README.md)
 
-## Instalación
+## Descarga
 
-El instalador instala la app por usuario, en la carpeta fija `%LOCALAPPDATA%\Programs\Spacewise`, sin permisos de
-administrador. No hay página para elegir otra carpeta.
+Descarga la última versión desde la [página de Releases](https://github.com/ZahiriNatZuke/spacewise/releases/latest).
 
-El zip portable y los pasos de la primera release se añadirán cuando se publique la primera versión. Cómo comprobar la
-descarga está en [la guía de firma](docs/signing.es.md).
+- **Instalador** (`Spacewise-<versión>-setup-x64.exe`): instala la app por usuario, en la carpeta fija
+  `%LOCALAPPDATA%\Programs\Spacewise`, sin permisos de administrador. No hay página para elegir otra carpeta. Se
+  mantiene al día (tú confirmas cada actualización) y puede programar limpiezas.
+- **Portable** (`Spacewise-<versión>-portable-x64.zip`): descomprímelo en una carpeta propia y vacía y abre
+  `Spacewise.exe`. Para guardar todos sus datos junto al programa, crea un fichero vacío llamado `portable` (sin
+  extensión) junto a `Spacewise.exe` antes de abrirlo. No programa tareas ni se actualiza solo.
+
+**Comprueba la descarga.** Cada release trae un fichero `SHA256SUMS`. En PowerShell, calcula el hash y compáralo con
+la línea que corresponde:
+
+```powershell
+Get-FileHash -Algorithm SHA256 .\Spacewise-<versión>-setup-x64.exe
+```
+
+Si no coinciden, no ejecutes el fichero. Hay más detalles en [la guía de firma](docs/signing.es.md).
+
+**Windows SmartScreen.** El instalador aún no lleva firma Authenticode, así que Windows puede mostrar un aviso al
+ejecutarlo. La guía de firma explica por qué y cómo verificar el fichero.
+
+**Requisitos:** Windows 10 22H2 o Windows 11, de 64 bits (x64). Los cambios de cada versión están en el
+[registro de cambios](CHANGELOG.md).
 
 ## Estado
 
-Spacewise está en desarrollo. La primera versión pública es parte del MVP. La [guía de usuario](docs/guide.es.md) describe la app tal como es hoy.
+Spacewise está en la versión 0.1.0, la primera versión pública. La [guía de usuario](docs/guide.es.md) describe la
+app tal como es hoy.
 
 ## Contribuir y seguridad
 

@@ -1,0 +1,42 @@
+# Changelog
+
+All notable changes to Spacewise are recorded here. The format follows
+[Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
+[Semantic Versioning](https://semver.org/).
+
+## [0.1.0] - 2026-12-03
+
+First public release.
+
+### Added
+
+- **Scan:** scans fixed disks (C: first) with metadata only, never opening file contents, and shows where the space
+  goes. A scan can be cancelled at any moment. Removable and USB drives are listed for information only.
+- **Explore:** a segmented size bar per category and a navigable explorer of folders, usable with the keyboard, in
+  Spanish and English, with light and dark themes that follow Windows.
+- **Safe cleanup:** a rule list finds recoverable space (caches and leftovers). Each candidate shows its size, an
+  explanation and a risk level. A mandatory preview comes before anything is removed, and deletions go to the Recycle
+  Bin by default.
+- **Permanent deletion, in a few cases only:** limited to a short list of safe, regenerable rules and always behind
+  two confirmations, the last one in a native Windows dialog.
+- **Rules and protected paths:** validated rules in a documented format. Rules that run an external tool only run
+  verified tools with fixed arguments. Protected folders are measured and shown with a padlock, but never offer
+  actions, and paths are re-checked right before deleting.
+- **Scheduled cleanup:** Windows Task Scheduler runs a scan-and-notify or a cleanup at the chosen time, with no
+  resident process, only as your user. A safety brake skips a rule that is about to move far more than usual.
+- **Command line:** `spacewise-cli` with `scan`, `plan`, `clean` (with `--dry-run`) and `bench`, for scripts.
+- **Portable zip:** unzip into your own folder; create an empty file named `portable` next to the program to keep
+  its data beside it. It creates no scheduled tasks and does not update itself.
+- **Privacy:** no telemetry. The only network request is the update check, which you can turn off.
+- **Signed updates:** updates are signed, checked by the app, and never installed without your confirmation.
+- **No administrator rights:** the app runs and installs per user, without a UAC prompt.
+- **Downloads you can verify:** each release ships `SHA256SUMS`, a software bill of materials (SBOM) and a signature
+  file for each package.
+
+### Known limitations
+
+- The installer has no Authenticode signature, so Windows SmartScreen may show a warning when you run it. The
+  packages carry the updater signature, which the app checks itself.
+- Windows 10 22H2 and Windows 11, 64-bit (x64) only.
+
+[0.1.0]: https://github.com/ZahiriNatZuke/spacewise/releases/tag/v0.1.0

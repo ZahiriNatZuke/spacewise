@@ -29,17 +29,36 @@ Built with Tauri 2, Rust and React.
 - [Threat model](docs/security/threat-model.md)
 - [Rules format](docs/rules/README.md)
 
-## Installation
+## Download
 
-The installer installs the app per user, in the fixed folder `%LOCALAPPDATA%\Programs\Spacewise`, without
-administrator rights. There is no page to choose another folder.
+Get the latest version from the [Releases page](https://github.com/ZahiriNatZuke/spacewise/releases/latest).
 
-The portable zip and the first release steps will be added when the first version is published. How to check your
-download is in [the signing guide](docs/signing.en.md).
+- **Installer** (`Spacewise-<version>-setup-x64.exe`): installs the app per user, in the fixed folder
+  `%LOCALAPPDATA%\Programs\Spacewise`, without administrator rights. There is no page to choose another folder. It
+  keeps itself up to date (you confirm each update) and can schedule cleanups.
+- **Portable** (`Spacewise-<version>-portable-x64.zip`): unzip it into a folder of your own that is empty and open
+  `Spacewise.exe`. To keep all its data next to the program, create an empty file named `portable` (no extension)
+  next to `Spacewise.exe` before opening it. It schedules no tasks and does not update itself.
+
+**Check your download.** Each release has a `SHA256SUMS` file. In PowerShell, compute the hash and compare it with
+the matching line:
+
+```powershell
+Get-FileHash -Algorithm SHA256 .\Spacewise-<version>-setup-x64.exe
+```
+
+If they do not match, do not run the file. More details are in [the signing guide](docs/signing.en.md).
+
+**Windows SmartScreen.** The installer has no Authenticode signature yet, so Windows may show a warning when you run
+it. The signing guide explains why and how to verify the file.
+
+**Requirements:** Windows 10 22H2 or Windows 11, 64-bit (x64). The changes in each version are in the
+[changelog](CHANGELOG.md).
 
 ## Status
 
-Spacewise is under development. The first public release is part of the MVP. The [user guide](docs/guide.en.md) describes the app as it is today.
+Spacewise is at version 0.1.0, the first public release. The [user guide](docs/guide.en.md) describes the app as it
+is today.
 
 ## Contributing and security
 

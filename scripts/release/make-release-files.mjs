@@ -8,6 +8,7 @@
 import { createHash } from 'node:crypto';
 import { readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { extractSection } from './changelog.mjs';
 
 function need(name) {
   const v = process.env[name];
@@ -23,6 +24,18 @@ const tmp = need('RUNNER_TEMP');
 const tag = need('TAG');
 const repo = need('REPO');
 const version = tag.replace(/^v/, '');
+
+// Notas de la versión: salen de su sección en CHANGELOG.md; si falta, la release no sale.
+let changelogNotes;
+try {
+  changelogNotes = extractSection(
+    readFileSync(join(import.meta.dirname, '..', '..', 'CHANGELOG.md'), 'utf8'),
+    version,
+  );
+} catch (e) {
+  console.error(e.message);
+  process.exit(1);
+}
 
 const files = readdirSync(outDir);
 const setup = files.filter((f) => f.endsWith('-setup.exe'));
@@ -60,7 +73,7 @@ writeFileSync(
   `${JSON.stringify(
     {
       version,
-      notes: `Spacewise ${version}`,
+      notes: changelogNotes,
       pub_date: new Date().toISOString(),
       platforms: { 'windows-x86_64': { signature, url } },
     },
@@ -121,17 +134,21 @@ writeFileSync(
   [
     `# Spacewise ${version}`,
     '',
-    '**Sin firma Authenticode de producción.** Este instalador no lleva firma Authenticode',
-    '(REQ-045 sigue pendiente de la firma de producción con Azure Artifact Signing), así que',
-    'Windows SmartScreen puede avisar al ejecutarlo. Solo lleva la firma del updater (`.sig`),',
-    'que la propia app comprueba antes de instalar una actualización.',
+    changelogNotes,
     '',
-    `La versión portable (\`${portableName}\`) lleva los mismos programas y su propia firma (\`.sig\`),`,
-    'pero no programa tareas ni se actualiza sola: descomprímela en una carpeta propia y vacía y lee el `LEEME.txt`.',
+    '## Downloads and signature',
     '',
-    'Comprueba la descarga con `SHA256SUMS`. `sbom.cdx.json` es el inventario de dependencias',
-    '(CycloneDX, Cargo y npm).',
+    '**No production Authenticode signature.** The installer has no Authenticode signature',
+    '(REQ-045 is still pending the production signature with Azure Artifact Signing), so',
+    'Windows SmartScreen may show a warning when you run it. It only carries the updater signature',
+    '(`.sig`), which the app itself checks before installing an update.',
     '',
-  ].join('\n'),
+    `The portable version (\`${portableName}\`) ships the same programs and its own signature (\`.sig\`),`,
+    'but it schedules no tasks and does not update itself: unzip it into a folder of its own that is empty and read `README.txt`.',
+    '',
+    'Check your download with `SHA256SUMS`. `sbom.cdx.json` is the dependency inventory',
+    '(CycloneDX, Cargo and npm).',
+    '',
+  ].join(String.fromCharCode(10)),
 );
 console.log(`OK: latest.json, SHA256SUMS, sbom.cdx.json y RELEASE_NOTES.md en ${outDir}`);

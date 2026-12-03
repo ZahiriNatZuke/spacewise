@@ -264,6 +264,14 @@ pub fn start_scan(
         .into_iter()
         .find(|v| v.letter == letter)
         .ok_or_else(|| IpcError::not_found(format!("la unidad {letter}: no está disponible")))?;
+    // Only NTFS is scanned. A file system that cannot be read is let through: the scan itself
+    // reports what it cannot do.
+    if !volume.filesystem.is_empty() && !volume.filesystem.eq_ignore_ascii_case("NTFS") {
+        return Err(IpcError::rejected(format!(
+            "la unidad {letter}: tiene formato {}; Spacewise solo escanea unidades NTFS",
+            volume.filesystem
+        )));
+    }
     let config = state.platform.scan_config(letter);
     start_scan_at(
         state,

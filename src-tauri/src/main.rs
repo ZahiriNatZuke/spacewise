@@ -95,7 +95,10 @@ fn main() {
         ])
         .setup(|app| {
             // After the plugin has had its say: only the first instance touches the data folder.
-            let state = AppState::init(Arc::new(SystemPlatform))?;
+            // A setup error would end in a panic with no message: show it and exit here instead.
+            let state = AppState::init(Arc::new(SystemPlatform)).unwrap_or_else(|error| {
+                fail_to_start(&format!("Spacewise no pudo arrancar: {error}"))
+            });
             // REQ-070: a task that points at an old CLI is rewritten; a failure is only logged.
             // Off the main thread so a slow Task Scheduler never delays the window.
             let (scheduler, cli) = (Arc::clone(&state.scheduler), state.cli_path.clone());

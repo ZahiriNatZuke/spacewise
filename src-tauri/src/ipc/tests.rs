@@ -87,6 +87,7 @@ struct TestPlatform {
     root: PathBuf,
     gate: Arc<Gate>,
     panic_on_volumes: AtomicBool,
+    panic_on_rule_env: AtomicBool,
     rule_env_calls: AtomicUsize,
 }
 
@@ -98,6 +99,7 @@ impl TestPlatform {
             root: root.to_owned(),
             gate,
             panic_on_volumes: AtomicBool::new(false),
+            panic_on_rule_env: AtomicBool::new(false),
             rule_env_calls: AtomicUsize::new(0),
         })
     }
@@ -157,6 +159,16 @@ impl Platform for TestPlatform {
                 total_bytes: 500,
                 free_bytes: 100,
                 label: String::new(),
+                filesystem: "NTFS".to_owned(),
+                media: VolumeMedia::Removable,
+            },
+            Volume {
+                letter: 'X',
+                root: self.root.to_string_lossy().into_owned(),
+                class: VolumeClass::Removable,
+                total_bytes: 500,
+                free_bytes: 100,
+                label: String::new(),
                 filesystem: "exFAT".to_owned(),
                 media: VolumeMedia::Removable,
             },
@@ -176,6 +188,10 @@ impl Platform for TestPlatform {
     fn rule_env(&self) -> RuleEnv {
         self.rule_env_calls.fetch_add(1, Ordering::SeqCst);
         self.gate.wait_open();
+        assert!(
+            !self.panic_on_rule_env.load(Ordering::SeqCst),
+            "rule_env exploded"
+        );
         let env = self.map_env();
         RuleEnv {
             protected: ProtectedSet::build_basic(&env, &FixedSyncRoots::default()),
@@ -359,9 +375,27 @@ fn a_cancelled_scan_keeps_the_last_finished_result() {
     assert!(read::cancel_scan(&f.state, second.scan_id).is_ok());
     f.platform.gate.set(true);
     let done = rx.recv_timeout(WAIT).expect("finished");
-    if done.outcome == Outcome::Cancelled {
-        assert!(read::get_node(&f.state, first, 0, None).is_ok());
-    }
+    // The cancel lands while `rule_env` holds the scan at the gate, so the scan always ends
+    // cancelled: the check after the rules sees the token.
+    assert_eq!(done.outcome, Outcome::Cancelled);
+    assert!(read::get_node(&f.state, first, 0, None).is_ok());
+}
+
+#[test]
+fn a_failed_scan_keeps_the_last_finished_result() {
+    let f = fixture();
+    populate(&f.tree);
+    let (first, finished, _) = scan_and_wait(&f, "c");
+    assert_eq!(finished.outcome, Outcome::Completed);
+    let (sink, rx) = recorder();
+    // The scan thread panics in `rule_env`; the hub turns that into a `Failed` event.
+    f.platform.panic_on_rule_env.store(true, Ordering::SeqCst);
+    let second = read::start_scan(&f.state, sink, "C").expect("start");
+    let done = rx.recv_timeout(WAIT).expect("finished");
+    assert_eq!(done.scan_id, second.scan_id);
+    assert_eq!(done.outcome, Outcome::Failed);
+    assert!(!f.state.hub.is_running());
+    assert!(read::get_node(&f.state, first, 0, None).is_ok());
 }
 
 #[test]
@@ -491,6 +525,17 @@ fn req057_start_scan_rejects_bad_drives_without_starting_anything() {
             bad.chars().take(5).collect::<String>()
         );
     }
+    // Only NTFS drives are scanned (decision of 2026-12-03): an exFAT or FAT32 drive is listed
+    // but refused, and nothing starts.
+    assert_eq!(
+        code(read::start_scan(
+            &f.state,
+            Arc::clone(&sink) as Arc<dyn EventSink>,
+            "X"
+        )),
+        ErrorCode::Rejected
+    );
+    assert!(!f.state.hub.is_running());
     // A well-formed letter of a drive that is not mounted.
     assert_eq!(
         code(read::start_scan(&f.state, sink, "Z")),
@@ -725,7 +770,7 @@ fn req061_a_panicking_command_returns_an_error_and_the_app_keeps_working() {
     assert!(!f.state.hub.is_running());
     f.platform.panic_on_volumes.store(false, Ordering::SeqCst);
     let drives = guard::run(|| Ok(read::list_drives(&f.state))).expect("works again");
-    assert_eq!(drives.len(), 2);
+    assert_eq!(drives.len(), 3);
     assert_eq!(drives[0].letter, "C");
     assert_eq!(drives[0].class, "fixed");
     assert_eq!(drives[1].class, "removable");

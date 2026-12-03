@@ -27,7 +27,10 @@ Explorador de Windows.
   «extraíble» (`DRIVE_REMOVABLE`, o `DRIVE_FIXED` con bus USB, como un disco USB externo). Las extraíbles se
   escanean y se visualizan igual que las fijas, pero ninguna regla de limpieza actúa sobre ellas: sus candidatos
   son solo informativos (REQ-022) y el motor rechaza limpiar en ellas (REQ-031). Las unidades de red
-  (`DRIVE_REMOTE`), de CD/DVD y de RAM quedan fuera de la lista.
+  (`DRIVE_REMOTE`), de CD/DVD y de RAM quedan fuera de la lista. Una unidad que no es NTFS (FAT32, exFAT) sí
+  aparece, pero marcada «Formato no compatible» y sin poder escanearse (decisión del 2026-12-03). Cada unidad
+  muestra siempre su barra de ocupación (capacidad y espacio libre); solo se analiza un disco a la vez y el
+  desglose por categorías es solo del disco con resultado (REQ-080).
   - Request: "revisar C: principalmente y luego D:, en general todos los discos conectados"; derived: decisión del usuario del 2026-12-02 (plan-review-2, hallazgo 14): los extraíbles y USB se escanean y se visualizan, las reglas solo actúan en discos fijos y las unidades de red quedan fuera
   - Verify: test integración del enumerador de unidades contra `GetLogicalDrives`/`GetDriveTypeW` + test unitario de la clasificación con `GetDriveTypeW` y el bus simulados (`DRIVE_FIXED` SATA/NVMe → fija; `DRIVE_FIXED` USB y `DRIVE_REMOVABLE` → extraíble; `DRIVE_REMOTE`, `DRIVE_CDROM` y `DRIVE_RAMDISK` → fuera) + manual en la máquina del usuario (C: y D: visibles, C: primero; una memoria USB visible y escaneable, sin acciones de limpieza)
 
@@ -100,7 +103,7 @@ Explorador de Windows.
 
 ### Visualización
 
-- **REQ-014** — La vista de cada unidad muestra una barra horizontal segmentada por categorías (Sistema,
+- **REQ-014** — La vista del disco con resultado (REQ-080) muestra una barra horizontal segmentada por categorías (Sistema,
   Aplicaciones, Juegos, Desarrollo, Archivos personales, Temporales y cachés, Nube, Otros, Sistema y no
   contabilizado, Libre) con leyenda, color por categoría y tamaño de cada segmento.
   - Request: "con gráficos de en qué se usa exactamente cada cosa, similar a como lo grafica macOS (referencia, no copia)"
@@ -328,6 +331,14 @@ Explorador de Windows.
   - Request: derived: el consumo de RAM de WizTree y SpaceSniffer en discos grandes es una queja recurrente (research-user-feedback §1.9); estimación de ~200 B por entrada × 5 M en research.md
   - Verify: cmd el mismo `spacewise-cli bench C:` reporta `PeakWorkingSetSize`; manual con el Administrador de tareas para WebView2
 
+- **REQ-080** — Un solo disco analizado a la vez (decisión del usuario del 2026-12-03). Por memoria (REQ-041, límite de
+  1 GB) el motor conserva un único resultado terminado: al terminar el análisis de otra unidad, el resultado
+  anterior se descarta y su unidad lo dice en su Resumen: «Se descartó al analizar X:. Vuelve a analizarlo». Un
+  escaneo cancelado o fallido nunca borra el último resultado terminado. Todas las unidades muestran siempre su
+  barra de ocupación; el desglose por categorías (REQ-014) se ve solo para el disco con resultado.
+  - Request: derived: decisión del usuario del 2026-12-03 («un solo disco a la vez») por el límite de memoria de REQ-041
+  - Verify: test del estado del motor: analizar C: y luego D: deja solo el resultado de D: y C: queda marcada como descartada con el texto del Resumen; un escaneo de D: cancelado o fallido deja intacto el resultado de C: + test de componente de la lista de discos: barra de ocupación en todas las unidades, desglose solo en la que tiene resultado
+
 - **REQ-042** — Los primeros resultados parciales de C: aparecen en menos de 3 s y, con el árbol ya escaneado,
   entrar en un nodo de la vista de exploración se dibuja en menos de 200 ms.
   - Request: "una muy buena UI"
@@ -384,7 +395,10 @@ Explorador de Windows.
 
 - **REQ-049** — Los datos locales (preferencias, último escaneo, registro de operaciones) se guardan solo en
   `%LOCALAPPDATA%\Spacewise\` (o en `data\` junto al `.exe` en la versión portable con el fichero `portable`,
-  REQ-079) y la app ofrece borrarlos desde Ajustes.
+  REQ-079) y la app ofrece borrarlos desde Ajustes. Limitación conocida: en la versión instalada el perfil
+  de WebView2 (`%LOCALAPPDATA%\io.github.spacewise.app\EBWebView`, caché y cookies del WebView, sin datos
+  de escaneo) vive fuera de esa carpeta y «Borrar datos locales» no lo borra; en la portable va dentro de `data\`
+  y se borra con ella.
   - Request: derived: las rutas de archivos de usuario son datos personales (research-state-of-art §4.7)
   - Verify: test de la ruta de datos + manual de «Borrar datos locales»
 
@@ -440,10 +454,13 @@ Explorador de Windows.
     `data\` junto al `.exe`. La app y el CLI deciden la carpeta de datos con la misma función, una sola vez al
     arrancar. Al crear `data\`, y en cada arranque, la app le pone una DACL protegida (sin herencia; control
     total solo para el usuario actual y SYSTEM). `data\` da el error `DataDirUnavailable` con su motivo, y la app
-    lo muestra y sale sin volver en silencio a `%LOCALAPPDATA%`, si: no se puede crear, es un reparse point, no
-    admite escritura (se prueba escribiendo un fichero temporal), ya existe con otro dueño o con ACE de escritura
-    para otro SID, o el volumen no tiene ACL persistentes (`GetVolumeInformationW` sin `FILE_PERSISTENT_ACLS`,
-    p. ej. una USB en FAT32 o exFAT). Las carpetas de trabajo temporales de las herramientas externas
+    lo muestra y sale sin volver en silencio a `%LOCALAPPDATA%`, si: no se puede crear, es un reparse point, es un
+    fichero o no admite escritura (se prueba escribiendo un fichero temporal). Proteger `data\` es de mejor esfuerzo:
+    con otro dueño, con ACE de escritura para otro SID, si no se puede proteger o si el volumen no tiene ACL
+    persistentes (`GetVolumeInformationW` sin `FILE_PERSISTENT_ACLS`, p. ej. una USB en FAT32 o exFAT) la app
+    arranca igual y solo deja un `tracing::warn`. **Decisión del usuario del 2026-12-03: el portable no bloquea por
+    permisos ni por el volumen desde donde se ejecuta; lo que exige NTFS es el disco que se escanea.** Tampoco
+    comprueba los permisos de la carpeta del `.exe`: arranca desde cualquier carpeta (Escritorio, Descargas, una USB). Las carpetas de trabajo temporales de las herramientas externas
     (`run\<uuid>\`, REQ-077) siguen en `%LOCALAPPDATA%\Spacewise\run\` en los dos modos, porque las
     comprobaciones de carpetas antecesoras de REQ-077 se diseñaron para esa ruta. «Borrar datos locales»
     (REQ-049) borra la carpeta de datos del modo activo sin seguir reparse points; en modo portable con los datos
@@ -479,7 +496,7 @@ Explorador de Windows.
     lo toma el CLI cuya ruta es la instalada, porque solo el instalador lo espera, y así una portable en marcha
     no bloquea la actualización ni la desinstalación.
   - Request: "portable sin tareas"; decisión del usuario del 2026-12-02 (zip firmado con `spacewise.exe` + `spacewise-cli.exe`; sin tareas programadas; actualizaciones solo como aviso con enlace; datos en `%LOCALAPPDATA%` salvo que exista un fichero `portable` junto al `.exe`, entonces en `data\` a su lado); derived: DACL propia de `data\`, detección del lado seguro, `cli-running` y DLL junto al exe (revisión adversarial de REQ-079 del 2026-12-02)
-  - Verify: test de la función de carpeta de datos con raíz inyectada (sin `portable` → `%LOCALAPPDATA%` simulado; con `portable` fichero → `data\` junto al exe; con `portable` carpeta o reparse point → modo instalado; `data\` con una ACE que deniega la escritura, como junction, con otro dueño o con ACE de escritura para otro SID → `DataDirUnavailable`, nunca `%LOCALAPPDATA%`) + test de ACL: `data\` creado dentro de una carpeta con «Todos: Modificar» queda sin ACE para Todos ni herencia + test de `is_installed` (carpeta igual con otra caja → instalada; `...\Spacewise-portable`, `InstallLocation` entre comillas o con barra final que no coincide, clave ausente → portable) + test del CLI en modo portable: `tasks remove-all` y la ejecución de una tarea → error de uso sin llamar al doble del Programador; un CLI portable en marcha y `wait-idle` → 0 + test del módulo de actualización en modo portable con el servidor local simulado: versión mayor → aviso con la URL constante, cero descargas del paquete; versión igual o anterior → nada + test de «Borrar datos locales» con `data\` que contiene un junction hacia una carpeta de prueba: la carpeta de destino queda intacta; en modo portable con datos en `%LOCALAPPDATA%`, `scheduled\` sigue intacto + test de ajustes con versión de formato mayor → no se reescriben + test de `webview_check` con el detector simulado: sin WebView2, mensaje y ninguna ventana + review del job de release (zip con los binarios firmados, sin fichero `portable`, en `SHA256SUMS`, con `.sig`) + review: búsqueda de `RegSetValue|RegSetKeyValue|RegCreateKey|RegDeleteKey|winreg::|set_value|create_subkey` en `crates/` y `src-tauri/` sin usos fuera del instalador y `Cargo.lock` sin crates de registro + manual en la PC del usuario: descomprimir en una carpeta, crear `portable`, escanear y limpiar un candidato `seguro`; `data\` tiene los datos y `data\EBWebView`, `%LOCALAPPDATA%\Spacewise\` no tiene ajustes ni registro nuevos y no existen `%LOCALAPPDATA%\<identifier>\` ni `%APPDATA%\<identifier>\`; Procmon filtrado por `Spacewise.exe`, `spacewise-cli.exe` y sus `msedgewebview2.exe` sin escrituras bajo `HKCU\Software\Spacewise`, `Run`, `Uninstall`, `HKCU\Software\Classes` ni `AppUserModelId`; sin `portable`, los datos van a `%LOCALAPPDATA%`
+  - Verify: test de la función de carpeta de datos con raíz inyectada (sin `portable` → `%LOCALAPPDATA%` simulado; con `portable` fichero → `data\` junto al exe; con `portable` carpeta o reparse point → modo instalado; carpeta del programa abierta a otras cuentas, o volumen sin ACL → arranca; `data\` se protege como mejor esfuerzo (aviso en el registro); `DataDirUnavailable` solo si `data` es un punto de reanálisis, un fichero o no admite escritura, nunca `%LOCALAPPDATA%`; las unidades no NTFS se listan como no escaneables) + test de ACL: `data\` creado dentro de una carpeta con «Todos: Modificar» queda sin ACE para Todos ni herencia + test de `is_installed` (carpeta igual con otra caja → instalada; `...\Spacewise-portable`, `InstallLocation` entre comillas o con barra final que no coincide, clave ausente → portable) + test del CLI en modo portable: `tasks remove-all` y la ejecución de una tarea → error de uso sin llamar al doble del Programador; un CLI portable en marcha y `wait-idle` → 0 + test del módulo de actualización en modo portable con el servidor local simulado: versión mayor → aviso con la URL constante, cero descargas del paquete; versión igual o anterior → nada + test de «Borrar datos locales» con `data\` que contiene un junction hacia una carpeta de prueba: la carpeta de destino queda intacta; en modo portable con datos en `%LOCALAPPDATA%`, `scheduled\` sigue intacto + test de ajustes con versión de formato mayor → no se reescriben + test de `webview_check` con el detector simulado: sin WebView2, mensaje y ninguna ventana + review del job de release (zip con los binarios firmados, sin fichero `portable`, en `SHA256SUMS`, con `.sig`) + review: búsqueda de `RegSetValue|RegSetKeyValue|RegCreateKey|RegDeleteKey|winreg::|set_value|create_subkey` en `crates/` y `src-tauri/` sin usos fuera del instalador y `Cargo.lock` sin crates de registro + manual en la PC del usuario: descomprimir en una carpeta, crear `portable`, escanear y limpiar un candidato `seguro`; `data\` tiene los datos y `data\EBWebView`, `%LOCALAPPDATA%\Spacewise\` no tiene ajustes ni registro nuevos y no existen `%LOCALAPPDATA%\<identifier>\` ni `%APPDATA%\<identifier>\`; Procmon filtrado por `Spacewise.exe`, `spacewise-cli.exe` y sus `msedgewebview2.exe` sin escrituras bajo `HKCU\Software\Spacewise`, `Run`, `Uninstall`, `HKCU\Software\Classes` ni `AppUserModelId`; sin `portable`, los datos van a `%LOCALAPPDATA%`
 
 ### Seguridad de la aplicación (petición del usuario del 2026-12-02)
 
@@ -618,7 +635,9 @@ tener la app corriendo con el inicio automático en windows para que eso funcion
 
 - **REQ-068** — Una tarea programada es segura sin nadie delante: su modo por defecto es «solo escanear y
   avisar»; en modo «limpiar» solo ejecuta reglas `seguro` que el usuario eligió al crear la tarea (nunca
-  `revisar` ni `peligroso`): las de `delete`/`recycle` siempre a la Papelera (el borrado definitivo nunca va
+  `revisar` ni `peligroso`; sin reglas elegidas, la tarea cubre todas las reglas preseleccionadas, seguras y
+  ejecutables, las mismas que usa `build_items` en `crates/cli/src/plan.rs`; una tarea «limpiar» sin reglas
+  no limpia nada si no hay ninguna que cumpla eso): las de `delete`/`recycle` siempre a la Papelera (el borrado definitivo nunca va
   desatendido y el CLI lo rechaza) y las `command` solo si su herramienta queda «verificada» en esa ejecución
   (REQ-076; «versión desconocida» y «no confiable» se saltan con aviso). Usa la misma revalidación de rutas
   protegidas y el mismo registro de operaciones. Freno relativo por regla, sin tope fijo de GB: cada regla se
@@ -645,7 +664,8 @@ tener la app corriendo con el inicio automático en windows para que eso funcion
   - Verify: test con el doble de `TaskScheduler`: una tarea con una ruta antigua del CLI se corrige al arrancar la app; una tarea ajena a `\Spacewise\<SID>\` o de otro usuario no se toca; un error en una tarea no corta las demás; la ruta del CLI sale de `InstallLocation` de `HKCU`, nunca de la carpeta del proceso en marcha + cmd `signtool verify /pa` y `dumpbin /headers` sobre `spacewise-cli.exe` (REQ-044, REQ-059)
 
 - **REQ-071** — Desde Ajustes el usuario crea, edita, ve y borra sus tareas programadas: frecuencia y hora, modo
-  («solo escanear y avisar» por defecto, o «limpiar»), las reglas `seguro` elegibles, el freno relativo (factor,
+  («solo escanear y avisar» por defecto, o «limpiar»), las reglas `seguro` elegibles (sin reglas elegidas, la tarea
+  cubre todas las preseleccionadas, seguras y ejecutables; REQ-068), el freno relativo (factor,
   mínimo absoluto, N, o desactivado; REQ-068), y la última ejecución con su resultado y las reglas frenadas.
   - Request: "ese mismo motor es el que debería correr con las tareas programadas, no debería ser necesario tener la app corriendo con el inicio automático en windows para que eso funcione"
   - Verify: test de componente de Ajustes de programación con el cliente simulado: crear con valores por defecto deja el modo «solo escanear y avisar»; la lista de reglas solo ofrece reglas `seguro` (las `command` con su estado de verificación); el freno viene activado con 3x y 1 GB y se puede cambiar o desactivar; borrar pide confirmación y llama al comando IPC
@@ -807,8 +827,9 @@ Cita del usuario: «se podría chequear que el .cmd es el correcto con alguna ve
 - **Given** un equipo con C:, D: y una memoria USB
 - **When** el usuario abre la app
 - **Then** la lista muestra C: y D: (C: primero) y la USB marcada como extraíble; las tres se pueden escanear y
-  tienen su barra; C: y D: tienen recomendaciones con acciones de limpieza y la USB solo informativas, sin botón
-  de limpiar (REQ-001, REQ-022)
+  las tres tienen siempre su barra de ocupación; solo el último disco analizado tiene desglose por categorías
+  (el anterior dice «Se descartó al analizar X:. Vuelve a analizarlo»); C: y D: tienen recomendaciones con
+  acciones de limpieza y la USB solo informativas, sin botón de limpiar (REQ-001, REQ-022, REQ-080)
 
 ### Scenario: archivos de nube
 
@@ -832,8 +853,9 @@ Cita del usuario: «se podría chequear que el .cmd es el correcto con alguna ve
   salida de error, y la regla queda como fallida sin afectar a las demás.
 - Unidad desconectada durante el escaneo: el escaneo de esa unidad termina con error visible y las demás siguen.
 - Cancelación a mitad de limpieza: termina el elemento en curso, no empieza otro y el registro refleja lo hecho.
-- Disco sin NTFS (exFAT, ReFS): se escanea con la misma enumeración; si la API no da `FileId` estable, los
-  hardlinks no se deduplican y la UI lo indica.
+- Disco sin NTFS (FAT32, exFAT, ReFS) — decisión del usuario del 2026-12-03: se ve en la lista de discos con el
+  aviso «Formato no compatible (<formato>)», sin botón de escanear, y `start_scan` lo rechaza con `Rejected`: solo
+  se escanean unidades NTFS (si el formato no se puede leer, no se bloquea).
 - Dos instancias de la app: la segunda trae al frente la primera (instancia única), para no limpiar en paralelo.
 
 ## Non-functional requirements

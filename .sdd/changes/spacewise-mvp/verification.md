@@ -90,6 +90,7 @@
 | REQ-077 | Tests de entorno y carpeta de trabajo del proceso hijo | pass | `crates/cleaner/tests/child_env.rs`, `verify.rs`, `crates/cleaner/src/child_env.rs` |
 | REQ-078 | Tests del cerrojo de una sola limpieza por usuario | pass | `crates/cleaner/src/ffi/mutex.rs`, `crates/cli/tests/cli_running.rs`, `CleanupView.test.tsx` «con otra limpieza en curso… desactivado (REQ-078)» |
 | REQ-079 | Zip portable, `check-signatures.ps1` y `test-portable.ps1` | skip | pending: e2e final (sección B, instalador y zip finales) y prueba manual del usuario con Procmon (requiere hardware/admin/reinicio). T39: `test-portable.ps1 -RunApp` pasa; huella igual a la del instalador (hallazgo 5) |
+| REQ-080 | Tests del estado del motor y de la lista de discos | pass | `src-tauri/src/ipc/tests.rs` (`a_cancelled_scan_keeps_the_last_finished_result`, `a_failed_scan_keeps_the_last_finished_result`), `DriveList.test.tsx` |
 
 ## Commands
 
@@ -427,3 +428,8 @@ No comprobadas por el agente: requieren hardware, administrador o reinicio.
 2. Marcar las cuatro casillas de `## Quality checks` y rellenar `## Environment`.
 3. Marcar T39 como hecha en `plan.md:347` y pasar `personal-harness sdd check spacewise-mvp` en verde.
 4. Puertas `quality` y `conformance` (revisión con la skill `personal-sdd-review`) y, después, `memory` (nota con `session-memory`).
+
+## Nota: portable sin bloqueo por permisos ni por el volumen (2026-12-03)
+
+Decisión del usuario del 2026-12-03: el portable no bloquea por permisos ni por el volumen desde donde se ejecuta; lo que exige NTFS es el disco que se escanea. Se quitó la comprobación de la carpeta del programa (antes bloqueaba en `D:\Herramientas\Spacewise`, en Descargas de este PC y en cualquier USB) y `data\` se protege como mejor esfuerzo (`tracing::warn` si no se puede). Siguen siendo error `data` como reparse point, como fichero o sin escritura. Las unidades que no son NTFS salen en la lista con «Formato no compatible (<formato>)», sin botón de escanear, y `start_scan` las rechaza con `Rejected`. Tests: `crates/cleaner/src/data_dir.rs` (carpeta abierta a todos arranca y `data\` queda protegida; `data\` con otro escritor arranca y se cierra) y `src-tauri/src/ipc/tests.rs` (un disco exFAT no se escanea).
+

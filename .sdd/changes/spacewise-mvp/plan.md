@@ -350,6 +350,12 @@ Los comandos pesados (builds, tests, `tsc`, installs, navegador headless) van de
   - Depends on: T35, T37, T38, T42
   - Agent: la sesión principal con el usuario; los comandos pesados con `pesado.sh` y la máquina tranquila.
 
+- [x] T43 — Un solo disco analizado a la vez: el motor conserva el último resultado terminado, un escaneo cancelado o fallido no lo borra y el disco desplazado lo dice en su Resumen (REQ-080)
+  - Files or modules: estado del motor en `src-tauri/src/ipc/`, `src/features/summary/` (lista de discos y Resumen), `src/i18n/*.json`.
+  - Verification: tests de `src-tauri/src/ipc/tests.rs` (cancelado y fallido conservan el resultado) y de `DriveList.test.tsx` (barra en todas las unidades, desglose solo en la que tiene resultado).
+  - Depends on: T35
+  - Agent: Sonnet `medium`.
+
 ### Paralelismo
 
 Con el tope de recursos de la máquina (2 agentes de código a la vez, 3 con ≥ 14 GB libres; los comandos pesados

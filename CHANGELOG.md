@@ -58,5 +58,8 @@ First public release.
 - The installer has no Authenticode signature, so Windows SmartScreen may show a warning when you run it. The
   packages carry the updater signature, which the app checks itself.
 - Windows 10 22H2 and Windows 11, 64-bit (x64) only.
+- In the installed app, "Delete local data" removes `%LOCALAPPDATA%\Spacewise\` but not the WebView2 profile at
+  `%LOCALAPPDATA%\io.github.spacewise.app\EBWebView` (browser cache and cookies, no scan data). The portable
+  build keeps it inside `data\`, so it is deleted too.
 
 [0.1.0]: https://github.com/ZahiriNatZuke/spacewise/releases/tag/v0.1.0

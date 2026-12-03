@@ -5,10 +5,9 @@ Esta carpeta trae Spacewise.exe (la aplicación), spacewise-cli.exe (la línea d
 este texto. Son los mismos programas que lleva el instalador.
 
 CÓMO USARLA
-1. Descomprime el zip en una carpeta propia y vacía (por ejemplo, una nueva en Documentos). No la
-   descomprimas en Descargas ni en una carpeta compartida: cualquier otro programa podría escribir
-   ahí. Usa una carpeta dentro de tu perfil de usuario: si otros usuarios pueden escribir en la
-   carpeta del programa, Spacewise se niega a arrancar en modo portable.
+1. Descomprime el zip en una carpeta propia y vacía (por ejemplo, una nueva en Documentos). Puede
+   estar en cualquier carpeta o disco: Spacewise no se niega a arrancar por los permisos de la
+   carpeta del programa. Aun así, una carpeta tuya es lo más prudente.
 2. Abre Spacewise.exe.
 
 DÓNDE GUARDA LOS DATOS
@@ -18,8 +17,11 @@ DÓNDE GUARDA LOS DATOS
   operaciones, el log y los datos de WebView2 van a la carpeta "data" de al lado, y Spacewise le
   pone permisos solo para tu usuario y para el sistema. Para borrar todo, cierra el programa y
   borra esa carpeta.
-- "data" necesita una unidad NTFS. En FAT32 o exFAT (muchas memorias USB) Spacewise avisa y no
-  arranca: no guarda nada fuera de su carpeta a escondidas.
+- Si el disco es NTFS, "data" queda protegida. En FAT32 o exFAT (muchas memorias USB) no se puede
+  proteger y se queda sin protección, pero Spacewise arranca igual y no guarda nada fuera de su
+  carpeta a escondidas.
+- Solo se escanean unidades NTFS: las FAT32 o exFAT se ven en la lista como "Formato no
+  compatible" y no se pueden escanear.
 
 QUÉ NO HACE LA PORTABLE
 - No programa tareas: no crea, cambia ni borra tareas del Programador de tareas de Windows. La

@@ -5,9 +5,9 @@ This folder holds Spacewise.exe (the application), spacewise-cli.exe (the comman
 and this text. They are the same programs the installer ships.
 
 HOW TO USE IT
-1. Unzip it into a folder of its own that is empty (for example, a new one in Documents). Do not
-   unzip it into Downloads or any shared folder: other programs could write there. Use a folder inside your user profile: if other users can write
-   in the program folder, Spacewise refuses to start in portable mode.
+1. Unzip it into a folder of its own that is empty (for example, a new one in Documents). It can
+   be in any folder or drive: Spacewise does not refuse to start because of the permissions of the
+   program folder. A folder of your own is still the prudent choice.
 2. Open Spacewise.exe.
 
 WHERE IT KEEPS ITS DATA
@@ -16,8 +16,11 @@ WHERE IT KEEPS ITS DATA
   next to Spacewise.exe before opening it. The settings, the operations log, the log and the
   WebView2 data then go to the "data" folder beside it, and Spacewise gives it permissions for
   your user and the system only. To remove everything, close the program and delete that folder.
-- "data" needs an NTFS drive. On FAT32 or exFAT (many USB sticks) Spacewise says so and does not
-  start: it never falls back to saving elsewhere behind your back.
+- On an NTFS drive "data" is protected. On FAT32 or exFAT (many USB sticks) it cannot be
+  protected and stays unprotected, but Spacewise starts anyway and never saves anything outside
+  its folder behind your back.
+- Only NTFS drives are scanned: FAT32 and exFAT drives are listed as "Unsupported format" and
+  cannot be scanned.
 
 WHAT THE PORTABLE VERSION DOES NOT DO
 - It schedules no tasks: it never creates, changes or deletes Windows Task Scheduler tasks. The

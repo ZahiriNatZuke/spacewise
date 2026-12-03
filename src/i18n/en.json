@@ -18,6 +18,8 @@
     "error": "Could not read the drives.",
     "free": "{size} free",
     "removable": "Removable",
+    "unsupportedFormat": "Unsupported format ({fs})",
+    "unsupportedText": "Spacewise only scans NTFS drives. This drive is {fs}, so it is listed here but cannot be scanned.",
     "scanning": "Scanning… {percent} %",
     "scanningIndeterminate": "Scanning…"
   },

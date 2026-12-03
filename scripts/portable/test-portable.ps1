@@ -92,21 +92,12 @@ try {
   Check (-not (Test-Path (Join-Path $app 'data'))) 'no se crea data\ sin el fichero portable'
   Remove-Item -Recurse -Force (Join-Path $local 'Spacewise')
 
-  # --- Con `portable` en una carpeta abierta a otros usuarios: se rechaza (F1 de T38) ---
+  # --- Con `portable` en una carpeta abierta a otros usuarios: arranca y data\ se protege (decisión del 2026-12-03) ---
   Write-Host 'Portable en una carpeta que otros pueden escribir'
-  $me = "$env:USERDOMAIN\$env:USERNAME"
   New-Item -ItemType File -Path (Join-Path $app 'portable') | Out-Null
   & icacls $app /grant '*S-1-1-0:(OI)(CI)M' | Out-Null
-  # `scan` solo escribe un registro de mejor esfuerzo; `plan` necesita la carpeta de datos y se niega.
-  $r = Invoke-Cli $cli @('plan', $tree) $envVars
-  Check ($r.Code -ne 0) "plan se niega con la carpeta abierta (salió con $($r.Code))"
-  Check (($r.Err + $r.Out) -match 'carpeta del programa') 'el motivo habla de la carpeta del programa'
-  Check (-not (Test-Path (Join-Path $app 'data'))) 'no se crea data\ en una carpeta abierta'
-  # Se cierra la carpeta del programa: solo el usuario y SYSTEM.
-  & icacls $app /remove '*S-1-1-0' | Out-Null
-  & icacls $app /inheritance:r /grant:r "$($me):(OI)(CI)F" '*S-1-5-18:(OI)(CI)F' | Out-Null
 
-  # --- Con `portable` en una carpeta cerrada: todo en data\ ---
+  # --- Con `portable`: todo en data\ ---
   Write-Host 'Con fichero portable'
   $r = Invoke-Cli $cli @('scan', $tree) $envVars
   Check ($r.Code -eq 0) "scan sale con 0 (salió con $($r.Code): $($r.Err.Trim()))"

@@ -38,7 +38,7 @@ Get the latest version from the [Releases page](https://github.com/ZahiriNatZuke
   keeps itself up to date (you confirm each update) and can schedule cleanups.
 - **Portable** (`Spacewise-<version>-portable-x64.zip`): unzip it into a folder of your own that is empty and open
   `Spacewise.exe`. To keep all its data next to the program, create an empty file named `portable` (no extension)
-  next to `Spacewise.exe` before opening it. It schedules no tasks and does not update itself.
+  next to `Spacewise.exe` before opening it. It schedules no tasks and does not update itself. The portable version works from any folder; only NTFS drives are scanned.
 
 **Check your download.** Each release has a `SHA256SUMS` file. In PowerShell, compute the hash and compare it with
 the matching line:

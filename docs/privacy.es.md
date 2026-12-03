@@ -38,9 +38,7 @@ Notas sobre esos datos:
 
 Si la app está en modo portable (un fichero llamado `portable` junto al `.exe`), los datos van a una carpeta
 `data\` al lado del programa, en lugar de `%LOCALAPPDATA%\Spacewise\`. Esa carpeta tiene sus propios permisos,
-que limitan el acceso a tu usuario. La carpeta del programa no puede ser escribible por otros usuarios: si lo es, la app se niega a
-arrancar en modo portable. Ponla dentro de tu perfil de usuario (por ejemplo `C:\Users\user\Spacewise`), no en
-la raíz de una unidad ni en una carpeta compartida.
+que limitan el acceso a tu usuario. La portable arranca desde cualquier carpeta; si `data\` no se puede proteger (por ejemplo en una USB FAT32 o exFAT, o si otras cuentas pueden escribir ahí), sigue funcionando sin esa protección y deja un aviso en el log.
 
 ## Conexiones de red
 

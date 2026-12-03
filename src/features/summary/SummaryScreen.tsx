@@ -7,7 +7,7 @@ import { localeOf } from '../../i18n/format';
 import { UntrustedText } from '../../lib/UntrustedText';
 import type { CandidateDto, DriveDto, ProtectedZoneDto } from '../../ipc/types';
 import { defaultSelection, isExecutable } from '../cleanup/cleanup-model';
-import { DriveList } from './DriveList';
+import { DriveList, unsupportedFormat } from './DriveList';
 import { buildSegments, type Segment, type SegmentKey } from './model';
 import { Recommendations } from './Recommendations';
 import { ScanProgress } from './ScanProgress';
@@ -92,7 +92,7 @@ export function SummaryScreen() {
         : null;
   const { sizeMode } = state;
   const startScan = () => {
-    if (drive !== undefined) scan.start(drive.letter);
+    if (drive !== undefined && unsupportedFormat(drive) === null) scan.start(drive.letter);
   };
 
   // Un escaneo que acabó mientras se miraba otra unidad se recoge al abrir la suya.
@@ -281,17 +281,23 @@ export function SummaryScreen() {
                     ? t('summary.emptyText')
                     : t('summary.discarded', { letter: discardedBy })}
                 </p>
-                <div className="unscanned-action">
-                  <button
-                    type="button"
-                    className="btn-primary"
-                    disabled={otherScan !== null}
-                    onClick={startScan}
-                  >
-                    {t('summary.scan')}
-                  </button>
-                  {otherScan !== null && <ScanElsewhere letter={otherScan} onGo={selectDrive} />}
-                </div>
+                {unsupportedFormat(drive) !== null ? (
+                  <p className="unscanned-text" role="note">
+                    {t('drives.unsupportedText', { fs: unsupportedFormat(drive) ?? '' })}
+                  </p>
+                ) : (
+                  <div className="unscanned-action">
+                    <button
+                      type="button"
+                      className="btn-primary"
+                      disabled={otherScan !== null}
+                      onClick={startScan}
+                    >
+                      {t('summary.scan')}
+                    </button>
+                    {otherScan !== null && <ScanElsewhere letter={otherScan} onGo={selectDrive} />}
+                  </div>
+                )}
               </section>
             </>
           )}

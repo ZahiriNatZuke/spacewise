@@ -18,6 +18,8 @@
     "error": "No se pudieron leer los discos.",
     "free": "{size} libres",
     "removable": "Extraíble",
+    "unsupportedFormat": "Formato no compatible ({fs})",
+    "unsupportedText": "Spacewise solo escanea unidades NTFS. Esta unidad tiene formato {fs}, así que se ve aquí pero no se puede escanear.",
     "scanning": "Escaneando… {percent} %",
     "scanningIndeterminate": "Escaneando…"
   },

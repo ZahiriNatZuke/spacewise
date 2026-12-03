@@ -63,15 +63,7 @@ to look at its hash (SHA-256).
 The portable version is a zip that is not installed. Unzip it into a folder of its own that is empty, and open
 `Spacewise.exe`.
 
-**Put it inside your user folder,** for example in `C:\Users\usuario\Apps\Spacewise`. If you put it in a folder where
-other people or programs can write (the root of `C:\`, `C:\Temp`, a shared folder), **it does not start**, and the
-reason it gives is this (the message is shown in Spanish):
-
-> otros usuarios pueden cambiar la carpeta del programa (…); muévela a una carpeta de tu perfil de usuario
-
-In English: other users can change the program folder; move it to a folder in your user profile. The reason is
-security: whoever can write in that folder could swap the program for another one. The drive must also be NTFS
-(drives with another format do not keep permissions and do not start either).
+**You can put it in any folder**: the Desktop, Downloads, `D:\Tools`, a USB stick. The portable version does not refuse to start because of the permissions of its folder or the drive it sits on. Its `data\` folder gets its own permissions whenever that is possible (on a FAT32 or exFAT drive it is not, so it stays unprotected). What does need NTFS is the drive you **scan**: FAT32 and exFAT drives are listed, marked "Unsupported format", but cannot be scanned.
 
 What the portable version does not do:
 

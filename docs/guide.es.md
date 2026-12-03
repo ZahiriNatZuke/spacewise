@@ -63,14 +63,7 @@ después «Ejecutar de todas formas». Si prefieres comprobar la descarga antes,
 
 La versión portable es un zip que no se instala. Descomprímelo en una carpeta propia y vacía, y abre `Spacewise.exe`.
 
-**Ponla dentro de tu carpeta de usuario**, por ejemplo en `C:\Users\usuario\Apps\Spacewise`. Si la pones en una
-carpeta donde otras personas o programas pueden escribir (la raíz de `C:\`, `C:\Temp`, una carpeta compartida),
-**no arranca**, y el motivo que da es este:
-
-> otros usuarios pueden cambiar la carpeta del programa (…); muévela a una carpeta de tu perfil de usuario
-
-La razón es de seguridad: quien pueda escribir en esa carpeta podría cambiar el programa por otro. También hace
-falta que el disco sea NTFS (los discos con otro formato no guardan permisos y tampoco arrancan).
+**Puedes ponerla en cualquier carpeta**: el Escritorio, Descargas, `D:\Herramientas`, una USB. La portable no se niega a arrancar por los permisos de su carpeta ni por el disco donde está. Su carpeta `data\` se protege con permisos propios en cuanto se puede (en un disco FAT32 o exFAT no se puede, y se queda sin protección). Lo que sí exige NTFS es el disco que **escaneas**: las unidades FAT32 o exFAT se ven en la lista, con «Formato no compatible», pero no se pueden escanear.
 
 Qué no hace la versión portable:
 

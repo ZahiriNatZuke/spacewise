@@ -17,7 +17,8 @@ use super::fixture;
 use crate::ipc::error::{ErrorCode, IpcError};
 use crate::scheduled_ipc::{
     ScheduleDto, ScheduledInput, WeekdayDto, correct_at_startup, create_scheduled_impl,
-    delete_scheduled_impl, get_scheduled_result_impl, list_scheduled_impl, update_scheduled_impl,
+    delete_scheduled_impl, get_scheduled_result_impl, list_scheduled_impl,
+    mark_scheduled_result_seen_impl, update_scheduled_impl,
 };
 use crate::state::AppState;
 
@@ -300,7 +301,60 @@ fn without_the_installed_cli_the_commands_are_unsupported() {
         code(delete_scheduled_impl(&f.state, "x")),
         ErrorCode::UnsupportedInPortable
     );
+    assert_eq!(
+        code(mark_scheduled_result_seen_impl(&f.state, "x")),
+        ErrorCode::UnsupportedInPortable
+    );
     assert!(fake.names(OWN_FOLDER).is_empty());
+}
+
+// Decision of 2026-12-02: the next run comes from the Task Scheduler, never from the definition.
+#[test]
+fn the_next_run_is_read_from_the_task_scheduler() {
+    let mut f = fixture();
+    let fake = with_double(&mut f.state);
+    let created = create_scheduled_impl(&f.state, &input()).expect("create");
+    assert_eq!(created.next_run, None);
+    fake.set_next_run(&created.id, "2026-12-03T09:30:00");
+    let listed = list_scheduled_impl(&f.state).expect("list");
+    assert_eq!(listed[0].next_run.as_deref(), Some("2026-12-03T09:30:00"));
+    let updated = update_scheduled_impl(&f.state, &created.id, &input()).expect("update");
+    assert_eq!(updated.next_run.as_deref(), Some("2026-12-03T09:30:00"));
+}
+
+// Decision of 2026-12-02: the user marks the last result as seen; a newer run is unseen again.
+#[test]
+fn the_last_result_is_marked_as_seen_until_a_newer_run() {
+    use spacewise_cleaner::env::CleanEnv;
+    use spacewise_cleaner::scheduled_store::{Outcome, ScheduledStore, TaskResult};
+    let mut f = fixture();
+    with_double(&mut f.state);
+    let created = create_scheduled_impl(&f.state, &input()).expect("create");
+    let id = created.id;
+    assert_eq!(
+        code(mark_scheduled_result_seen_impl(&f.state, &id)),
+        ErrorCode::NotFound
+    );
+    let store = ScheduledStore::new(&CleanEnv::new(f.state.data_dir.root()));
+    let run = |started: &str| TaskResult::new(&id, started, TaskMode::ScanOnly, Outcome::Scanned);
+    store.write_result(&run("2026-12-02T10:00:00Z")).unwrap();
+    let first = get_scheduled_result_impl(&f.state, &id).unwrap().unwrap();
+    assert!(!first.seen);
+    mark_scheduled_result_seen_impl(&f.state, &id).expect("mark");
+    assert!(
+        get_scheduled_result_impl(&f.state, &id)
+            .unwrap()
+            .unwrap()
+            .seen
+    );
+    store.write_result(&run("2026-12-03T10:00:00Z")).unwrap();
+    let second = get_scheduled_result_impl(&f.state, &id).unwrap().unwrap();
+    assert!(!second.seen);
+    assert_eq!(second.result.started_utc, "2026-12-03T10:00:00Z");
+    assert_eq!(
+        code(mark_scheduled_result_seen_impl(&f.state, "bad id!")),
+        ErrorCode::InvalidArgument
+    );
 }
 
 // REQ-070: at start-up an old CLI path is corrected and a foreign task is not touched.

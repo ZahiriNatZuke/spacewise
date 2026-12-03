@@ -14,6 +14,7 @@ use std::io::Read;
 use std::path::Path;
 
 use serde::{Deserialize, Serialize};
+use spacewise_cleaner::language::Language;
 use spacewise_rules::detect::Probe;
 use spacewise_rules::pattern::Marker;
 use spacewise_rules::protected::{EnvSource, ProtectedSet};
@@ -22,7 +23,7 @@ use spacewise_rules::resolve::{MarkerSettings, Resolver};
 /// Largest settings file that is parsed (REQ-062).
 pub const MAX_SETTINGS_BYTES: u64 = 256 * 1024;
 /// Format version this build reads and writes.
-pub const CURRENT_VERSION: u32 = 2;
+pub const CURRENT_VERSION: u32 = 3;
 /// Longest accepted marker value, in characters.
 const MAX_MARKER_CHARS: usize = 1024;
 
@@ -36,6 +37,9 @@ pub struct Settings {
     /// Check for updates at start and offer them (REQ-052). Added in format version 2: a version 1
     /// file has no such field and is read as `true`. Off means no network request (REQ-048).
     pub updates_enabled: bool,
+    /// Interface language, shared with the CLI (its toasts read this same file). Added in format
+    /// version 3: an older file has none and is read with the language of the system.
+    pub language: Language,
 }
 
 impl Default for Settings {
@@ -44,6 +48,7 @@ impl Default for Settings {
             version: CURRENT_VERSION,
             markers: BTreeMap::new(),
             updates_enabled: true,
+            language: Language::system(),
         }
     }
 }
@@ -392,6 +397,44 @@ mod tests {
             br#"{"version":2,"markers":{},"updates_enabled":false}"#,
         );
         assert!(!load(&path, &ctx()).settings.updates_enabled);
+    }
+
+    // Migration 2 -> 3: a file without `language` loads with the language of the system; one that
+    // has it keeps it and the CLI reads the same value from the file.
+    #[test]
+    fn version_two_file_gets_the_system_language_and_a_saved_one_survives() {
+        use spacewise_cleaner::language::Language;
+        let dir = tempfile::tempdir().unwrap();
+        let path = write(
+            dir.path(),
+            br#"{"version":2,"markers":{},"updates_enabled":true}"#,
+        );
+        let out = load(&path, &ctx());
+        assert_eq!(out.rejected, None);
+        assert_eq!(out.settings.language, Language::system());
+        assert_eq!(out.settings.version, CURRENT_VERSION);
+
+        let other = if Language::system() == Language::Es {
+            Language::En
+        } else {
+            Language::Es
+        };
+        let s = Settings {
+            language: other,
+            ..Settings::default()
+        };
+        save(&path, &s, &ctx(), false).unwrap();
+        assert_eq!(load(&path, &ctx()).settings.language, other);
+        assert_eq!(Language::read_from_settings(&path), Some(other));
+    }
+
+    #[test]
+    fn an_unknown_language_is_rejected_with_the_defaults() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = write(dir.path(), br#"{"version":3,"language":"fr"}"#);
+        let out = load(&path, &ctx());
+        assert!(out.rejected.is_some());
+        assert_eq!(out.settings, Settings::default());
     }
 
     #[test]

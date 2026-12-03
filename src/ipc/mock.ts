@@ -20,6 +20,7 @@ import {
   type ProgressEvent,
   type ScanOutcome,
   type ScheduleDto,
+  type Weekday,
   type ScheduledDto,
   type ScheduledInput,
   type Settings,
@@ -61,7 +62,7 @@ export interface MockControls {
   /** While true, the scheduling commands answer `UnsupportedInPortable` (REQ-079). */
   setPortable(portable: boolean): void;
   /** Sets what `getScheduledResult` returns for a task (`null` clears it). */
-  setScheduledResult(taskId: string, result: TaskResultDto | null): void;
+  setScheduledResult(taskId: string, result: Omit<TaskResultDto, 'seen'> | null): void;
   /** The version `checkForUpdate` finds on the simulated release (`null`: up to date). */
   setAvailableUpdate(version: string | null): void;
   /** Every command call so far, in order. */
@@ -107,7 +108,15 @@ function buildTree(): { byId: Map<number, TreeNode> } {
   const byId = new Map<number, TreeNode>();
   let next = 0;
   const make = (name: string, kind: 'dir' | 'file', category: Category, size: number): TreeNode => {
-    const node: TreeNode = { id: next++, name, kind, category, size, children: [], protected: false };
+    const node: TreeNode = {
+      id: next++,
+      name,
+      kind,
+      category,
+      size,
+      children: [],
+      protected: false,
+    };
     byId.set(node.id, node);
     return node;
   };
@@ -178,6 +187,7 @@ function candidate(
     id,
     node_id: id + 1,
     regenerates: false,
+    has_settings_action: false,
     actionability: { kind: 'executable' },
     preselected: false,
     permanent_delete_allowed: false,
@@ -197,6 +207,8 @@ const CANDIDATES: readonly CandidateDto[] = [
     rule_id: 'temp-usuario',
     name_es: 'Archivos temporales del usuario',
     name_en: 'User temporary files',
+    loss_es: 'Se pierden archivos temporales sin usar; los programas los vuelven a crear.',
+    loss_en: 'Unused temporary files are lost; programs recreate them.',
     path: `${USER_DIR}\\AppData\\Local\\Temp`,
     risk: 'seguro',
     method: 'recycle',
@@ -208,6 +220,8 @@ const CANDIDATES: readonly CandidateDto[] = [
     rule_id: 'cache-npm',
     name_es: 'Caché de npm',
     name_en: 'npm cache',
+    loss_es: 'Hay que volver a descargar los paquetes de npm la próxima vez que se usen.',
+    loss_en: 'npm packages have to be downloaded again the next time they are used.',
     path: `${USER_DIR}\\AppData\\Local\\npm-cache`,
     risk: 'seguro',
     method: 'command',
@@ -219,6 +233,8 @@ const CANDIDATES: readonly CandidateDto[] = [
     rule_id: 'windows-update',
     name_es: 'Caché de Windows Update',
     name_en: 'Windows Update cache',
+    loss_es: 'Windows vuelve a descargar las actualizaciones que necesite.',
+    loss_en: 'Windows downloads the updates it needs again.',
     path: 'C:\\Windows\\SoftwareDistribution\\Download',
     risk: 'revisar',
     method: 'command',
@@ -228,6 +244,9 @@ const CANDIDATES: readonly CandidateDto[] = [
     rule_id: 'descargas-antiguas',
     name_es: 'Descargas antiguas',
     name_en: 'Old downloads',
+    loss_es:
+      'Los instaladores viejos van a la Papelera; si hacen falta, hay que volver a descargarlos.',
+    loss_en: 'Old installers go to the Recycle Bin; if needed, they have to be downloaded again.',
     path: `${USER_DIR}\\Downloads`,
     risk: 'revisar',
     method: 'recycle',
@@ -238,6 +257,9 @@ const CANDIDATES: readonly CandidateDto[] = [
     rule_id: 'hibernacion',
     name_es: 'Archivo de hibernación',
     name_en: 'Hibernation file',
+    loss_es: 'Spacewise no borra nada aquí: solo muestra la acción oficial.',
+    loss_en: 'Spacewise deletes nothing here: it only shows the official action.',
+    has_settings_action: true,
     official_action: 'powercfg /h off',
     path: 'C:\\hiberfil.sys',
     risk: 'peligroso',
@@ -249,6 +271,8 @@ const CANDIDATES: readonly CandidateDto[] = [
     rule_id: 'docker-prune',
     name_es: 'Imágenes y contenedores de Docker',
     name_en: 'Docker images and containers',
+    loss_es: 'Se pierden las imágenes y contenedores que Docker ya no usa.',
+    loss_en: 'Images and containers that Docker no longer uses are lost.',
     guide_text: 'docker builder prune -f',
     path: `${USER_DIR}\\AppData\\Local\\Docker`,
     risk: 'revisar',
@@ -259,6 +283,38 @@ const CANDIDATES: readonly CandidateDto[] = [
 ];
 
 const UNKNOWN_TOOL_ID = 2;
+
+const WEEKDAY_INDEX: Record<Weekday, number> = {
+  sunday: 0,
+  monday: 1,
+  tuesday: 2,
+  wednesday: 3,
+  thursday: 4,
+  friday: 5,
+  saturday: 6,
+};
+
+const pad2 = (n: number): string => String(n).padStart(2, '0');
+
+/** Next run of a schedule as the Task Scheduler would report it (local `YYYY-MM-DDTHH:MM:SS`). */
+function nextRun(schedule: ScheduleDto, now: Date = new Date()): string {
+  const allowed =
+    schedule.kind === 'weekly' ? new Set(schedule.days.map((d) => WEEKDAY_INDEX[d])) : null;
+  for (let offset = 0; offset <= 7; offset += 1) {
+    const at = new Date(
+      now.getFullYear(),
+      now.getMonth(),
+      now.getDate() + offset,
+      schedule.hour,
+      schedule.minute,
+      0,
+    );
+    if (at.getTime() > now.getTime() && (allowed === null || allowed.has(at.getDay()))) {
+      return `${at.getFullYear()}-${pad2(at.getMonth() + 1)}-${pad2(at.getDate())}T${pad2(at.getHours())}:${pad2(at.getMinutes())}:00`;
+    }
+  }
+  return '';
+}
 
 interface Plan {
   id: string;
@@ -280,13 +336,15 @@ export function createMockIpc(options: MockOptions = {}): MockIpc {
   let portable = false;
   let taskCounter = 0;
   const tasks = new Map<string, ScheduledDto>();
-  const taskResults = new Map<string, TaskResultDto>();
+  const taskResults = new Map<string, Omit<TaskResultDto, 'seen'>>();
+  /** `started_utc` of the last result marked as seen, per task. */
+  const seenResults = new Map<string, string>();
   let dialog: DialogAnswer = 'accept';
   let scanCounter = 0;
   let currentScan = 0;
   let readableScan = 0;
   let planCounter = 0;
-  let settings: Settings = { version: 2, markers: {}, updates_enabled: true };
+  let settings: Settings = { version: 3, markers: {}, updates_enabled: true, language: 'es' };
   let availableUpdate: string | null = null;
 
   const enter = (command: CommandName, args: Record<string, unknown> = {}): void => {
@@ -343,6 +401,7 @@ export function createMockIpc(options: MockOptions = {}): MockIpc {
         'la vista previa trae una regla que la tarea no incluye',
       );
     }
+    const schedule = checkSchedule(input.schedule);
     const brake = input.brake ?? { enabled: true, factor: 3, min_bytes: GIB, runs: 5 };
     range('factor', brake.factor, 1, 1000);
     range('ejecuciones', brake.runs, 1, 50);
@@ -353,7 +412,8 @@ export function createMockIpc(options: MockOptions = {}): MockIpc {
       rules: [...rules],
       brake: { ...brake },
       preview_bytes: { ...previewBytes },
-      schedule: checkSchedule(input.schedule),
+      schedule,
+      next_run: nextRun(schedule),
     };
   };
   const requireScan = (scanId: number): void => {
@@ -475,7 +535,13 @@ export function createMockIpc(options: MockOptions = {}): MockIpc {
     },
     getSettings() {
       enter('get_settings');
-      const dto: SettingsDto = { settings, read_only: false, rejected: null };
+      const dto: SettingsDto = {
+        settings,
+        read_only: false,
+        rejected: null,
+        portable,
+        keeps_scheduled: portable,
+      };
       return Promise.resolve(dto);
     },
     setSettings(next) {
@@ -490,8 +556,15 @@ export function createMockIpc(options: MockOptions = {}): MockIpc {
         version: next.version,
         markers: { ...next.markers },
         updates_enabled: next.updates_enabled,
+        language: next.language,
       };
-      return Promise.resolve({ settings, read_only: false, rejected: null });
+      return Promise.resolve({
+        settings,
+        read_only: false,
+        rejected: null,
+        portable,
+        keeps_scheduled: portable,
+      });
     },
     deleteLocalData() {
       enter('delete_local_data');
@@ -639,6 +712,28 @@ export function createMockIpc(options: MockOptions = {}): MockIpc {
       enter('get_cleanup_busy');
       return Promise.resolve(busy);
     },
+    openSettings(candidateId) {
+      enter('open_settings', { candidateId });
+      const found = CANDIDATES.find((c) => c.id === candidateId);
+      if (!found) throw new IpcError('NotFound', `el candidato ${candidateId} no existe`);
+      if (!found.has_settings_action) {
+        throw new IpcError(
+          'Rejected',
+          'este candidato no tiene una página de Configuración asociada',
+        );
+      }
+      return Promise.resolve();
+    },
+    openReleasesPage() {
+      enter('open_releases_page');
+      if (!portable) {
+        throw new IpcError(
+          'Rejected',
+          'la versión instalada se actualiza desde la propia aplicación',
+        );
+      }
+      return Promise.resolve();
+    },
     listScheduled() {
       enter('list_scheduled');
       guardPortable();
@@ -665,6 +760,7 @@ export function createMockIpc(options: MockOptions = {}): MockIpc {
       guardPortable();
       if (!tasks.delete(taskId)) throw new IpcError('NotFound', 'la tarea no existe');
       taskResults.delete(taskId);
+      seenResults.delete(taskId);
       return Promise.resolve();
     },
     getScheduledResult(taskId) {
@@ -674,7 +770,22 @@ export function createMockIpc(options: MockOptions = {}): MockIpc {
         throw new IpcError('InvalidArgument', '«tarea» no es un identificador válido');
       }
       const result = taskResults.get(taskId);
-      return Promise.resolve(result ? structuredClone(result) : null);
+      if (!result) return Promise.resolve(null);
+      return Promise.resolve({
+        ...structuredClone(result),
+        seen: seenResults.get(taskId) === result.started_utc,
+      });
+    },
+    markScheduledResultSeen(taskId) {
+      enter('mark_scheduled_result_seen', { taskId });
+      guardPortable();
+      if (!/^[A-Za-z0-9_-]{1,64}$/.test(taskId)) {
+        throw new IpcError('InvalidArgument', '«tarea» no es un identificador válido');
+      }
+      const result = taskResults.get(taskId);
+      if (!result) throw new IpcError('NotFound', 'la tarea todavía no tiene resultados');
+      seenResults.set(taskId, result.started_utc);
+      return Promise.resolve();
     },
     checkForUpdate() {
       enter('check_for_update');

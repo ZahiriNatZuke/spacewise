@@ -138,6 +138,14 @@ impl TaskScheduler for ComTaskScheduler {
         TaskService::connect()?.delete_task(&self.folder, &current_user_sid()?, id)
     }
 
+    fn next_run(&self, id: &str) -> Result<Option<String>> {
+        validate_id(id)?;
+        let sid = current_user_sid()?;
+        Ok(TaskService::connect()?
+            .task_next_run(&self.folder, &sid, id)?
+            .and_then(crate::scheduler::ole_date_to_local_iso))
+    }
+
     fn remove_all(&self) -> Result<RemoveReport> {
         let sid = current_user_sid()?;
         let service = TaskService::connect()?;

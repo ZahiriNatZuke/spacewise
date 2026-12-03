@@ -104,6 +104,9 @@ fn candidate(full: bool) -> CandidateDto {
         rule_id: "npm-cache".to_owned(),
         name_es: full.then(|| "Caché de npm".to_owned()),
         name_en: full.then(|| "npm cache".to_owned()),
+        loss_es: full.then(|| "Hay que volver a descargar los paquetes".to_owned()),
+        loss_en: full.then(|| "Packages have to be downloaded again".to_owned()),
+        has_settings_action: full,
         guide_text: full.then(|| "npm cache clean --force".to_owned()),
         official_action: full.then(|| "Disk Cleanup".to_owned()),
         node_id: 7,
@@ -204,6 +207,7 @@ fn cases() -> Vec<Case> {
 
     let settings = Settings {
         markers: BTreeMap::from([("Projects".to_owned(), r"D:\Projects".to_owned())]),
+        language: spacewise_cleaner::language::Language::En,
         ..Settings::default()
     };
     let delete_local = DeleteLocalDataDto {
@@ -227,16 +231,19 @@ fn cases() -> Vec<Case> {
             hour: 9,
             minute: 30,
         }),
+        next_run: Some("2026-12-05T09:30:00".to_owned()),
     };
     let scheduled_minimal = ScheduledDto {
         schedule: Some(ScheduleDto::Daily {
             hour: 9,
             minute: 30,
         }),
+        next_run: None,
         ..scheduled_full.clone()
     };
     let scheduled_missing = ScheduledDto {
         schedule: None,
+        next_run: None,
         ..scheduled_full.clone()
     };
 
@@ -348,6 +355,8 @@ fn cases() -> Vec<Case> {
                 settings,
                 read_only: false,
                 rejected: Some("reason".to_owned()),
+                portable: true,
+                keeps_scheduled: true,
             },
         ),
         plain("delete_local_data", &delete_local),
@@ -439,7 +448,13 @@ fn cases() -> Vec<Case> {
             full: input_full,
             minimal: Some(input_minimal),
         },
-        plain("task_result", &task_result()),
+        plain(
+            "task_result",
+            &crate::scheduled_ipc::ScheduledResultDto {
+                result: task_result(),
+                seen: true,
+            },
+        ),
         case(
             "update_info",
             &UpdateInfoDto {

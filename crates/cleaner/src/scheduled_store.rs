@@ -361,6 +361,13 @@ impl ScheduledStore {
         self.dir.join("history.json")
     }
 
+    /// `seen.json`: for each task, the `started_utc` of the last result the user saw. Written by
+    /// the app only; the CLI never touches it.
+    #[must_use]
+    pub fn seen_path(&self) -> PathBuf {
+        self.dir.join("seen.json")
+    }
+
     /// Folder of the results.
     #[must_use]
     pub fn results_dir(&self) -> PathBuf {
@@ -427,6 +434,45 @@ impl ScheduledStore {
         })
         .map_err(|e| StoreError::Malformed(e.to_string()))?;
         write_atomic(&self.tasks_path(), &json)?;
+        Ok(())
+    }
+
+    /// `started_utc` of the last result of `task_id` that was marked as seen. A missing or
+    /// unreadable file means nothing was seen.
+    ///
+    /// # Errors
+    /// [`StoreError::Io`] when the file cannot be read.
+    pub fn seen_started(&self, task_id: &str) -> Result<Option<String>, StoreError> {
+        Ok(self.load_seen()?.remove(task_id))
+    }
+
+    fn load_seen(&self) -> Result<std::collections::BTreeMap<String, String>, StoreError> {
+        let Some(text) = read_limited(&self.seen_path())? else {
+            return Ok(std::collections::BTreeMap::new());
+        };
+        Ok(serde_json::from_str(&text).unwrap_or_default())
+    }
+
+    /// Marks the result of `task_id` that started at `started_utc` as seen. Entries of tasks that
+    /// no longer exist are dropped, so the file stays small.
+    ///
+    /// # Errors
+    /// An invalid task id or an I/O error.
+    pub fn mark_seen(&self, task_id: &str, started_utc: &str) -> Result<(), StoreError> {
+        if !is_valid_task_id(task_id) {
+            return Err(StoreError::Invalid {
+                task: task_id.to_owned(),
+                reason: "invalid task id".to_owned(),
+            });
+        }
+        let known: std::collections::BTreeSet<String> =
+            self.load_tasks()?.into_iter().map(|t| t.id).collect();
+        let mut seen = self.load_seen()?;
+        seen.retain(|id, _| known.contains(id));
+        seen.insert(task_id.to_owned(), started_utc.to_owned());
+        let json =
+            serde_json::to_vec_pretty(&seen).map_err(|e| StoreError::Malformed(e.to_string()))?;
+        write_atomic(&self.seen_path(), &json)?;
         Ok(())
     }
 

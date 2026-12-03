@@ -18,6 +18,8 @@ use spacewise_cleaner::verify::known::KnownTools;
 use spacewise_cleaner::verify::{Verifier, WinTrust};
 use spacewise_rules::ffi::system::{SystemShortNames, SystemUpCase};
 
+use spacewise_cleaner::language::Language;
+
 use crate::notify::{Notifier, ToastNotifier};
 use crate::plan::RuleEnv;
 
@@ -37,6 +39,8 @@ pub struct Services<'a> {
     pub rules: &'a RuleEnv,
     /// Shows the summary of a scheduled run.
     pub notifier: &'a dyn Notifier,
+    /// Language of the toast text: the one saved in the app's settings (same data folder).
+    pub language: Language,
 }
 
 /// Whether this CLI runs from the registered installation (REQ-079), decided once. Everything
@@ -107,6 +111,7 @@ pub fn with_system<R>(f: impl FnOnce(&Services<'_>) -> R) -> Result<R, String> {
     };
     let rules = RuleEnv::system();
     let notifier = ToastNotifier;
+    let language = Language::from_settings_or_system(&data.data_root().join("settings.json"));
     Ok(f(&Services {
         data: &data,
         lock: &lock,
@@ -115,6 +120,7 @@ pub fn with_system<R>(f: impl FnOnce(&Services<'_>) -> R) -> Result<R, String> {
         runner: Some(&runner),
         rules: &rules,
         notifier: &notifier,
+        language,
     }))
 }
 

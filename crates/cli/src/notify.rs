@@ -4,6 +4,7 @@
 //! installer's shortcut registers; the tests use a double that keeps what it received. A
 //! notification that cannot be shown never fails the run: the result file is the record.
 
+use spacewise_cleaner::language::Language;
 use spacewise_cleaner::scheduled_store::{Outcome, TaskMode, TaskResult};
 
 /// AppUserModelID of the installed app (the identifier the installer's shortcut registers).
@@ -33,49 +34,93 @@ pub fn human_bytes(bytes: u64) -> String {
     }
 }
 
-/// Title and body of the toast for a result (Spanish, like the UI).
+/// Title and body of the toast for a result, in the language the user chose in the app.
 #[must_use]
-pub fn summary(result: &TaskResult) -> (String, String) {
+pub fn summary(result: &TaskResult, lang: Language) -> (String, String) {
+    let es = lang == Language::Es;
+    let pick = |spanish: String, english: String| if es { spanish } else { english };
     let title = "Spacewise".to_owned();
     let mut lines: Vec<String> = Vec::new();
     match result.outcome {
-        Outcome::Scanned => lines.push(format!(
-            "Se pueden liberar {} (solo escaneo, no se tocó nada).",
-            human_bytes(result.found_bytes)
+        Outcome::Scanned => lines.push(pick(
+            format!(
+                "Se pueden liberar {} (solo escaneo, no se tocó nada).",
+                human_bytes(result.found_bytes)
+            ),
+            format!(
+                "{} can be freed (scan only, nothing was touched).",
+                human_bytes(result.found_bytes).replace(',', ".")
+            ),
         )),
-        Outcome::Cleaned => lines.push(format!(
-            "Se movieron {} a la Papelera ({} elementos).",
-            human_bytes(result.moved_to_recycle_bin_bytes),
-            result.items_done
+        Outcome::Cleaned => lines.push(pick(
+            format!(
+                "Se movieron {} a la Papelera ({} elementos).",
+                human_bytes(result.moved_to_recycle_bin_bytes),
+                result.items_done
+            ),
+            format!(
+                "{} moved to the Recycle Bin ({} items).",
+                human_bytes(result.moved_to_recycle_bin_bytes).replace(',', "."),
+                result.items_done
+            ),
         )),
         Outcome::Skipped => lines.push(
             result
                 .reason
                 .clone()
-                .unwrap_or_else(|| "Tarea saltada.".to_owned()),
+                .unwrap_or_else(|| pick("Tarea saltada.".to_owned(), "Task skipped.".to_owned())),
         ),
-        Outcome::Invalid => lines.push(format!(
-            "La tarea no es válida: {}",
-            result.reason.as_deref().unwrap_or("definición rechazada")
-        )),
-        Outcome::Failed => lines.push(format!(
-            "La tarea falló: {}",
-            result.reason.as_deref().unwrap_or("error interno")
-        )),
+        Outcome::Invalid => {
+            let reason = result.reason.as_deref().unwrap_or(if es {
+                "definición rechazada"
+            } else {
+                "definition rejected"
+            });
+            lines.push(pick(
+                format!("La tarea no es válida: {reason}"),
+                format!("The task is not valid: {reason}"),
+            ));
+        }
+        Outcome::Failed => {
+            let reason = result.reason.as_deref().unwrap_or(if es {
+                "error interno"
+            } else {
+                "internal error"
+            });
+            lines.push(pick(
+                format!("La tarea falló: {reason}"),
+                format!("The task failed: {reason}"),
+            ));
+        }
     }
     if result.items_skipped > 0 && result.outcome == Outcome::Cleaned {
-        lines.push(format!("{} elementos saltados.", result.items_skipped));
+        lines.push(pick(
+            format!("{} elementos saltados.", result.items_skipped),
+            format!("{} items skipped.", result.items_skipped),
+        ));
     }
     if !result.braked.is_empty() {
-        lines.push(format!("{} regla(s) frenada(s).", result.braked.len()));
+        lines.push(pick(
+            format!("{} regla(s) frenada(s).", result.braked.len()),
+            format!("{} rule(s) braked.", result.braked.len()),
+        ));
     }
     for w in result.warnings.iter().take(3) {
         lines.push(w.clone());
     }
     if result.mode == TaskMode::ScanOnly && result.outcome == Outcome::Scanned {
-        lines.push("Modo «solo escanear y avisar».".to_owned());
+        lines.push(pick(
+            "Modo «solo escanear y avisar».".to_owned(),
+            "Mode: scan and notify only.".to_owned(),
+        ));
     }
-    (title, lines.join("\n"))
+    (
+        title,
+        lines.join(
+            "
+",
+        ),
+    )
 }
 
 /// The real toast.
@@ -165,13 +210,33 @@ mod tests {
                 planned_bytes: 1,
                 reference_bytes: 1,
             });
-        let (_, body) = summary(&r);
+        let (_, body) = summary(&r, Language::Es);
         assert!(
             body.contains("2,0 MB a la Papelera (3 elementos)"),
             "{body}"
         );
         assert!(body.contains("1 elementos saltados"), "{body}");
         assert!(body.contains("1 regla(s) frenada(s)"), "{body}");
+    }
+
+    #[test]
+    fn the_summary_follows_the_language_of_the_settings() {
+        let mut r = TaskResult::new(
+            "t",
+            "2026-12-02T10:00:00Z",
+            TaskMode::Clean,
+            Outcome::Cleaned,
+        );
+        r.moved_to_recycle_bin_bytes = 2 * 1024 * 1024;
+        r.items_done = 3;
+        let (_, es) = summary(&r, Language::Es);
+        let (_, en) = summary(&r, Language::En);
+        assert!(es.contains("a la Papelera"), "{es}");
+        assert!(
+            en.contains("2.0 MB moved to the Recycle Bin (3 items)"),
+            "{en}"
+        );
+        assert_ne!(es, en);
     }
 
     #[test]

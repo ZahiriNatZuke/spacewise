@@ -199,9 +199,10 @@ describe('mock settings', () => {
   it('stores what it is given', async () => {
     const { api } = createMockIpc();
     const dto = await api.setSettings({
-      version: 2,
+      version: 3,
       markers: { Projects: 'D:\\Dev' },
       updates_enabled: true,
+      language: 'en',
     });
     expect(dto.settings.markers).toEqual({ Projects: 'D:\\Dev' });
     expect((await api.getSettings()).settings).toEqual(dto.settings);
@@ -215,7 +216,7 @@ describe('mock settings', () => {
 
 describe('mock updates', () => {
   const off = (api: ReturnType<typeof createMockIpc>['api']) =>
-    api.setSettings({ version: 2, markers: {}, updates_enabled: false });
+    api.setSettings({ version: 3, markers: {}, updates_enabled: false, language: 'es' });
 
   it('reports a new version and installs only after the dialog says yes', async () => {
     const { api, controls } = createMockIpc();
@@ -331,7 +332,7 @@ describe('mock scheduled tasks', () => {
       lock_was_abandoned: false,
     } as const;
     controls.setScheduledResult(id, structuredClone(result) as never);
-    expect(await api.getScheduledResult(id)).toEqual(result);
+    expect(await api.getScheduledResult(id)).toEqual({ ...result, seen: false });
   });
 
   it('answers UnsupportedInPortable in portable mode', async () => {
@@ -341,5 +342,64 @@ describe('mock scheduled tasks', () => {
     expect(await codeOf(api.createScheduled({ ...input }))).toBe('UnsupportedInPortable');
     controls.setPortable(false);
     await expect(api.listScheduled()).resolves.toEqual([]);
+  });
+
+  it('opens a Settings page only for a candidate whose rule has one', async () => {
+    const { api, scanId } = await scanned();
+    const page = await api.getRecommendations(scanId, 0, 50);
+    const withAction = page.items.find((c) => c.has_settings_action);
+    expect(withAction).toBeDefined();
+    await expect(api.openSettings(withAction?.id ?? -1)).resolves.toBeUndefined();
+    const without = page.items.find((c) => !c.has_settings_action);
+    expect(await codeOf(api.openSettings(without?.id ?? -1))).toBe('Rejected');
+    expect(await codeOf(api.openSettings(999))).toBe('NotFound');
+    expect(page.items.every((c) => c.loss_es !== undefined && c.loss_en !== undefined)).toBe(true);
+  });
+
+  it('opens the releases page only in portable mode and exposes the mode in settings', async () => {
+    const { api, controls } = createMockIpc();
+    expect(await codeOf(api.openReleasesPage())).toBe('Rejected');
+    expect(await api.getSettings()).toMatchObject({ portable: false, keeps_scheduled: false });
+    controls.setPortable(true);
+    await expect(api.openReleasesPage()).resolves.toBeUndefined();
+    expect(await api.getSettings()).toMatchObject({ portable: true, keeps_scheduled: true });
+  });
+
+  it('marks the last result as seen until a newer run replaces it', async () => {
+    const { api, controls } = createMockIpc();
+    const { id } = await api.createScheduled({ ...input });
+    expect(await codeOf(api.markScheduledResultSeen(id))).toBe('NotFound');
+    const run = (started: string) => ({
+      task_id: id,
+      started_utc: started,
+      mode: 'scan_only',
+      outcome: 'scanned',
+      reason: null,
+      found_bytes: 5,
+      moved_to_recycle_bin_bytes: 0,
+      items_total: 1,
+      items_done: 0,
+      items_skipped: 0,
+      rules: [],
+      braked: [],
+      warnings: [],
+      log_ref: null,
+      lock_was_abandoned: false,
+    });
+    controls.setScheduledResult(id, run('2026-12-02T10:00:00Z') as never);
+    expect((await api.getScheduledResult(id))?.seen).toBe(false);
+    await api.markScheduledResultSeen(id);
+    expect((await api.getScheduledResult(id))?.seen).toBe(true);
+    controls.setScheduledResult(id, run('2026-12-03T10:00:00Z') as never);
+    expect((await api.getScheduledResult(id))?.seen).toBe(false);
+    controls.setPortable(true);
+    expect(await codeOf(api.markScheduledResultSeen(id))).toBe('UnsupportedInPortable');
+  });
+
+  it('reports the next run of a task as local time in the future', async () => {
+    const { api } = createMockIpc();
+    const task = await api.createScheduled({ ...input });
+    expect(task.next_run).toMatch(/^\d{4}-\d{2}-\d{2}T09:30:00$/);
+    expect(new Date(task.next_run ?? '').getTime()).toBeGreaterThan(Date.now());
   });
 });

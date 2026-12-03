@@ -254,6 +254,18 @@ impl ScanHub {
         }
     }
 
+    /// The finished scan that is loaded now, whatever its id.
+    ///
+    /// # Errors
+    /// `NoScan` when nothing has finished.
+    pub fn current(&self) -> IpcResult<Arc<Loaded>> {
+        self.lock()
+            .loaded
+            .as_ref()
+            .map(Arc::clone)
+            .ok_or_else(IpcError::no_scan)
+    }
+
     /// The finished scan `id`.
     ///
     /// # Errors

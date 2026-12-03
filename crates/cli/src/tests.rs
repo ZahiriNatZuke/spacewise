@@ -200,6 +200,7 @@ impl Fx {
             runner,
             rules: &self.rules,
             notifier: &self.notifier,
+            language: spacewise_cleaner::language::Language::Es,
         }
     }
 

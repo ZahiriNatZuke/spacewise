@@ -12,6 +12,7 @@ mod native_confirm;
 mod platform;
 mod scheduled_ipc;
 mod settings;
+mod shell_open;
 mod single_instance;
 mod state;
 mod updater;
@@ -77,11 +78,14 @@ fn main() {
             ipc::commands::get_oplog,
             ipc::commands::export_oplog,
             ipc::commands::get_cleanup_busy,
+            ipc::commands::open_settings,
+            ipc::commands::open_releases_page,
             scheduled_ipc::list_scheduled,
             scheduled_ipc::create_scheduled,
             scheduled_ipc::update_scheduled,
             scheduled_ipc::delete_scheduled,
             scheduled_ipc::get_scheduled_result,
+            scheduled_ipc::mark_scheduled_result_seen,
             updater_ipc::check_for_update,
             updater_ipc::install_update,
         ])

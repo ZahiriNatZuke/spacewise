@@ -126,6 +126,18 @@ pub struct ScheduledDto {
     pub preview_bytes: BTreeMap<String, u64>,
     /// `None` when the Windows task is missing or unreadable (the definition is still there).
     pub schedule: Option<ScheduleDto>,
+    /// Next run from the Task Scheduler (`NextRunTime`), local time `YYYY-MM-DDTHH:MM:SS`.
+    /// `None` when the Windows task is missing, has no next run or could not be read.
+    pub next_run: Option<String>,
+}
+
+/// The latest result of a task and whether the user already saw it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct ScheduledResultDto {
+    #[serde(flatten)]
+    pub result: TaskResult,
+    /// This result was marked with `mark_scheduled_result_seen`.
+    pub seen: bool,
 }
 
 fn schedule_to_dto(schedule: &Schedule) -> ScheduleDto {
@@ -441,7 +453,15 @@ fn build(id: &str, input: &ScheduledInput) -> IpcResult<(ScheduledTask, Schedule
     Ok((task, schedule))
 }
 
-fn dto(task: ScheduledTask, schedule: Option<&Schedule>) -> ScheduledDto {
+fn dto(state: &AppState, task: ScheduledTask, schedule: Option<&Schedule>) -> ScheduledDto {
+    // Only a registered task can have a next run; a failure to read it is not an error.
+    let next_run = schedule.and_then(|_| match state.scheduler.next_run(&task.id) {
+        Ok(next) => next,
+        Err(error) => {
+            tracing::warn!(%error, "no se pudo leer la próxima ejecución de la tarea");
+            None
+        }
+    });
     ScheduledDto {
         id: task.id,
         mode: task.mode,
@@ -450,6 +470,7 @@ fn dto(task: ScheduledTask, schedule: Option<&Schedule>) -> ScheduledDto {
         brake: task.brake,
         preview_bytes: task.preview_bytes,
         schedule: schedule.map(schedule_to_dto),
+        next_run,
     }
 }
 
@@ -469,7 +490,7 @@ fn register(
         }
         return Err(scheduler_error(error));
     }
-    Ok(dto(task.clone(), Some(&definition.schedule)))
+    Ok(dto(state, task.clone(), Some(&definition.schedule)))
 }
 
 // ---- commands -----------------------------------------------------------------------------------
@@ -493,7 +514,7 @@ pub fn list_scheduled_impl(state: &AppState) -> IpcResult<Vec<ScheduledDto>> {
         .into_iter()
         .map(|task| {
             let schedule = registered.remove(&task.id);
-            dto(task, schedule.as_ref())
+            dto(state, task, schedule.as_ref())
         })
         .collect())
 }
@@ -566,14 +587,45 @@ pub fn delete_scheduled_impl(state: &AppState, task_id: &str) -> IpcResult<()> {
     }
 }
 
-/// `get_scheduled_result(taskId)`: the latest result of a run, or `None` if it never ran.
+/// `get_scheduled_result(taskId)`: the latest result of a run with its «seen» mark, or `None` if
+/// it never ran.
 ///
 /// # Errors
 /// `InvalidArgument` for a bad id, `UnsupportedInPortable`, `Failed`.
-pub fn get_scheduled_result_impl(state: &AppState, task_id: &str) -> IpcResult<Option<TaskResult>> {
+pub fn get_scheduled_result_impl(
+    state: &AppState,
+    task_id: &str,
+) -> IpcResult<Option<ScheduledResultDto>> {
     let task_id = check_task_id(task_id)?;
     cli_path(state)?;
-    store(state).latest_result(task_id).map_err(store_error)
+    let store = store(state);
+    let Some(result) = store.latest_result(task_id).map_err(store_error)? else {
+        return Ok(None);
+    };
+    let seen = store
+        .seen_started(task_id)
+        .map_err(store_error)?
+        .is_some_and(|started| started == result.started_utc);
+    Ok(Some(ScheduledResultDto { result, seen }))
+}
+
+/// `mark_scheduled_result_seen(taskId)`: marks the latest result of the task as seen. A newer
+/// run later has another start time and is unseen again.
+///
+/// # Errors
+/// `InvalidArgument` for a bad id, `UnsupportedInPortable`, `NotFound` when the task has no
+/// result yet, `Failed`.
+pub fn mark_scheduled_result_seen_impl(state: &AppState, task_id: &str) -> IpcResult<()> {
+    let task_id = check_task_id(task_id)?;
+    cli_path(state)?;
+    let _guard = lock_writes();
+    let store = store(state);
+    let Some(result) = store.latest_result(task_id).map_err(store_error)? else {
+        return Err(IpcError::not_found("la tarea todavía no tiene resultados"));
+    };
+    store
+        .mark_seen(task_id, &result.started_utc)
+        .map_err(store_error)
 }
 
 /// Start-up (REQ-070): rewrites the action of every Spacewise task that points at another CLI.
@@ -643,6 +695,14 @@ pub fn delete_scheduled(state: tauri::State<'_, AppState>, task_id: String) -> I
 pub fn get_scheduled_result(
     state: tauri::State<'_, AppState>,
     task_id: String,
-) -> IpcResult<Option<TaskResult>> {
+) -> IpcResult<Option<ScheduledResultDto>> {
     guard::run(|| self::get_scheduled_result_impl(&state, &task_id))
+}
+
+#[tauri::command(async)]
+pub fn mark_scheduled_result_seen(
+    state: tauri::State<'_, AppState>,
+    task_id: String,
+) -> IpcResult<()> {
+    guard::run(|| self::mark_scheduled_result_seen_impl(&state, &task_id))
 }

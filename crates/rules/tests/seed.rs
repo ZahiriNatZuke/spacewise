@@ -16,7 +16,7 @@ fn embedded() -> RuleSet {
 /// A minimal valid delete rule, as JSON text.
 fn delete_rule(id: &str) -> String {
     format!(
-        r#"{{"id":"{id}","name_es":"n","name_en":"n","category":"temp","path_patterns":["%TEMP%"],
+        r#"{{"id":"{id}","name_es":"n","name_en":"n","loss_es":"l","loss_en":"l","category":"temp","path_patterns":["%TEMP%"],
         "risk":"seguro","method":"delete","requires_admin":false,"regenerates":true}}"#
     )
 }
@@ -102,7 +102,7 @@ fn winsxs_and_registry_rules_are_informational_only() {
 
 #[test]
 fn one_broken_rule_is_disabled_and_the_rest_stay_active() {
-    let broken = r#"{"id":"broken","name_es":"n","name_en":"n","category":"temp",
+    let broken = r#"{"id":"broken","name_es":"n","name_en":"n","loss_es":"l","loss_en":"l","category":"temp",
         "path_patterns":["x"],"risk":"seguro","method":"command",
         "requires_admin":false,"regenerates":true}"#
         .to_owned();
@@ -120,7 +120,7 @@ fn one_broken_rule_is_disabled_and_the_rest_stay_active() {
 #[test]
 fn command_without_program_nor_guide_only_is_rejected_with_its_id() {
     let text = seed_with(&[
-        r#"{"id":"cmd-bare","name_es":"n","name_en":"n","category":"c",
+        r#"{"id":"cmd-bare","name_es":"n","name_en":"n","loss_es":"l","loss_en":"l","category":"c",
         "path_patterns":["x"],"risk":"seguro","method":"command","command":"foo",
         "requires_admin":false,"regenerates":true}"#
             .to_owned(),
@@ -133,7 +133,7 @@ fn command_without_program_nor_guide_only_is_rejected_with_its_id() {
 #[test]
 fn cwd_levels_up_is_rejected() {
     let text = seed_with(&[
-        r#"{"id":"with-cwd","name_es":"n","name_en":"n","category":"c",
+        r#"{"id":"with-cwd","name_es":"n","name_en":"n","loss_es":"l","loss_en":"l","category":"c",
         "path_patterns":["x"],"risk":"seguro","method":"command","program":"npm",
         "argv":["cache","clean"],"cwd_levels_up":2,"requires_admin":false,"regenerates":true}"#
             .to_owned(),
@@ -147,7 +147,7 @@ fn cwd_levels_up_is_rejected() {
 #[test]
 fn program_ng_is_rejected() {
     let text = seed_with(&[
-        r#"{"id":"uses-ng","name_es":"n","name_en":"n","category":"c",
+        r#"{"id":"uses-ng","name_es":"n","name_en":"n","loss_es":"l","loss_en":"l","category":"c",
         "path_patterns":["x"],"risk":"seguro","method":"command","program":"ng",
         "argv":["cache","clean"],"requires_admin":false,"regenerates":true}"#
             .to_owned(),
@@ -160,13 +160,13 @@ fn program_ng_is_rejected() {
 
 #[test]
 fn program_with_guide_only_and_exec_on_delete_are_rejected() {
-    let both = r#"{"id":"both","name_es":"n","name_en":"n","category":"c","path_patterns":["x"],
+    let both = r#"{"id":"both","name_es":"n","name_en":"n","loss_es":"l","loss_en":"l","category":"c","path_patterns":["x"],
         "risk":"seguro","method":"command","program":"npm","argv":["cache"],"guide_only":true,
         "requires_admin":false,"regenerates":true}"#;
-    let exec_on_delete = r#"{"id":"del-exec","name_es":"n","name_en":"n","category":"c",
+    let exec_on_delete = r#"{"id":"del-exec","name_es":"n","name_en":"n","loss_es":"l","loss_en":"l","category":"c",
         "path_patterns":["x"],"risk":"seguro","method":"delete","program":"npm","argv":["x"],
         "requires_admin":false,"regenerates":true}"#;
-    let empty_argv = r#"{"id":"empty-argv","name_es":"n","name_en":"n","category":"c",
+    let empty_argv = r#"{"id":"empty-argv","name_es":"n","name_en":"n","loss_es":"l","loss_en":"l","category":"c",
         "path_patterns":["x"],"risk":"seguro","method":"command","program":"npm","argv":[],
         "requires_admin":false,"regenerates":true}"#;
     let text = seed_with(&[
@@ -207,7 +207,7 @@ fn more_than_500_rules_is_rejected_whole() {
 #[test]
 fn field_length_limits_duplicates_and_non_array_are_handled() {
     let long_name = format!(
-        r#"{{"id":"long","name_es":"{}","name_en":"n","category":"c","path_patterns":["x"],
+        r#"{{"id":"long","name_es":"{}","name_en":"n","loss_es":"l","loss_en":"l","category":"c","path_patterns":["x"],
         "risk":"seguro","method":"delete","requires_admin":false,"regenerates":true}}"#,
         "a".repeat(500)
     );
@@ -226,4 +226,83 @@ fn field_length_limits_duplicates_and_non_array_are_handled() {
     assert!(load_seed_str("{}").is_err());
     assert!(load_seed_str("not json").is_err());
     assert!(matches!(set.entries[2], RuleEntry::Disabled { .. }));
+}
+
+#[test]
+fn every_seed_rule_has_loss_text_and_settings_uris_are_a_closed_list() {
+    let set = embedded();
+    for rule in set.active() {
+        assert!(
+            !rule.loss_es.trim().is_empty() && !rule.loss_en.trim().is_empty(),
+            "{} has no loss text",
+            rule.id
+        );
+        if let Some(uri) = &rule.settings_uri {
+            assert!(
+                spacewise_rules::model::is_valid_settings_uri(uri),
+                "{}: {uri}",
+                rule.id
+            );
+            assert!(rule.requires_admin || rule.risk == Risk::Dangerous);
+        }
+    }
+    let with_uri: Vec<_> = set
+        .active()
+        .filter_map(|r| r.settings_uri.as_deref().map(|u| (r.id.as_str(), u)))
+        .collect();
+    let mut sorted = with_uri;
+    sorted.sort_unstable();
+    assert_eq!(
+        sorted,
+        [
+            ("package-cache", "ms-settings:appsfeatures"),
+            ("windows-old", "ms-settings:storagesense")
+        ]
+    );
+}
+
+#[test]
+fn settings_uri_outside_the_closed_list_disables_the_rule() {
+    let bad = [
+        "https://example.com",
+        "ms-settings:",
+        "ms-settings:Storage",
+        "ms-settings:a b",
+        "ms-settings:a?x=1",
+        "ms-settings:a/b",
+        "MS-SETTINGS:storagesense",
+        "ms-settings:storagesense\n",
+        "calc:",
+        "",
+    ];
+    for uri in bad {
+        let rule = format!(
+            r#"{{"id":"r","name_es":"n","name_en":"n","loss_es":"l","loss_en":"l","category":"c",
+            "path_patterns":["x"],"risk":"peligroso","method":"delete","requires_admin":true,
+            "regenerates":false,"settings_uri":{}}}"#,
+            serde_json::to_string(uri).expect("json")
+        );
+        let set = load_seed_str(&seed_with(&[rule])).expect("loads");
+        let (id, reason) = only_reason(&set);
+        assert_eq!(id, "r", "{uri:?}");
+        assert!(reason.contains("settings_uri"), "{uri:?}: {reason}");
+    }
+    let good =
+        r#"{"id":"ok","name_es":"n","name_en":"n","loss_es":"l","loss_en":"l","category":"c",
+        "path_patterns":["x"],"risk":"peligroso","method":"delete","requires_admin":true,
+        "regenerates":false,"settings_uri":"ms-settings:storagesense"}"#
+            .to_owned();
+    let set = load_seed_str(&seed_with(&[good])).expect("loads");
+    assert_eq!(set.active().count(), 1);
+}
+
+#[test]
+fn rule_without_loss_text_is_disabled() {
+    let rule = r#"{"id":"noloss","name_es":"n","name_en":"n","category":"c","path_patterns":["x"],
+        "risk":"seguro","method":"delete","requires_admin":false,"regenerates":true}"#
+        .to_owned();
+    let set = load_seed_str(&seed_with(&[rule])).expect("loads");
+    let (id, reason) = only_reason(&set);
+    assert_eq!(id, "noloss");
+    assert!(reason.contains("loss_es"), "{reason}");
 }

@@ -114,7 +114,7 @@ fn finish(store: &ScheduledStore, svc: &Services<'_>, mut result: TaskResult) ->
             .warnings
             .push(format!("the result file could not be saved: {e}"));
     }
-    let (title, body) = summary(&result);
+    let (title, body) = summary(&result, svc.language);
     svc.notifier.notify(&title, &body);
     result
 }

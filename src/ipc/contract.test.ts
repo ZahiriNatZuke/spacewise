@@ -67,7 +67,7 @@ type Req = Field & { optional?: undefined };
 type Opt = Field & { optional: true };
 
 /** Every key of `T`, optional ones as `Opt`, required ones as `Req`. */
-type Shape<T> = { [K in keyof T]-?: {} extends Pick<T, K> ? Opt : Req };
+type Shape<T> = { [K in keyof T]-?: Record<never, never> extends Pick<T, K> ? Opt : Req };
 
 const num: Req = { t: 'number' };
 const str: Req = { t: 'string' };
@@ -178,6 +178,9 @@ const candidate = obj<CandidateDto>({
   rule_id: str,
   name_es: opt(str),
   name_en: opt(str),
+  loss_es: opt(str),
+  loss_en: opt(str),
+  has_settings_action: bool,
   guide_text: opt(str),
   official_action: opt(str),
   node_id: num,
@@ -203,6 +206,7 @@ const settings = obj<Settings>({
   version: num,
   markers: record(str),
   updates_enabled: bool,
+  language: en(['es', 'en']),
 });
 
 const cleanItem = obj<CleanItemDto>({
@@ -263,6 +267,8 @@ const SHAPES: Record<string, Req> = {
     settings,
     read_only: bool,
     rejected: nullable(str),
+    portable: bool,
+    keeps_scheduled: bool,
   }),
   delete_local_data: obj<DeleteLocalDataDto>({
     removed_files: num,
@@ -314,6 +320,7 @@ const SHAPES: Record<string, Req> = {
     brake,
     preview_bytes: record(num),
     schedule: nullable(schedule),
+    next_run: nullable(str),
   }),
   scheduled_without_schedule: obj<ScheduledDto>({
     id: str,
@@ -323,6 +330,7 @@ const SHAPES: Record<string, Req> = {
     brake,
     preview_bytes: record(num),
     schedule: nullable(schedule),
+    next_run: nullable(str),
   }),
   scheduled_input: obj<ScheduledInput>({
     drive: str,
@@ -354,6 +362,7 @@ const SHAPES: Record<string, Req> = {
     warnings: arr(str),
     log_ref: nullable(str),
     lock_was_abandoned: bool,
+    seen: bool,
   }),
   update_info: obj<UpdateInfoDto>({
     status: en(UPDATE),

@@ -119,6 +119,11 @@ export interface CandidateDto {
   /** Rule name from its definition (use `pickLocalized`); omitted if the rule is unknown. */
   name_es?: string;
   name_en?: string;
+  /** What the user loses by cleaning this up, from the rule (use `pickLocalized`). */
+  loss_es?: string;
+  loss_en?: string;
+  /** The rule has a Windows Settings page: show the button and call `openSettings(id)`. */
+  has_settings_action: boolean;
   /** Only `guide` candidates: the rule's command text to copy, never run (REQ-022). */
   guide_text?: string;
   /** Only `informative` candidates: the official action as text to copy (REQ-022). */
@@ -164,12 +169,18 @@ export interface Settings {
   markers: Record<string, string>;
   /** Check for updates at start (REQ-052); off means no network request (REQ-048). */
   updates_enabled: boolean;
+  /** Interface language, kept in the backend and shared with the CLI (its toasts use it). */
+  language: 'es' | 'en';
 }
 
 export interface SettingsDto {
   settings: Settings;
   read_only: boolean;
   rejected: string | null;
+  /** This copy is portable: hide the scheduling section (REQ-079). */
+  portable: boolean;
+  /** «Borrar datos locales» leaves `scheduled\` alone; the dialog must say so (REQ-079). */
+  keeps_scheduled: boolean;
 }
 
 export interface DeleteLocalDataDto {
@@ -329,6 +340,8 @@ export interface ScheduledDto {
   preview_bytes: Record<string, number>;
   /** `null` when the Windows task is missing or unreadable. */
   schedule: ScheduleDto | null;
+  /** Next run from the Task Scheduler, local time `YYYY-MM-DDTHH:MM:SS`; `null` when unknown. */
+  next_run: string | null;
 }
 
 export interface TaskResultDto {
@@ -347,6 +360,8 @@ export interface TaskResultDto {
   warnings: string[];
   log_ref: string | null;
   lock_was_abandoned: boolean;
+  /** The user already saw this result (`markScheduledResultSeen`); a newer run is unseen. */
+  seen: boolean;
 }
 
 export type Unlisten = () => void;
@@ -374,11 +389,17 @@ export interface IpcApi {
   getOplog(offset: number, limit: number): Promise<OplogPage>;
   exportOplog(): Promise<ExportDto>;
   getCleanupBusy(): Promise<boolean>;
+  /** Opens the Windows Settings page of the candidate's rule; the backend picks the page. */
+  openSettings(candidateId: number): Promise<void>;
+  /** Portable only: opens the releases page in the browser (fixed URL, no argument). */
+  openReleasesPage(): Promise<void>;
   listScheduled(): Promise<ScheduledDto[]>;
   createScheduled(input: ScheduledInput): Promise<ScheduledDto>;
   updateScheduled(taskId: string, input: ScheduledInput): Promise<ScheduledDto>;
   deleteScheduled(taskId: string): Promise<void>;
   getScheduledResult(taskId: string): Promise<TaskResultDto | null>;
+  /** Marks the latest result of the task as seen. `NotFound` when it has none. */
+  markScheduledResultSeen(taskId: string): Promise<void>;
   /** Asks GitHub Releases (Rust makes the request) unless the Settings switch is off (REQ-052). */
   checkForUpdate(): Promise<UpdateInfoDto>;
   /** Asks in a native dialog, then downloads and installs; `Cancelled` if the user says no. */

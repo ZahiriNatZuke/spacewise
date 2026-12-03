@@ -51,6 +51,52 @@ pub trait TaskScheduler {
     /// # Errors
     /// Only when the folder itself cannot be opened or listed (or is not trusted).
     fn remove_all(&self) -> Result<RemoveReport>;
+    /// Next time the task runs, as local time `YYYY-MM-DDTHH:MM:SS` (no offset), from the Task
+    /// Scheduler's `NextRunTime`. `Ok(None)` when the task does not exist or has no next run.
+    ///
+    /// # Errors
+    /// The Task Scheduler could not be read.
+    fn next_run(&self, _id: &str) -> Result<Option<String>> {
+        Ok(None)
+    }
+}
+
+/// Local `YYYY-MM-DDTHH:MM:SS` of an OLE automation date (days since 1899-12-30, as the Task
+/// Scheduler returns `NextRunTime`). `None` for the zero date it uses for "never", and for
+/// anything that is not a plausible date.
+#[must_use]
+#[allow(
+    clippy::cast_possible_truncation,
+    clippy::cast_precision_loss,
+    clippy::cast_sign_loss
+)]
+pub fn ole_date_to_local_iso(date: f64) -> Option<String> {
+    if !date.is_finite() || !(1.0..2_958_465.0).contains(&date) {
+        return None;
+    }
+    let whole = date.floor();
+    let mut seconds = ((date - whole) * 86_400.0).round() as i64;
+    let mut days = whole as i64;
+    if seconds >= 86_400 {
+        days += 1;
+        seconds -= 86_400;
+    }
+    // Days since 1970-01-01 (1899-12-30 is day -25569), then the civil date (Hinnant).
+    let z = days - 25_569 + 719_468;
+    let era = z.div_euclid(146_097);
+    let doe = z.rem_euclid(146_097);
+    let yoe = (doe - doe / 1_460 + doe / 36_524 - doe / 146_096) / 365;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let day = doy - (153 * mp + 2) / 5 + 1;
+    let month = if mp < 10 { mp + 3 } else { mp - 9 };
+    let year = yoe + era * 400 + i64::from(month <= 2);
+    Some(format!(
+        "{year:04}-{month:02}-{day:02}T{:02}:{:02}:{:02}",
+        seconds / 3_600,
+        seconds % 3_600 / 60,
+        seconds % 60
+    ))
 }
 
 /// Outcome of [`correct_cli_paths`].
@@ -109,4 +155,32 @@ fn paths_equal(a: &Path, b: &Path) -> bool {
 /// See [`TaskScheduler::remove_all`].
 pub fn remove_all(scheduler: &dyn TaskScheduler) -> Result<RemoveReport> {
     scheduler.remove_all()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::ole_date_to_local_iso;
+
+    #[test]
+    fn ole_dates_become_local_iso_text() {
+        assert_eq!(ole_date_to_local_iso(0.0), None);
+        assert_eq!(ole_date_to_local_iso(f64::NAN), None);
+        assert_eq!(
+            ole_date_to_local_iso(25_569.0).as_deref(),
+            Some("1970-01-01T00:00:00")
+        );
+        assert_eq!(
+            ole_date_to_local_iso(46_359.0 + 8.0 / 24.0).as_deref(),
+            Some("2026-12-03T08:00:00")
+        );
+        assert_eq!(
+            ole_date_to_local_iso(43_890.5).as_deref(),
+            Some("2020-02-29T12:00:00")
+        );
+        // A fraction that rounds up to midnight moves to the next day.
+        assert_eq!(
+            ole_date_to_local_iso(43_890.999_999_9).as_deref(),
+            Some("2020-03-01T00:00:00")
+        );
+    }
 }

@@ -1,13 +1,16 @@
 {
   "full": {
+    "keeps_scheduled": true,
+    "portable": true,
     "read_only": false,
     "rejected": "reason",
     "settings": {
+      "language": "en",
       "markers": {
         "Projects": "D:\\Projects"
       },
       "updates_enabled": true,
-      "version": 2
+      "version": 3
     }
   }
 }

@@ -33,7 +33,7 @@ describe('command names', () => {
     const block = /COMMAND_NAMES: &\[&str\] = &\[([^\]]*)\]/.exec(commandsRs);
     expect(block).not.toBeNull();
     const names = [...(block?.[1] ?? '').matchAll(/"([a-z_]+)"/g)].map((m) => m[1]);
-    expect(names).toHaveLength(24);
+    expect(names).toHaveLength(27);
     expect([...COMMANDS]).toEqual(names);
   });
 });
@@ -53,10 +53,21 @@ describe('client calls invoke with the exact name and arguments', () => {
     ['getSettings', (c) => c.getSettings(), 'get_settings', undefined],
     [
       'setSettings',
-      (c) => c.setSettings({ version: 2, markers: { Projects: 'D:\\Dev' }, updates_enabled: true }),
+      (c) =>
+        c.setSettings({
+          version: 3,
+          markers: { Projects: 'D:\\Dev' },
+          updates_enabled: true,
+          language: 'es',
+        }),
       'set_settings',
       {
-        settings: { version: 2, markers: { Projects: 'D:\\Dev' }, updates_enabled: true },
+        settings: {
+          version: 3,
+          markers: { Projects: 'D:\\Dev' },
+          updates_enabled: true,
+          language: 'es',
+        },
       },
     ],
     ['checkForUpdate', (c) => c.checkForUpdate(), 'check_for_update', undefined],
@@ -86,6 +97,8 @@ describe('client calls invoke with the exact name and arguments', () => {
     ['getOplog', (c) => c.getOplog(0, 20), 'get_oplog', { offset: 0, limit: 20 }],
     ['exportOplog', (c) => c.exportOplog(), 'export_oplog', undefined],
     ['getCleanupBusy', (c) => c.getCleanupBusy(), 'get_cleanup_busy', undefined],
+    ['openSettings', (c) => c.openSettings(4), 'open_settings', { candidateId: 4 }],
+    ['openReleasesPage', (c) => c.openReleasesPage(), 'open_releases_page', undefined],
     ['listScheduled', (c) => c.listScheduled(), 'list_scheduled', undefined],
     [
       'createScheduled',
@@ -109,6 +122,12 @@ describe('client calls invoke with the exact name and arguments', () => {
       'getScheduledResult',
       (c) => c.getScheduledResult('tarea-1'),
       'get_scheduled_result',
+      { taskId: 'tarea-1' },
+    ],
+    [
+      'markScheduledResultSeen',
+      (c) => c.markScheduledResultSeen('tarea-1'),
+      'mark_scheduled_result_seen',
       { taskId: 'tarea-1' },
     ],
   ];

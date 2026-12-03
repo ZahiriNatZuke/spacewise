@@ -391,10 +391,10 @@ fn req025_angular_cache_needs_angular_json_next_to_the_dot_angular_folder() {
 #[test]
 fn nothing_protected_becomes_a_candidate() {
     let seed = r#"[
-      {"id":"proj-secrets","name_es":"n","name_en":"n","category":"dev",
+      {"id":"proj-secrets","name_es":"n","name_en":"n","loss_es":"l","loss_en":"l","category":"dev",
        "path_patterns":["{Projects}\\*\\.ssh","{Projects}\\*\\.scratch"],
        "risk":"seguro","method":"delete","requires_admin":false,"regenerates":true},
-      {"id":"in-documents","name_es":"n","name_en":"n","category":"dev",
+      {"id":"in-documents","name_es":"n","name_en":"n","loss_es":"l","loss_en":"l","category":"dev",
        "path_patterns":["%USERPROFILE%\\Documents\\cache"],
        "risk":"seguro","method":"delete","requires_admin":false,"regenerates":true}
     ]"#;
@@ -757,13 +757,13 @@ fn req022_informative_rules_over_protected_paths_are_shown_as_informative() {
 #[test]
 fn req030_protected_never_becomes_executable() {
     let seed = r#"[
-      {"id":"exec-in-windows","name_es":"n","name_en":"n","category":"temp",
+      {"id":"exec-in-windows","name_es":"n","name_en":"n","loss_es":"l","loss_en":"l","category":"temp",
        "path_patterns":["%SystemRoot%\\Temp"],
        "risk":"seguro","method":"delete","requires_admin":false,"regenerates":true},
-      {"id":"exec-in-downloads","name_es":"n","name_en":"n","category":"temp",
+      {"id":"exec-in-downloads","name_es":"n","name_en":"n","loss_es":"l","loss_en":"l","category":"temp",
        "path_patterns":["%USERPROFILE%\\Downloads"],
        "risk":"revisar","method":"recycle","requires_admin":false,"regenerates":false},
-      {"id":"info-in-windows","name_es":"n","name_en":"n","category":"temp",
+      {"id":"info-in-windows","name_es":"n","name_en":"n","loss_es":"l","loss_en":"l","category":"temp",
        "path_patterns":["%SystemRoot%\\Temp"],
        "risk":"seguro","method":"delete","requires_admin":true,"regenerates":true}
     ]"#;
@@ -811,11 +811,11 @@ fn req030_candidates_over_protected_paths_never_allow_permanent_delete_on_a_fixe
 fn req022_display_only_rules_do_not_relax_the_other_root_checks() {
     // An ancestor of a protected path, or the profile, stays disabled even for an informative rule.
     let seed = r#"[
-      {"id":"info-ancestor","name_es":"n","name_en":"n","category":"temp",
+      {"id":"info-ancestor","name_es":"n","name_en":"n","loss_es":"l","loss_en":"l","category":"temp",
        "path_patterns":["%LOCALAPPDATA%\\Packages\\*\\LocalState\\x.bin"],
        "risk":"revisar","method":"command","command":"x","guide_only":true,
        "requires_admin":true,"regenerates":false},
-      {"id":"info-profile","name_es":"n","name_en":"n","category":"temp",
+      {"id":"info-profile","name_es":"n","name_en":"n","loss_es":"l","loss_en":"l","category":"temp",
        "path_patterns":["%USERPROFILE%"],
        "risk":"revisar","method":"command","command":"x","guide_only":true,
        "requires_admin":true,"regenerates":false}

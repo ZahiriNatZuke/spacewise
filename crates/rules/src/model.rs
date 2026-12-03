@@ -15,6 +15,12 @@ pub const MAX_RULES: usize = 500;
 pub const MAX_ID_LEN: usize = 64;
 /// Maximum length of a localized name.
 pub const MAX_NAME_LEN: usize = 160;
+/// Maximum length of the "what is lost" text (`loss_es` / `loss_en`).
+pub const MAX_LOSS_LEN: usize = 240;
+/// Maximum length of `settings_uri`.
+pub const MAX_SETTINGS_URI_LEN: usize = 64;
+/// Only scheme a rule may open in the Windows Settings app.
+pub const SETTINGS_URI_PREFIX: &str = "ms-settings:";
 /// Maximum length of the category label.
 pub const MAX_CATEGORY_LEN: usize = 64;
 /// Maximum length of the notes text.
@@ -80,6 +86,10 @@ pub struct Rule {
     pub id: String,
     pub name_es: String,
     pub name_en: String,
+    /// Short sentence, in Spanish, about what the user loses by cleaning this up.
+    pub loss_es: String,
+    /// Same sentence in English.
+    pub loss_en: String,
     pub category: String,
     pub path_patterns: Vec<String>,
     pub risk: Risk,
@@ -101,6 +111,21 @@ pub struct Rule {
     pub regenerates: bool,
     #[serde(default)]
     pub notes: Option<String>,
+    /// Windows Settings page that opens from the "Open Settings" button of an informative
+    /// rule. Closed list: `ms-settings:` followed only by `[a-z0-9-]` (checked on load).
+    #[serde(default)]
+    pub settings_uri: Option<String>,
+}
+
+/// True for `ms-settings:` followed by 1 or more of `a-z`, `0-9` or `-`, and nothing else.
+pub fn is_valid_settings_uri(uri: &str) -> bool {
+    uri.len() <= MAX_SETTINGS_URI_LEN
+        && uri.strip_prefix(SETTINGS_URI_PREFIX).is_some_and(|rest| {
+            !rest.is_empty()
+                && rest
+                    .bytes()
+                    .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
+        })
 }
 
 /// A rule that failed validation, with the reason.
@@ -139,6 +164,8 @@ pub fn validate_rule(rule: &Rule) -> Result<(), String> {
     }
     check_len("name_es", &rule.name_es, MAX_NAME_LEN)?;
     check_len("name_en", &rule.name_en, MAX_NAME_LEN)?;
+    check_len("loss_es", &rule.loss_es, MAX_LOSS_LEN)?;
+    check_len("loss_en", &rule.loss_en, MAX_LOSS_LEN)?;
     check_len("category", &rule.category, MAX_CATEGORY_LEN)?;
     if rule.path_patterns.is_empty() || rule.path_patterns.len() > MAX_PATH_PATTERNS {
         return Err(format!(
@@ -155,6 +182,13 @@ pub fn validate_rule(rule: &Rule) -> Result<(), String> {
         && notes.chars().count() > MAX_NOTES_LEN
     {
         return Err(format!("`notes` is longer than {MAX_NOTES_LEN} characters"));
+    }
+    if let Some(uri) = &rule.settings_uri
+        && !is_valid_settings_uri(uri)
+    {
+        return Err(format!(
+            "`settings_uri` must be `{SETTINGS_URI_PREFIX}` followed by a-z, 0-9 and `-` only"
+        ));
     }
     validate_method(rule)
 }

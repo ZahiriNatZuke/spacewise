@@ -98,6 +98,14 @@ pub struct CandidateDto {
     pub name_es: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub name_en: Option<String>,
+    /// What the user loses by cleaning this up, in Spanish and English, from the rule.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub loss_es: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub loss_en: Option<String>,
+    /// The rule has a Windows Settings page: the UI may show «Abrir Configuración» and call
+    /// `open_settings(id)`. The page itself never leaves the backend.
+    pub has_settings_action: bool,
     /// Only for `guide` candidates: the rule's `command` text to copy, never run (REQ-022).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub guide_text: Option<String>,
@@ -133,6 +141,9 @@ impl CandidateDto {
             rule_id: c.rule_id.clone(),
             name_es: rule.map(|r| r.name_es.clone()),
             name_en: rule.map(|r| r.name_en.clone()),
+            loss_es: rule.map(|r| r.loss_es.clone()),
+            loss_en: rule.map(|r| r.loss_en.clone()),
+            has_settings_action: rule.is_some_and(|r| r.settings_uri.is_some()),
             guide_text: command
                 .clone()
                 .filter(|_| matches!(c.actionability, Actionability::Guide)),

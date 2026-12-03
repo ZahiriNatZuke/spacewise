@@ -8,6 +8,7 @@
     },
     "id": "task1",
     "mode": "clean",
+    "next_run": null,
     "preview_bytes": {
       "npm-cache": 4096
     },

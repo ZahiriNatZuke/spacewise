@@ -27,7 +27,13 @@ function hostilize(value: unknown, key: string | null, seen: Map<string, number>
       const match = TREE_NAME.exec(value);
       if (match?.[1] !== undefined) return HOSTILE_NAMES[Number(match[1])];
     }
-    if (key === 'path' || key === 'name_es' || key === 'name_en') {
+    if (
+      key === 'path' ||
+      key === 'name_es' ||
+      key === 'name_en' ||
+      key === 'loss_es' ||
+      key === 'loss_en'
+    ) {
       const n = seen.get(value) ?? seen.size;
       seen.set(value, n);
       const bad = HOSTILE_NAMES[n % HOSTILE_NAMES.length] ?? '';

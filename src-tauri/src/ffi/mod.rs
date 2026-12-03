@@ -6,6 +6,7 @@
 //! start (no WebView2, no data folder).
 
 pub mod dialogs;
+pub mod shell;
 
 use std::ffi::c_void;
 use std::io;

@@ -13,6 +13,7 @@ use super::app::{self, DeleteLocalDataDto, SettingsDto};
 use super::clean::{self, CleanReportDto, EmptiedBinDto, ExportDto, OplogPage, PreviewDto};
 use super::error::IpcResult;
 use super::guard;
+use super::open;
 use super::read::{self, DriveDto, RecommendationsPage, ScanStarted};
 use super::scan::{EventSink, FINISHED_EVENT, FinishedEvent, PROGRESS_EVENT, ProgressEvent};
 use crate::settings::Settings;
@@ -147,6 +148,16 @@ pub fn get_cleanup_busy(state: State<'_, AppState>) -> IpcResult<bool> {
     guard::run(|| clean::get_cleanup_busy(&state))
 }
 
+#[tauri::command]
+pub fn open_settings(state: State<'_, AppState>, candidate_id: u32) -> IpcResult<()> {
+    guard::run(|| open::open_settings(&state, candidate_id))
+}
+
+#[tauri::command]
+pub fn open_releases_page(state: State<'_, AppState>) -> IpcResult<()> {
+    guard::run(|| open::open_releases_page(&state))
+}
+
 /// Names of the commands above; a test keeps `build.rs`, `main.rs` and the capability in step.
 #[cfg(test)]
 pub const COMMAND_NAMES: &[&str] = &[
@@ -167,11 +178,14 @@ pub const COMMAND_NAMES: &[&str] = &[
     "get_oplog",
     "export_oplog",
     "get_cleanup_busy",
+    "open_settings",
+    "open_releases_page",
     "list_scheduled",
     "create_scheduled",
     "update_scheduled",
     "delete_scheduled",
     "get_scheduled_result",
+    "mark_scheduled_result_seen",
     "check_for_update",
     "install_update",
 ];

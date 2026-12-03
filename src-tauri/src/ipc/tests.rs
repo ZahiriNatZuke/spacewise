@@ -32,6 +32,7 @@ use crate::state::AppState;
 
 mod clean;
 mod contract;
+mod open;
 mod scheduled;
 
 const WAIT: Duration = Duration::from_secs(30);
@@ -115,7 +116,7 @@ impl TestPlatform {
             ("TEMP".into(), s(&local.join("Temp"))),
             ("SystemRoot".into(), r"C:\Windows".into()),
             ("SystemDrive".into(), "C:".into()),
-            ("ProgramData".into(), r"C:\ProgramData".into()),
+            ("ProgramData".into(), s(&self.root.join("ProgramData"))),
             ("ProgramFiles".into(), r"C:\Program Files".into()),
             ("ProgramFiles(x86)".into(), r"C:\Program Files (x86)".into()),
         ]
@@ -519,6 +520,7 @@ fn req057_settings_arguments_are_checked_and_nothing_is_written() {
         version: 1,
         markers: pairs.into_iter().collect::<BTreeMap<_, _>>(),
         updates_enabled: true,
+        language: spacewise_cleaner::language::Language::Es,
     };
     let one = |k: &str, v: &str| with(vec![(k.to_owned(), v.to_owned())]);
     let many: Vec<(String, String)> = (0..100_000)
@@ -552,6 +554,7 @@ fn settings_round_trip_and_survive_a_restart() {
         version: 7,
         markers: BTreeMap::from([("Projects".to_owned(), r"D:\Projects".to_owned())]),
         updates_enabled: true,
+        language: spacewise_cleaner::language::Language::Es,
     };
     let saved = app::set_settings(&f.state, &wanted).expect("save");
     assert_eq!(saved.settings.version, crate::settings::CURRENT_VERSION);
@@ -646,6 +649,7 @@ fn req049_delete_local_data_closes_the_log_and_empties_the_folder() {
             version: 1,
             markers: BTreeMap::from([("Projects".to_owned(), r"D:\Projects".to_owned())]),
             updates_enabled: true,
+            language: spacewise_cleaner::language::Language::Es,
         },
     )
     .expect("save");

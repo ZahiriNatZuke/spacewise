@@ -614,3 +614,12 @@ Revisión adversarial corta del 2026-12-02 sobre REQ-079 y T42; 8 hallazgos, tod
 | Verificación del zip de Node en CI | Añadir la comprobación de la firma GPG de `SHASUMS256.txt.sig`, con las claves públicas de los publicadores de Node fijadas en el repo | T40 |
 | Aviso de raíces de nube ilegibles (T19 H12) | Al log de diagnóstico rotado, sin aviso en la UI | T13, T21 |
 | «Borrar datos locales» con tareas activas | Borra también las tareas del Programador del usuario (`\Spacewise\<SID>\`), avisándolo en el mismo diálogo de confirmación | T21, T22, T33 |
+| «Qué se pierde» en las reglas (noche del 2026-12-02) | Cada regla del seed lleva `loss_es` y `loss_en` (una frase: qué pierde el usuario al limpiar); la UI los muestra desde `CandidateDto.loss_es/loss_en`. En las reglas informativas dicen que Spacewise no borra nada. Los textos los revisa el usuario | T11, T20, T29 |
+| Botón «Abrir Configuración» con lista cerrada (noche del 2026-12-02) | Campo opcional `settings_uri` en la regla (`ms-settings:` + `[a-z0-9-]`, validado al cargar). El comando `open_settings(candidate_id)` lee la URI de la regla en el backend y la abre con `ShellExecuteW`; el frontend nunca manda la cadena; `CandidateDto.has_settings_action` dice si mostrar el botón. Modelo de amenazas F1-14 | T11, T20, T29 |
+| Repositorio público (noche del 2026-12-02) | El repo se hace **público antes del primer tag v0.1.0**; el endpoint del updater y `SECURITY.md` quedan sin cambios | T40 |
+| Idioma en el backend (noche del 2026-12-02) | El idioma (`es` o `en`) se guarda en los ajustes del backend (`Settings.language`), compartido por la app y el CLI (textos de los avisos de la tarea programada) | T21, T22, T32 |
+| Último resultado y próxima ejecución (noche del 2026-12-02) | El último resultado de la tarea programada se marca como visto en el backend (`mark_scheduled_result_seen`) y la próxima ejecución se lee del Programador (`NextRunTime`, campo `next_run`) | T22, T33 |
+| Barra de título propia (noche del 2026-12-02) | La app usa la barra de título propia de la maqueta, con botones de ventana; la hace la UI | T37 |
+| Patrones para daltonismo (noche del 2026-12-02) | Un interruptor en Ajustes, apagado por defecto | T32 |
+| Certificado de firma de prueba (noche del 2026-12-02) | Certificado autofirmado en `CurrentUserMy`, que se borra al acabar T39 | T35, T39 |
+| Prueba con dos cuentas de Windows (noche del 2026-12-02) | En T39 se salta; queda cubierta por los tests automáticos | T39 |

@@ -4,6 +4,7 @@ use serde::Serialize;
 
 use super::error::{IpcError, IpcResult};
 use super::validate;
+use crate::data_dir::DataMode;
 use crate::settings::{self, Settings, SettingsError};
 use crate::state::AppState;
 
@@ -14,6 +15,11 @@ pub struct SettingsDto {
     pub read_only: bool,
     /// Why the file on disk was not honoured, when it was not.
     pub rejected: Option<String>,
+    /// This copy is portable (REQ-079): no scheduling section, updates as a notice only.
+    pub portable: bool,
+    /// "Borrar datos locales" leaves `scheduled` alone (portable build on the shared
+    /// `%LOCALAPPDATA%` data): the dialog must say so (REQ-079).
+    pub keeps_scheduled: bool,
 }
 
 /// What "Borrar datos locales" did.
@@ -49,6 +55,8 @@ pub fn get_settings(state: &AppState) -> SettingsDto {
         settings: held.settings.clone(),
         read_only: held.read_only,
         rejected: held.rejected.clone(),
+        portable: state.data_dir.mode() == DataMode::Portable,
+        keeps_scheduled: state.data_dir.keeps_scheduled(),
     }
 }
 
@@ -80,6 +88,8 @@ pub fn set_settings(state: &AppState, new: &Settings) -> IpcResult<SettingsDto> 
         settings: held.settings.clone(),
         read_only: held.read_only,
         rejected: None,
+        portable: state.data_dir.mode() == DataMode::Portable,
+        keeps_scheduled: state.data_dir.keeps_scheduled(),
     })
 }
 
@@ -121,6 +131,13 @@ struct TasksOutcome {
 /// `remove_all` as `spacewise-cli tasks remove-all`. A failure never stops the deletion of the
 /// data: it is returned so the UI can report it.
 fn remove_user_tasks(state: &AppState) -> TasksOutcome {
+    // The portable build never touches the Task Scheduler (REQ-079).
+    if state.data_dir.mode() == DataMode::Portable {
+        return TasksOutcome {
+            removed: 0,
+            failed: Vec::new(),
+        };
+    }
     match spacewise_scheduler::remove_all(state.scheduler.as_ref()) {
         Ok(report) => TasksOutcome {
             removed: report.deleted as u64,

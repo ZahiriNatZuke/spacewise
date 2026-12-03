@@ -9,6 +9,7 @@ pub mod dry_run;
 pub mod engine;
 pub mod env;
 pub mod ffi;
+pub mod language;
 pub mod lock;
 pub mod oplog;
 pub mod plan;

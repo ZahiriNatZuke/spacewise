@@ -107,7 +107,9 @@ Explorador de Windows.
   - Verify: manual con capturas de C: y D: en tema claro y oscuro + test de componente que comprueba un segmento y una entrada de leyenda por categoría no vacía
 
 - **REQ-015** — Debajo de la barra hay una lista de recomendaciones ordenada por espacio recuperable, cada una con
-  nombre, tamaño que se libera, nivel de riesgo, si se regenera y una explicación de qué se pierde.
+  nombre, tamaño que se libera, nivel de riesgo, si se regenera y una explicación de qué se pierde. Ese texto
+  sale de la regla (`loss_es` y `loss_en` del seed, una frase en cada idioma), no de la UI; en las reglas
+  informativas dice que Spacewise no borra nada.
   - Request: "analizar y limpiar el espacio de los discos (archivos temporales y basura que se acumulan)"
   - Verify: test de componente con 5 recomendaciones simuladas (orden y campos) + manual en C:
 
@@ -176,7 +178,10 @@ Explorador de Windows.
   `command` con `guide_only` muestran su texto `command` como guía para copiar (con botón «Copiar»), sin
   ejecutarlo. Las de `requires_admin` y las `peligroso` son informativas: se muestran con tamaño, explicación y
   la acción oficial como texto para copiar o como enlace a la página de Configuración de Windows que la abre
-  (`ms-settings:`), sin botón de ejecutar.
+  (`ms-settings:`), sin botón de ejecutar. El botón «Abrir Configuración» existe solo si la regla trae
+  `settings_uri` (`ms-settings:` seguido solo de `a-z`, `0-9` y `-`, validado al cargar las reglas); el comando
+  `open_settings` recibe el id del candidato, lee la página de **su regla** en el backend y la abre con
+  `ShellExecuteW`, y el frontend nunca manda la cadena.
   - Request: derived: el MVP corre sin admin y la limpieza con admin va al ayudante de la fase 2 (research.md, «Decisiones de alcance»); derived: decisión del usuario del 2026-12-02 (ronda 1b): las limpiezas oficiales de `npm`, `pnpm` y `yarn` sí se ejecutan, sin pasar por su `.cmd` (REQ-024, REQ-074); derived: decisión del usuario del 2026-12-02 (plan-review-2, hallazgo 3): `angular-cache` pasa a método `delete` sin ejecutar `ng`; derived: decisión del usuario del 2026-12-02 (plan-review-2, hallazgo 14): las reglas solo actúan en discos fijos
   - Verify: test del motor de reglas con el seed real (recuento revalidado con script el 2026-12-02): 30 accionables, de las que 25 son ejecutables (18 `delete`/`recycle` + 7 `command`: `uv-cache`, `npm-cache`, `pnpm-store-prune`, `yarn-cache`, `pip-cache`, `nuget-cache`, `cargo-registry`) y 5 solo guía (`playwright-browsers`, `huggingface-cache`, `jetbrains-toolbox`, `jetbrains-caches`, `recycle-bin`), y 17 solo informativas + test con los mismos candidatos en una unidad extraíble simulada: todos informativos
 

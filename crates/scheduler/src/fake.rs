@@ -24,6 +24,7 @@ pub const OWN_FOLDER: &str = "Spacewise\\S-1-5-21-1000-2000-3000-1001";
 struct State {
     folders: Folders,
     failing: BTreeSet<String>,
+    next_runs: std::collections::BTreeMap<String, String>,
 }
 
 /// Fake scheduler; stores the XML per folder as Windows would (with the principal's `UserId`) so
@@ -55,6 +56,13 @@ impl FakeScheduler {
         self.state
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+
+    /// Sets what `next_run` answers for a task of the double's own folder.
+    pub fn set_next_run(&self, id: &str, local_iso: &str) {
+        self.lock()
+            .next_runs
+            .insert(id.to_owned(), local_iso.to_owned());
     }
 
     /// The double's own folder.
@@ -157,6 +165,14 @@ impl TaskScheduler for FakeScheduler {
             .get_mut(&self.folder)
             .and_then(|f| f.remove(id))
             .is_some())
+    }
+
+    fn next_run(&self, id: &str) -> Result<Option<String>> {
+        validate_id(id)?;
+        if self.raw(&self.folder, id).is_none() {
+            return Ok(None);
+        }
+        Ok(self.lock().next_runs.get(id).cloned())
     }
 
     fn remove_all(&self) -> Result<RemoveReport> {

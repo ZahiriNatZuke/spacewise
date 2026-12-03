@@ -235,6 +235,24 @@ impl TaskService {
         }
     }
 
+    /// `NextRunTime` of task `name` as an OLE date; `None` if the task or the folder is missing.
+    pub fn task_next_run(&self, base: &str, user_sid: &str, name: &str) -> Result<Option<f64>> {
+        let Some(target) = self.user_folder(base, user_sid)? else {
+            return Ok(None);
+        };
+        // SAFETY: valid interface; the BSTR lives for the call.
+        match unsafe { target.GetTask(&BSTR::from(name)) } {
+            Ok(task) => {
+                // SAFETY: `task` was just returned as a valid interface.
+                let date = unsafe { task.NextRunTime() }
+                    .map_err(|e| com_err("IRegisteredTask::NextRunTime", &e))?;
+                Ok(Some(date))
+            }
+            Err(e) if is_not_found(&e) => Ok(None),
+            Err(e) => Err(com_err("ITaskFolder::GetTask", &e)),
+        }
+    }
+
     /// `(name, xml)` of every task directly inside `\base\<user_sid>` (empty if the folder is
     /// missing).
     pub fn list_tasks(&self, base: &str, user_sid: &str) -> Result<Vec<(String, String)>> {

@@ -354,7 +354,18 @@ fn run_scan(
     // One environment per scan: the `ProtectedSet` is built (and its cloud-root warnings logged)
     // once and shared by the report and by `Loaded`.
     let rule_env = platform.rule_env();
-    let (report, rules_note) = build_report(&rule_env, &tree, request.volume, &request.settings);
+    let is_cancelled = || cancel.is_cancelled();
+    let (report, rules_note) = build_report(
+        &rule_env,
+        &tree,
+        request.volume,
+        &request.settings,
+        &is_cancelled,
+    );
+    // The phases after the walk poll the token too: a cancel answers in about a second.
+    if cancel.is_cancelled() {
+        return (ended(Outcome::Cancelled, None), None);
+    }
     let mut event = ended(Outcome::Completed, rules_note.clone());
     event.entries = tree.len() as u64;
     event.files = files.load(Ordering::Relaxed);
@@ -410,6 +421,7 @@ fn build_report(
     tree: &Tree,
     volume: VolumeClass,
     settings: &Settings,
+    cancelled: &(dyn Fn() -> bool + Sync),
 ) -> (CandidateReport, Option<String>) {
     let rules = match load_embedded() {
         Ok(rules) => rules,
@@ -430,6 +442,7 @@ fn build_report(
             volume,
             upcase: upcase.as_ref(),
             links: rule_env.links.as_ref(),
+            cancelled,
         })
     });
     (report, None)

@@ -122,6 +122,12 @@ pub struct NodeInfo {
 pub struct Tree {
     nodes: Vec<Node>,
     names: NameArena,
+    /// Files that share a `FileId` with another path of the scan (owners and duplicates), sorted
+    /// by node, with the index of their group. `None` when the tree was not built from a scan
+    /// with stable ids: link counts are unknown.
+    linked: Option<Vec<(NodeId, u32)>>,
+    /// Number of paths of each hardlink group inside the scan.
+    group_len: Vec<u32>,
 }
 
 /// Builds a tree node by node; a parent must be added before its children.
@@ -229,6 +235,21 @@ impl Tree {
         } = scan;
         entries.truncate(NO_NODE as usize);
         let links = hardlinks::attribute(&entries, &names, volume_serial);
+        let group_len: Vec<u32> = links
+            .groups
+            .iter()
+            .map(|g| u32::try_from(g.len()).unwrap_or(u32::MAX))
+            .collect();
+        let linked = (!links.not_deduplicated).then(|| {
+            let mut v: Vec<(NodeId, u32)> = links
+                .groups
+                .iter()
+                .zip(0u32..)
+                .flat_map(|(g, n)| g.iter().map(move |&id| (id, n)))
+                .collect();
+            v.sort_unstable();
+            v
+        });
         let mut dups = links.duplicates.iter().peekable();
         // The raw blocks are freed as they drain, so the raw list and the
         // nodes are never both fully alive; the nodes are reserved up front
@@ -265,7 +286,38 @@ impl Tree {
                 link(&mut nodes, i as NodeId, p);
             }
         }
-        Self::finish(nodes, names)
+        let mut tree = Self::finish(nodes, names);
+        tree.linked = linked;
+        tree.group_len = group_len;
+        tree
+    }
+
+    /// True when the tree knows every hardlink group of its scan (built from a scan with stable
+    /// `FileId`s).
+    #[must_use]
+    pub const fn links_known(&self) -> bool {
+        self.linked.is_some()
+    }
+
+    /// True when the file shares its `FileId` with another path of the scan. Only meaningful
+    /// with [`Tree::links_known`]; without it every file answers `true` (unknown, so assume yes).
+    #[must_use]
+    pub fn has_scan_links(&self, id: NodeId) -> bool {
+        self.scan_link_group(id).is_none_or(|g| g.is_some())
+    }
+
+    /// The hardlink group of a file inside the scan as `(group, paths in the scan)`. `None` when
+    /// the links are unknown; `Some(None)` for a file with a single path.
+    #[must_use]
+    pub fn scan_link_group(&self, id: NodeId) -> Option<Option<(u32, u32)>> {
+        let linked = self.linked.as_ref()?;
+        Some(linked.binary_search_by_key(&id, |&(n, _)| n).ok().map(|i| {
+            let group = linked[i].1;
+            (
+                group,
+                self.group_len.get(group as usize).copied().unwrap_or(0),
+            )
+        }))
     }
 
     /// Adds subtree totals (children come after parents, so one reverse pass
@@ -297,7 +349,12 @@ impl Tree {
         }
         nodes.shrink_to_fit();
         names.shrink_to_fit();
-        Self { nodes, names }
+        Self {
+            nodes,
+            names,
+            linked: None,
+            group_len: Vec::new(),
+        }
     }
 
     /// Number of nodes.

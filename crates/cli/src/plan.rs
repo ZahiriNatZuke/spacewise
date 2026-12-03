@@ -206,6 +206,7 @@ pub fn build_items(
         volume: scanned.volume,
         upcase: upcase.as_ref(),
         links: env.links.as_ref(),
+        cancelled: &|| false,
     });
 
     let wanted = |c: &Candidate| {

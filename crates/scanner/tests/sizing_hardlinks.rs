@@ -85,3 +85,36 @@ fn files_with_zero_file_id_are_never_merged() {
     assert!(!r.not_deduplicated);
     assert!(r.duplicates.is_empty());
 }
+
+#[test]
+fn the_tree_marks_every_path_of_a_hardlink_group_and_no_other_file() {
+    let t = four_links();
+    t.file(r"scan\plain.bin", b"alone").unwrap();
+    let scan = common::scan_default(&t.path("scan"));
+
+    let tree = spacewise_scanner::tree::Tree::from_scan(scan);
+
+    assert!(tree.links_known());
+    let files: Vec<u32> = (0..u32::try_from(tree.len()).unwrap())
+        .filter(|&i| !tree.is_dir(i))
+        .collect();
+    let linked: Vec<&u32> = files.iter().filter(|&&i| tree.has_scan_links(i)).collect();
+    assert_eq!(files.len(), 5);
+    assert_eq!(
+        linked.len(),
+        4,
+        "owner and three duplicates, not the plain file"
+    );
+    assert!(
+        linked
+            .iter()
+            .all(|&&i| tree.name_lossy(i).contains("link") || tree.name_lossy(i) == "orig.bin")
+    );
+}
+
+#[test]
+fn a_tree_built_by_hand_does_not_know_its_links() {
+    let tree = spacewise_scanner::tree::TreeBuilder::new().finish();
+
+    assert!(!tree.links_known());
+}

@@ -18,7 +18,7 @@ use std::fmt;
 use std::os::windows::ffi::{OsStrExt, OsStringExt};
 use std::os::windows::fs::MetadataExt;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 use std::time::{Duration, Instant};
 
@@ -153,7 +153,7 @@ struct DirTask {
     id: EntryId,
     path: Vec<u16>,
     depth: u32,
-    slot: Option<Arc<AtomicU64>>,
+    slot: Option<Arc<crate::progress::TopSlot>>,
     /// Category inherited down the tree, for the live bar of the progress events.
     category: Category,
 }
@@ -436,7 +436,8 @@ fn enumerate(
         for e in entries.get(before..).unwrap_or_default() {
             if e.is_dir() {
                 dirs += 1;
-            } else {
+            } else if sh.reporter.first_sight(e.file_id()) {
+                // A repeated FileId is a hardlink: its bytes were already counted live.
                 logical = logical.saturating_add(e.logical_size);
                 allocated = allocated.saturating_add(e.allocation_size);
                 let start = e.name_off as usize;
@@ -453,7 +454,7 @@ fn enumerate(
         sh.reporter.add(count, dirs, logical, allocated);
         sh.reporter.add_categories(&by_category);
         if let Some(slot) = &task.slot {
-            slot.fetch_add(allocated, Ordering::Relaxed);
+            slot.add(allocated, &by_category);
         }
         sh.reporter
             .tick(|| crate::progress::display_path(&task.path));
@@ -503,7 +504,7 @@ fn publish<'s>(scope: &rayon::Scope<'s>, sh: &'s Shared<'s>, task: &DirTask, bat
             },
         }
     }
-    let slots: Vec<Arc<AtomicU64>> = if task.depth == 0 {
+    let slots: Vec<Arc<crate::progress::TopSlot>> = if task.depth == 0 {
         local
             .iter()
             .map(|e| {

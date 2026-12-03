@@ -2,8 +2,8 @@
 //! (REQ-015, REQ-021, REQ-022, REQ-023, REQ-025, REQ-050) on synthetic trees.
 #![allow(clippy::expect_used, clippy::unwrap_used)]
 
-use std::cell::RefCell;
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeSet, HashMap, HashSet};
+use std::sync::Mutex;
 
 use spacewise_rules::candidates::{Candidate, CandidateInputs, CandidateReport, build_candidates};
 use spacewise_rules::detect::Probe;
@@ -100,7 +100,7 @@ impl Builder {
 #[derive(Default)]
 struct FakeLinks {
     info: HashMap<String, LinkInfo>,
-    queried: RefCell<Vec<String>>,
+    queried: Mutex<Vec<String>>,
 }
 
 impl FakeLinks {
@@ -118,7 +118,7 @@ impl FakeLinks {
 
 impl LinkSource for FakeLinks {
     fn link_info(&self, path: &str) -> Option<LinkInfo> {
-        self.queried.borrow_mut().push(path.to_uppercase());
+        self.queried.lock().unwrap().push(path.to_uppercase());
         Some(
             self.info
                 .get(&path.to_uppercase())
@@ -191,6 +191,7 @@ fn run_with(
         volume,
         upcase: &UnicodeUpCase,
         links,
+        cancelled: &|| false,
     })
 }
 
@@ -467,6 +468,7 @@ fn rules_of_an_installed_tool_without_its_folder_are_reported_with_the_marker() 
         volume: VolumeClass::Fixed,
         upcase: &UnicodeUpCase,
         links: &FakeLinks::default(),
+        cancelled: &|| false,
     });
     let steam = report
         .disabled
@@ -594,7 +596,7 @@ fn req021_cloud_only_files_are_never_opened_and_count_zero() {
     let est = estimate_one(&tree, d3d_root(&tree), &links);
     assert_eq!(est.cloud_files, 1);
     assert_eq!(est.on_disk, 100 * MIB);
-    let queried = links.queried.borrow();
+    let queried = links.queried.lock().unwrap();
     assert_eq!(queried.len(), 10);
     assert!(queried.iter().all(|p| !p.ends_with("CLOUD.BIN")));
 }
@@ -992,4 +994,21 @@ fn req030_a_wildcard_match_without_protected_entries_is_offered_whole() {
     assert!(!cache[0].contents_only);
     assert!(!cache[0].protected_inside);
     assert_eq!(cache[0].freeable_bytes(), 8 * MIB);
+}
+
+#[test]
+fn a_cancelled_estimate_stops_without_reading_the_files() {
+    use spacewise_rules::estimate::estimate_selection_cancellable;
+    let tree = d3d_tree(|_| {});
+    let root = d3d_root(&tree);
+    let links = FakeLinks::default();
+
+    let live = estimate_selection_cancellable(&tree, &[root], &links, &HashSet::new(), &|| false);
+    let cut = estimate_selection_cancellable(&tree, &[root], &links, &HashSet::new(), &|| true);
+
+    // Not cancelled: the same figure as the plain estimate.
+    assert_eq!(live[0], estimate_selection(&tree, &[root], &links)[0]);
+    assert_eq!(live[0].on_disk, 100 * MIB);
+    // Cancelled from the start: the files of the batch are not queried and nothing is counted.
+    assert_eq!(cut[0].on_disk, 0);
 }

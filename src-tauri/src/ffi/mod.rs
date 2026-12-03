@@ -7,6 +7,7 @@
 
 pub mod dialogs;
 pub mod shell;
+pub mod taskbar_icon;
 
 use std::ffi::c_void;
 use std::io;

@@ -119,7 +119,66 @@ impl ProgressSink for NoProgress {
     fn on_progress(&self, _: &Progress) {}
 }
 
+/// Slots of the "seen `FileId`" filter: 2^28 bits (32 MiB, zeroed lazily by the allocator).
+const SEEN_BITS: u32 = 28;
+
+/// Concurrent one-hash bitset of the `FileId`s listed so far.
+struct SeenIds(Vec<AtomicU64>);
+
+impl SeenIds {
+    fn new() -> Self {
+        Self(
+            (0..1usize << (SEEN_BITS - 6))
+                .map(|_| AtomicU64::new(0))
+                .collect(),
+        )
+    }
+
+    /// Marks the id and returns whether it was unmarked.
+    fn insert(&self, id: u128) -> bool {
+        let folded = (id as u64) ^ ((id >> 64) as u64);
+        let slot = (folded.wrapping_mul(0x9E37_79B9_7F4A_7C15) >> (64 - SEEN_BITS)) as usize;
+        let bit = 1u64 << (slot & 63);
+        self.0
+            .get(slot >> 6)
+            .is_none_or(|w| w.fetch_or(bit, Ordering::Relaxed) & bit == 0)
+    }
+}
+
 /// Counters shared by the workers of one scan.
+/// Live counters of one direct child of the root: its bytes, and the same bytes by the category of
+/// the files inside, so the table names the category the bar paints for it.
+#[derive(Default)]
+pub(crate) struct TopSlot {
+    bytes: AtomicU64,
+    categories: [AtomicU64; 8],
+}
+
+impl TopSlot {
+    /// Adds a batch: `allocated` bytes in total, `by_category` split by category.
+    pub(crate) fn add(&self, allocated: u64, by_category: &[u64; 8]) {
+        self.bytes.fetch_add(allocated, Ordering::Relaxed);
+        for (slot, &b) in self.categories.iter().zip(by_category) {
+            if b != 0 {
+                slot.fetch_add(b, Ordering::Relaxed);
+            }
+        }
+    }
+
+    /// The category holding most of the bytes counted so far; `fallback` while none is known.
+    fn dominant(&self, fallback: Category) -> Category {
+        let mut best: Option<(usize, u64)> = None;
+        for (i, slot) in self.categories.iter().enumerate() {
+            let b = slot.load(Ordering::Relaxed);
+            if b > 0 && best.is_none_or(|(_, top)| b > top) {
+                best = Some((i, b));
+            }
+        }
+        best.and_then(|(i, _)| Category::BAR_ORDER.get(i).copied())
+            .unwrap_or(fallback)
+    }
+}
+
 pub(crate) struct Reporter<'a> {
     sink: &'a dyn ProgressSink,
     clock: &'a dyn Clock,
@@ -132,7 +191,8 @@ pub(crate) struct Reporter<'a> {
     allocated: AtomicU64,
     denied: AtomicU64,
     categories: [AtomicU64; 8],
-    top: Mutex<Vec<(String, Category, std::sync::Arc<AtomicU64>)>>,
+    top: Mutex<Vec<(String, Category, std::sync::Arc<TopSlot>)>>,
+    seen: SeenIds,
 }
 
 impl<'a> Reporter<'a> {
@@ -154,7 +214,16 @@ impl<'a> Reporter<'a> {
             denied: AtomicU64::new(0),
             categories: std::array::from_fn(|_| AtomicU64::new(0)),
             top: Mutex::new(Vec::new()),
+            seen: SeenIds::new(),
         }
+    }
+
+    /// True the first time this `FileId` is listed in the scan, so the live counters add the
+    /// bytes of a hardlinked file once (the final sizing deduplicates the same way). Id 0 (no
+    /// stable id) is always new. A slot collision of two different files reads as a repeat: the
+    /// live total can only undercount, never exceed the real one.
+    pub(crate) fn first_sight(&self, file_id: u128) -> bool {
+        file_id == 0 || self.seen.insert(file_id)
     }
 
     /// Adds one batch of listed entries.
@@ -184,8 +253,11 @@ impl<'a> Reporter<'a> {
         name: String,
         initial: u64,
         category: Category,
-    ) -> std::sync::Arc<AtomicU64> {
-        let slot = std::sync::Arc::new(AtomicU64::new(initial));
+    ) -> std::sync::Arc<TopSlot> {
+        let slot = std::sync::Arc::new(TopSlot {
+            bytes: AtomicU64::new(initial),
+            ..TopSlot::default()
+        });
         self.top
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
@@ -226,10 +298,10 @@ impl<'a> Reporter<'a> {
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .iter()
-            .map(|(name, category, bytes)| TopNode {
+            .map(|(name, category, slot)| TopNode {
                 name: name.clone(),
-                allocated_bytes: bytes.load(Ordering::Relaxed),
-                category: *category,
+                allocated_bytes: slot.bytes.load(Ordering::Relaxed),
+                category: slot.dominant(*category),
             })
             .collect();
         top.sort_by_key(|n| std::cmp::Reverse(n.allocated_bytes));
@@ -261,6 +333,29 @@ mod tests {
         }
     }
 
+    // The table names a folder by what is inside it, as the live bar paints it.
+    #[test]
+    fn top_category_is_the_dominant_one_inside() {
+        let events = Mutex::new(Vec::new());
+        let sink = |p: &Progress| events.lock().unwrap().push(p.clone());
+        let clock = StepClock(AtomicU64::new(0));
+        let r = Reporter::new(&sink, &clock, Duration::from_millis(500));
+        let mut cats = [0u64; 8];
+        let games = Category::Games.bar_index();
+        let cache = Category::Cache.bar_index();
+        let other = r.register_top("SteamLibrary".into(), 0, Category::Other);
+        // Nothing known inside yet: the folder keeps its own category.
+        r.emit(false, false);
+        cats[games] = 90;
+        cats[cache] = 10;
+        other.add(100, &cats);
+        r.emit(true, false);
+        let events = events.lock().unwrap();
+        assert_eq!(events[0].top[0].category, Category::Other);
+        assert_eq!(events[1].top[0].category, Category::Games);
+        assert_eq!(events[1].top[0].allocated_bytes, 100);
+    }
+
     #[test]
     fn ticks_emit_once_per_interval_with_sorted_top() {
         let events = Mutex::new(Vec::new());
@@ -269,7 +364,7 @@ mod tests {
         let r = Reporter::new(&sink, &clock, Duration::from_millis(500));
         r.register_top("small".into(), 1, Category::Other);
         r.register_top("big".into(), 9, Category::Games)
-            .fetch_add(1, Ordering::Relaxed);
+            .add(1, &[0; 8]);
         for _ in 0..20 {
             r.add(1, 0, 10, 4096);
             r.add_categories(&[0, 0, 0, 0, 100, 0, 0, 0]);
@@ -293,6 +388,18 @@ mod tests {
         for w in ev.windows(2) {
             assert!(w[1].elapsed - w[0].elapsed <= Duration::from_secs(1));
         }
+    }
+
+    #[test]
+    fn a_hardlinked_file_id_counts_once() {
+        let sink = |_: &Progress| {};
+        let clock = StepClock(AtomicU64::new(0));
+        let r = Reporter::new(&sink, &clock, Duration::from_millis(500));
+        assert!(r.first_sight(7));
+        assert!(!r.first_sight(7));
+        assert!(r.first_sight(0));
+        assert!(r.first_sight(0));
+        assert!(r.first_sight(1 << 70));
     }
 
     #[test]

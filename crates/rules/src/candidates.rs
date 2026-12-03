@@ -8,6 +8,7 @@
 
 use std::collections::{HashMap, HashSet};
 
+use rayon::prelude::*;
 use spacewise_scanner::tree::{NodeId, Tree};
 use spacewise_scanner::volumes::VolumeClass;
 
@@ -135,6 +136,8 @@ pub struct CandidateInputs<'a, 'r> {
     pub volume: VolumeClass,
     pub upcase: &'a dyn UpCase,
     pub links: &'a dyn LinkSource,
+    /// Polled during the long phases; when it turns true the report is partial (discard it).
+    pub cancelled: &'a (dyn Fn() -> bool + Sync),
 }
 
 /// Builds the candidates of a scan.
@@ -146,6 +149,9 @@ pub fn build_candidates(inputs: &CandidateInputs<'_, '_>) -> CandidateReport {
     let mut pending: Vec<(Candidate, bool)> = Vec::new();
 
     for entry in &inputs.rules.entries {
+        if (inputs.cancelled)() {
+            return report;
+        }
         let rule = match entry {
             RuleEntry::Active(rule) => rule.as_ref(),
             RuleEntry::Disabled { id, reason } => {
@@ -246,7 +252,13 @@ pub fn build_candidates(inputs: &CandidateInputs<'_, '_>) -> CandidateReport {
         if *on_protected || candidate.actionability != Actionability::Executable {
             continue;
         }
-        if mark_protected_below(inputs.tree, candidate.node, inputs.protected, &mut excluded) {
+        if mark_protected_below(
+            inputs.tree,
+            candidate.node,
+            inputs.protected,
+            &mut excluded,
+            inputs.cancelled,
+        ) {
             candidate.protected_inside = true;
             candidate.contents_only = true;
         }
@@ -286,15 +298,19 @@ pub fn build_candidates(inputs: &CandidateInputs<'_, '_>) -> CandidateReport {
         .collect();
     let roots: Vec<NodeId> = joint.iter().map(|&i| pending[i].0.node).collect();
     let mut estimates = vec![Estimate::default(); pending.len()];
-    for (&i, estimate) in joint.iter().zip(estimate::estimate_selection_excluding(
+    for (&i, estimate) in joint.iter().zip(estimate::estimate_selection_cancellable(
         inputs.tree,
         &roots,
         inputs.links,
         &excluded,
+        inputs.cancelled,
     )) {
         estimates[i] = estimate;
     }
     for (i, (candidate, on_protected)) in pending.iter().enumerate() {
+        if (inputs.cancelled)() {
+            return report;
+        }
         if *on_protected {
             // Over a protected path nothing of the system is opened: size from the tree only.
             estimates[i] = estimate::estimate_from_tree(inputs.tree, candidate.node);
@@ -346,22 +362,33 @@ fn mark_protected_below(
     node: NodeId,
     protected: &ProtectedSet,
     excluded: &mut HashSet<NodeId>,
+    cancelled: &(dyn Fn() -> bool + Sync),
 ) -> bool {
     let mut found = false;
-    let mut stack: Vec<NodeId> = tree.children(node).collect();
-    while let Some(id) = stack.pop() {
-        if excluded.contains(&id) {
-            found = true;
-            continue;
+    // Level by level: the path and the protection test of every node of a level run in parallel
+    // (each is a path build plus a normalization), the marks are applied in order afterwards.
+    let mut level: Vec<NodeId> = tree.children(node).collect();
+    while !level.is_empty() {
+        if cancelled() {
+            return found;
         }
-        if protected.is_protected(&tree.path(id)) {
-            excluded.insert(id);
-            found = true;
-            continue;
+        let known = &*excluded;
+        let verdicts: Vec<bool> = level
+            .par_iter()
+            .map(|&id| !known.contains(&id) && protected.is_protected(&tree.path(id)))
+            .collect();
+        let mut next: Vec<NodeId> = Vec::new();
+        for (&id, hit) in level.iter().zip(verdicts) {
+            if excluded.contains(&id) {
+                found = true;
+            } else if hit {
+                excluded.insert(id);
+                found = true;
+            } else if tree.is_dir(id) {
+                next.extend(tree.children(id));
+            }
         }
-        if tree.is_dir(id) {
-            stack.extend(tree.children(id));
-        }
+        level = next;
     }
     found
 }

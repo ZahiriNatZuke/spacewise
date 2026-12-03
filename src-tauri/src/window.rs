@@ -86,7 +86,7 @@ pub fn create_main_window(
     if let Some(dir) = webview_data {
         builder = builder.data_directory(dir);
     }
-    builder
+    let window = builder
         .on_navigation(move |url| {
             let allowed = navigation_allowed(url, dev);
             if !allowed {
@@ -96,6 +96,12 @@ pub fn create_main_window(
         })
         .on_new_window(|_url, _features| NewWindowResponse::Deny)
         .build()?;
+    #[cfg(windows)]
+    if let Ok(hwnd) = window.hwnd()
+        && let Err(e) = crate::ffi::taskbar_icon::set_big_icon(hwnd.0 as isize)
+    {
+        tracing::warn!("icono de la barra de tareas: {e}");
+    }
     let handle = app.handle().clone();
     std::thread::spawn(move || {
         std::thread::sleep(REVEAL_DEADLINE);

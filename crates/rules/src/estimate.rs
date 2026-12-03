@@ -7,12 +7,13 @@
 
 use std::collections::{HashMap, HashSet};
 
-use spacewise_scanner::tree::{NodeFlags, NodeId, Tree};
+use rayon::prelude::*;
+use spacewise_scanner::tree::{NodeFlags, NodeId, ROOT, Tree};
 
 use crate::ffi::links::{self, LinkInfo};
 
 /// Where the link count of a file comes from. Production uses [`SystemLinks`].
-pub trait LinkSource {
+pub trait LinkSource: Sync {
     /// `None` when the file cannot be opened or queried.
     fn link_info(&self, path: &str) -> Option<LinkInfo>;
 }
@@ -97,20 +98,109 @@ pub fn estimate_selection_excluding(
     source: &dyn LinkSource,
     excluded: &HashSet<NodeId>,
 ) -> Vec<Estimate> {
+    estimate_selection_cancellable(tree, roots, source, excluded, &|| false)
+}
+
+/// Files whose link count is read from disk per parallel batch.
+const IO_BATCH: usize = 2048;
+
+/// The scan covered a whole volume (`C:` or `C:\`, maybe with the extended prefix), so every link
+/// of a file lies inside the tree.
+fn whole_volume(tree: &Tree) -> bool {
+    let name = tree.name_lossy(ROOT);
+    let name = name.strip_prefix(r"\\?\").unwrap_or(&name);
+    let name = name.trim_end_matches('\\');
+    name.len() == 2 && name.ends_with(':')
+}
+
+type Linked = HashMap<(u32, u64), (u32, Vec<FileItem>)>;
+
+fn absorb(
+    out: &mut [Estimate],
+    linked: &mut Linked,
+    tree: &Tree,
+    (index, id): (usize, NodeId),
+    path: String,
+    info: Option<LinkInfo>,
+) {
+    let est = &mut out[index];
+    let Some(info) = info else {
+        est.unreadable_files += 1;
+        return;
+    };
+    let item = FileItem {
+        root: index,
+        path,
+        on_disk: tree.on_disk(id),
+        logical: tree.logical(id),
+    };
+    if info.links <= 1 {
+        est.files += 1;
+        est.on_disk = est.on_disk.saturating_add(item.on_disk);
+        est.logical = est.logical.saturating_add(item.logical);
+    } else {
+        linked
+            .entry((info.volume_serial, info.file_index))
+            .or_insert_with(|| (info.links, Vec::new()))
+            .1
+            .push(item);
+    }
+}
+
+/// [`estimate_selection_excluding`] that stops early when `cancelled()` turns true (the result is
+/// then partial and must be discarded).
+///
+/// When the tree comes from a whole-volume scan with stable `FileId`s, a file that shares its id
+/// with no other path of the scan has one link and is counted without opening it; only the files
+/// of a hardlink group (or every file, when the scan is partial or has no ids) are opened to read
+/// their link count, in parallel batches.
+#[must_use]
+pub fn estimate_selection_cancellable(
+    tree: &Tree,
+    roots: &[NodeId],
+    source: &dyn LinkSource,
+    excluded: &HashSet<NodeId>,
+    cancelled: &(dyn Fn() -> bool + Sync),
+) -> Vec<Estimate> {
     let mut out = vec![Estimate::default(); roots.len()];
     // An excluded node is treated as already seen, so its subtree is never walked.
     let mut seen: HashSet<NodeId> = excluded.clone();
-    let mut linked: HashMap<(u32, u64), (u32, Vec<FileItem>)> = HashMap::new();
+    let mut linked: Linked = HashMap::new();
+    let skip_io = tree.links_known() && whole_volume(tree);
+    let mut batch: Vec<(usize, NodeId)> = Vec::with_capacity(IO_BATCH);
 
     // Shallower roots first, so a file below two nested roots is attributed to the outer one no
     // matter the order of `roots` (the total never depends on it).
     let mut order: Vec<usize> = (0..roots.len()).collect();
     order.sort_by_key(|&i| (depth(tree, roots[i]), i));
 
-    for index in order {
+    let flush = |batch: &mut Vec<(usize, NodeId)>, out: &mut [Estimate], linked: &mut Linked| {
+        let read: Vec<(String, Option<LinkInfo>)> = batch
+            .par_iter()
+            .map(|&(_, id)| {
+                if cancelled() {
+                    return (String::new(), None);
+                }
+                let path = tree.path(id);
+                let info = source.link_info(&path);
+                (path, info)
+            })
+            .collect();
+        for (&key, (path, info)) in batch.iter().zip(read) {
+            absorb(out, linked, tree, key, path, info);
+        }
+        batch.clear();
+    };
+
+    'roots: for index in order {
         let root = roots[index];
         let mut stack = vec![root];
+        let mut visited = 0u32;
         while let Some(id) = stack.pop() {
+            visited = visited.wrapping_add(1);
+            if visited.is_multiple_of(1024) && cancelled() {
+                break 'roots;
+            }
             if !tree.contains(id) || !seen.insert(id) {
                 continue;
             }
@@ -124,29 +214,41 @@ pub fn estimate_selection_excluding(
                 est.cloud_files += 1;
                 continue;
             }
-            let path = tree.path(id);
-            let Some(info) = source.link_info(&path) else {
-                est.unreadable_files += 1;
-                continue;
-            };
-            let item = FileItem {
-                root: index,
-                path,
-                on_disk: tree.on_disk(id),
-                logical: tree.logical(id),
-            };
-            if info.links <= 1 {
-                est.files += 1;
-                est.on_disk = est.on_disk.saturating_add(item.on_disk);
-                est.logical = est.logical.saturating_add(item.logical);
-            } else {
-                linked
-                    .entry((info.volume_serial, info.file_index))
-                    .or_insert_with(|| (info.links, Vec::new()))
-                    .1
-                    .push(item);
+            if skip_io {
+                match tree.scan_link_group(id) {
+                    // One path in the whole volume: one link.
+                    Some(None) => {
+                        est.files += 1;
+                        est.on_disk = est.on_disk.saturating_add(tree.on_disk(id));
+                        est.logical = est.logical.saturating_add(tree.logical(id));
+                        continue;
+                    }
+                    // A hardlink group: the links are the paths of the group in the scan.
+                    Some(Some((group, links))) => {
+                        linked
+                            .entry((u32::MAX, u64::from(group)))
+                            .or_insert_with(|| (links, Vec::new()))
+                            .1
+                            .push(FileItem {
+                                root: index,
+                                path: tree.path(id),
+                                on_disk: tree.on_disk(id),
+                                logical: tree.logical(id),
+                            });
+                        continue;
+                    }
+                    None => {}
+                }
+            }
+            batch.push((index, id));
+            if batch.len() >= IO_BATCH {
+                flush(&mut batch, &mut out, &mut linked);
             }
         }
+    }
+    flush(&mut batch, &mut out, &mut linked);
+    if cancelled() {
+        return out;
     }
 
     for (_, (links, mut members)) in linked {

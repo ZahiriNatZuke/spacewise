@@ -17,6 +17,8 @@ use crate::names::NameArena;
 pub struct Hardlinks {
     /// Entries that are not the owner of their group, ascending.
     pub duplicates: Vec<EntryId>,
+    /// Every group with more than one path in the scan: its entries, owner first.
+    pub groups: Vec<Vec<EntryId>>,
     /// The volume gave no stable `FileId` (no volume serial): nothing was
     /// deduplicated (`HardlinksNotDeduplicated`).
     pub not_deduplicated: bool,
@@ -104,6 +106,7 @@ pub fn attribute(entries: &Entries, names: &NameArena, volume_serial: Option<u64
     if volume_serial.is_none() {
         return Hardlinks {
             duplicates: Vec::new(),
+            groups: Vec::new(),
             not_deduplicated: true,
         };
     }
@@ -111,24 +114,38 @@ pub fn attribute(entries: &Entries, names: &NameArena, volume_serial: Option<u64
     keyed.sort_unstable();
 
     let mut duplicates = Vec::new();
+    let mut groups = Vec::new();
     let mut start = 0;
     while start < keyed.len() {
         let key = keyed[start].0;
         let end = start + keyed[start..].partition_point(|k| k.0 == key);
         if end - start > 1 {
-            group(entries, names, &keyed[start..end], &mut duplicates);
+            group(
+                entries,
+                names,
+                &keyed[start..end],
+                &mut duplicates,
+                &mut groups,
+            );
         }
         start = end;
     }
     duplicates.sort_unstable();
     Hardlinks {
         duplicates,
+        groups,
         not_deduplicated: false,
     }
 }
 
 /// Splits one fold-bucket by real `FileId` and marks all but the first path.
-fn group(entries: &Entries, names: &NameArena, bucket: &[(u64, u32)], out: &mut Vec<EntryId>) {
+fn group(
+    entries: &Entries,
+    names: &NameArena,
+    bucket: &[(u64, u32)],
+    out: &mut Vec<EntryId>,
+    groups: &mut Vec<Vec<EntryId>>,
+) {
     let mut ids: Vec<EntryId> = bucket.iter().map(|k| k.1).collect();
     ids.sort_unstable_by_key(|&i| entries[i as usize].file_id());
     let mut s = 0;
@@ -142,6 +159,7 @@ fn group(entries: &Entries, names: &NameArena, bucket: &[(u64, u32)], out: &mut 
                 .collect();
             members.sort();
             out.extend(members.iter().skip(1).map(|m| m.1));
+            groups.push(members.iter().map(|m| m.1).collect());
         }
         s = e;
     }

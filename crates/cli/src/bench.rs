@@ -63,6 +63,9 @@ pub struct Report {
     pub directories: u64,
     pub logical_bytes: u64,
     pub on_disk_bytes: u64,
+    /// `allocated_bytes` of the last progress event: must not exceed `on_disk_bytes` by more
+    /// than the hash-slot undercount (hardlinks are not counted twice).
+    pub live_allocated_bytes: u64,
     pub access_denied: u64,
     pub cancelled: bool,
     pub used_fallback_layout: bool,
@@ -128,7 +131,9 @@ pub fn run(args: &BenchArgs) -> Result<Report, String> {
 
     let started = Instant::now();
     let first_event = AtomicU64::new(NO_EVENT);
-    let sink = |_: &Progress| {
+    let live_allocated = AtomicU64::new(0);
+    let sink = |p: &Progress| {
+        live_allocated.store(p.allocated_bytes, Ordering::Release);
         let micros = u64::try_from(started.elapsed().as_micros()).unwrap_or(NO_EVENT - 1);
         // Keep only the earliest event.
         let _ = first_event.compare_exchange(NO_EVENT, micros, Ordering::AcqRel, Ordering::Acquire);
@@ -178,6 +183,7 @@ pub fn run(args: &BenchArgs) -> Result<Report, String> {
         directories,
         logical_bytes: tree.logical(ROOT),
         on_disk_bytes: tree.on_disk(ROOT),
+        live_allocated_bytes: live_allocated.load(Ordering::Acquire),
         access_denied,
         cancelled,
         used_fallback_layout,

@@ -94,9 +94,12 @@ pub fn protect_dir(dir: &Path, user_sid: &str) -> io::Result<()> {
     result
 }
 
-/// SDDL of the protected DACL of `data\`: full control for the user and SYSTEM only.
+/// SDDL of the protected DACL of `data\`: full control for the user and SYSTEM only. The owner
+/// is the user explicitly: with an elevated token the default owner would be Administrators.
 fn protected_sddl(user_sid: &str) -> Vec<u16> {
-    wide_str(&format!("D:P(A;OICI;FA;;;{user_sid})(A;OICI;FA;;;SY)"))
+    wide_str(&format!(
+        "O:{user_sid}D:P(A;OICI;FA;;;{user_sid})(A;OICI;FA;;;SY)"
+    ))
 }
 
 /// Creates `dir` (one level, it must not exist) already carrying the protected DACL of

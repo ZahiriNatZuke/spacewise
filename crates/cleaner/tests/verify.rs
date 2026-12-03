@@ -490,6 +490,32 @@ fn f5_5_node_reached_through_a_path_junction_is_verified_and_launched_by_its_tar
     assert!(!exe.contains("nvm4w"), "the junction path was launched");
 }
 
+#[test]
+fn a_final_path_that_windows_would_alter_is_untrusted() {
+    // Without the prefix CreateProcessW would launch `...\v22\node.exe`, not the checked file.
+    let m = Machine::new();
+    let dir = PathBuf::from(format!(r"\\?\{}\v22.", m.bin.display()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let source = install(&m.bin, "node.exe");
+    let exe = dir.join("node.exe");
+    std::fs::copy(&source, &exe).unwrap();
+    let tool = ResolvedTool {
+        tool: ToolId::Dotnet,
+        form: spacewise_cleaner::command::LaunchForm::Exe {
+            exe_name: "dotnet.exe",
+        },
+        exe,
+        script: None,
+        pip_site: None,
+        tool_dir: dir.clone(),
+        origin: ToolOrigin::Path,
+    };
+    let v = Verifier::new(&KnownTools::new(), &SIGNED_NODE, &READ_ONLY).verify(&tool);
+    assert_untrusted(&v, "Windows alters");
+    assert!(v.launch.is_none());
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 // --- REQ-074: the whole JS package ----------------------------------------------------------
 
 #[test]

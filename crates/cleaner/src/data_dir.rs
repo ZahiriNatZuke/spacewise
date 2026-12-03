@@ -163,9 +163,16 @@ fn check_exposure(data: &Path, me: &str) -> Result<(), DataDirError> {
     judge_exposure(&found.owner, &found.writers, me)
 }
 
+/// The owner is the user, SYSTEM or Administrators: with an elevated token Windows makes the
+/// Administrators group the default owner of what the user creates. The same trust as
+/// [`judge_program_folder`].
+fn owner_is_trusted(owner: &str, me: &str) -> bool {
+    owner == me || owner == SYSTEM_SID || owner == ADMINISTRATORS_SID
+}
+
 /// The decision of [`check_exposure`], on plain values.
 fn judge_exposure(owner: &str, writers: &[String], me: &str) -> Result<(), DataDirError> {
-    if owner != me {
+    if !owner_is_trusted(owner, me) {
         return Err(unavailable("data pertenece a otro usuario"));
     }
     if let Some(other) = writers
@@ -467,6 +474,17 @@ mod tests {
         );
         let reason = unavailable_reason(resolve(exe.path(), Path::new(r"C:\x")));
         assert!(reason.contains("otro SID"), "{reason}");
+    }
+
+    #[test]
+    fn the_owner_judge_accepts_user_system_and_administrators_only() {
+        let me = "S-1-5-21-1-2-3-1000";
+        for ok in [me, "S-1-5-18", "S-1-5-32-544"] {
+            assert!(judge_exposure(ok, &[], me).is_ok(), "{ok}");
+        }
+        for bad in ["S-1-5-21-1-2-3-1001", "S-1-5-32-545", "S-1-1-0"] {
+            assert!(judge_exposure(bad, &[], me).is_err(), "{bad}");
+        }
     }
 
     #[test]

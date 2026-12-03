@@ -368,6 +368,16 @@ impl<'a> Verifier<'a> {
                 );
             }
         };
+        if crate::win_names::is_altered_by_windows(&held.final_path) {
+            return (
+                Verdict::Untrusted(format!(
+                    "{} has a name Windows alters when launching (trailing dot or space, or a reserved name)",
+                    held.final_path.display()
+                )),
+                None,
+                None,
+            );
+        }
         let digest = sha256_file(&held.file).ok();
         let exe_name = held
             .final_path

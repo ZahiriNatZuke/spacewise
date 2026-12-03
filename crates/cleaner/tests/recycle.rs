@@ -177,6 +177,27 @@ fn file_sent_lands_in_the_recycle_bin() {
     }
 }
 
+// G1: Windows would turn `x.` into `x` for the shell; the item that was checked is `x.`.
+#[test]
+fn a_name_with_a_trailing_dot_is_unsupported_and_its_sibling_stays() {
+    let tree = SyntheticTree::new().unwrap();
+    let name = unique_name();
+    let plain = tree.path(&name);
+    let dotted = PathBuf::from(format!(r"\\?\{}.", plain.display()));
+    fs::create_dir(&plain).unwrap();
+    fs::create_dir(&dotted).unwrap();
+
+    let outcome = recycle_with_limit(Decision::Recycle, revalidated(&dotted));
+
+    assert_eq!(
+        outcome,
+        RecycleOutcome::NotRecycled(NotRecycledReason::UnsupportedPath)
+    );
+    assert!(plain.exists(), "the sibling without the dot was sent away");
+    assert!(dotted.exists());
+    fs::remove_dir(&dotted).unwrap();
+}
+
 // Only `Decision::Recycle` goes to the Recycle Bin; nothing else is touched.
 #[test]
 fn other_decisions_are_rejected() {

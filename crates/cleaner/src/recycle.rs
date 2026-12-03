@@ -184,6 +184,10 @@ fn same_path(a: &Path, b: &Path) -> bool {
 /// `X:\rest` from `\\?\X:\rest`; `None` for anything else (UNC, device or volume GUID paths).
 fn shell_path(final_path: &Path) -> Option<String> {
     let text = final_path.to_str()?;
+    // Windows would alter `x.` to `x` and the shell would send an unchecked item to the bin.
+    if crate::win_names::is_altered_by_windows(final_path) {
+        return None;
+    }
     let rest = text.strip_prefix(r"\\?\").unwrap_or(text);
     let mut chars = rest.chars();
     let drive = chars.next()?;
@@ -451,6 +455,13 @@ mod tests {
         );
         assert_eq!(shell_path(Path::new(r"\\?\UNC\server\share\x")), None);
         assert_eq!(shell_path(Path::new(r"\\?\Volume{1234}\x")), None);
+    }
+
+    #[test]
+    fn shell_path_refuses_names_windows_would_alter() {
+        assert_eq!(shell_path(Path::new(r"\\?\C:\a\x.")), None);
+        assert_eq!(shell_path(Path::new(r"\\?\C:\a\x \y")), None);
+        assert_eq!(shell_path(Path::new(r"\\?\C:\a\nul.txt")), None);
     }
 
     #[test]

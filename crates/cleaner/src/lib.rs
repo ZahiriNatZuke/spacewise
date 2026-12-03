@@ -20,3 +20,4 @@ pub mod scheduled_store;
 pub mod unattended;
 pub mod verify;
 pub mod walk_delete;
+pub mod win_names;

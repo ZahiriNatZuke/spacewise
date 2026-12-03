@@ -197,3 +197,53 @@ con `pnpm exec playwright test` (con el cerrojo `pesado.sh` en local; paso propi
   `vite.config.ts` limita `optimizeDeps.entries` a `index.html` (antes escaneaba maquetas y `target/`).
 - Comprobaciones: `pnpm typecheck` y `vitest` (245 tests) verdes; `prettier --check` verde salvo `src/ipc/mock.ts` (del backend);
   `pnpm lint` falla solo en `src/ipc/contract.test.ts:70` (del backend, `{}` vacío). `node scripts/check-workflows.mjs` verde.
+
+## T39 - Instalador final y comprobaciones automáticas (2026-12-03, 09:10-09:27 hora de Uruguay)
+
+Commit de partida `94d366b`. Parte automatizable de T39; los puntos que piden al usuario están al final.
+Firma de **prueba local** (`CN=Spacewise Local Test`, certificado nuevo en el almacén del usuario; la raíz no es de confianza,
+así que `Get-AuthenticodeSignature` da `UnknownError`/«raíz no compatible» y no `Valid`; la firma de producción sigue pendiente de Azure).
+
+| Punto | Resultado | Cifra |
+| --- | --- | --- |
+| Build release firmado del instalador NSIS | pasa | `Spacewise_0.1.0_x64-setup.exe`, 4 266 136 B, SHA-256 `C4EA3F57...995E5A`; firmado (`signtool verify /pa`: solo falla la confianza de la raíz de prueba) |
+| Zip portable | pasa | `Spacewise-0.1.0-portable-x64.zip`, 6 727 296 B, SHA-256 `B3C9C450...CFA75F`; armado con los `.exe` firmados del instalador (ver hallazgo 1) |
+| Instalación silenciosa (`/S`) sin UAC | pasa | proceso sin elevar, código 0, 3 s; carpeta `%LOCALAPPDATA%\Programs\Spacewise` con ACL solo para el usuario, SYSTEM y Administradores |
+| `spacewise-cli.exe` junto a `Spacewise.exe` | pasa | firmados los dos y `uninstall.exe`; sin `spacewise-app.exe` |
+| Acceso del menú Inicio | pasa | `Spacewise.lnk` apunta a `Spacewise.exe` |
+| Nada en `Run` (HKCU ni HKLM) | pasa | ninguna entrada de Spacewise |
+| Manifiesto | pasa | `mt.exe`: `asInvoker`, `uiAccess=false` en app y CLI |
+| `bench D:` x3 (caliente) | pasa | 1,6 / 1,6 / 1,5 s (mediana 1,6 s < 2 min); 1 301 591 entradas; pico 242 MiB; primer progreso 2,6-3,5 ms |
+| `bench C:` x3 (tibia, otras apps abiertas) | pasa | 52,4 / 45,2 / 54,8 s (mediana 52,4 s < 5 min); 7 007 7xx entradas; pico 823-824 MiB < 1 GB; primer progreso 3,0-4,1 ms; 143 denegados |
+| Usado de C: del CLI frente a `Get-Volume` (±0,1 GB) | **no aplicable por CLI** | el CLI no imprime «usado del volumen» (solo el contenido recorrido: 290,6 GB en disco frente a 323,8 GB usados según el volumen; el resto son `pagefile`, `hiberfil`, `System Volume Information` y denegados). La comparación de la barra va en la UI: queda para el usuario |
+| App abierta, sin escanear (25 s): memoria de los `msedgewebview2.exe` hijos | pasa (en reposo) | 6 procesos hijos, 324 MB de conjunto de trabajo sumado (~196 MB privados); no se pudo medir tras un escaneo porque se hace en la UI |
+| Conexiones de red de la app y sus hijos (actualizaciones apagadas) | pasa | 0 conexiones TCP y 0 endpoints UDP (`Get-NetTCPConnection` / `Get-NetUDPEndpoint` por PID) |
+| `scripts/installer/test-update-hook.ps1` | pasa | «PRUEBA SUPERADA»: instala, tarea creada, `/S /UPDATE` la conserva, desinstalar la quita y limpia carpeta, clave `Uninstall` y acceso |
+| `scripts/portable/test-portable.ps1 -RunApp` | pasa (tras corregir el script, hallazgo 2) | todo en `data\`, `data\EBWebView` creado, DACL protegida, sin `%LOCALAPPDATA%\<identifier>` ni `%APPDATA%\<identifier>`; `tasks`/`--task` salen con 2; `wait-idle` con 0 |
+| Registro con la portable (sin Procmon) | pasa, con matiz | foto de `HKCU\Software` antes y después: mismas 21 442 claves; solo cambian dos valores `FriendlyAppName`/`ApplicationCompany` de `Shell\MuiCache`, que escribe el propio Windows al ejecutar cualquier `.exe` desde una ruta nueva. Procmon sigue pendiente para confirmarlo |
+| Tarea programada «solo escanear y avisar», app cerrada | pasa (sin toast) | tarea en `\Spacewise\<SID>\` a +2 min con `clean --task`; corrió a la hora (09:22:33), resultado 0, `outcome: scanned`, `mode: scan_only`; 0 procesos de Spacewise después. No se vio el toast ni el aviso en la app (queda para el usuario); `found_bytes` 0 porque la regla `crashdumps` mira la carpeta real de volcados, no mi carpeta de prueba. Tarea, `tasks.json` y resultado de prueba borrados |
+| Desinstalar | pasa | `uninstall.exe /S` y el hook de prueba: sin carpeta, sin clave `Uninstall`, sin acceso, 0 tareas `\Spacewise\*` |
+| Estado final | instalada | versión 0.1.0 instalada con ese instalador (09:25); 0 procesos y 0 tareas de Spacewise |
+
+### Hallazgos
+
+1. **El `Spacewise.exe` de `target\release` queda sin firmar tras `tauri build`**, aunque el log dice «Successfully signed» y el que va dentro del instalador sí está firmado (14 487 176 B frente a 14 479 360 B). Algo lo reescribe justo después de empaquetar. Consecuencia: el paso «Empaquetar el zip portable» de `release.yml`, que copia `target/release/Spacewise.exe`, metería un `.exe` sin firmar cuando haya firma de producción. Hoy, sin firma Authenticode en la release, no cambia nada. Para esta prueba el zip se armó con los `.exe` instalados. **Sin corregir**: pendiente de decidir cuando se configure Azure (firmar el `.exe` del zip por separado o extraerlo del instalador).
+2. `scripts/portable/test-portable.ps1` estaba desfasado: esperaba que `scan` se negara con la carpeta abierta (hoy solo `plan` y los comandos con carpeta de datos se niegan; `scan` escribe un registro de mejor esfuerzo) y no quitaba la ACE de «Todos» al cerrar la carpeta. Corregido (usa `plan` y `icacls /remove`); el producto se comporta como diseñó T38.
+3. `createUpdaterArtifacts` se apagó en esta construcción local (como hace `release.yml`): el `.sig` de `target\release\bundle\nsis` es el viejo y no corresponde a este instalador.
+4. En PowerShell, `pnpm tauri build ... -- --locked` pierde el `--`; la construcción local se hizo sin `--locked`.
+
+### Pendiente para el usuario (con la app instalada)
+
+- **Memoria USB:** conéctala; en Discos debe salir como extraíble, se escanea y sus recomendaciones no llevan botón de limpiar.
+- **C: y D: y la barra:** abre la app; C: sale primero y su barra debe coincidir con «Usado» de Propiedades del disco (±0,1 GB).
+- **Escaneo y cancelación:** escanea C: viendo el progreso y cancela a mitad; mira en el Administrador de tareas que los `msedgewebview2.exe` de Spacewise sumen < 500 MB al terminar.
+- **OneDrive «solo en línea»:** escanea una carpeta de OneDrive con archivos «solo en línea»; no deben descargarse.
+- **`npm cache clean --force`:** la vista previa debe mostrar «verificada» para `node.exe` y, al ejecutar, no debe aparecer `cmd.exe` en el árbol de procesos (Administrador de tareas o Process Explorer).
+- **Papelera:** haz una limpieza `seguro` real con algo prescindible; el resumen separa lo movido a la Papelera y restauras un elemento desde la Papelera usando el registro de operaciones.
+- **Cuota de la Papelera (admin):** crea y monta un VHD pequeño desde una consola elevada, activa una cuota menor que un archivo de prueba, limpia ese archivo: debe salir `NotRecycled` y el archivo seguir en su sitio.
+- **Actualización con tarea:** crea una tarea en Ajustes, instala encima el instalador (`/UPDATE`, o la actualización de la app) y comprueba en el Programador que la tarea sigue.
+- **Tarea con toast:** crea una tarea «solo escanear y avisar» para dentro de 2 minutos con la app cerrada; debe salir el toast, la app debe mostrar el resultado al abrirse y no debe quedar ningún proceso de Spacewise entre ejecuciones.
+- **Borrar datos locales:** en Ajustes, «Borrar datos locales»; comprueba que `%LOCALAPPDATA%\Spacewise` queda vacía de datos.
+- **Desinstalar:** al final, desinstala desde «Aplicaciones instaladas» y comprueba que la carpeta `\Spacewise\` del Programador de tareas ya no existe.
+- **Portable con Procmon:** descomprime el zip en una carpeta propia, crea `portable`, escanea y limpia un candidato `seguro`; Procmon filtrado por `Spacewise.exe`, `spacewise-cli.exe` y sus `msedgewebview2.exe` no debe mostrar escrituras bajo `HKCU\Software\Spacewise`, `Run`, `Uninstall` ni `AppUserModelId`; Ajustes no muestra la programación; sin `portable`, los datos van a `%LOCALAPPDATA%\Spacewise`.
+- **Bench en frío:** reinicia la PC y, sin abrir nada, ejecuta `start /wait spacewise-cli.exe bench C:` y `D:` (meta 5 min y 2 min).

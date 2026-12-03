@@ -17,6 +17,7 @@ use spacewise_cleaner::command::{
     CommandError, Preview, ResolvedTool, Resolver, RunConfig, Runner, ToolOrigin, ToolVerifier,
     Verification, VerificationStatus,
 };
+use spacewise_cleaner::ffi::acl::{WRITE_RIGHTS, granted_access};
 use spacewise_cleaner::verify::acl::{AclCheck, WriteCheck};
 use spacewise_cleaner::verify::approvals::ApprovalStore;
 use spacewise_cleaner::verify::corepack::default_home;
@@ -1082,7 +1083,21 @@ fn real_api_acl_inherited_explicit_and_read_only_folders() {
             "*S-1-3-4:(OI)(CI)(RX)",
         ],
     );
-    assert!(!AclCheck.user_can_write(&locked).unwrap());
+    // An elevated token with the take-ownership privilege enabled (the CI runner) still gets
+    // `WRITE_OWNER`, so it can take the folder and write: then "can write" is the right answer.
+    // No other write right may come through.
+    const WRITE_OWNER: u32 = 0x0008_0000;
+    let granted = granted_access(&locked).unwrap();
+    assert_eq!(
+        granted & WRITE_RIGHTS & !WRITE_OWNER,
+        0,
+        "locked folder grants write rights: {granted:#010x}"
+    );
+    let takes_ownership = granted & WRITE_OWNER != 0;
+    if takes_ownership {
+        eprintln!("token can take ownership (elevated): locked folder counts as writable");
+    }
+    assert_eq!(AclCheck.user_can_write(&locked).unwrap(), takes_ownership);
     // An explicit grant makes it writable again.
     let granted = tmp.path().join("granted");
     std::fs::create_dir(&granted).unwrap();

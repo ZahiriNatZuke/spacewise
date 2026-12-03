@@ -63,8 +63,10 @@ Un patrón es una cadena con separadores `\`. El lenguaje es deliberadamente peq
 
 - `%VAR%` es una variable de entorno, por ejemplo `%LOCALAPPDATA%` o `%USERPROFILE%`. Nunca se escriben rutas
   literales de un usuario concreto.
-- `{Projects}`, `{DriveD}` y `{SteamLibrary}` son marcadores de una lista cerrada. Son sensibles a mayúsculas. Un
+- `{Projects}` y `{SteamLibrary}` son marcadores de una lista cerrada. Son sensibles a mayúsculas. Un
   `{nombre}` que no esté en la lista se trata como texto literal.
+- `{Drive}` solo vale como prefijo (`{Drive}\.pnpm-store\v*`): se expande a una ruta por cada unidad fija (`C:\...`,
+  `D:\...`). Nunca puede ser la raíz de una unidad: tras él hace falta al menos una carpeta.
 - `*` sustituye cero o más caracteres dentro de un mismo componente de ruta y nunca cruza un `\`.
 - `**`, `?`, las alternativas `{a,b}`, `%%` y un `%` sin cerrar **no son válidos** y hacen que el seed falle al
   validarse.

@@ -108,7 +108,7 @@
     "path_patterns": [
       "%LOCALAPPDATA%\\pnpm\\store",
       "%LOCALAPPDATA%\\pnpm-cache",
-      "{DriveD}\\.pnpm-store\\v*"
+      "{Drive}\\.pnpm-store\\v*"
     ],
     "risk": "revisar",
     "method": "command",
@@ -762,7 +762,7 @@
     "category": "trash",
     "path_patterns": [
       "C:\\$Recycle.Bin",
-      "{DriveD}\\$RECYCLE.BIN"
+      "{Drive}\\$RECYCLE.BIN"
     ],
     "risk": "seguro",
     "method": "command",

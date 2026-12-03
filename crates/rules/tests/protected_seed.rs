@@ -35,6 +35,10 @@ impl Probe for FakeProbe {
             .filter(|t| t.len() <= max)
             .cloned()
     }
+
+    fn fixed_drives(&self) -> Vec<char> {
+        vec!['C', 'D']
+    }
 }
 
 const ENV: &[(&str, &str)] = &[
@@ -91,8 +95,12 @@ fn resolve_seed() -> Vec<(String, String, Result<(), DisabledReason>)> {
     assert_eq!(set.disabled().count(), 0);
     let mut out = Vec::new();
     for rule in set.active() {
-        for p in &rule.path_patterns {
-            out.push((rule.id.clone(), p.clone(), resolver.resolve(p).map(|_| ())));
+        for pattern in &rule.path_patterns {
+            // `{Drive}` becomes one pattern per fixed drive (C: and D: here).
+            for p in resolver.expand_drives(pattern) {
+                let result = resolver.resolve(&p).map(|_| ());
+                out.push((rule.id.clone(), p, result));
+            }
         }
     }
     out
@@ -199,7 +207,13 @@ const BLOCKED: &[(&str, &str, RootProblem, &str)] = &[
     ),
     (
         "recycle-bin",
-        r"{DriveD}\$RECYCLE.BIN",
+        r"C:\$RECYCLE.BIN",
+        RootProblem::InsideProtected,
+        "$Recycle.Bin",
+    ),
+    (
+        "recycle-bin",
+        r"D:\$RECYCLE.BIN",
         RootProblem::InsideProtected,
         "$Recycle.Bin",
     ),

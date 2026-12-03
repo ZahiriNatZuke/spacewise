@@ -423,17 +423,58 @@ fn nothing_protected_becomes_a_candidate() {
     assert!(report.candidates.is_empty());
 }
 
+/// A probe that says Steam is installed (registry key) without a library list.
+struct SteamNoLibrary(DirsProbe);
+
+impl Probe for SteamNoLibrary {
+    fn dir_exists(&self, path: &str) -> bool {
+        self.0.dir_exists(path)
+    }
+
+    fn read_text(&self, path: &str, max: usize) -> Option<String> {
+        self.0.read_text(path, max)
+    }
+
+    fn steam_registry_path(&self) -> Option<String> {
+        Some(r"C:\Program Files (x86)\Steam".to_owned())
+    }
+}
+
 #[test]
-fn rules_that_do_not_resolve_are_reported_not_matched() {
-    // No Steam in the fake machine: `{SteamLibrary}` rules are off with a reason.
+fn rules_of_a_tool_that_is_not_installed_are_left_out_without_a_warning() {
+    // No Steam in the fake machine: the `{SteamLibrary}` rules neither match nor warn.
     let report = run(&c_tree(), VolumeClass::Fixed);
-    assert!(
-        report
-            .disabled
-            .iter()
-            .any(|d| d.id == "steam-shadercache" && !d.reason.is_empty())
-    );
+    assert!(report.disabled.iter().all(|d| d.id != "steam-shadercache"));
     assert!(find(&report, "steam-shadercache").is_empty());
+}
+
+#[test]
+fn rules_of_an_installed_tool_without_its_folder_are_reported_with_the_marker() {
+    let env = MapEnv::new(ENV);
+    let protected = ProtectedSet::build_basic(&env, &FixedSyncRoots::default());
+    let probe = SteamNoLibrary(DirsProbe::new(&[
+        r"C:\Users\usuario",
+        r"D:\",
+        r"D:\Projects",
+    ]));
+    let resolver = Resolver::new(&env, &protected, &probe, &MarkerSettings::new());
+    let rules = load_embedded().unwrap();
+    let report = build_candidates(&CandidateInputs {
+        rules: &rules,
+        resolver: &resolver,
+        protected: &protected,
+        tree: &c_tree(),
+        volume: VolumeClass::Fixed,
+        upcase: &UnicodeUpCase,
+        links: &FakeLinks::default(),
+    });
+    let steam = report
+        .disabled
+        .iter()
+        .find(|d| d.id == "steam-shadercache")
+        .expect("reported");
+    assert_eq!(steam.marker.as_deref(), Some("SteamLibrary"));
+    assert!(!steam.reason.is_empty());
 }
 
 // ---- REQ-021: real freeable space -------------------------------------------------------

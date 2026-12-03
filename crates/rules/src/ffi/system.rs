@@ -9,8 +9,8 @@ use windows::Win32::Globalization::{LCMAP_UPPERCASE, LCMapStringEx, LOCALE_NAME_
 use windows::Win32::Storage::FileSystem::GetLongPathNameW;
 use windows::Win32::System::Environment::ExpandEnvironmentStringsW;
 use windows::Win32::System::Registry::{
-    HKEY, HKEY_LOCAL_MACHINE, KEY_READ, REG_EXPAND_SZ, REG_SZ, RegCloseKey, RegEnumKeyExW,
-    RegEnumValueW, RegOpenKeyExW,
+    HKEY, HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE, KEY_READ, REG_EXPAND_SZ, REG_SZ, RegCloseKey,
+    RegEnumKeyExW, RegEnumValueW, RegOpenKeyExW, RegQueryValueExW,
 };
 use windows::core::{PCWSTR, PWSTR};
 
@@ -322,6 +322,40 @@ impl SyncRootSource for RegistrySyncRoots {
         paths.dedup();
         (paths, warnings)
     }
+}
+
+/// `SteamPath` of `HKCU\Software\Valve\Steam` (read-only), with forward slashes turned into
+/// backslashes. `None` when the key or the value does not exist or is not text.
+#[must_use]
+pub fn steam_registry_path() -> Option<String> {
+    let key = Key::open(HKEY_CURRENT_USER, r"Software\Valve\Steam")?;
+    let name = wide("SteamPath");
+    let mut buf = vec![0u8; 2048];
+    let mut len = u32::try_from(buf.len()).ok()?;
+    let mut kind = REG_SZ;
+    // SAFETY: `name` is NUL-terminated; `buf` and `len` describe the same writable buffer.
+    let rc = unsafe {
+        RegQueryValueExW(
+            key.0,
+            PCWSTR(name.as_ptr()),
+            None,
+            Some(std::ptr::from_mut(&mut kind).cast()),
+            Some(buf.as_mut_ptr()),
+            Some(&mut len),
+        )
+    };
+    if rc != ERROR_SUCCESS || kind != REG_SZ {
+        return None;
+    }
+    let (pairs, _) = buf.get(..len as usize)?.as_chunks::<2>();
+    let units: Vec<u16> = pairs
+        .iter()
+        .map(|b| u16::from_le_bytes(*b))
+        .take_while(|u| *u != 0)
+        .collect();
+    let text = String::from_utf16(&units).ok()?;
+    let text = text.trim().replace('/', "\\");
+    (!text.is_empty()).then_some(text)
 }
 
 /// Provider ids (the part before the first `!`) of the registered sync roots, with no paths.

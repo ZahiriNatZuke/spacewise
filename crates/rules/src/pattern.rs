@@ -13,18 +13,16 @@ use std::fmt;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum Marker {
     Projects,
-    DriveD,
     SteamLibrary,
 }
 
 impl Marker {
-    pub const ALL: [Marker; 3] = [Marker::Projects, Marker::DriveD, Marker::SteamLibrary];
+    pub const ALL: [Marker; 2] = [Marker::Projects, Marker::SteamLibrary];
 
     #[must_use]
     pub fn name(self) -> &'static str {
         match self {
             Marker::Projects => "Projects",
-            Marker::DriveD => "DriveD",
             Marker::SteamLibrary => "SteamLibrary",
         }
     }

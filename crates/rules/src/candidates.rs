@@ -62,6 +62,9 @@ impl Candidate {
 pub struct DisabledRule {
     pub id: String,
     pub reason: String,
+    /// Marker (`Projects`, `SteamLibrary`) whose missing value disabled the rule, when that is
+    /// the cause: the UI offers to pick its folder (REQ-020).
+    pub marker: Option<String>,
 }
 
 /// Result of [`build_candidates`].
@@ -149,6 +152,7 @@ pub fn build_candidates(inputs: &CandidateInputs<'_, '_>) -> CandidateReport {
                 report.disabled.push(DisabledRule {
                     id: id.clone(),
                     reason: reason.clone(),
+                    marker: None,
                 });
                 continue;
             }
@@ -157,7 +161,12 @@ pub fn build_candidates(inputs: &CandidateInputs<'_, '_>) -> CandidateReport {
         // over a protected path; an executable rule never is.
         let actionability = policy::classify(rule, inputs.volume);
         let view_only = actionability != Actionability::Executable;
-        for pattern in &rule.path_patterns {
+        let patterns = rule
+            .path_patterns
+            .iter()
+            .flat_map(|p| inputs.resolver.expand_drives(p));
+        for pattern in patterns {
+            let pattern = pattern.as_str();
             let resolved = if view_only {
                 inputs.resolver.resolve_display_only(pattern)
             } else {
@@ -166,9 +175,17 @@ pub fn build_candidates(inputs: &CandidateInputs<'_, '_>) -> CandidateReport {
             let matcher = match resolved {
                 Ok(m) => m,
                 Err(reason) => {
+                    // The tool behind the marker is not installed: the rule has nothing to
+                    // clean here, so it is left out without a warning (REQ-020).
+                    if let Some(marker) = reason.marker()
+                        && !inputs.resolver.marker_installed(marker)
+                    {
+                        continue;
+                    }
                     report.disabled.push(DisabledRule {
                         id: rule.id.clone(),
                         reason: reason.explain(),
+                        marker: reason.marker().map(|m| m.name().to_owned()),
                     });
                     continue;
                 }

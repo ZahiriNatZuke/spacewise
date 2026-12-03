@@ -164,8 +164,12 @@ fn rule_root(
 ) -> Option<String> {
     let rule = set.active().find(|r| r.id == rule_id)?;
     let normalized = normalize(path, upcase, short).ok()?;
-    rule.path_patterns.iter().find_map(|pattern| {
-        let matcher = resolver.resolve(pattern).ok()?;
+    let patterns = rule
+        .path_patterns
+        .iter()
+        .flat_map(|p| resolver.expand_drives(p));
+    patterns.into_iter().find_map(|pattern| {
+        let matcher = resolver.resolve(&pattern).ok()?;
         matcher
             .is_match(&normalized)
             .then(|| matcher.root().as_str().to_owned())

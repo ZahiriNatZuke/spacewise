@@ -10,7 +10,7 @@
 use std::collections::BTreeMap;
 use std::fmt;
 
-use crate::detect::{Probe, detect_markers};
+use crate::detect::{Probe, detect_installed, detect_markers};
 use crate::matcher::{PatternMatcher, Piece};
 use crate::normalize::{
     NoShortNames, NormalizedPath, ShortNames, UnicodeUpCase, UpCase, normalize,
@@ -65,11 +65,6 @@ pub enum DisabledReason {
         marker: Marker,
         path: String,
     },
-    /// `{DriveD}` must be a drive root.
-    MarkerNotDriveRoot {
-        marker: Marker,
-        path: String,
-    },
     UnsafeMarker {
         marker: Marker,
         problem: RootProblem,
@@ -89,9 +84,6 @@ impl DisabledReason {
             Self::UnresolvedMarker(m) => format!("El marcador {m} no tiene valor."),
             Self::MarkerPathMissing { marker, path } => {
                 format!("El marcador {marker} apunta a «{path}», que ya no existe.")
-            }
-            Self::MarkerNotDriveRoot { marker, path } => {
-                format!("El marcador {marker} debe ser una unidad (por ejemplo D:\\), no «{path}».")
             }
             Self::UnsafeMarker { marker, problem } => {
                 format!("El valor de {marker} no es seguro: {}.", problem.explain())
@@ -115,10 +107,22 @@ impl DisabledReason {
             }
             Self::UnresolvedMarker(m)
             | Self::MarkerPathMissing { marker: m, .. }
-            | Self::MarkerNotDriveRoot { marker: m, .. }
             | Self::UnsafeMarker { marker: m, .. } => format!(
-                "Abre Ajustes y escribe en {m} una carpeta existente y segura; la regla se activa al guardar."
+                "Elige la carpeta de {m} desde la pantalla de limpieza (botón «Elegir carpeta»); la regla se activa al guardar."
             ),
+        }
+    }
+}
+
+impl DisabledReason {
+    /// The marker this reason is about, when it is about one.
+    #[must_use]
+    pub fn marker(&self) -> Option<Marker> {
+        match self {
+            Self::UnresolvedMarker(m)
+            | Self::MarkerPathMissing { marker: m, .. }
+            | Self::UnsafeMarker { marker: m, .. } => Some(*m),
+            _ => None,
         }
     }
 }
@@ -164,9 +168,15 @@ pub struct MarkerInfo {
     pub marker: Marker,
     pub source: Option<MarkerSource>,
     pub value: Option<String>,
+    /// The tool the marker stands for is installed (or the user set a value by hand). When it
+    /// is not, the rules that need the marker are left out without a warning.
+    pub installed: bool,
     /// `Ok` when rules that use it are enabled.
     pub status: Result<(), DisabledReason>,
 }
+
+/// Prefix of a pattern that applies to every fixed drive.
+pub const DRIVE_PREFIX: &str = "{Drive}";
 
 /// Resolves patterns against an injected environment.
 pub struct Resolver<'a> {
@@ -177,6 +187,7 @@ pub struct Resolver<'a> {
     short: Box<dyn ShortNames + Send + Sync>,
     profile: Option<NormalizedPath>,
     markers: BTreeMap<Marker, MarkerInfo>,
+    fixed_drives: Vec<char>,
 }
 
 impl<'a> Resolver<'a> {
@@ -239,8 +250,10 @@ impl<'a> Resolver<'a> {
             short,
             profile,
             markers: BTreeMap::new(),
+            fixed_drives: probe.fixed_drives(),
         };
         let detected = detect_markers(env, probe);
+        let installed = detect_installed(env, probe);
         for marker in Marker::ALL {
             let (source, value) = match (settings.configured.get(&marker), detected.get(&marker)) {
                 (Some(v), _) => (Some(MarkerSource::Configured), Some(v.clone())),
@@ -256,6 +269,8 @@ impl<'a> Resolver<'a> {
                 MarkerInfo {
                     marker,
                     source,
+                    installed: source == Some(MarkerSource::Configured)
+                        || installed.contains(&marker),
                     value: status.as_ref().ok().cloned().or(value),
                     status: status.map(|_| ()),
                 },
@@ -270,22 +285,46 @@ impl<'a> Resolver<'a> {
         self.markers.values().cloned().collect()
     }
 
+    /// Whether the tool behind `marker` is installed (see [`MarkerInfo::installed`]).
+    #[must_use]
+    pub fn marker_installed(&self, marker: Marker) -> bool {
+        self.markers.get(&marker).is_some_and(|i| i.installed)
+    }
+
+    /// Expands the per-drive prefix `{Drive}` of a pattern into one pattern per fixed drive
+    /// (`C:`, `D:`, ...); any other pattern comes back as it is. It is understood only as a
+    /// prefix, and a drive root is never a pattern root (see `check_root`), so every expanded
+    /// pattern still needs at least one folder under the drive.
+    #[must_use]
+    pub fn expand_drives(&self, pattern: &str) -> Vec<String> {
+        let Some(rest) = pattern.strip_prefix(DRIVE_PREFIX) else {
+            return vec![pattern.to_owned()];
+        };
+        if self.fixed_drives.is_empty() {
+            // Nothing to expand to: the literal prefix makes the pattern fail with a reason.
+            return vec![pattern.to_owned()];
+        }
+        self.fixed_drives
+            .iter()
+            .map(|d| format!("{}:{rest}", d.to_ascii_uppercase()))
+            .collect()
+    }
+
     fn normalize(&self, text: &str) -> Result<NormalizedPath, RootProblem> {
         normalize(text, self.upcase.as_ref(), self.short.as_ref())
             .map_err(|e| RootProblem::Invalid(e.to_string()))
     }
 
-    /// Shared safety checks for a root (`allow_drive_root` is only for `{DriveD}`).
+    /// Shared safety checks for a root.
     ///
     /// `allow_inside_protected` is only for rules that can never run (`resolve_display_only`): a
     /// root inside a protected path is tolerated, every other check still applies.
     fn check_root(
         &self,
         root: &NormalizedPath,
-        allow_drive_root: bool,
         allow_inside_protected: bool,
     ) -> Result<(), RootProblem> {
-        if !allow_drive_root && root.depth() == 0 {
+        if root.depth() == 0 {
             return Err(RootProblem::DriveRoot);
         }
         let profile = self.profile.as_ref().ok_or(RootProblem::ProfileUnknown)?;
@@ -309,28 +348,16 @@ impl<'a> Resolver<'a> {
         let unsafe_marker = |problem| DisabledReason::UnsafeMarker { marker, problem };
         let trimmed = value.trim().trim_end_matches(['\\', '/']);
         let root = self.normalize(trimmed).map_err(unsafe_marker)?;
-        let is_drive = root.depth() == 0 && !root.as_str().starts_with("\\\\");
-        if marker == Marker::DriveD && !is_drive {
-            return Err(DisabledReason::MarkerNotDriveRoot {
-                marker,
-                path: value.trim().to_owned(),
-            });
-        }
         // Steam's default library lives under `Program Files (x86)`, which is protected; its
         // cache folders are carved out with exceptions. So `{SteamLibrary}` alone may sit inside
         // a protected zone: every pattern root built from it goes through `check_root` again and
         // only that final root decides. Every other marker and problem still disables the rule.
-        match self.check_root(&root, marker == Marker::DriveD, false) {
+        match self.check_root(&root, false) {
             Ok(()) => {}
             Err(RootProblem::InsideProtected) if marker == Marker::SteamLibrary => {}
             Err(problem) => return Err(unsafe_marker(problem)),
         }
-        let probe_path = if is_drive {
-            format!("{}\\", root.as_str())
-        } else {
-            trimmed.to_owned()
-        };
-        if !self.probe.dir_exists(&probe_path) {
+        if !self.probe.dir_exists(trimmed) {
             return Err(DisabledReason::MarkerPathMissing {
                 marker,
                 path: trimmed.to_owned(),
@@ -444,7 +471,7 @@ impl<'a> Resolver<'a> {
         let root = self
             .normalize(root_text)
             .map_err(DisabledReason::UnsafeRoot)?;
-        self.check_root(&root, false, allow_inside_protected)
+        self.check_root(&root, allow_inside_protected)
             .map_err(DisabledReason::UnsafeRoot)?;
         Ok(PatternMatcher::new(root, rest))
     }

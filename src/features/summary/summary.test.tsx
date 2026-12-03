@@ -270,6 +270,18 @@ describe('selección y barra de acción', () => {
     const rows = document.querySelectorAll('.review-list > li');
     expect(rows.length).toBe(marked.length);
   });
+
+  it('desde la revisión abierta en el Resumen, «Volver al resumen» vuelve al Resumen', async () => {
+    await scannedWithRecs();
+    const dock = document.querySelector('.summary-dock') as HTMLElement;
+    await userEvent.click(within(dock).getByRole('button', { name: /Revisar limpieza/ }));
+    await screen.findByRole('heading', { level: 1, name: 'Revisar limpieza' });
+    expect(screen.getAllByRole('checkbox').some((b) => !(b as HTMLInputElement).disabled)).toBe(
+      true,
+    );
+    await userEvent.click(screen.getByRole('button', { name: /Volver al resumen/ }));
+    expect(await screen.findByRole('button', { name: /Revisar limpieza/ })).toBeTruthy();
+  });
 });
 
 describe('recomendaciones protegidas', () => {

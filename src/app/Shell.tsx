@@ -317,6 +317,7 @@ export function Shell() {
             onFocusHandled={focusHandled}
             reviewIds={state.reviewIds}
             onReviewHandled={reviewHandled}
+            onBackToSummary={() => setView('summary')}
             onReviewChange={setReviewing}
           />
         ) : state.drive === null ? (

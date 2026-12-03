@@ -39,6 +39,8 @@ interface CleanupViewProps {
   reviewIds?: readonly number[] | null;
   /** Avisa de que la revisión pedida desde el Resumen ya se abrió. */
   onReviewHandled?: () => void;
+  /** Vuelve al Resumen cuando la revisión se abrió desde allí. */
+  onBackToSummary?: () => void;
 }
 
 function CopyButton({ text }: { text: string }) {
@@ -93,6 +95,7 @@ export function CleanupView({
   focusId = null,
   onFocusHandled,
   reviewIds = null,
+  onBackToSummary,
   onReviewHandled,
 }: CleanupViewProps) {
   const { t, bytes } = useI18n();
@@ -107,6 +110,8 @@ export function CleanupView({
   const [reloadKey, setReloadKey] = useState(0);
   const reviewButton = useRef<HTMLButtonElement>(null);
   const backFromReview = useRef(false);
+  /** La revisión se abrió desde el Resumen: «Volver» lleva allí. */
+  const fromSummary = useRef(false);
   const reviewing = preview !== null && report === null;
 
   useEffect(() => {
@@ -155,6 +160,7 @@ export function CleanupView({
             .filter((c) => reviewIds.includes(c.id) && isExecutable(c))
             .map((c) => c.id);
           setSelected(new Set(ids));
+          fromSummary.current = true;
           onReviewHandled?.();
           if (ids.length > 0) {
             api.buildPreview(scanId, ids).then(
@@ -235,9 +241,16 @@ export function CleanupView({
         preview={preview}
         candidates={byId}
         drive={drive}
+        scanId={scanId}
+        backTo={fromSummary.current ? 'summary' : 'list'}
         onBack={() => {
-          backFromReview.current = true;
           setPreview(null);
+          if (fromSummary.current) {
+            fromSummary.current = false;
+            onBackToSummary?.();
+            return;
+          }
+          backFromReview.current = true;
         }}
         onDone={(done) => {
           setPreview(null);

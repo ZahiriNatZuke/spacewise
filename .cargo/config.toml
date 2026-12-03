@@ -1,5 +1,6 @@
-# Hardened MSVC build (REQ-059): CFG, ASLR, high-entropy ASLR, system32-only dependent loads and
-# delay-loaded imports for DLLs that are not KnownDLLs (resolved only when first used, from System32).
+# Hardened MSVC build (REQ-059): CFG, ASLR, high-entropy ASLR and system32-only dependent loads for
+# every binary. The /DELAYLOAD list is per binary (src-tauri/build.rs and crates/cli/build.rs): a
+# global list gives LNK4199 in every binary that does not import one of the DLLs.
 [target.x86_64-pc-windows-msvc]
 rustflags = [
   "-C", "control-flow-guard",
@@ -7,11 +8,4 @@ rustflags = [
   "-C", "link-arg=/DYNAMICBASE",
   "-C", "link-arg=/HIGHENTROPYVA",
   "-C", "link-arg=/DEPENDENTLOADFLAG:0x800",
-  "-C", "link-arg=delayimp.lib",
-  "-C", "link-arg=/DELAYLOAD:dwmapi.dll",
-  "-C", "link-arg=/DELAYLOAD:msimg32.dll",
-  "-C", "link-arg=/DELAYLOAD:bcrypt.dll",
-  "-C", "link-arg=/DELAYLOAD:crypt32.dll",
-  "-C", "link-arg=/DELAYLOAD:wintrust.dll",
-  "-C", "link-arg=/DELAYLOAD:psapi.dll",
 ]

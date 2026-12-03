@@ -386,6 +386,11 @@ Section Install
   ; Copy main executable
   File "${MAINBINARYSRCPATH}"
 
+  ; Copy the CLI that sits next to the app binary in target/release. It is not a bundle resource
+  ; because tauri-build checks resources at compile time and a clean checkout has no CLI yet;
+  ; makensis fails here, at packaging time, if it was not built first (`cargo build -p spacewise-cli --release`).
+  File /a "/oname=spacewise-cli.exe" "${MAINBINARYSRCPATH}\..\spacewise-cli.exe"
+
   ; Copy resources
   {{#each resources_dirs}}
     CreateDirectory "$INSTDIR\\{{this}}"
@@ -540,6 +545,7 @@ Section Uninstall
   ; Delete the app directory and its content from disk
   ; Copy main executable
   Delete "$INSTDIR\${MAINBINARYNAME}.exe"
+  Delete "$INSTDIR\spacewise-cli.exe"
 
   ; Delete resources
   {{#each resources}}

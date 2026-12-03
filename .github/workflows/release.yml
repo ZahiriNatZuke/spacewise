@@ -1,0 +1,126 @@
+name: release
+
+# Release por tag, con dependencias bloqueadas (--frozen-lockfile, --locked) (T35, REQ-044 a REQ-046, REQ-063). No corre en push normal ni en pull request.
+# Sin la firma Authenticode de produccion de Azure (REQ-045, pendiente de la decision de pago) el
+# instalador sale sin firma Authenticode y solo lleva la firma del updater; las notas lo dicen.
+# Este workflow nunca usa el certificado de prueba (SPACEWISE_SIGN_MODE queda en `none`).
+
+on:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 90
+    permissions:
+      contents: read
+    steps:
+      - name: Clonar el repositorio
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Instalar Node (requerido por package.json)
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+
+      - name: Instalar pnpm (versión fijada en packageManager)
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+
+      - name: Comprobar que el tag coincide con la versión de la app
+        shell: pwsh
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $conf = Get-Content src-tauri/tauri.conf.json -Raw | ConvertFrom-Json
+          if ($env:TAG -ne "v$($conf.version)") {
+            throw "El tag $env:TAG no coincide con la versión $($conf.version) de tauri.conf.json"
+          }
+
+      - name: Instalar dependencias con lockfile congelado
+        run: pnpm install --frozen-lockfile
+
+      - name: Comprobar reglas del repo (versiones exactas, datos personales, workflows, unsafe)
+        run: pnpm check:scripts
+
+      - name: La tabla de herramientas conocidas coincide con versions.json (la release no la amplía)
+        run: node scripts/known-tools/update.mjs --check
+
+      - name: Compilar el CLI en release (se empaqueta como recurso del instalador)
+        run: cargo build --release --locked -p spacewise-cli
+
+      - name: Construir el instalador y firmar el paquete del updater
+        env:
+          SPACEWISE_SIGN_MODE: none
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        run: pnpm tauri build --ci -- --locked
+
+      - name: Reunir artefactos, SHA256SUMS, SBOM y latest.json
+        shell: pwsh
+        env:
+          TAG: ${{ github.ref_name }}
+          REPO: ${{ github.repository }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $out = Join-Path $env:RUNNER_TEMP 'release-out'
+          New-Item -ItemType Directory -Path $out | Out-Null
+          $setup = @(Get-ChildItem target/release/bundle/nsis -Filter '*-setup.exe')
+          if ($setup.Count -ne 1) { throw "Se esperaba un instalador y hay $($setup.Count)" }
+          $sig = "$($setup[0].FullName).sig"
+          if (-not (Test-Path $sig)) { throw 'Falta el .sig del updater' }
+          Copy-Item $setup[0].FullName, $sig $out
+
+          # SBOM CycloneDX de npm (pnpm) y de Cargo (cargo metadata), unidos en un fichero.
+          pnpm sbom --sbom-format cyclonedx --prod --lockfile-only | Out-File -Encoding utf8 (Join-Path $env:RUNNER_TEMP 'sbom-npm.json')
+          if ($LASTEXITCODE -ne 0) { throw 'pnpm sbom falló' }
+          cargo metadata --locked --format-version 1 | Out-File -Encoding utf8 (Join-Path $env:RUNNER_TEMP 'cargo-metadata.json')
+          if ($LASTEXITCODE -ne 0) { throw 'cargo metadata falló' }
+          $env:OUT_DIR = $out
+          node scripts/release/make-release-files.mjs
+
+      - name: Subir artefactos del job
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-files
+          path: ${{ runner.temp }}/release-out/*
+          if-no-files-found: error
+
+  release:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    steps:
+      - name: Descargar artefactos
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-files
+          path: release-files
+
+      - name: Publicar la release de GitHub
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          # Las notas no se suben como activo: van solo en el cuerpo de la release.
+          mapfile -t assets < <(find release-files -maxdepth 1 -type f ! -name RELEASE_NOTES.md)
+          gh release create "$TAG" "${assets[@]}" \
+            --repo "$REPO" \
+            --title "Spacewise ${TAG#v}" \
+            --notes-file release-files/RELEASE_NOTES.md \
+            --verify-tag

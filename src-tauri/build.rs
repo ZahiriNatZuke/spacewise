@@ -29,6 +29,14 @@ const COMMANDS: &[&str] = &[
 ];
 
 fn main() {
+    // Delay-loaded imports of the app binary (REQ-059): DLLs that are not KnownDLLs are resolved
+    // only when first used, from System32. Only the DLLs this binary really imports (see
+    // `dumpbin /imports`); `/DEPENDENTLOADFLAG:0x800` is in `.cargo/config.toml`.
+    println!("cargo:rustc-link-arg-bin=spacewise-app=delayimp.lib");
+    for dll in ["dwmapi", "msimg32", "bcrypt", "crypt32", "wintrust"] {
+        println!("cargo:rustc-link-arg-bin=spacewise-app=/DELAYLOAD:{dll}.dll");
+    }
+
     let windows = tauri_build::WindowsAttributes::new().app_manifest(include_str!("app.manifest"));
     // With an app manifest the commands need an explicit permission in a capability: nothing is
     // allowed by default (REQ-057).

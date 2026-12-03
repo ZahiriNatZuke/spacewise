@@ -51,6 +51,11 @@ fn main() {
             "No se pudo proteger la carga de bibliotecas: {error}"
         ));
     }
+    // Explicit AppUserModelID, the one of the Start menu shortcut, before any window exists.
+    #[cfg(windows)]
+    if let Err(e) = ffi::taskbar_icon::set_process_app_user_model_id() {
+        eprintln!("AppUserModelID: {e}");
+    }
     if webview2::installed_version().is_none() {
         fail_to_start(webview2::MISSING_MESSAGE);
     }
@@ -105,6 +110,8 @@ fn main() {
             std::thread::spawn(move || {
                 scheduled_ipc::correct_at_startup(scheduler.as_ref(), cli.as_deref());
             });
+            // Before the window exists, so WebView2 has nothing locked yet (REQ-049).
+            state.data_dir.finish_pending_webview_cleanup();
             let webview_data = state.data_dir.webview_data_dir();
             app.manage(state);
             window::create_main_window(app, webview_data)?;

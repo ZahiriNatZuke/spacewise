@@ -219,6 +219,8 @@ fn delete_under_locks(
         .data_dir
         .ensure()
         .map_err(|e| IpcError::failed(e.to_string()))?;
+    // The default WebView2 profile (installed layout); what stays locked is finished at next start.
+    state.data_dir.delete_webview_profile();
     {
         let mut held = state.lock_settings();
         held.settings = Settings::default();

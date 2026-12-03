@@ -56,6 +56,46 @@ pub struct DeleteReport {
 }
 
 impl DataDir {
+    /// Default WebView2 profile of the installed layout: `%LOCALAPPDATA%\<identifier>`, a sibling of
+    /// the data folder. The identifier comes from `tauri.conf.json`. `None` in the portable
+    /// layout (its profile is inside `data\`) or when the identifier is not a plain folder name.
+    #[must_use]
+    pub fn webview_profile_dir(&self) -> Option<PathBuf> {
+        if self.layout != shared::DataDirMode::Installed {
+            return None;
+        }
+        let id = app_identifier()?;
+        self.root.parent().map(|local| local.join(id))
+    }
+
+    /// Part of "Borrar datos locales" (REQ-049): deletes the default WebView2 profile without
+    /// following links. While the window is open WebView2 locks some files, so when anything is
+    /// left a marker file is written in the data folder and the next start finishes the job.
+    pub fn delete_webview_profile(&self) {
+        let Some(profile) = self.webview_profile_dir() else {
+            return;
+        };
+        if !remove_tree(&profile) {
+            let _ = fs::write(self.root.join(WEBVIEW_PENDING_MARKER), b"");
+        }
+    }
+
+    /// Start-up, before the window exists: finishes a deletion left pending by
+    /// [`Self::delete_webview_profile`]. The marker only says "do it"; the path is recomputed.
+    pub fn finish_pending_webview_cleanup(&self) {
+        let marker = self.root.join(WEBVIEW_PENDING_MARKER);
+        let is_file = fs::symlink_metadata(&marker).is_ok_and(|m| m.is_file() && !is_link(&m));
+        if !is_file {
+            return;
+        }
+        if let Some(profile) = self.webview_profile_dir()
+            && !remove_tree(&profile)
+        {
+            return;
+        }
+        let _ = fs::remove_file(&marker);
+    }
+
     /// Data folder rooted at `root` (the single entry point T42 uses for `data\`).
     #[cfg(test)]
     #[must_use]
@@ -216,6 +256,37 @@ impl DataDir {
         }
         Ok(report)
     }
+}
+
+/// Marker (inside the data folder) that asks the next start to finish deleting the WebView2 profile.
+pub const WEBVIEW_PENDING_MARKER: &str = "pending-webview-cleanup";
+
+/// Application identifier from `tauri.conf.json`, accepted only as a single plain folder name.
+fn app_identifier() -> Option<&'static str> {
+    static ID: OnceLock<Option<String>> = OnceLock::new();
+    ID.get_or_init(|| {
+        let conf: serde_json::Value =
+            serde_json::from_str(include_str!("../tauri.conf.json")).ok()?;
+        let id = conf.get("identifier")?.as_str()?.to_owned();
+        let plain = !id.is_empty()
+            && id != "."
+            && id != ".."
+            && id
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || c == '.' || c == '-' || c == '_');
+        plain.then_some(id)
+    })
+    .as_deref()
+}
+
+/// Removes `path` and everything under it without following links; `true` when nothing is left.
+fn remove_tree(path: &Path) -> bool {
+    if fs::symlink_metadata(path).is_err() {
+        return true;
+    }
+    let mut report = DeleteReport::default();
+    remove_entry(path, &mut report);
+    report.failed.is_empty() && fs::symlink_metadata(path).is_err()
 }
 
 /// `%LOCALAPPDATA%` as an absolute path.
@@ -449,5 +520,75 @@ mod tests {
         assert!(dir.delete_local_data(&[]).is_err());
         assert!(dir.ensure().is_err());
         assert!(outside.join("importante.txt").is_file());
+    }
+
+    #[test]
+    fn installed_webview_profile_is_the_identifier_next_to_the_data_folder() {
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = DataDir::installed(tmp.path());
+        let conf: serde_json::Value =
+            serde_json::from_str(include_str!("../tauri.conf.json")).unwrap();
+        let id = conf["identifier"].as_str().unwrap();
+        assert_eq!(dir.webview_profile_dir(), Some(tmp.path().join(id)));
+        let mut portable = DataDir::at_root(tmp.path().join("data"), DataMode::Portable);
+        portable.layout = shared::DataDirMode::Portable;
+        assert_eq!(portable.webview_profile_dir(), None);
+    }
+
+    #[test]
+    fn deleting_the_webview_profile_removes_it_and_leaves_no_marker() {
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = DataDir::installed(tmp.path());
+        dir.ensure().unwrap();
+        let profile = dir.webview_profile_dir().unwrap();
+        fs::create_dir_all(profile.join("EBWebView").join("Default")).unwrap();
+        fs::write(profile.join("EBWebView").join("Default").join("c"), b"x").unwrap();
+        let other = tmp.path().join("other");
+        fs::create_dir_all(&other).unwrap();
+        dir.delete_webview_profile();
+        assert!(!profile.exists());
+        assert!(other.exists());
+        assert!(!dir.root().join(WEBVIEW_PENDING_MARKER).exists());
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_locked_webview_file_leaves_a_marker_and_the_next_start_finishes() {
+        use std::os::windows::fs::OpenOptionsExt;
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = DataDir::installed(tmp.path());
+        dir.ensure().unwrap();
+        let profile = dir.webview_profile_dir().unwrap();
+        fs::create_dir_all(&profile).unwrap();
+        let locked = profile.join("locked");
+        fs::write(&locked, b"x").unwrap();
+        // share_mode(0): no sharing, so deleting the file fails like a file held by WebView2.
+        let held = fs::OpenOptions::new()
+            .read(true)
+            .share_mode(0)
+            .open(&locked)
+            .unwrap();
+        dir.delete_webview_profile();
+        assert!(locked.exists());
+        assert!(dir.root().join(WEBVIEW_PENDING_MARKER).exists());
+        dir.finish_pending_webview_cleanup();
+        assert!(
+            dir.root().join(WEBVIEW_PENDING_MARKER).exists(),
+            "still locked"
+        );
+        drop(held);
+        dir.finish_pending_webview_cleanup();
+        assert!(!profile.exists());
+        assert!(!dir.root().join(WEBVIEW_PENDING_MARKER).exists());
+    }
+
+    #[test]
+    fn a_marker_without_a_profile_is_just_cleared() {
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = DataDir::installed(tmp.path());
+        dir.ensure().unwrap();
+        fs::write(dir.root().join(WEBVIEW_PENDING_MARKER), b"").unwrap();
+        dir.finish_pending_webview_cleanup();
+        assert!(!dir.root().join(WEBVIEW_PENDING_MARKER).exists());
     }
 }

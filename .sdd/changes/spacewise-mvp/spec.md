@@ -466,7 +466,11 @@ Explorador de Windows.
     (REQ-049) borra la carpeta de datos del modo activo sin seguir reparse points; en modo portable con los datos
     en `%LOCALAPPDATA%` no toca `scheduled\` (definiciones e historial de la instalada) y el diálogo lo dice. Un
     fichero de ajustes con una versión de formato mayor que la que entiende la app se abre en solo lectura y no
-    se reescribe.
+    se reescribe. En la app instalada también borra el perfil de WebView2 (`%LOCALAPPDATA%\<identificador de
+    tauri.conf.json>`, sin seguir reparse points y sin tocar nada fuera de esa carpeta); como WebView2 bloquea
+    ficheros mientras la ventana está abierta, lo que no se pueda borrar queda marcado con el fichero
+    `pending-webview-cleanup` en la carpeta de datos y el siguiente arranque lo termina antes de crear la ventana.
+    En portable el perfil vive en `data\` y ya se borra con él.
   - **Sin tareas programadas**: la versión portable no registra, modifica ni borra tareas del Programador
     (REQ-066 a REQ-072): la UI no muestra la sección de programación, los comandos IPC de programación devuelven
     un error tipado `UnsupportedInPortable`, y el CLI portable rechaza `tasks` y la ejecución de una definición de

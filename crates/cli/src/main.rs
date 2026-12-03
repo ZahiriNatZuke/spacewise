@@ -9,6 +9,7 @@
 
 mod bench;
 mod clean;
+mod diag;
 mod ffi;
 mod idle;
 mod notify;
@@ -70,6 +71,8 @@ fn main() -> ExitCode {
     if let Command::WaitIdle(args) = &cli.command {
         return wait_idle(args);
     }
+    // Best effort: a log that cannot open never stops a command.
+    let _log = diag::init();
     // REQ-072: every run but `wait-idle` keeps `cli-running` for its whole life.
     let _running = match idle::RunningMarker::for_current_user() {
         Ok(marker) => marker,

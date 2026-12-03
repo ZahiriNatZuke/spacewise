@@ -33,6 +33,7 @@ spacewise-rules = { path = "crates/rules" }
 spacewise-cleaner = { path = "crates/cleaner" }
 spacewise-testkit = { path = "crates/testkit" }
 spacewise-scheduler = { path = "crates/scheduler" }
+spacewise-diaglog = { path = "crates/diaglog" }
 
 # `unsafe_code` is `deny` (not `forbid`) so that the `ffi` modules can opt in with
 # `#![allow(unsafe_code)]`; crates without FFI add `#![forbid(unsafe_code)]` (REQ-061).

@@ -3496,6 +3496,7 @@ dependencies = [
  "serde",
  "serde_json",
  "spacewise-cleaner",
+ "spacewise-diaglog",
  "spacewise-rules",
  "spacewise-scanner",
  "spacewise-scheduler",
@@ -3534,12 +3535,25 @@ dependencies = [
  "serde",
  "serde_json",
  "spacewise-cleaner",
+ "spacewise-diaglog",
  "spacewise-rules",
  "spacewise-scanner",
  "spacewise-scheduler",
  "spacewise-testkit",
  "tempfile",
+ "tracing",
+ "tracing-subscriber",
  "windows 0.101.0",
+]
+
+[[package]]
+name = "spacewise-diaglog"
+version = "0.1.0"
+dependencies = [
+ "tempfile",
+ "thiserror 2.0.21",
+ "tracing",
+ "tracing-subscriber",
 ]
 
 [[package]]

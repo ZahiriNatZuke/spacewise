@@ -65,15 +65,20 @@ pub struct RuleEnv {
     pub links: Box<dyn LinkSource>,
 }
 
-/// The production protected set. The CLI has no log file, so a sync root that could not be read
-/// is reported on stderr (the list may be incomplete).
+/// Writes the warnings of a [`ProtectedSet`] (sync roots that could not be read) to the CLI's
+/// diagnostic log (`logs\spacewise-cli.log`, sanitized); nothing goes to stderr or stdout.
+pub fn log_protected_warnings(set: &ProtectedSet) {
+    for warning in set.warnings() {
+        tracing::warn!(%warning, "raíz de nube ilegible: la lista de protegidas puede estar incompleta");
+    }
+}
+
+/// The production protected set, its warnings already in the diagnostic log.
 #[cfg(windows)]
 #[must_use]
 pub fn system_protected_set() -> ProtectedSet {
     let set = ProtectedSet::build_system();
-    for warning in set.warnings() {
-        eprintln!("spacewise: warning: {warning}");
-    }
+    log_protected_warnings(&set);
     set
 }
 

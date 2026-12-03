@@ -264,3 +264,22 @@ elease` y en el instalador. Arreglo: `scripts/release/package-portable.ps1` (lo 
 - **Desinstalar:** al final, desinstala desde «Aplicaciones instaladas» y comprueba que la carpeta `\Spacewise\` del Programador de tareas ya no existe.
 - **Portable con Procmon:** descomprime el zip en una carpeta propia, crea `portable`, escanea y limpia un candidato `seguro`; Procmon filtrado por `Spacewise.exe`, `spacewise-cli.exe` y sus `msedgewebview2.exe` no debe mostrar escrituras bajo `HKCU\Software\Spacewise`, `Run`, `Uninstall` ni `AppUserModelId`; Ajustes no muestra la programación; sin `portable`, los datos van a `%LOCALAPPDATA%\Spacewise`.
 - **Bench en frío:** reinicia la PC y, sin abrir nada, ejecuta `start /wait spacewise-cli.exe bench C:` y `D:` (meta 5 min y 2 min).
+
+### Pruebas e2e v2 contra la app instalada (2026-12-03, 11:26-11:45 hora de Uruguay, commit `4916735`)
+
+Script `e2e/installed/run-v2.mjs` (`pnpm e2e:installed`), app instalada conducida por CDP; informe y capturas en `test-results/installed-v2/` (fuera de git).
+
+| Prueba | Resultado | Cifra |
+| --- | --- | --- |
+| 1 Arranque | PASA | a 0,7 s sale la pantalla de carga con el logo; 0 % de blanco puro en todas las capturas |
+| 2 Escaneo de C: | FALLA | a los 6 min sigue en 99 % con 419,9 GB analizados de unos 301,4 GB ocupados (6,0 M archivos), temporizador congelado en 0:18; no termina |
+| 2b Escaneo de D: | PASA | termina en 80 s, pero `aria-valuenow` vale 99 desde la primera lectura y no avanza; 690,4 GB analizados de unos 687,5 GB |
+| 3 Cancelar | FALLA | cancelando D: a los 2 s, «Cancelando…» sigue más de 10 s (reintento igual); ya muestra 99 % y 1,18 M archivos a los 2 s |
+| 4 Discos | PASA | Sys (C:) 464,9 GB, Data (D:) 931,5 GB, Google Drive (G:) 200 GB, en orden y con el tamaño de `DriveInfo` (±0,1 GB) |
+| 5 Navegación | PASA | 20 navegaciones disco/sección y Tab/Enter en el riel |
+| 6 Explorar, 7 Resumen y limpieza, 8 caché de npm, 9 Papelera | OMITIDA | esperan el arreglo del escaneo |
+| 10 Ajustes | PASA | idioma es/en al instante, tema Claro `rgb(233,236,234)` y Oscuro `rgb(18,22,23)`, Sistema sigue a Windows (oscuro), tamaño en disco/lógico |
+| 11 Tarea programada | PASA | tarea de las 11:43, `LastTaskResult` 0, un fichero de resultado, ningún proceso Spacewise vivo antes ni después; el aviso muestra «3 dic 2026, 11:43»; borrada desde Ajustes. Dice «0 B se podrían liberar» en D: |
+| 12 Controles | PASA | 7 botones pulsados (solo Ajustes: sin escaneo no hay más), sin errores de consola |
+
+Notas: las capturas de Playwright salen claras porque fuerza `colorScheme: light` (el script ya lo quita); el idioma de la app estaba en inglés al empezar y el script fuerza español.

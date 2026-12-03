@@ -17,7 +17,8 @@
     "lint": "eslint . --max-warnings 0",
     "format": "prettier --check .",
     "typecheck": "tsc -b --noEmit",
-    "check:scripts": "node scripts/fixtures/run.mjs && node scripts/check-exact-versions.mjs && node scripts/check-i18n-keys.mjs && node scripts/check-personal-paths.mjs && node scripts/check-workflows.mjs && node scripts/check-signing-key.mjs && node scripts/check-unsafe.mjs && node scripts/check-nsis-exec.mjs"
+    "check:scripts": "node scripts/fixtures/run.mjs && node scripts/check-exact-versions.mjs && node scripts/check-i18n-keys.mjs && node scripts/check-personal-paths.mjs && node scripts/check-workflows.mjs && node scripts/check-signing-key.mjs && node scripts/check-unsafe.mjs && node scripts/check-nsis-exec.mjs",
+    "e2e:installed": "node e2e/installed/run-v2.mjs"
   },
   "dependencies": {
     "@tauri-apps/api": "2.13.0",

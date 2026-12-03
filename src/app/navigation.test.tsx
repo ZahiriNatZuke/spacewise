@@ -84,10 +84,14 @@ describe('pulsar un disco del riel lleva a su Resumen desde cualquier pantalla',
 
       await user.keyboard(`{Alt>}${key}{/Alt}`);
       await heading(name);
-      await user.click(rail().getByRole('button', { name: /^C:/ }));
+      await user.click(rail().getByRole('button', { name: /(^|\()C:/ }));
 
       await heading('Summary');
-      expect(rail().getByRole('button', { name: /^C:/ }).getAttribute('aria-pressed')).toBe('true');
+      expect(
+        rail()
+          .getByRole('button', { name: /(^|\()C:/ })
+          .getAttribute('aria-pressed'),
+      ).toBe('true');
     });
 
     it(`desde ${name}, otro disco cambia la unidad y abre su Resumen`, async () => {
@@ -96,7 +100,7 @@ describe('pulsar un disco del riel lleva a su Resumen desde cualquier pantalla',
       await heading('Summary');
       await user.keyboard(`{Alt>}${key}{/Alt}`);
       await heading(name);
-      const others = rail().getAllByRole('button', { name: /^[A-Z]:/ });
+      const others = rail().getAllByRole('button', { name: /(^|\()[A-Z]:/ });
       expect(others.length).toBeGreaterThan(1);
       await user.click(others[1] as HTMLElement);
 
@@ -121,14 +125,15 @@ describe('marco', () => {
     const user = userEvent.setup();
     render(<App api={createMockIpc().api} language="en" />);
     await heading('Summary');
-    const disk = rail().getByRole('button', { name: /^C:/ });
+    const disk = rail().getByRole('button', { name: /(^|\()C:/ });
     expect(disk.querySelectorAll('.rail-mini i[data-category]')).toHaveLength(0);
     await user.click(await screen.findByRole('button', { name: /Scan this drive/ }));
     await screen.findByRole('group', { name: 'What the drive is used for' });
     await vi.waitFor(() =>
       expect(
-        rail().getByRole('button', { name: /^C:/ }).querySelectorAll('.rail-mini i[data-category]')
-          .length,
+        rail()
+          .getByRole('button', { name: /(^|\()C:/ })
+          .querySelectorAll('.rail-mini i[data-category]').length,
       ).toBeGreaterThan(1),
     );
   });

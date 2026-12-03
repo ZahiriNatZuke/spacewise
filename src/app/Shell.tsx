@@ -242,7 +242,13 @@ export function Shell() {
                 onClick={() => selectDrive(drive.letter)}
               >
                 <span className="rail-item-name">
-                  <UntrustedText value={`${drive.letter}:`} />
+                  <UntrustedText
+                    value={
+                      drive.label === undefined || drive.label === ''
+                        ? `${drive.letter}:`
+                        : `${drive.label} (${drive.letter}:)`
+                    }
+                  />
                 </span>
                 <span className="rail-item-size num">
                   {state.scanLive?.letter === drive.letter

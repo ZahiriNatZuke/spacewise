@@ -46,7 +46,7 @@ test('portable: no hay programación y el borrado de datos dice que no toca las 
   page,
 }) => {
   await openApp(page, { lang: 'es', portable: true });
-  await goTo(page, 4);
+  await goTo(page, 5);
   await expect(page.getByRole('heading', { level: 1 })).toHaveText(text.es.settings);
   await expect(page.locator('.sched')).toHaveCount(0);
   await page.locator('.settings-section').last().getByRole('button').first().click();
@@ -64,7 +64,7 @@ test('patrones de daltonismo: apagados por defecto, el interruptor los activa en
   const plain = await seg.first().evaluate((el) => getComputedStyle(el).backgroundImage);
   expect(plain).toBe('none');
 
-  await goTo(page, 4);
+  await goTo(page, 5);
   const toggle = page.getByRole('checkbox', { name: 'Usar patrones además del color' });
   await expect(toggle).not.toBeChecked();
   await toggle.check();
@@ -96,7 +96,7 @@ test('Explorar: «Añadir a la limpieza» marca el candidato y abre Limpieza con
   await scanDriveC(page, 'es');
   await goTo(page, 2);
   // En el mock, `Users > usuario > carpeta-00` (nodo 3) coincide con el candidato 2 (revisar, sin marcar).
-  const block = (name: string) => page.locator(`.explorer-block[aria-label*="${name}"]`).first();
+  const block = (name: string) => page.locator(`.explorer-block[aria-label^="${name},"]`).first();
   await block('Users').dispatchEvent('click');
   await block('usuario').dispatchEvent('click');
   await block('carpeta-00').focus();

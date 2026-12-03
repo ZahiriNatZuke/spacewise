@@ -42,7 +42,7 @@ export async function openApp(
 export const text = {
   en: {
     scan: 'Scan this drive',
-    recs: 'What can be freed',
+    recs: 'What you can recover',
     preview: 'Review cleanup',
     explorer: 'Explore',
     cleanup: 'Cleanup',
@@ -57,7 +57,7 @@ export const text = {
   },
   es: {
     scan: 'Escanear este disco',
-    recs: 'Qué se puede liberar',
+    recs: 'Qué puedes recuperar',
     preview: 'Revisar limpieza',
     explorer: 'Explorar',
     cleanup: 'Limpieza',
@@ -74,7 +74,7 @@ export const text = {
 
 /** Elige la unidad C y escanea; vuelve cuando el resumen ya muestra las recomendaciones. */
 export async function scanDriveC(page: Page, lang: Lang = 'en') {
-  await page.locator('.rail-item', { hasText: /^C:/ }).click();
+  await page.locator('.rail-item', { hasText: /\(C:\)/ }).click();
   await page.getByRole('button', { name: text[lang].scan }).click();
   await expect(page.getByRole('heading', { name: text[lang].recs })).toBeVisible();
 }
@@ -83,8 +83,11 @@ export async function mockCalls(page: Page): Promise<string[]> {
   return page.evaluate(() => window.__mockCalls?.() ?? []);
 }
 
-/** Cambia de vista con el atajo de teclado Alt+N. */
-export async function goTo(page: Page, index: 1 | 2 | 3 | 4) {
+/** Cambia de vista con el atajo de teclado Alt+N (1 Resumen, 2 Explorar, 3 Limpieza, 4 Historial, 5 Ajustes). */
+export async function goTo(page: Page, index: 1 | 2 | 3 | 4 | 5) {
+  // Con el puntero parado sobre un bloque del Explorador, el panel de detalle sigue al puntero y no
+  // al foco (el puntero manda, como en la maqueta): se aparta antes de cambiar de vista.
+  await page.mouse.move(0, 0);
   await page.keyboard.press(`Alt+${index}`);
 }
 
@@ -105,6 +108,11 @@ export async function expandRows(page: Page) {
 /** Pantalla «Revisar limpieza» (antes era un diálogo de vista previa). */
 export function reviewScreen(page: Page) {
   return page.locator('.review');
+}
+
+/** Migas de la ruta del Explorador, sin el botón «Subir un nivel» que ahora las precede. */
+export function crumbButtons(page: Page) {
+  return page.locator('.explorer-crumbs button:not(.explorer-up)');
 }
 
 export function explorerDetail(page: Page) {

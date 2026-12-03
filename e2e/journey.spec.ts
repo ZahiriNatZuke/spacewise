@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test';
 
-import { goTo, mockCalls, openApp, reviewScreen, scanDriveC, text } from './helpers';
+import { crumbButtons, goTo, mockCalls, openApp, reviewScreen, scanDriveC, text } from './helpers';
 
 test('recorrido principal: escanear, explorar, vista previa sin confirmar y ajustes', async ({
   page,
@@ -11,7 +11,7 @@ test('recorrido principal: escanear, explorar, vista previa sin confirmar y ajus
 
   // Explorador: tres niveles y vuelta por migas y por Backspace.
   await goTo(page, 2);
-  const crumbs = page.getByRole('navigation', { name: 'Path' }).getByRole('button');
+  const crumbs = crumbButtons(page);
   await expect(crumbs).toHaveCount(1);
   for (let level = 1; level <= 3; level += 1) {
     await page.locator('.explorer-block:not([aria-disabled])').first().dispatchEvent('click');
@@ -47,7 +47,7 @@ test('recorrido principal: escanear, explorar, vista previa sin confirmar y ajus
   expect(await mockCalls(page)).not.toContain('run_cleanup');
 
   // Ajustes.
-  await goTo(page, 4);
+  await goTo(page, 5);
   await expect(page.getByRole('heading', { name: 'Settings', level: 1 })).toBeVisible();
   await page.getByRole('button', { name: 'Check now' }).click();
   await expect(page.getByText(/latest version|new version/i)).toBeVisible();

@@ -571,12 +571,12 @@ function ExplorerView({
         <div className="explorer-detail-body">
           {sortedKids.length > 0 && (
             <>
-              <h3 className="explorer-detail-heading">
+              <h2 className="explorer-detail-heading">
                 {t('explorer.contentOf', {
                   name: untrustedLabel(currentName),
                   size: bytes(tree?.data.bytes ?? 0),
                 })}
-              </h3>
+              </h2>
               <ul className="explorer-detail-list">
                 {sortedKids.map((child) => (
                   <li

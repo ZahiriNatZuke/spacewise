@@ -143,7 +143,7 @@
 }
 .explorer-label-sub {
   font-size: 11px;
-  opacity: 0.9;
+  /* Sin opacidad: sobre el relleno de cada categoría bajaba el contraste por debajo de 4,5:1. */
 }
 .explorer-center-size {
   fill: var(--color-ink);

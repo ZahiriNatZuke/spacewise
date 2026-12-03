@@ -18,7 +18,8 @@ test('explorador: entrar en un nivel con 40 hijos y 4 niveles tarda menos de 200
   const samples: number[] = [];
   for (let level = 0; level < 3; level += 1) {
     const ms = await page.evaluate(async () => {
-      const crumbs = () => document.querySelectorAll('.explorer-crumbs button').length;
+      const crumbs = () =>
+        document.querySelectorAll('.explorer-crumbs button:not(.explorer-up)').length;
       const before = crumbs();
       const target = document.querySelector<SVGElement>('.explorer-block:not([aria-disabled])');
       if (target === null) throw new Error('sin bloque que abrir');

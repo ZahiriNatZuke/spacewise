@@ -57,12 +57,12 @@ for (const [lang, scheme] of COMBOS) {
 
     await goTo(page, 2);
     await expect(page.locator('.explorer-block').first()).toBeAttached();
-    await audit(page, `${label} explorador (anillos)`);
+    await audit(page, `${label} explorador (mosaico)`);
     await page.locator('.explorer-block').first().focus();
     await expect(explorerDetail(page).locator('li[data-on="true"]')).toBeVisible();
     await audit(page, `${label} explorador con detalle`);
     await page.locator('.explorer-modes button').nth(1).click();
-    await audit(page, `${label} explorador (mosaico)`);
+    await audit(page, `${label} explorador (anillos)`);
 
     await goTo(page, 3);
     await expect(page.getByRole('button', { name: text[lang].preview })).toBeVisible();
@@ -87,7 +87,7 @@ for (const [lang, scheme] of COMBOS) {
     await page.keyboard.press('Escape');
     await expect(page.getByRole('dialog')).toBeHidden();
 
-    await goTo(page, 4);
+    await goTo(page, 5);
     await expect(page.getByRole('heading', { level: 1 })).toHaveText(text[lang].settings);
     await audit(page, `${label} ajustes`);
     // Diálogo de borrar datos locales.

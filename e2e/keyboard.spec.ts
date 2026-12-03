@@ -1,6 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 
-import { explorerDetail, openApp, text } from './helpers';
+import { crumbButtons, explorerDetail, openApp, text } from './helpers';
 
 /** Avanza con Tab hasta que el foco cae en el elemento que cumple `match`; falla si no llega. */
 async function tabTo(page: Page, match: (el: Element) => boolean, max = 80) {
@@ -41,7 +41,7 @@ test('recorrido solo con teclado: saltar al contenido, escanear, explorar, limpi
   await page.keyboard.press('Alt+2');
   await expect(page.getByRole('heading', { name: 'Explore', level: 1 })).toBeVisible();
   await tabTo(page, (el) => el.classList.contains('explorer-block'));
-  const crumbs = page.locator('.explorer-crumbs button');
+  const crumbs = crumbButtons(page);
   await expect(crumbs).toHaveCount(1);
   await page.keyboard.press('ArrowRight');
   await expect(explorerDetail(page).locator('li[data-on="true"]')).toBeVisible();
@@ -70,9 +70,9 @@ test('recorrido solo con teclado: saltar al contenido, escanear, explorar, limpi
   await expect(page.getByRole('button', { name: 'Review cleanup' })).toBeFocused();
 
   // Ajustes: el cambio de idioma con teclado.
-  await page.keyboard.press('Alt+4');
+  await page.keyboard.press('Alt+5');
   await expect(page.getByRole('heading', { name: 'Settings', level: 1 })).toBeVisible();
-  await page.locator('.settings-button[lang="es"]').focus();
+  await page.getByRole('group', { name: 'Language' }).locator('button[lang="es"]').focus();
   await page.keyboard.press('Space');
   await expect(page.getByRole('heading', { name: 'Ajustes', level: 1 })).toBeVisible();
 });

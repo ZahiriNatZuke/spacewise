@@ -23,7 +23,6 @@ use spacewise_cleaner::verify::approvals::ApprovalStore;
 use spacewise_cleaner::verify::known::KnownTools;
 use spacewise_cleaner::verify::{Verifier, WinTrust};
 use spacewise_rules::ffi::system::{SystemShortNames, SystemUpCase};
-use spacewise_rules::protected::ProtectedSet;
 
 /// What the cleanup commands need from the machine.
 pub trait CleanupBackend: Send + Sync {
@@ -108,7 +107,7 @@ impl CleanupBackend for SystemBackend {
     }
 
     fn with_executor(&self, body: &mut dyn FnMut(&dyn Executor)) -> Result<(), String> {
-        let protected = ProtectedSet::build_system();
+        let protected = crate::logging::system_protected_set();
         let ctx = Context {
             protected: &protected,
             upcase: &SystemUpCase,

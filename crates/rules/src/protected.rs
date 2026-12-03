@@ -63,6 +63,13 @@ impl EnvSource for ProcessEnv {
 /// Sync roots registered under `HKLM\...\SyncRootManager` (read-only), as absolute paths.
 pub trait SyncRootSource {
     fn sync_roots(&self) -> Vec<String>;
+
+    /// The roots plus warnings about the ones that could not be read (the list is then
+    /// incomplete). The crate has no logger: the caller of [`ProtectedSet::warnings`] writes
+    /// them to its own log (H12). Warnings never carry paths or account names.
+    fn read_sync_roots(&self) -> (Vec<String>, Vec<String>) {
+        (self.sync_roots(), Vec::new())
+    }
 }
 
 /// A fixed list of sync roots (tests, or values already read from the registry).
@@ -254,6 +261,8 @@ pub struct ProtectedSet {
     /// Templates of the list that could not be resolved on this machine (variable missing or
     /// empty). Informational.
     unresolved: Vec<&'static str>,
+    /// Sync roots that could not be read when the set was built. Informational.
+    warnings: Vec<String>,
 }
 
 impl std::fmt::Debug for ProtectedSet {
@@ -306,6 +315,7 @@ impl ProtectedSet {
             upcase,
             short,
             unresolved: Vec::new(),
+            warnings: Vec::new(),
         };
         for rule in PROTECTED_RULES {
             match *rule {
@@ -333,9 +343,11 @@ impl ProtectedSet {
                 },
             }
         }
-        for root in sync.sync_roots() {
+        let (roots, warnings) = sync.read_sync_roots();
+        for root in roots {
             set.add_root(&root);
         }
+        set.warnings = warnings;
         set.roots.sort();
         set.roots.dedup();
         set
@@ -391,6 +403,13 @@ impl ProtectedSet {
     #[must_use]
     pub fn unresolved(&self) -> &[&'static str] {
         &self.unresolved
+    }
+
+    /// Warnings about sync roots that could not be read: the protected list may be incomplete.
+    /// For the caller's log.
+    #[must_use]
+    pub fn warnings(&self) -> &[String] {
+        &self.warnings
     }
 
     /// True when the path is protected, or when it cannot be normalized (fail closed).
@@ -497,6 +516,31 @@ mod tests {
     fn set(sync: &[&str]) -> ProtectedSet {
         let sync = FixedSyncRoots(sync.iter().map(|s| (*s).to_owned()).collect());
         ProtectedSet::build_basic(&env(), &sync)
+    }
+
+    /// A source that read one root and could not read another (H12): the readable root still
+    /// protects, and the set carries the warning for the caller's log.
+    #[test]
+    fn an_unreadable_sync_root_gives_a_warning_and_keeps_the_others() {
+        struct Partial;
+        impl SyncRootSource for Partial {
+            fn sync_roots(&self) -> Vec<String> {
+                self.read_sync_roots().0
+            }
+            fn read_sync_roots(&self) -> (Vec<String>, Vec<String>) {
+                (
+                    vec![r"E:\Sync\Good".to_owned()],
+                    vec![
+                        "sync root provider `OneDrive`: value 1 cannot be read (code 5)".to_owned(),
+                    ],
+                )
+            }
+        }
+        let s = ProtectedSet::build_basic(&env(), &Partial);
+        assert_eq!(s.warnings().len(), 1);
+        assert!(s.warnings()[0].contains("code 5"));
+        assert!(s.is_protected(r"E:\Sync\Good\a.txt"));
+        assert!(set(&[]).warnings().is_empty());
     }
 
     /// Walks the compiled list: every resolvable tree rule must be protected itself and for its

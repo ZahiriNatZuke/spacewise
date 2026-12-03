@@ -16,7 +16,6 @@ use spacewise_cleaner::verify::acl::AclCheck;
 use spacewise_cleaner::verify::known::KnownTools;
 use spacewise_cleaner::verify::{Verifier, WinTrust};
 use spacewise_rules::ffi::system::{SystemShortNames, SystemUpCase};
-use spacewise_rules::protected::ProtectedSet;
 
 use crate::notify::{Notifier, ToastNotifier};
 use crate::plan::RuleEnv;
@@ -59,7 +58,7 @@ pub fn with_system<R>(f: impl FnOnce(&Services<'_>) -> R) -> Result<R, String> {
     let data = system_data_env()?;
     let lock = CleanupLock::for_current_user().map_err(|e| e.to_string())?;
     let log = OpLog::new(data.operations_dir());
-    let protected = ProtectedSet::build_system();
+    let protected = crate::plan::system_protected_set();
     let ctx = Context {
         protected: &protected,
         upcase: &SystemUpCase,

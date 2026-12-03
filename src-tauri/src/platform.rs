@@ -56,7 +56,7 @@ impl Platform for SystemPlatform {
     fn rule_env(&self) -> RuleEnv {
         RuleEnv {
             env: Box::new(ProcessEnv),
-            protected: ProtectedSet::build_system(),
+            protected: crate::logging::system_protected_set(),
             probe: Box::new(RealProbe),
             upcase: || Box::new(SystemUpCase),
             short_names: || Box::new(SystemShortNames),

@@ -167,11 +167,10 @@ fn enum_subkeys(key: &Key) -> Vec<String> {
     out
 }
 
-/// Warning channel of this crate. It has no logger (and no dependency to add one), so a sync
-/// root that cannot be read is reported on stderr: the protected list is then incomplete and
-/// whoever runs the app from a console, or reads the CI log, sees it (H12).
-fn warn(message: &str) {
-    eprintln!("spacewise-rules: warning: {message}");
+/// Provider id without the account part (`OneDrive!S-1-5-...!Personal` becomes `OneDrive`): the
+/// warnings reach a log file and must not carry the user's SID or account name (H12).
+fn provider_label(provider: &str) -> &str {
+    provider.split('!').next().unwrap_or("")
 }
 
 /// Upper bound of one registry value, in bytes. A path is at most `MAX_CHARS` UTF-16 units.
@@ -229,7 +228,8 @@ fn decode_root_value(
     Ok(Some(s))
 }
 
-fn enum_string_values(key: &Key, provider: &str) -> Vec<String> {
+fn enum_string_values(key: &Key, provider: &str, warnings: &mut Vec<String>) -> Vec<String> {
+    let provider = provider_label(provider);
     let mut out = Vec::new();
     let mut index = 0u32;
     while index < 4096 {
@@ -272,12 +272,12 @@ fn enum_string_values(key: &Key, provider: &str) -> Vec<String> {
             match decode_root_value(kind, bytes, &expand_env) {
                 Ok(Some(s)) => out.push(s),
                 Ok(None) => {}
-                Err(why) => warn(&format!(
+                Err(why) => warnings.push(format!(
                     "sync root provider `{provider}`: value {index} skipped, {why}"
                 )),
             }
         } else {
-            warn(&format!(
+            warnings.push(format!(
                 "sync root provider `{provider}`: value {index} cannot be read (code {})",
                 rc.0
             ));
@@ -289,30 +289,38 @@ fn enum_string_values(key: &Key, provider: &str) -> Vec<String> {
 
 impl SyncRootSource for RegistrySyncRoots {
     fn sync_roots(&self) -> Vec<String> {
+        self.read_sync_roots().0
+    }
+
+    fn read_sync_roots(&self) -> (Vec<String>, Vec<String>) {
+        let mut warnings = Vec::new();
         let root = match Key::open_rc(HKEY_LOCAL_MACHINE, SYNC_ROOT_KEY) {
             Ok(root) => root,
             // No sync client registered: nothing to protect.
-            Err(rc) if rc == ERROR_FILE_NOT_FOUND => return Vec::new(),
+            Err(rc) if rc == ERROR_FILE_NOT_FOUND => return (Vec::new(), warnings),
             Err(rc) => {
-                warn(&format!("SyncRootManager cannot be opened (code {})", rc.0));
-                return Vec::new();
+                warnings.push(format!("SyncRootManager cannot be opened (code {})", rc.0));
+                return (Vec::new(), warnings);
             }
         };
         let mut paths = Vec::new();
         for provider in enum_subkeys(&root) {
             match Key::open_rc(root.0, &format!("{provider}\\UserSyncRoots")) {
-                Ok(user_roots) => paths.extend(enum_string_values(&user_roots, &provider)),
+                Ok(user_roots) => {
+                    paths.extend(enum_string_values(&user_roots, &provider, &mut warnings));
+                }
                 // A provider without per-user roots is normal.
                 Err(rc) if rc == ERROR_FILE_NOT_FOUND => {}
-                Err(rc) => warn(&format!(
-                    "sync root provider `{provider}` cannot be read (code {})",
+                Err(rc) => warnings.push(format!(
+                    "sync root provider `{}` cannot be read (code {})",
+                    provider_label(&provider),
                     rc.0
                 )),
             }
         }
         paths.sort();
         paths.dedup();
-        paths
+        (paths, warnings)
     }
 }
 

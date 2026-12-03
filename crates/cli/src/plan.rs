@@ -65,13 +65,25 @@ pub struct RuleEnv {
     pub links: Box<dyn LinkSource>,
 }
 
+/// The production protected set. The CLI has no log file, so a sync root that could not be read
+/// is reported on stderr (the list may be incomplete).
+#[cfg(windows)]
+#[must_use]
+pub fn system_protected_set() -> ProtectedSet {
+    let set = ProtectedSet::build_system();
+    for warning in set.warnings() {
+        eprintln!("spacewise: warning: {warning}");
+    }
+    set
+}
+
 impl RuleEnv {
     /// The real machine.
     #[must_use]
     pub fn system() -> Self {
         Self {
             env: Box::new(ProcessEnv),
-            protected: ProtectedSet::build_system(),
+            protected: system_protected_set(),
             probe: Box::new(RealProbe),
             upcase: || Box::new(SystemUpCase),
             short_names: || Box::new(SystemShortNames),

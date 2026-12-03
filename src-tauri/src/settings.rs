@@ -95,7 +95,7 @@ impl ValidationContext {
         use spacewise_rules::protected::ProcessEnv;
         Self::new(
             Box::new(ProcessEnv),
-            ProtectedSet::build_system(),
+            crate::logging::system_protected_set(),
             Box::new(RealProbe),
         )
     }

@@ -269,6 +269,7 @@ export interface ExportDto {
 export interface TopDto {
   name: string;
   allocated_bytes: number;
+  category: Category;
 }
 
 /** Payload of `scan://progress`. */
@@ -279,6 +280,11 @@ export interface ProgressEvent {
   logical_bytes: number;
   allocated_bytes: number;
   access_denied: number;
+  /**
+   * Allocated bytes of the files found so far per category, in bar order (games, apps, system,
+   * dev, other, cache, personal, cloud).
+   */
+  categories: number[];
   elapsed_ms: number;
   top: TopDto[];
   done: boolean;

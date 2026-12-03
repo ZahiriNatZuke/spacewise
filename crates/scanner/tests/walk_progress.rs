@@ -136,3 +136,34 @@ fn sequential_and_parallel_strategies_list_the_same_tree() {
     assert_eq!(seq.len(), 10 + 60 + 120);
     assert_eq!(seq, names(ScanStrategy::Parallel));
 }
+
+#[test]
+fn final_event_carries_bytes_per_category_and_the_category_of_each_top_node() {
+    use spacewise_scanner::categorize::Category;
+    let t = SyntheticTree::new().unwrap();
+    t.file("scan/steamapps/a/x.bin", &[1u8; 5000]).unwrap();
+    t.file("scan/Temp/y.bin", &[1u8; 3000]).unwrap();
+    t.file("scan/misc/z.bin", &[1u8; 2000]).unwrap();
+    let events = Mutex::new(Vec::<Progress>::new());
+    let sink = |p: &Progress| events.lock().unwrap().push(p.clone());
+    scan(
+        &t.path("scan"),
+        &ScanConfig::default(),
+        &CancelToken::new(),
+        &sink,
+        &SystemClock::new(),
+    )
+    .unwrap();
+    let ev = events.into_inner().unwrap();
+    let last = ev.last().unwrap();
+    assert!(last.done);
+    let by = |c: Category| last.categories[c.bar_index()];
+    assert!(by(Category::Games) >= 5000, "games {}", by(Category::Games));
+    assert!(by(Category::Cache) >= 3000, "cache {}", by(Category::Cache));
+    assert!(by(Category::Other) >= 2000, "other {}", by(Category::Other));
+    assert_eq!(by(Category::Dev), 0);
+    let cat_of = |name: &str| last.top.iter().find(|n| n.name == name).unwrap().category;
+    assert_eq!(cat_of("steamapps"), Category::Games);
+    assert_eq!(cat_of("Temp"), Category::Cache);
+    assert_eq!(cat_of("misc"), Category::Other);
+}

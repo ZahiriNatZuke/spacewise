@@ -3,7 +3,7 @@ import { useState, type CSSProperties } from 'react';
 import { useI18n, type MessageKey } from '../../i18n';
 import { SEGMENT_ORDER, type Segment, type SegmentKey } from './model';
 
-const LABEL: Record<SegmentKey, MessageKey> = {
+export const LABEL: Record<SegmentKey, MessageKey> = {
   games: 'summary.cat.games',
   apps: 'summary.cat.apps',
   system: 'summary.cat.system',
@@ -37,6 +37,30 @@ export function scaleTicks(capacity: number): number[] {
   return ticks;
 }
 
+/** Escala fina sobre la barra: 0, pasos redondos y la capacidad al final. */
+export function StowScale({ capacity }: { capacity: number }) {
+  const { bytes, number } = useI18n();
+  return (
+    <div className="stow-scale num" aria-hidden="true">
+      {scaleTicks(capacity).map((v, i) => (
+        <span
+          key={v}
+          className="stow-tick"
+          style={{ insetInlineStart: `${capacity > 0 ? (v / capacity) * 100 : 0}%` }}
+        >
+          {i === 0 ? number(0) : bytes(v)}
+        </span>
+      ))}
+    </div>
+  );
+}
+
+/** Variable CSS de las costillas (una cada 10 GiB) para una barra de esta capacidad. */
+export function ribStyle(capacity: number): CSSProperties {
+  const ribPercent = capacity > 0 ? (RIB_STEP / capacity) * 100 : 0;
+  return { '--rib-w': ribPercent >= RIB_MIN_PERCENT ? `${ribPercent}%` : '100%' } as CSSProperties;
+}
+
 /**
  * Barra de estiba (REQ-014, REQ-018): regla fina con escala de 0 a la capacidad, segmentos por
  * categoría con su nombre dentro cuando cabe, leyenda sin las categorías vacías y vista de tabla.
@@ -51,11 +75,7 @@ export function StowBar({ segments, capacity }: { segments: Segment[]; capacity:
   );
   const shown = ordered.filter((s) => s.bytes > 0);
   const percent = (fraction: number) => `${number(fraction * 100, 1)} %`;
-  const ribPercent = capacity > 0 ? (RIB_STEP / capacity) * 100 : 0;
-  const barStyle = {
-    '--rib-w': ribPercent >= RIB_MIN_PERCENT ? `${ribPercent}%` : '100%',
-  } as CSSProperties;
-  const ticks = scaleTicks(capacity);
+  const barStyle = ribStyle(capacity);
   const free = byKey.get('free')?.bytes ?? 0;
   const used = Math.max(0, capacity - free);
 
@@ -74,17 +94,7 @@ export function StowBar({ segments, capacity }: { segments: Segment[]; capacity:
           {t('summary.viewAsTable')}
         </button>
       </div>
-      <div className="stow-scale num" aria-hidden="true">
-        {ticks.map((v, i) => (
-          <span
-            key={v}
-            className="stow-tick"
-            style={{ insetInlineStart: `${capacity > 0 ? (v / capacity) * 100 : 0}%` }}
-          >
-            {i === 0 ? number(0) : bytes(v)}
-          </span>
-        ))}
-      </div>
+      <StowScale capacity={capacity} />
       <div className="stow-bar" role="group" aria-label={t('summary.barTitle')} style={barStyle}>
         {shown.map((s) => (
           <div

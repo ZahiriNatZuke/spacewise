@@ -6,6 +6,7 @@ declare global {
   interface Window {
     __mockCalls?: () => string[];
     __pwned?: unknown;
+    __mockProgress?: (partial?: Record<string, unknown>) => void;
   }
 }
 
@@ -19,6 +20,8 @@ export async function openApp(
     update?: string;
     portable?: boolean;
     patterns?: boolean;
+    /** El escaneo del simulador no acaba solo: la prueba lo mueve con `__mockProgress`. */
+    holdscan?: boolean;
   } = {},
 ) {
   const { lang = 'en', scheme = 'light', hostile = false, update, portable = false } = options;
@@ -26,6 +29,7 @@ export async function openApp(
   if (hostile) query.set('hostile', '1');
   if (update !== undefined) query.set('update', update);
   if (portable) query.set('portable', '1');
+  if (options.holdscan === true) query.set('holdscan', '1');
   await page.addInitScript((code) => window.localStorage.setItem('spacewise.language', code), lang);
   if (options.patterns === true) {
     await page.addInitScript(() => window.localStorage.setItem('spacewise.colorPatterns', 'on'));

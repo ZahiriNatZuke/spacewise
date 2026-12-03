@@ -293,10 +293,12 @@ fn cases() -> Vec<Case> {
         logical_bytes: 1000,
         allocated_bytes: 4096,
         access_denied: 1,
+        categories: [0, 0, 0, 0, 1024, 0, 3072, 0],
         elapsed_ms: 250,
         top: vec![TopDto {
             name: "Users".to_owned(),
             allocated_bytes: 4096,
+            category: Category::Other,
         }],
         done: false,
         cancelled: false,

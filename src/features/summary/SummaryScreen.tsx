@@ -9,6 +9,7 @@ import { DriveList } from './DriveList';
 import { buildSegments, type Segment } from './model';
 import { Recommendations } from './Recommendations';
 import { ScanProgress } from './ScanProgress';
+import { scanLiveOf } from './scan-model';
 import { StowBar } from './StowBar';
 import { useScan } from './useScan';
 import './summary.css';
@@ -23,7 +24,7 @@ interface Result {
 
 /** Resumen de la unidad elegida: lista de discos, escaneo, barra por categorías y recomendaciones. */
 export function SummaryScreen() {
-  const { api, state, selectDrive, setScanId } = useApp();
+  const { api, state, selectDrive, setScanId, setScanLive } = useApp();
   const { t, bytes } = useI18n();
   const drives = state.drives.status === 'ready' ? state.drives.drives : [];
   const drive: DriveDto | undefined = drives.find((d) => d.letter === state.drive);
@@ -38,6 +39,23 @@ export function SummaryScreen() {
         ? state.scanId
         : null;
   const { sizeMode } = state;
+  const liveProgress = scanState.status === 'scanning' ? scanState.progress : null;
+  const scanningNow = scanState.status === 'scanning' || scanState.status === 'starting';
+  const driveLetter = drive?.letter;
+
+  // El riel enseña el avance del disco que se escanea, aunque se mire otra pantalla.
+  useEffect(() => {
+    if (drive === undefined || !scanningNow) {
+      setScanLive(null);
+      return;
+    }
+    setScanLive(
+      liveProgress === null
+        ? { letter: drive.letter, percent: 0, elapsedMs: 0 }
+        : scanLiveOf(drive.letter, drive, liveProgress),
+    );
+  }, [drive, scanningNow, liveProgress, setScanLive]);
+  useEffect(() => () => setScanLive(null), [driveLetter, setScanLive]);
 
   useEffect(() => {
     if (doneId === null || drive === undefined) return;
@@ -91,16 +109,23 @@ export function SummaryScreen() {
                 </span>
               </p>
             </div>
-            <button type="button" className="disk-scan" disabled={scanning} onClick={scan.start}>
-              {t('summary.scan')}
-            </button>
+            {scanState.status === 'scanning' ? (
+              <button
+                type="button"
+                className="disk-scan"
+                disabled={scanState.cancelling}
+                onClick={scan.cancel}
+              >
+                {scanState.cancelling ? t('summary.cancelling') : t('summary.cancel')}
+              </button>
+            ) : (
+              <button type="button" className="disk-scan" disabled={scanning} onClick={scan.start}>
+                {t('summary.scan')}
+              </button>
+            )}
           </header>
           {scanState.status === 'scanning' && (
-            <ScanProgress
-              progress={scanState.progress}
-              cancelling={scanState.cancelling}
-              onCancel={scan.cancel}
-            />
+            <ScanProgress drive={drive} progress={scanState.progress} />
           )}
           {scanState.status === 'starting' && (
             <StateMessage kind="loading" title={t('summary.starting')} />

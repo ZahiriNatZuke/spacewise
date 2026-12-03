@@ -1,6 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useReducer } from 'react';
 import type { ReactNode } from 'react';
 
+import type { ScanLive } from '../features/summary/scan-model';
 import type { DriveDto, IpcApi } from '../ipc/types';
 
 export type View = 'summary' | 'explorer' | 'cleanup' | 'settings';
@@ -21,6 +22,8 @@ export interface AppState {
   sizeMode: SizeMode;
   /** Id del último escaneo completado de la unidad elegida, o `null` si no hay. */
   scanId: number | null;
+  /** Escaneo en curso (unidad, porcentaje y tiempo) para el riel, o `null` si no hay. */
+  scanLive: ScanLive | null;
   /** Candidatos que el usuario añadió a la limpieza desde Explorar (se suman a la selección). */
   queued: readonly number[];
   /** Candidato que Limpieza debe mostrar desplegado al entrar; `null` si ninguno. */
@@ -33,6 +36,7 @@ type Action =
   | { type: 'drives-loaded'; drives: DriveDto[] }
   | { type: 'drives-failed' }
   | { type: 'scan-done'; scanId: number }
+  | { type: 'scan-live'; live: ScanLive | null }
   | { type: 'size-mode'; mode: SizeMode }
   | { type: 'queue-candidate'; id: number }
   | { type: 'focus-handled' };
@@ -63,6 +67,8 @@ export function reducer(state: AppState, action: Action): AppState {
       return action.scanId === state.scanId
         ? state
         : { ...state, scanId: action.scanId, queued: [], focusCandidate: null };
+    case 'scan-live':
+      return { ...state, scanLive: action.live };
     case 'queue-candidate':
       return {
         ...state,
@@ -83,6 +89,7 @@ export const INITIAL_STATE: AppState = {
   drives: { status: 'loading' },
   sizeMode: 'disk',
   scanId: null,
+  scanLive: null,
   queued: [],
   focusCandidate: null,
 };
@@ -105,6 +112,8 @@ interface AppContextValue {
   setSizeMode: (mode: SizeMode) => void;
   /** Un escaneo de la unidad elegida terminó bien: lo usan explorador, limpieza y programación. */
   setScanId: (scanId: number) => void;
+  /** El resumen publica el avance del escaneo en curso (o `null` al terminar) para el riel. */
+  setScanLive: (live: ScanLive | null) => void;
   /** Explorar añade un candidato a la limpieza: queda marcado y se abre Limpieza con su fila visible. */
   queueCandidate: (id: number) => void;
   /** Limpieza ya mostró la fila pedida. */
@@ -134,6 +143,10 @@ export function AppProvider({ api, children }: { api: IpcApi; children: ReactNod
   const setView = useCallback((view: View) => dispatch({ type: 'view', view }), []);
   const selectDrive = useCallback((letter: string) => dispatch({ type: 'drive', letter }), []);
   const setScanId = useCallback((scanId: number) => dispatch({ type: 'scan-done', scanId }), []);
+  const setScanLive = useCallback(
+    (live: ScanLive | null) => dispatch({ type: 'scan-live', live }),
+    [],
+  );
   const queueCandidate = useCallback((id: number) => dispatch({ type: 'queue-candidate', id }), []);
   const focusHandled = useCallback(() => dispatch({ type: 'focus-handled' }), []);
   const setSizeMode = useCallback((mode: SizeMode) => {
@@ -152,10 +165,21 @@ export function AppProvider({ api, children }: { api: IpcApi; children: ReactNod
       selectDrive,
       setSizeMode,
       setScanId,
+      setScanLive,
       queueCandidate,
       focusHandled,
     }),
-    [api, state, setView, selectDrive, setSizeMode, setScanId, queueCandidate, focusHandled],
+    [
+      api,
+      state,
+      setView,
+      selectDrive,
+      setSizeMode,
+      setScanId,
+      setScanLive,
+      queueCandidate,
+      focusHandled,
+    ],
   );
   return <AppContext.Provider value={value}>{children}</AppContext.Provider>;
 }

@@ -1,45 +1,149 @@
+import type { CSSProperties } from 'react';
+
 import { useI18n } from '../../i18n';
 import { UntrustedText } from '../../lib/UntrustedText';
-import type { ProgressEvent } from '../../ipc/types';
+import type { DriveDto, ProgressEvent } from '../../ipc/types';
+import { liveSegments, formatElapsed, scanPercent, usedBytes } from './scan-model';
+import { LABEL, ribStyle, StowScale } from './StowBar';
+
+/** Cuántas carpetas muestra «Lo más grande hasta ahora» (maqueta: cinco; algo más con ventana alta). */
+const TOP_ROWS = 6;
+/** El lector de pantalla oye el avance de diez en diez por ciento, no cada medio segundo. */
+const ANNOUNCE_STEP = 10;
 
 interface Props {
+  drive: DriveDto;
   progress: ProgressEvent | null;
-  cancelling: boolean;
-  onCancel: () => void;
 }
 
-/** Resultados parciales del escaneo (REQ-005): tamaño acumulado, nodos mayores y «Cancelar». */
-export function ScanProgress({ progress, cancelling, onCancel }: Props) {
+/**
+ * Estado de escaneo (maqueta «resumen-escaneo»): la barra de estiba que se llena por categoría con
+ * lo que falta por analizar en gris, la línea de estado y las carpetas mayores hasta ahora. Se
+ * actualiza con `scan://progress`; «Cancelar análisis» está en la cabecera de la unidad.
+ */
+export function ScanProgress({ drive, progress }: Props) {
   const { t, bytes, number } = useI18n();
+  const capacity = drive.total_bytes;
+  const used = usedBytes(drive);
+  const analyzed = progress?.allocated_bytes ?? 0;
+  const percent = scanPercent(analyzed, used);
+  const segments = liveSegments(progress?.categories ?? []);
+  const pending = Math.max(0, used - analyzed);
+  const files = progress === null ? 0 : Math.max(0, progress.entries - progress.directories);
+  const announced = Math.floor(percent / ANNOUNCE_STEP) * ANNOUNCE_STEP;
+  const summary = t('summary.scanAnalyzed', { done: bytes(analyzed), used: bytes(used) });
+  const top = (progress?.top ?? []).slice(0, TOP_ROWS);
+
   return (
-    <section className="scan-progress" aria-labelledby="scan-progress-title">
-      <h2 id="scan-progress-title" className="section-title">
-        {t('summary.scanning')}
-      </h2>
-      <p role="status" className="scan-total">
-        {progress === null
-          ? t('summary.scanWaiting')
-          : t('summary.scanAccumulated', {
-              size: bytes(progress.allocated_bytes),
-              entries: number(progress.entries, 0),
-            })}
-      </p>
-      {progress !== null && progress.top.length > 0 && (
-        <>
-          <h3 className="section-subtitle">{t('summary.scanLargest')}</h3>
-          <ol className="scan-top">
-            {progress.top.map((node) => (
-              <li key={node.name}>
-                <UntrustedText value={node.name} />
-                <span className="num">{bytes(node.allocated_bytes)}</span>
-              </li>
-            ))}
-          </ol>
-        </>
-      )}
-      <button type="button" className="btn" disabled={cancelling} onClick={onCancel}>
-        {cancelling ? t('summary.cancelling') : t('summary.cancel')}
-      </button>
-    </section>
+    <>
+      <section className="stow scanning" aria-labelledby="scan-bar-title" aria-busy="true">
+        <h2 id="scan-bar-title" className="visually-hidden">
+          {t('summary.scanBarTitle')}
+        </h2>
+        <StowScale capacity={capacity} />
+        <div
+          className="stow-bar"
+          data-live="true"
+          role="progressbar"
+          aria-labelledby="scan-bar-title"
+          aria-valuemin={0}
+          aria-valuemax={100}
+          aria-valuenow={percent}
+          aria-valuetext={t('summary.scanValueText', { summary, percent: number(percent, 0) })}
+          style={ribStyle(capacity)}
+        >
+          {segments.map((s) => (
+            <div
+              key={s.key}
+              className="stow-seg"
+              data-category={s.key}
+              style={{ flexGrow: s.bytes }}
+              title={`${t(LABEL[s.key])}: ${bytes(s.bytes)}`}
+            >
+              {capacity > 0 && s.bytes / capacity > 0.07 && (
+                <span className="stow-seg-label" aria-hidden="true">
+                  {t(LABEL[s.key])}
+                </span>
+              )}
+            </div>
+          ))}
+          <div
+            className="stow-seg"
+            data-category="pending"
+            style={{ flexGrow: pending }}
+            title={t('summary.scanPending')}
+          />
+          <div className="stow-seg" data-category="free" style={{ flexGrow: drive.free_bytes }} />
+        </div>
+        <div className="progress-line">
+          <span>
+            <i className="live" aria-hidden="true" />
+            {progress === null ? (
+              t('summary.scanWaiting')
+            ) : (
+              <>
+                <b className="num">{bytes(analyzed)}</b>{' '}
+                {t('summary.scanAnalyzedOf', { used: bytes(used) })}
+              </>
+            )}
+          </span>
+          <span className="num">{`${number(percent, 0)} %`}</span>
+          <span className="num">{t('summary.scanFiles', { count: number(files, 0) })}</span>
+          <span className="num">{formatElapsed(progress?.elapsed_ms ?? 0)}</span>
+        </div>
+        <p role="status" className="visually-hidden">
+          {t('summary.scanAnnounce', { percent: number(announced, 0) })}
+        </p>
+      </section>
+      <section className="section" aria-labelledby="scan-top-title">
+        <div className="section-h">
+          <h2 id="scan-top-title" className="section-title">
+            {t('summary.scanLargest')}
+          </h2>
+          <p className="section-hint">{t('summary.scanTopHint')}</p>
+        </div>
+        <table className="scan-table">
+          <thead>
+            <tr>
+              <th scope="col">{t('summary.colFolder')}</th>
+              <th scope="col">{t('summary.colCategory')}</th>
+              <th scope="col" className="scan-size">
+                {t('summary.colSize')}
+              </th>
+            </tr>
+          </thead>
+          <tbody>
+            {top.length === 0 ? (
+              <tr>
+                <td colSpan={3} className="scan-empty">
+                  {t('summary.scanWaiting')}
+                </td>
+              </tr>
+            ) : (
+              top.map((node) => (
+                <tr key={node.name}>
+                  <td>
+                    <span
+                      className="what"
+                      data-category={node.category}
+                      style={{ '--c': `var(--color-cat-${node.category})` } as CSSProperties}
+                    >
+                      <i className="sw" aria-hidden="true" />
+                      <b>
+                        <UntrustedText value={`${drive.letter}:\\${node.name}`} />
+                      </b>
+                    </span>
+                  </td>
+                  <td className="scan-cat">
+                    {node.category in LABEL ? t(LABEL[node.category]) : node.category}
+                  </td>
+                  <td className="num scan-size">{bytes(node.allocated_bytes)}</td>
+                </tr>
+              ))
+            )}
+          </tbody>
+        </table>
+      </section>
+    </>
   );
 }

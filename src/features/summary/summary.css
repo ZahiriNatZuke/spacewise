@@ -123,39 +123,117 @@
   color: var(--color-ink-2);
 }
 
-/* Escaneo en curso */
-.scan-progress {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: var(--space-2);
+/* Escaneo en curso (maqueta resumen-escaneo): barra que se estiba, línea de estado y tabla. */
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  border: 0;
+  clip-path: inset(50%);
+  white-space: nowrap;
 }
 
-.scan-total {
-  margin: 0;
+.scanning {
+  min-width: 0;
+}
+
+.stow-bar[data-live='true'] .stow-seg {
+  transition: flex-grow 400ms var(--ease-out);
+}
+
+/* Lo que falta por analizar: gris con borde izquierdo, entre lo analizado y el canal libre. */
+.stow-seg[data-category='pending'] {
+  background: color-mix(in srgb, var(--color-ink) 6%, var(--color-track));
+  box-shadow: inset var(--stroke-gap) 0 0 var(--color-ink-3);
+}
+
+.progress-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-4);
+  margin-top: var(--space-2);
+  font-size: var(--font-size-sm);
   color: var(--color-ink-2);
 }
 
-.scan-top {
-  align-self: stretch;
-  margin: 0;
-  padding: 0;
-  list-style: none;
+.progress-line b {
+  color: var(--color-ink);
+}
+
+.live {
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  margin-inline-end: var(--space-2);
+  background: var(--color-ok);
+  animation: scan-blink 1.2s steps(2) infinite;
+}
+
+@keyframes scan-blink {
+  50% {
+    opacity: 0.25;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .live {
+    animation: none !important;
+  }
+}
+
+.scan-table {
+  width: 100%;
+  border-collapse: collapse;
   background: var(--color-surface);
   box-shadow: 0 0 0 var(--stroke-rule) var(--color-rule);
 }
 
-.scan-top li {
-  display: flex;
-  gap: var(--space-4);
-  justify-content: space-between;
-  min-width: 0;
-  padding: var(--space-2) var(--space-3);
+.scan-table th,
+.scan-table td {
+  padding: var(--space-3);
   border-bottom: var(--stroke-rule) solid var(--color-rule);
+  text-align: left;
 }
 
-.scan-top li:last-child {
+.scan-table th {
+  font-size: var(--font-size-xs);
+  font-weight: var(--font-weight-bold);
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--color-ink-2);
+}
+
+.scan-table tr:last-child td {
   border-bottom: 0;
+}
+
+.scan-table .scan-size {
+  text-align: right;
+  white-space: nowrap;
+}
+
+.scan-table .scan-cat,
+.scan-table .scan-empty {
+  color: var(--color-ink-2);
+}
+
+.scan-table .what {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  min-width: 0;
+}
+
+.scan-table .sw {
+  flex: none;
+  align-self: stretch;
+  width: var(--space-1);
+  min-height: var(--space-4);
+  background: var(--c);
 }
 
 /* Barra de estiba (maqueta base.css .bar): regla fina con escala, costillas y segmentos finos. */

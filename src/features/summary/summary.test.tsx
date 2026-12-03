@@ -8,6 +8,7 @@ import { createMockIpc } from '../../ipc/mock';
 import type { DriveDto, NodeView } from '../../ipc/types';
 import { buildSegments, othersThreshold, SEGMENT_ORDER } from './model';
 import { Recommendations } from './Recommendations';
+import { formatElapsed, liveSegments, scanPercent } from './scan-model';
 
 const GIB = 1024 ** 3;
 const MIB = 1024 ** 2;
@@ -72,6 +73,27 @@ describe('umbral relativo de «Otros»', () => {
   });
 });
 
+describe('estado de escaneo (lógica)', () => {
+  it('el porcentaje es bytes analizados sobre ocupados y topa en 99 hasta terminar', () => {
+    expect(scanPercent(50, 100)).toBe(50);
+    expect(scanPercent(100, 100)).toBe(99);
+    expect(scanPercent(300, 100)).toBe(99);
+    expect(scanPercent(5, 0)).toBe(0);
+  });
+
+  it('el tiempo sale como m:ss y h:mm:ss', () => {
+    expect(formatElapsed(41_000)).toBe('0:41');
+    expect(formatElapsed(125_900)).toBe('2:05');
+    expect(formatElapsed(3_725_000)).toBe('1:02:05');
+  });
+
+  it('los segmentos vivos siguen el orden de los slots y callan las categorías vacías', () => {
+    const segs = liveSegments([5, 0, 0, 2, 0, 0, 7, 0]);
+    expect(segs.map((s) => s.key)).toEqual(['games', 'dev', 'personal']);
+    expect(liveSegments([])).toEqual([]);
+  });
+});
+
 describe('resumen de una unidad', () => {
   async function scanned(autoFinishScan = true) {
     const mock = createMockIpc({ autoFinishScan });
@@ -92,20 +114,26 @@ describe('resumen de una unidad', () => {
     expect(scan.classList.contains('btn-primary')).toBe(false);
   });
 
-  it('el progreso se actualiza con eventos y «Cancelar» llama a cancel_scan', async () => {
+  it('el progreso se actualiza con eventos y «Cancelar análisis» llama a cancel_scan', async () => {
     const mock = await scanned(false);
-    await screen.findByText('Esperando los primeros resultados…');
+    await screen.findAllByText('Esperando los primeros resultados…');
     act(() => {
-      mock.controls.emitProgress({ allocated_bytes: 11 * GIB, entries: 1200 });
+      mock.controls.emitProgress({ allocated_bytes: 11 * GIB, entries: 1200, directories: 200 });
     });
-    expect(await screen.findByText(/11 GB leídos hasta ahora en 1200 elementos/)).toBeTruthy();
-    expect(screen.getByText('Juegos')).toBeTruthy();
+    const bar = await screen.findByRole('progressbar');
+    // 11 GiB de los 356 GiB ocupados de C: es el 3 %.
+    expect(bar.getAttribute('aria-valuenow')).toBe('3');
+    expect(screen.getAllByText(/3 %/).length).toBeGreaterThan(0);
+    expect(screen.getByText(/1000 archivos/)).toBeTruthy();
+    expect(screen.getByText('C:\\Juegos')).toBeTruthy();
     act(() => {
-      mock.controls.emitProgress({ allocated_bytes: 12 * GIB, entries: 1500 });
+      mock.controls.emitProgress({ allocated_bytes: 12 * GIB, entries: 1500, directories: 300 });
     });
-    expect(await screen.findByText(/12 GB leídos hasta ahora en 1500/)).toBeTruthy();
+    expect(await screen.findByText(/1200 archivos/)).toBeTruthy();
+    // El riel enseña el avance del disco que se escanea.
+    expect(screen.getByText(/Escaneando… 3 %/)).toBeTruthy();
 
-    await userEvent.click(screen.getByRole('button', { name: 'Cancelar' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Cancelar análisis' }));
     expect(mock.controls.calls().some((c) => c.command === 'cancel_scan')).toBe(true);
     act(() => {
       mock.controls.finishScan('cancelled');

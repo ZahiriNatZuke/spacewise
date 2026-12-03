@@ -16,6 +16,7 @@ use spacewise_rules::pattern::Marker;
 use spacewise_rules::protected::ProtectedSet;
 use spacewise_rules::resolve::{MarkerSettings, Resolver};
 use spacewise_scanner::cancel::CancelToken;
+use spacewise_scanner::categorize::Category;
 use spacewise_scanner::progress::{Progress, SystemClock};
 use spacewise_scanner::tree::Tree;
 use spacewise_scanner::volumes::VolumeClass;
@@ -35,6 +36,8 @@ pub const FINISHED_EVENT: &str = "scan://finished";
 pub struct TopDto {
     pub name: String,
     pub allocated_bytes: u64,
+    /// Category of the node by the name rules.
+    pub category: Category,
 }
 
 /// Payload of [`PROGRESS_EVENT`].
@@ -46,6 +49,9 @@ pub struct ProgressEvent {
     pub logical_bytes: u64,
     pub allocated_bytes: u64,
     pub access_denied: u64,
+    /// Allocated bytes of the files found so far per category, in the order of the first eight
+    /// segments of the bar (games, apps, system, dev, other, cache, personal, cloud).
+    pub categories: [u64; 8],
     pub elapsed_ms: u64,
     pub top: Vec<TopDto>,
     pub done: bool,
@@ -61,6 +67,7 @@ impl ProgressEvent {
             logical_bytes: p.logical_bytes,
             allocated_bytes: p.allocated_bytes,
             access_denied: p.access_denied,
+            categories: p.categories,
             elapsed_ms: u64::try_from(p.elapsed.as_millis()).unwrap_or(u64::MAX),
             top: p
                 .top
@@ -68,6 +75,7 @@ impl ProgressEvent {
                 .map(|t| TopDto {
                     name: t.name.clone(),
                     allocated_bytes: t.allocated_bytes,
+                    category: t.category,
                 })
                 .collect(),
             done: p.done,

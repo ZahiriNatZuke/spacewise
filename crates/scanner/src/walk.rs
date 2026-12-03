@@ -23,6 +23,7 @@ use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 use std::time::{Duration, Instant};
 
 use crate::cancel::CancelToken;
+use crate::categorize::{self, Category};
 use crate::chunked::Entries;
 use crate::entry::{
     EntryId, EntryStatus, Layout, NO_PARENT, RawEntry, TruncateReason, parse_records,
@@ -153,6 +154,8 @@ struct DirTask {
     path: Vec<u16>,
     depth: u32,
     slot: Option<Arc<AtomicU64>>,
+    /// Category inherited down the tree, for the live bar of the progress events.
+    category: Category,
 }
 
 thread_local! {
@@ -248,6 +251,7 @@ pub fn scan(
             path,
             depth: 0,
             slot: None,
+            category: categorize::classify_root(&root_name),
         };
         let sh = &shared;
         pool.scope(move |s| process(s, sh, task));
@@ -428,16 +432,26 @@ fn enumerate(
             entries.push(e);
         });
         let (mut dirs, mut logical, mut allocated) = (0u64, 0u64, 0u64);
+        let mut by_category = [0u64; 8];
         for e in entries.get(before..).unwrap_or_default() {
             if e.is_dir() {
                 dirs += 1;
             } else {
                 logical = logical.saturating_add(e.logical_size);
                 allocated = allocated.saturating_add(e.allocation_size);
+                let start = e.name_off as usize;
+                let name = names
+                    .get(start..start + usize::from(e.name_len))
+                    .unwrap_or(&[]);
+                let cat = categorize::classify_file(task.category, name);
+                if let Some(slot) = by_category.get_mut(cat.bar_index()) {
+                    *slot = slot.saturating_add(e.allocation_size);
+                }
             }
         }
         let count = (entries.len() - before) as u64;
         sh.reporter.add(count, dirs, logical, allocated);
+        sh.reporter.add_categories(&by_category);
         if let Some(slot) = &task.slot {
             slot.fetch_add(allocated, Ordering::Relaxed);
         }
@@ -450,7 +464,7 @@ fn enumerate(
 fn publish<'s>(scope: &rayon::Scope<'s>, sh: &'s Shared<'s>, task: &DirTask, batch: Batch) {
     let cfg = sh.cfg;
     let child_depth = task.depth.saturating_add(1);
-    let mut children: Vec<(usize, Vec<u16>)> = Vec::new();
+    let mut children: Vec<(usize, Vec<u16>, Category)> = Vec::new();
     let mut targets: Vec<(usize, PathBuf)> = Vec::new();
     let Batch {
         entries: mut local,
@@ -480,7 +494,10 @@ fn publish<'s>(scope: &rayon::Scope<'s>, sh: &'s Shared<'s>, task: &DirTask, bat
                 e.status = EntryStatus::Truncated(TruncateReason::MaxDepth);
             }
             Decision::Enter => match join_within(&task.path, name_in(e), cfg.max_path_chars) {
-                Some(p) => children.push((i, p)),
+                Some(p) => {
+                    let cat = categorize::classify_dir(task.category, name_in(e));
+                    children.push((i, p, cat));
+                }
                 None => e.status = EntryStatus::Truncated(TruncateReason::PathTooLong),
             },
         }
@@ -489,9 +506,16 @@ fn publish<'s>(scope: &rayon::Scope<'s>, sh: &'s Shared<'s>, task: &DirTask, bat
         local
             .iter()
             .map(|e| {
-                let initial = if e.is_dir() { 0 } else { e.allocation_size };
+                let (initial, cat) = if e.is_dir() {
+                    (0, categorize::classify_dir(task.category, name_in(e)))
+                } else {
+                    (
+                        e.allocation_size,
+                        categorize::classify_file(task.category, name_in(e)),
+                    )
+                };
                 sh.reporter
-                    .register_top(String::from_utf16_lossy(name_in(e)), initial)
+                    .register_top(String::from_utf16_lossy(name_in(e)), initial, cat)
             })
             .collect()
     } else {
@@ -521,7 +545,7 @@ fn publish<'s>(scope: &rayon::Scope<'s>, sh: &'s Shared<'s>, task: &DirTask, bat
         if moved < local.len() {
             room = moved;
             local.truncate(room);
-            children.retain(|(i, _)| *i < room);
+            children.retain(|(i, _, _)| *i < room);
             targets.retain(|(i, _)| *i < room);
             if let Some(me) = all.get_mut(task.id as usize) {
                 me.status = EntryStatus::Truncated(TruncateReason::TooManyEntries);
@@ -541,12 +565,13 @@ fn publish<'s>(scope: &rayon::Scope<'s>, sh: &'s Shared<'s>, task: &DirTask, bat
     if sh.cancel.is_cancelled() {
         return;
     }
-    for (i, path) in children {
+    for (i, path, category) in children {
         let child = DirTask {
             id: id_of(i),
             path,
             depth: child_depth,
             slot: slots.get(i).cloned().or_else(|| task.slot.clone()),
+            category,
         };
         scope.spawn(move |s| process(s, sh, child));
     }

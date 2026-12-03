@@ -8,6 +8,8 @@ use std::sync::Mutex;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
+use crate::categorize::Category;
+
 /// Monotonic clock; injectable for tests.
 pub trait Clock: Send + Sync {
     /// Time since an arbitrary fixed origin.
@@ -45,6 +47,8 @@ pub struct TopNode {
     pub name: String,
     /// Allocated bytes found so far.
     pub allocated_bytes: u64,
+    /// Category of the child by the name rules.
+    pub category: Category,
 }
 
 /// Snapshot sent to the sink.
@@ -60,6 +64,9 @@ pub struct Progress {
     pub allocated_bytes: u64,
     /// Folders reported «sin acceso».
     pub access_denied: u64,
+    /// Allocated bytes of non-folder entries per category so far (the first
+    /// eight segments of `Category::BAR_ORDER`).
+    pub categories: [u64; 8],
     /// Time since the scan started, by the injected clock.
     pub elapsed: Duration,
     /// Largest direct children of the root so far (descending, at most
@@ -106,7 +113,8 @@ pub(crate) struct Reporter<'a> {
     logical: AtomicU64,
     allocated: AtomicU64,
     denied: AtomicU64,
-    top: Mutex<Vec<(String, std::sync::Arc<AtomicU64>)>>,
+    categories: [AtomicU64; 8],
+    top: Mutex<Vec<(String, Category, std::sync::Arc<AtomicU64>)>>,
 }
 
 impl<'a> Reporter<'a> {
@@ -126,6 +134,7 @@ impl<'a> Reporter<'a> {
             logical: AtomicU64::new(0),
             allocated: AtomicU64::new(0),
             denied: AtomicU64::new(0),
+            categories: std::array::from_fn(|_| AtomicU64::new(0)),
             top: Mutex::new(Vec::new()),
         }
     }
@@ -138,17 +147,31 @@ impl<'a> Reporter<'a> {
         self.allocated.fetch_add(allocated, Ordering::Relaxed);
     }
 
+    /// Adds the bytes of one batch per category.
+    pub(crate) fn add_categories(&self, bytes: &[u64; 8]) {
+        for (slot, &b) in self.categories.iter().zip(bytes) {
+            if b != 0 {
+                slot.fetch_add(b, Ordering::Relaxed);
+            }
+        }
+    }
+
     pub(crate) fn add_denied(&self) {
         self.denied.fetch_add(1, Ordering::Relaxed);
     }
 
     /// Registers a direct child of the root and returns its counter.
-    pub(crate) fn register_top(&self, name: String, initial: u64) -> std::sync::Arc<AtomicU64> {
+    pub(crate) fn register_top(
+        &self,
+        name: String,
+        initial: u64,
+        category: Category,
+    ) -> std::sync::Arc<AtomicU64> {
         let slot = std::sync::Arc::new(AtomicU64::new(initial));
         self.top
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .push((name, slot.clone()));
+            .push((name, category, slot.clone()));
         slot
     }
 
@@ -180,9 +203,10 @@ impl<'a> Reporter<'a> {
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .iter()
-            .map(|(name, bytes)| TopNode {
+            .map(|(name, category, bytes)| TopNode {
                 name: name.clone(),
                 allocated_bytes: bytes.load(Ordering::Relaxed),
+                category: *category,
             })
             .collect();
         top.sort_by_key(|n| std::cmp::Reverse(n.allocated_bytes));
@@ -193,6 +217,7 @@ impl<'a> Reporter<'a> {
             logical_bytes: self.logical.load(Ordering::Relaxed),
             allocated_bytes: self.allocated.load(Ordering::Relaxed),
             access_denied: self.denied.load(Ordering::Relaxed),
+            categories: std::array::from_fn(|i| self.categories[i].load(Ordering::Relaxed)),
             elapsed,
             top,
             done,
@@ -218,11 +243,12 @@ mod tests {
         let sink = |p: &Progress| events.lock().unwrap().push(p.clone());
         let clock = StepClock(AtomicU64::new(0));
         let r = Reporter::new(&sink, &clock, Duration::from_millis(500));
-        r.register_top("small".into(), 1);
-        r.register_top("big".into(), 9)
+        r.register_top("small".into(), 1, Category::Other);
+        r.register_top("big".into(), 9, Category::Games)
             .fetch_add(1, Ordering::Relaxed);
         for _ in 0..20 {
             r.add(1, 0, 10, 4096);
+            r.add_categories(&[0, 0, 0, 0, 100, 0, 0, 0]);
             r.tick();
         }
         r.emit(true, false);
@@ -234,6 +260,9 @@ mod tests {
         assert_eq!(last.entries, 20);
         assert_eq!(last.top[0].name, "big");
         assert_eq!(last.top[0].allocated_bytes, 10);
+        assert_eq!(last.top[0].category, Category::Games);
+        assert_eq!(last.categories[Category::Other.bar_index()], 2000);
+        assert_eq!(last.categories[Category::Games.bar_index()], 0);
         for w in ev.windows(2) {
             assert!(w[1].elapsed - w[0].elapsed <= Duration::from_secs(1));
         }

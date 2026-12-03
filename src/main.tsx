@@ -13,10 +13,15 @@ async function pickApi(): Promise<IpcApi> {
   const insideTauri = '__TAURI_INTERNALS__' in window;
   if (import.meta.env.DEV && !insideTauri) {
     const { createMockIpc } = await import('./ipc/mock');
-    const { api, controls } = createMockIpc();
-    // Solo en `pnpm dev`: las pruebas de navegador (T34) leen qué comandos llegaron al simulador.
-    Object.assign(window, { __mockCalls: () => controls.calls().map((c) => c.command) });
     const params = new URLSearchParams(window.location.search);
+    // Solo para las pruebas de navegador: `?holdscan=1` deja el escaneo en curso hasta que la prueba
+    // lo mueva con `window.__mockProgress(...)` (no hay escaneo que acabe solo).
+    const { api, controls } = createMockIpc({ autoFinishScan: !params.has('holdscan') });
+    // Solo en `pnpm dev`: las pruebas de navegador (T34) leen qué comandos llegaron al simulador.
+    Object.assign(window, {
+      __mockCalls: () => controls.calls().map((c) => c.command),
+      __mockProgress: controls.emitProgress,
+    });
     // Solo para las pruebas de navegador de T34: `?update=1.2.3` simula una versión nueva.
     const update = params.get('update');
     if (update !== null) controls.setAvailableUpdate(update);

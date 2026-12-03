@@ -438,10 +438,11 @@ export function createMockIpc(options: MockOptions = {}): MockIpc {
       logical_bytes: 10 * GIB,
       allocated_bytes: 11 * GIB,
       access_denied: 3,
+      categories: [6 * GIB, 0, 0, 0, 3 * GIB, 0, 2 * GIB, 0],
       elapsed_ms: 1500,
       top: [
-        { name: 'Juegos', allocated_bytes: 6 * GIB },
-        { name: 'Users', allocated_bytes: 3 * GIB },
+        { name: 'Juegos', allocated_bytes: 6 * GIB, category: 'games' },
+        { name: 'Users', allocated_bytes: 3 * GIB, category: 'other' },
       ],
       done: false,
       cancelled: false,

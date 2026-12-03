@@ -8,7 +8,7 @@ Hecha el 2026-12-03 a las 10:22 (hora de Uruguay). Solo lectura: no se tocó có
 - **Cómo se capturó**: `pnpm exec vite --port 5199` con el cliente simulado (`src/ipc/mock.ts`), Chromium de
   Playwright a 1280×800, en español, claro y oscuro, con «reducir animaciones». Se lanzó con el cerrojo `pesado.sh`.
   Los scripts son `capture.mjs` y `capture2.mjs`, en la carpeta temporal de la sesión.
-- **Capturas de la app**: `C:\Users\Yohan\AppData\Local\Temp\claude\s\570148869433\scratchpad\fidelidad\`
+- **Capturas de la app**: carpeta temporal local de la sesión (fuera del repo).
   (60 PNG, `NN-estado-{claro,oscuro}.png`). En este informe se citan como `cap:NN-…`.
 - **Referencia**: maquetas `design/mockups/*.html` (estados `?estado=escaneo`, `?estado=confirmar`,
   `?vista=anillos`, `?ruta=…`, `?sel=…`, `?tema=…`), capturas `design/screens/*.png` y `design/DESIGN.md`. Se
@@ -107,7 +107,7 @@ Referencia: `maq: explorar.html`, `screens/explorar-*.png`, `screens/explorar-ra
 | X4 | Botón «Subir un nivel» (↑) | Primero de las migas, desactivado en la raíz | No existe (solo migas y Retroceso) | **falta** | `Explorer.tsx:463-482` |
 | X5 | Ruta completa en el panel | Bajo el nombre, en letra estrecha (`explorar.html:198`) | No aparece | **falta** | `Explorer.tsx:379-417` (`aside.explorer-detail`) |
 | X6 | Regla en el panel | «Cachés y temporales · regla «Caché de uv»» | Solo la categoría | **falta** | `Explorer.tsx:385-389` (el nodo ya sabe si hay candidato: `explorer-detail-add`) |
-| X7 | «Abrir en el Explorador» | Botón secundario o ghost con icono de carpeta | No existe | **falta** — **decisión de Yohan**: REQ-057 prohíbe el plugin `opener`, así que haría falta un comando de Rust propio (como `ShellExecuteW` en la portable) con la ruta validada | `src-tauri/src/ipc/*` (comando nuevo) + `Explorer.tsx` |
+| X7 | «Abrir en el Explorador» | Botón secundario o ghost con icono de carpeta | No existe | **falta** — **decisión de el dueño**: REQ-057 prohíbe el plugin `opener`, así que haría falta un comando de Rust propio (como `ShellExecuteW` en la portable) con la ruta validada | `src-tauri/src/ipc/*` (comando nuevo) + `Explorer.tsx` |
 | X8 | Cabecera de la lista de hijos | «CONTENIDO DE LOCAL · 80,2 GB» | La lista va sin cabecera | **falta** | `Explorer.tsx:420-446` |
 | X9 | Pista de teclado | Pie del panel: `Intro` entra · `Retroceso` sube · `←` `→` recorren, con `<kbd>` | No existe (el teclado sí funciona) | **falta** | `Explorer.tsx` (pie del `aside`), `explorer.css` (estilo `kbd`) |
 | X10 | Forma del panel | Columna de 320 px a todo el alto, con filete a la izquierda y en superficie | Tarjeta flotante con borde, más corta que el mapa | difiere | `explorer.css` |
@@ -165,11 +165,11 @@ Cada lote toca ficheros distintos, para poder repartirlos en paralelo. Dos excep
 | 1 | **A — Marco y Historial** | R1 (vista Historial con el registro legible, L2), R4 (quitar el h1 genérico: el disco o la tarea es el título; en Explorar las migas arriba), R3 (minibarra por categorías), R5 (casilla propia global), atajos Alt+1…5 | `src/app/Shell.tsx`, `src/app/state.tsx`, `src/styles/global.css`, nueva `src/features/history/**`, `src/features/cleanup/OplogPanel.tsx` (se mueve o se reutiliza) | — |
 | 2 | **D — Datos que faltan del backend** | `DriveDto.label`, `filesystem` y tipo de medio (R2, S6); `CandidateDto.category` (S3) y descripción corta (S4); zonas protegidas medidas para el manifiesto (S5); candidato de borrado definitivo en el simulador (V2) | `src-tauri/src/ipc/*`, `crates/*` según haga falta, `src/ipc/types.ts`, `src/ipc/__contract__/*`, `src/ipc/mock.ts`, `src/ipc/contract.test.ts` | que termine el agente del escaneo (comparte el contrato) |
 | 3 | **C — Resumen** | S1 (barra de acción anclada), S2 (casillas), S10 (animación de estiba), S8+S9 (leyenda de 10 entradas con %), S11 (atenuar desde el segmento y la fila), S7, S12–S14, U1 (estado vacío), y luego la cabecera con R2/S6 | `src/features/summary/SummaryScreen.tsx`, `StowBar.tsx`, `Recommendations.tsx`, `summary.css`, `model.ts` | que termine el agente del escaneo (mismos ficheros); D para S5, S6 y el nombre del disco |
-| 3 | **E — Explorar** | X1, X2, X3, X4, X5, X6, X8, X9, X10, X11, X12, X13 (X7 espera la decisión de Yohan) | `src/features/explorer/Explorer.tsx`, `layout.ts`, `explorer.css` | — (en paralelo con C) |
+| 3 | **E — Explorar** | X1, X2, X3, X4, X5, X6, X8, X9, X10, X11, X12, X13 (X7 espera la decisión de el dueño) | `src/features/explorer/Explorer.tsx`, `layout.ts`, `explorer.css` | — (en paralelo con C) |
 | 3 | **F — Limpieza, diálogos y resultado** | C1+C2+C4 (diálogo común con cabecera, cuerpo, pie, paso, sombra y animación), Res1 (resultado como manifiesto), V1, V3, V4, V5; S3 en la tabla cuando D lo traiga | `src/features/cleanup/Modal.tsx`, `ReviewScreen.tsx`, `ResultsPanel.tsx`, `CandidateTable.tsx`, `CleanupView.tsx`, `cleanup.css`, `review.css`, `candidate-table.css` | D solo para S3 |
 | 4 | **G — Ajustes y actualización** | A1 (control segmentado en vez de amarillos), UD1 (usar el diálogo común de F) | `src/features/settings/SettingsScreen.tsx`, `settings.css`, `ModalDialog.tsx`, `src/features/update/UpdateDialog.tsx` | F (diálogo común) |
 
-Decisiones que quedan para Yohan:
+Decisiones que quedan para el dueño:
 - **«Abrir en el Explorador» (X7)**: hace falta un comando nativo nuevo, por la restricción de REQ-057.
 - **Dónde se elige qué limpiar (L1)**: en el Resumen, como en la maqueta, o en la lista de Limpieza, como ahora.
   Recomendación: lo de la maqueta (casillas y barra en el Resumen), dejando Limpieza como lista completa.

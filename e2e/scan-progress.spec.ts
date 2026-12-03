@@ -4,7 +4,8 @@ import { openApp, type Lang } from './helpers';
 
 const GIB = 1024 ** 3;
 /** Si se define, la prueba guarda capturas de la pantalla de escaneo en esa carpeta. */
-const SHOTS = process.env.SPACEWISE_SHOTS_DIR;
+const SHOTS = (globalThis as { process?: { env: Record<string, string | undefined> } }).process?.env
+  .SPACEWISE_SHOTS_DIR;
 
 for (const scheme of ['light', 'dark'] as const) {
   test(`escaneo en curso: barra en vivo, estado y carpetas mayores (${scheme})`, async ({

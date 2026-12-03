@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
 
+import { StateMessage } from '../../components/StateMessage';
 import { useI18n, type MessageKey } from '../../i18n';
 import {
   IpcError,
@@ -218,7 +219,7 @@ export function SchedulePanel({ api, drive, scanId }: SchedulePanelProps) {
     return (
       <section className="sched" aria-labelledby="sched-title">
         <h2 id="sched-title">{t('schedule.title')}</h2>
-        <p>{t('schedule.portable')}</p>
+        <StateMessage title={t('schedule.portable')} />
       </section>
     );
   }
@@ -326,14 +327,17 @@ export function SchedulePanel({ api, drive, scanId }: SchedulePanelProps) {
           <UntrustedText value={failure} />
         </p>
       )}
-      {load.status === 'loading' && <p>{t('schedule.loading')}</p>}
+      {load.status === 'loading' && <StateMessage kind="loading" title={t('schedule.loading')} />}
       {load.status === 'error' && (
-        <p className="sched-problem" role="alert">
-          {t('schedule.loadError')} <UntrustedText value={load.detail} />
-        </p>
+        <StateMessage
+          kind="error"
+          title={t('schedule.loadError')}
+          text={<UntrustedText value={load.detail} />}
+          action={{ label: t('state.retry'), onClick: () => void refresh() }}
+        />
       )}
       {load.status === 'ready' && tasks.length === 0 && editing === null && (
-        <p>{t('schedule.empty')}</p>
+        <StateMessage title={t('schedule.empty')} />
       )}
 
       {tasks.length > 0 && (

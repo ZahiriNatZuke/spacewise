@@ -35,8 +35,10 @@ describe('cambio de idioma sin reiniciar', () => {
     expect(await screen.findByRole('heading', { level: 1, name: 'Resumen' })).toBeTruthy();
     expect(document.documentElement.lang).toBe('es');
 
-    await user.click(screen.getByRole('button', { name: 'English' }));
-    expect(screen.getByRole('heading', { level: 1, name: 'Summary' })).toBeTruthy();
+    // El selector de idioma vive en Ajustes, no en el riel.
+    await user.click(screen.getByRole('button', { name: 'Ajustes' }));
+    await user.click(await screen.findByRole('button', { name: 'English' }));
+    expect(screen.getByRole('heading', { level: 1, name: 'Settings' })).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Explore' })).toBeTruthy();
     expect(document.documentElement.lang).toBe('en');
     await waitFor(async () => expect((await api.getSettings()).settings.language).toBe('en'));

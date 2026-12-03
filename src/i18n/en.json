@@ -1,5 +1,6 @@
 {
   "app": { "name": "spacewise", "skipToContent": "Skip to content" },
+  "state": { "retry": "Retry" },
   "nav": {
     "label": "Drives and sections",
     "drives": "Drives",
@@ -7,7 +8,8 @@
     "summary": "Summary",
     "explorer": "Explore",
     "cleanup": "Cleanup",
-    "settings": "Settings"
+    "settings": "Settings",
+    "offline": "It only goes online to check for updates. Nothing from your drive leaves this computer."
   },
   "drives": {
     "loading": "Looking for drives…",
@@ -22,6 +24,7 @@
     "cleanupTitle": "Cleanup",
     "selectDrive": "Pick a drive to start.",
     "settingsTitle": "Settings",
+    "settingsSubtitle": "Language, sizes, updates and scheduled tasks.",
     "noScan": "Scan a drive in Summary to explore it."
   },
   "explorer": {
@@ -79,9 +82,9 @@
     "markers": {
       "heading": "Marker paths",
       "hint": "Markers are detected automatically. A value you set here wins over the detected one; empty goes back to detection.",
-      "Projects": "{Projects}",
-      "DriveD": "{DriveD}",
-      "SteamLibrary": "{SteamLibrary}",
+      "Projects": "Projects folder",
+      "DriveD": "Data drive (D:)",
+      "SteamLibrary": "Steam library",
       "inputLabel": "Path of {name}",
       "placeholder": "Detected automatically",
       "save": "Save paths",

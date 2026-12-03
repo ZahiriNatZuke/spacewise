@@ -1,5 +1,6 @@
 {
   "app": { "name": "spacewise", "skipToContent": "Saltar al contenido" },
+  "state": { "retry": "Reintentar" },
   "nav": {
     "label": "Discos y secciones",
     "drives": "Discos",
@@ -7,7 +8,8 @@
     "summary": "Resumen",
     "explorer": "Explorar",
     "cleanup": "Limpieza",
-    "settings": "Ajustes"
+    "settings": "Ajustes",
+    "offline": "Solo se conecta a internet para buscar actualizaciones. Nada de tu disco sale de este equipo."
   },
   "drives": {
     "loading": "Buscando discos…",
@@ -22,6 +24,7 @@
     "cleanupTitle": "Limpieza",
     "selectDrive": "Elige un disco para empezar.",
     "settingsTitle": "Ajustes",
+    "settingsSubtitle": "Idioma, tamaños, actualizaciones y tareas programadas.",
     "noScan": "Escanea un disco en Resumen para explorarlo."
   },
   "explorer": {
@@ -79,9 +82,9 @@
     "markers": {
       "heading": "Rutas de los marcadores",
       "hint": "Los marcadores se detectan solos. Un valor que pongas aquí manda sobre el detectado; vacío vuelve a la detección.",
-      "Projects": "{Projects}",
-      "DriveD": "{DriveD}",
-      "SteamLibrary": "{SteamLibrary}",
+      "Projects": "Carpeta de proyectos",
+      "DriveD": "Unidad de datos (D:)",
+      "SteamLibrary": "Biblioteca de Steam",
       "inputLabel": "Ruta de {name}",
       "placeholder": "Detectada automáticamente",
       "save": "Guardar rutas",

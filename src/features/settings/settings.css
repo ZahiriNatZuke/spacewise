@@ -3,7 +3,7 @@
   display: flex;
   flex-direction: column;
   gap: var(--space-6);
-  max-width: var(--size-dialog);
+  max-width: var(--size-form);
 }
 
 .settings-section {
@@ -40,9 +40,8 @@
 .settings-field input[type='text'] {
   min-height: var(--size-btn);
   padding: 0 var(--space-2);
-  font: inherit;
   color: var(--color-ink);
-  background: var(--color-bg);
+  background: var(--color-surface);
   border: var(--stroke-rule) solid var(--color-rule-strong);
   border-radius: var(--radius-control);
 }
@@ -61,37 +60,22 @@
   gap: var(--space-2);
 }
 
-.settings-button {
-  min-height: var(--size-btn);
-  padding: 0 var(--space-3);
-  font: inherit;
-  color: var(--color-ink);
-  background: var(--color-surface-2);
-  border: var(--stroke-rule) solid var(--color-rule-strong);
-  border-radius: var(--radius-control);
-  cursor: pointer;
-}
-
 .settings-button[aria-pressed='true'] {
   background: var(--color-action);
   border-color: var(--color-action);
   color: var(--color-action-ink);
 }
 
-.settings-button:disabled {
-  opacity: var(--dim-opacity);
-  cursor: default;
-}
-
+/* Los botones salen de la regla base de global.css; aquí solo el relleno de las variantes. */
 .settings-button-primary {
   background: var(--color-action);
-  border-color: var(--color-action);
+  border-color: transparent;
   color: var(--color-action-ink);
 }
 
 .settings-button-danger {
   background: var(--color-danger);
-  border-color: var(--color-danger);
+  border-color: transparent;
   color: var(--color-danger-ink);
 }
 
@@ -157,4 +141,16 @@
   padding: var(--space-2);
   background: var(--color-surface-2);
   border-radius: var(--radius-control);
+}
+
+.settings-button[aria-pressed='true']:hover,
+.settings-button-primary:hover {
+  background: var(--color-action-hover);
+  border-color: transparent;
+}
+
+.settings-button-danger:hover {
+  background: var(--color-danger);
+  border-color: transparent;
+  filter: brightness(1.1);
 }

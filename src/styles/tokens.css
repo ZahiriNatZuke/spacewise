@@ -32,7 +32,9 @@
   --space-2: 8px;
   --space-3: 12px;
   --space-4: 16px;
+  --space-5: 20px;
   --space-6: 24px;
+  --space-7: 28px;
   --space-8: 32px;
   --radius-none: 0;
   --radius-check: 3px;
@@ -52,6 +54,17 @@
   --size-btn-primary: 36px;
   --size-btn-sm: 26px;
   --size-dialog: 460px;
+  --size-form: 560px;
+  --size-state-text: 360px;
+  --size-state-icon: 32px;
+  --size-rail-bar: 16px;
+  --size-rail-bar-w: 3px;
+  --size-btn-pad: 14px;
+  --size-btn-pad-primary: 18px;
+  --size-btn-pad-sm: 10px;
+  --font-size-caps: 11px;
+  --tracking-caps: 0.06em;
+  --scale-press: 0.98;
   --size-icon: 16px;
   --size-swatch: 12px;
   --size-hit-min: 24px;

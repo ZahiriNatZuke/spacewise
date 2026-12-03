@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 
 import { useApp, type SizeMode } from '../../app/state';
+import { StateMessage } from '../../components/StateMessage';
 import { useI18n, type Language, type MessageKey } from '../../i18n';
 import type { DeleteLocalDataDto, Settings, SettingsDto, UpdateInfoDto } from '../../ipc/types';
 import { UntrustedText } from '../../lib/UntrustedText';
@@ -28,6 +29,7 @@ export function SettingsScreen() {
   const { t, lang, setLang } = useI18n();
   const [patterns, setPatterns] = useColorPatterns();
   const [load, setLoad] = useState<Load>({ status: 'loading' });
+  const [attempt, setAttempt] = useState(0);
   const [saveError, setSaveError] = useState<string | null>(null);
   const [markerDraft, setMarkerDraft] = useState<Record<string, string>>({});
   const [markersSaved, setMarkersSaved] = useState(false);
@@ -56,7 +58,7 @@ export function SettingsScreen() {
     return () => {
       cancelled = true;
     };
-  }, [api, adopt]);
+  }, [api, adopt, attempt]);
 
   /** Guarda y adopta lo que devuelve el backend; si lo rechaza, enseña su motivo y no cambia nada. */
   const save = async (settings: Settings): Promise<boolean> => {
@@ -109,8 +111,23 @@ export function SettingsScreen() {
     );
   };
 
-  if (load.status === 'loading') return <p>{t('settings.loading')}</p>;
-  if (load.status === 'error') return <p role="alert">{t('settings.loadError')}</p>;
+  if (load.status === 'loading')
+    return <StateMessage kind="loading" title={t('settings.loading')} />;
+  if (load.status === 'error') {
+    return (
+      <StateMessage
+        kind="error"
+        title={t('settings.loadError')}
+        action={{
+          label: t('state.retry'),
+          onClick: () => {
+            setLoad({ status: 'loading' });
+            setAttempt((n) => n + 1);
+          },
+        }}
+      />
+    );
+  }
   const { settings, read_only, rejected, portable, keeps_scheduled } = load.dto;
   const checkMessage: Partial<Record<CheckResult, MessageKey>> = {
     checking: 'settings.updates.checking',

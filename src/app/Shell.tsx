@@ -1,7 +1,8 @@
 import { useEffect, useRef } from 'react';
 import type { ReactNode } from 'react';
 
-import { useI18n, type Language, type MessageKey } from '../i18n';
+import { StateMessage } from '../components/StateMessage';
+import { useI18n, type MessageKey } from '../i18n';
 import { SettingsScreen } from '../features/settings/SettingsScreen';
 import { UpdateGate } from '../features/update/UpdateGate';
 import { CleanupView } from '../features/cleanup/CleanupView';
@@ -24,9 +25,45 @@ const VIEW_TITLE: Record<View, MessageKey> = {
   cleanup: 'view.cleanupTitle',
   settings: 'view.settingsTitle',
 };
+/** Subtítulo opcional bajo el título de la pantalla. */
+const SUBTITLE: Partial<Record<View, MessageKey>> = { settings: 'view.settingsSubtitle' };
+
+/** Parte usada del disco, de 0 a 100. */
+function usedPercent(drive: { total_bytes: number; free_bytes: number }) {
+  if (drive.total_bytes <= 0) return 0;
+  const used = (drive.total_bytes - drive.free_bytes) / drive.total_bytes;
+  return Math.round(Math.min(1, Math.max(0, used)) * 100);
+}
 /** Nodo raíz del árbol de un escaneo. */
 const ROOT_ID = 0;
-const LANGUAGES: readonly Language[] = ['es', 'en'];
+
+/** Iconos de trazo fino de la maqueta (viewBox 16). Decorativos: el rótulo ya nombra el botón. */
+const VIEW_ICON: Record<View, ReactNode> = {
+  summary: <path d="M2.5 4.5h11M2.5 8h11M2.5 11.5h7" />,
+  explorer: (
+    <>
+      <rect x="2.5" y="2.5" width="11" height="11" />
+      <path d="M8 2.5v11M8 7h5.5" />
+    </>
+  ),
+  cleanup: <path d="M3.5 4.5h9M6.5 4.5V3h3v1.5M4.5 4.5l.7 8.5h5.6l.7-8.5" />,
+  settings: (
+    <>
+      <circle cx="8" cy="8" r="2" />
+      <path d="M8 1.8v1.7M8 12.5v1.7M1.8 8h1.7M12.5 8h1.7M3.6 3.6l1.2 1.2M11.2 11.2l1.2 1.2M3.6 12.4l1.2-1.2M11.2 4.8l1.2-1.2" />
+    </>
+  ),
+};
+
+function NavIcon({ view }: { view: View }) {
+  return (
+    <svg className="rail-icon" viewBox="0 0 16 16" aria-hidden="true">
+      {VIEW_ICON[view]}
+    </svg>
+  );
+}
+
+const PRIMARY_VIEWS = VIEWS.filter((view) => view !== 'settings');
 
 /** Alt+1, Alt+2, Alt+3 cambian de sección; las flechas se mueven dentro de un grupo de botones. */
 export function shortcutView(
@@ -65,9 +102,27 @@ function ButtonGroup({ children, label }: { children: ReactNode; label?: string 
   );
 }
 
+function ViewButton({ view, index }: { view: View; index: number }) {
+  const { t } = useI18n();
+  const { state, setView } = useApp();
+  return (
+    <button
+      type="button"
+      className="rail-item rail-view"
+      aria-current={state.view === view ? 'page' : undefined}
+      aria-keyshortcuts={`Alt+${index + 1}`}
+      onClick={() => setView(view)}
+    >
+      <NavIcon view={view} />
+      <span>{t(VIEW_LABEL[view])}</span>
+    </button>
+  );
+}
+
 export function Shell() {
-  const { t, lang, setLang, bytes } = useI18n();
+  const { t, bytes } = useI18n();
   const { api, state, setView, selectDrive } = useApp();
+  const subtitleKey = SUBTITLE[state.view];
   const scheme = useColorScheme();
   const reduced = useReducedMotion();
   const mainRef = useRef<HTMLElement>(null);
@@ -117,12 +172,16 @@ export function Shell() {
               <button
                 key={drive.letter}
                 type="button"
-                className="rail-item"
+                className="rail-item rail-disk"
                 aria-pressed={state.drive === drive.letter}
                 onClick={() => selectDrive(drive.letter)}
               >
                 <span className="rail-item-name">
                   <UntrustedText value={`${drive.letter}:`} />
+                </span>
+                <span className="rail-item-size num">{bytes(drive.total_bytes)}</span>
+                <span className="rail-mini" aria-hidden="true">
+                  <i style={{ inlineSize: `${usedPercent(drive)}%` }} />
                 </span>
                 <span className="rail-item-detail">
                   {t('drives.free', { size: bytes(drive.free_bytes) })}
@@ -132,37 +191,21 @@ export function Shell() {
         </ButtonGroup>
         <h2 className="rail-heading">{t('nav.views')}</h2>
         <ButtonGroup>
-          {VIEWS.map((view, index) => (
-            <button
-              key={view}
-              type="button"
-              className="rail-item"
-              aria-current={state.view === view ? 'page' : undefined}
-              aria-keyshortcuts={`Alt+${index + 1}`}
-              onClick={() => setView(view)}
-            >
-              {t(VIEW_LABEL[view])}
-            </button>
+          {PRIMARY_VIEWS.map((view) => (
+            <ViewButton key={view} view={view} index={VIEWS.indexOf(view)} />
           ))}
         </ButtonGroup>
         <div className="rail-spacer" />
-        <ButtonGroup label={t('language.label')}>
-          {LANGUAGES.map((code) => (
-            <button
-              key={code}
-              type="button"
-              className="rail-item"
-              lang={code}
-              aria-pressed={lang === code}
-              onClick={() => setLang(code)}
-            >
-              {t(code === 'es' ? 'language.es' : 'language.en')}
-            </button>
-          ))}
+        <ButtonGroup>
+          <ViewButton view="settings" index={VIEWS.indexOf('settings')} />
         </ButtonGroup>
+        <p className="rail-foot">{t('nav.offline')}</p>
       </nav>
       <main id="contenido" className="content" ref={mainRef} tabIndex={-1}>
-        <h1>{t(VIEW_TITLE[state.view])}</h1>
+        <header className="screen-head">
+          <h1>{t(VIEW_TITLE[state.view])}</h1>
+          {subtitleKey !== undefined && <p className="subtitle">{t(subtitleKey)}</p>}
+        </header>
         {state.view === 'settings' ? (
           <SettingsScreen />
         ) : state.view === 'summary' ? (
@@ -170,9 +213,9 @@ export function Shell() {
         ) : state.view === 'cleanup' ? (
           <CleanupView api={api} scanId={state.scanId} />
         ) : state.drive === null ? (
-          <p>{t('view.selectDrive')}</p>
+          <StateMessage title={t('view.selectDrive')} />
         ) : state.scanId === null ? (
-          <p>{t('view.noScan')}</p>
+          <StateMessage title={t('view.noScan')} />
         ) : (
           <Explorer api={api} scanId={state.scanId} rootId={ROOT_ID} sizeMode={state.sizeMode} />
         )}

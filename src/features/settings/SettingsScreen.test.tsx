@@ -65,7 +65,7 @@ describe('Ajustes: marcadores', () => {
     const { api, controls } = createMockIpc();
     const user = userEvent.setup();
     setup(api);
-    const input = await screen.findByLabelText('Ruta de {SteamLibrary}');
+    const input = await screen.findByLabelText('Ruta de Biblioteca de Steam');
     await user.type(input, 'D:\\Juegos\\Steam');
     await user.click(screen.getByRole('button', { name: 'Guardar rutas' }));
 
@@ -91,7 +91,7 @@ describe('Ajustes: marcadores', () => {
       language: 'es',
     });
     setup(api);
-    const input = await screen.findByLabelText('Ruta de {Projects}');
+    const input = await screen.findByLabelText('Ruta de Carpeta de proyectos');
     await user.clear(input);
     await user.click(screen.getByRole('button', { name: 'Guardar rutas' }));
     await screen.findByText('Rutas guardadas.');
@@ -105,7 +105,7 @@ describe('Ajustes: marcadores', () => {
     const { api, controls } = createMockIpc();
     const user = userEvent.setup();
     setup(api);
-    const input = await screen.findByLabelText('Ruta de {Projects}');
+    const input = await screen.findByLabelText('Ruta de Carpeta de proyectos');
     controls.failNext('set_settings', 'InvalidArgument', 'la ruta no existe');
     await user.type(input, 'D:\\NoExiste');
     await user.click(screen.getByRole('button', { name: 'Guardar rutas' }));

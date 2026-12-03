@@ -75,7 +75,7 @@ test('recorrido solo con teclado: saltar al contenido, escanear, explorar, limpi
   // Ajustes: el cambio de idioma con teclado.
   await page.keyboard.press('Alt+4');
   await expect(page.getByRole('heading', { name: 'Settings', level: 1 })).toBeVisible();
-  await page.locator('.rail-item[lang="es"]').focus();
+  await page.locator('.settings-button[lang="es"]').focus();
   await page.keyboard.press('Space');
   await expect(page.getByRole('heading', { name: 'Ajustes', level: 1 })).toBeVisible();
 });

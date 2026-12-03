@@ -25,6 +25,173 @@ body {
   outline-offset: var(--stroke-focus-offset);
 }
 
+button,
+input,
+select,
+textarea {
+  font: inherit;
+}
+
+/* Botón base de la maqueta (base.css .btn). :where() deja la especificidad en cero: cualquier clase
+   de pantalla lo pisa sin pelearse con :hover ni :disabled. */
+:where(button, .btn) {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-2);
+  min-height: var(--size-btn);
+  padding: 0 var(--size-btn-pad);
+  border: var(--stroke-rule) solid var(--color-rule-strong);
+  border-radius: var(--radius-control);
+  background: var(--color-surface);
+  color: var(--color-ink);
+  font-size: var(--font-size-sm);
+  font-weight: var(--font-weight-medium);
+  cursor: pointer;
+  transition:
+    background var(--duration-hover) var(--ease-out),
+    transform var(--duration-press) var(--ease-out),
+    border-color var(--duration-hover) var(--ease-out);
+}
+
+:where(button, .btn):hover {
+  background: var(--color-surface-2);
+  border-color: var(--color-ink-3);
+}
+
+:where(button, .btn):active {
+  transform: scale(var(--scale-press));
+}
+
+:where(button, .btn):disabled,
+:where(.btn)[aria-disabled='true'] {
+  opacity: var(--dim-opacity);
+  cursor: not-allowed;
+  pointer-events: none;
+}
+
+/* Variantes. Selectores de clase: ganan al botón base. */
+.btn-primary {
+  min-height: var(--size-btn-primary);
+  padding: 0 var(--size-btn-pad-primary);
+  border-color: transparent;
+  background: var(--color-action);
+  color: var(--color-action-ink);
+  font-weight: var(--font-weight-bold);
+}
+
+.btn-primary:hover {
+  background: var(--color-action-hover);
+  border-color: transparent;
+}
+
+.btn-ghost {
+  border-color: transparent;
+  background: transparent;
+}
+
+.btn-ghost:hover {
+  background: var(--color-surface-2);
+  border-color: transparent;
+}
+
+.btn-danger {
+  min-height: var(--size-btn-primary);
+  border-color: transparent;
+  background: var(--color-danger);
+  color: var(--color-danger-ink);
+  font-weight: var(--font-weight-bold);
+}
+
+.btn-danger:hover {
+  background: var(--color-danger);
+  border-color: transparent;
+  filter: brightness(1.1);
+}
+
+.btn-sm {
+  min-height: var(--size-btn-sm);
+  padding: 0 var(--size-btn-pad-sm);
+  font-size: var(--font-size-xs);
+}
+
+/* Campos de texto: superficie y filete, como los botones. */
+:where(
+  input[type='text'],
+  input[type='search'],
+  input[type='number'],
+  input[type='time'],
+  select,
+  textarea
+) {
+  min-height: var(--size-btn);
+  padding: 0 var(--space-2);
+  color: var(--color-ink);
+  background: var(--color-surface);
+  border: var(--stroke-rule) solid var(--color-rule-strong);
+  border-radius: var(--radius-control);
+}
+
+/* Cifras: ancho fijo para que las columnas no bailen (maqueta .num). */
+.num {
+  font-variant-numeric: tabular-nums;
+  font-stretch: var(--font-width-narrow-figure);
+  font-weight: var(--font-weight-semibold);
+}
+
+/* Cabecera de pantalla: título y subtítulo opcional. */
+.screen-head {
+  margin: 0 0 var(--space-4);
+}
+
+.subtitle {
+  margin: var(--space-1) 0 0;
+  font-size: var(--font-size-sm);
+  color: var(--color-ink-2);
+}
+
+/* Estados vacío, cargando y error (componente StateMessage). */
+.state {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-2);
+  max-width: var(--size-state-text);
+  margin: var(--space-8) auto;
+  text-align: center;
+  color: var(--color-ink-2);
+}
+
+.state-icon {
+  width: var(--size-state-icon);
+  height: var(--size-state-icon);
+  fill: none;
+  stroke: currentColor;
+  stroke-width: var(--stroke-icon);
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.state-title {
+  margin: 0;
+  font-size: var(--font-size-md);
+  font-weight: var(--font-weight-semibold);
+  color: var(--color-ink);
+}
+
+.state-text {
+  margin: 0;
+  font-size: var(--font-size-sm);
+}
+
+.state-action {
+  margin-top: var(--space-2);
+}
+
+.state[data-tone='error'] .state-title {
+  color: var(--color-danger);
+}
+
 .app-shell {
   display: grid;
   grid-template-columns: var(--size-rail) 1fr;
@@ -50,18 +217,26 @@ body {
 .rail {
   display: flex;
   flex-direction: column;
-  gap: var(--space-1);
-  padding: var(--space-4) var(--space-3);
+  gap: var(--stroke-gap);
+  padding: var(--space-2) var(--space-3) var(--space-3);
   background: var(--color-rail);
   color: var(--color-rail-ink);
   overflow-y: auto;
 }
 
+/* Rótulos de sección en versalitas (maqueta .rail h2). */
 .rail-heading {
-  margin: var(--space-3) 0 var(--space-1);
-  font-size: var(--font-size-xs);
+  margin: var(--space-4) var(--space-2) var(--space-2);
+  font-size: var(--font-size-caps);
   font-weight: var(--font-weight-semibold);
+  font-stretch: var(--font-width-narrow-label);
+  letter-spacing: var(--tracking-caps);
+  text-transform: uppercase;
   color: var(--color-rail-ink-2);
+}
+
+.rail-heading:first-child {
+  margin-top: var(--space-2);
 }
 
 .rail-group {
@@ -72,6 +247,7 @@ body {
 
 .rail-note {
   margin: 0;
+  padding: 0 var(--space-2);
   font-size: var(--font-size-sm);
   color: var(--color-rail-ink-2);
 }
@@ -80,17 +256,28 @@ body {
   flex: 1;
 }
 
+.rail-foot {
+  margin: 0;
+  padding: var(--space-2);
+  font-size: var(--font-size-caps);
+  line-height: var(--line-height-snug);
+  color: var(--color-rail-ink-2);
+}
+
 .rail-item {
+  position: relative;
   display: flex;
-  flex-direction: column;
-  align-items: flex-start;
+  align-items: center;
+  justify-content: flex-start;
+  gap: var(--space-3);
+  width: 100%;
   min-height: var(--size-btn);
-  padding: var(--space-1) var(--space-3);
+  padding: var(--space-2);
   border: 0;
   border-radius: var(--radius-control);
   background: transparent;
   color: inherit;
-  font: inherit;
+  font-weight: var(--font-weight-regular);
   text-align: left;
   cursor: pointer;
   transition: background var(--duration-hover) var(--ease-out);
@@ -98,6 +285,7 @@ body {
 
 .rail-item:hover {
   background: var(--color-rail-hover);
+  border-color: transparent;
 }
 
 .rail-item[aria-current='page'],
@@ -105,14 +293,74 @@ body {
   background: var(--color-rail-active);
 }
 
-.rail-item-detail {
+/* Barrita de color a la izquierda del elemento activo. */
+.rail-item[aria-current='page']::before,
+.rail-item[aria-pressed='true']::before {
+  content: '';
+  position: absolute;
+  inset-inline-start: var(--stroke-gap);
+  inset-block: 50% auto;
+  width: var(--size-rail-bar-w);
+  height: var(--size-rail-bar);
+  transform: translateY(-50%);
+  border-radius: var(--stroke-gap);
+  background: var(--color-action);
+}
+
+.rail-item[aria-pressed='true'] :is(.rail-item-detail, .rail-item-size),
+.rail-item[aria-current='page'] .rail-icon {
+  color: var(--color-rail-ink);
+}
+
+.rail-icon {
+  flex: none;
+  width: var(--size-icon);
+  height: var(--size-icon);
+  fill: none;
+  stroke: currentColor;
+  stroke-width: var(--stroke-icon);
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  color: var(--color-rail-ink-2);
+}
+
+/* Disco: nombre y tamaño arriba, barra de uso y libres debajo. */
+.rail-disk {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: var(--space-1) var(--space-2);
+  align-items: baseline;
+  padding: var(--space-2);
+}
+
+.rail-item-name {
+  font-weight: var(--font-weight-semibold);
+  font-size: var(--font-size-sm);
+}
+
+.rail-item-size {
   font-size: var(--font-size-xs);
   color: var(--color-rail-ink-2);
 }
 
-/* Sobre el fondo activo, el detalle gris verdoso no llega a 4,5:1 (axe). */
-.rail-item[aria-pressed='true'] .rail-item-detail {
-  color: var(--color-rail-ink);
+.rail-mini {
+  grid-column: 1 / -1;
+  display: flex;
+  height: var(--size-mini-bar);
+  background: var(--color-rail-hover);
+  overflow: hidden;
+}
+
+.rail-mini i {
+  display: block;
+  height: 100%;
+  background: var(--color-rail-ink-2);
+}
+
+.rail-item-detail {
+  grid-column: 1 / -1;
+  font-size: var(--font-size-xs);
+  color: var(--color-rail-ink-2);
 }
 
 .content {
@@ -126,8 +374,10 @@ body {
 }
 
 .content h1 {
-  margin: 0 0 var(--space-3);
+  margin: 0;
   font-size: var(--font-size-xl);
+  font-weight: var(--font-weight-bold);
+  font-stretch: var(--font-width-heading);
   line-height: var(--line-height-tight);
   letter-spacing: var(--tracking-display);
 }

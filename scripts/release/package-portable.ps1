@@ -53,7 +53,7 @@ try {
   }
   $setup = @(Get-ChildItem (Join-Path $Release 'bundle\nsis') -Filter '*-setup.exe')
   if ($setup.Count -ne 1) { throw "Se esperaba un instalador y hay $($setup.Count)" }
-  & (Join-Path $PSScriptRoot 'check-signatures.ps1') -Installer $setup[0].FullName -Zip $zip
+  & (Join-Path $PSScriptRoot 'check-signatures.ps1') -Installer $setup[0].FullName -Zip $zip -Release $Release
   Write-Host "Zip portable listo: $zip"
 } finally {
   Remove-Item $stage -Recurse -Force -ErrorAction SilentlyContinue

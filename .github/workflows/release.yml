@@ -60,6 +60,14 @@ jobs:
       - name: Compilar el CLI en release (se empaqueta como recurso del instalador)
         run: cargo build --release --locked -p spacewise-cli
 
+      # `tauri build` solo firma el exe principal; el CLI entra al instalador tal cual esta en
+      # target/release, asi que se firma aqui, antes (no-op con SPACEWISE_SIGN_MODE=none).
+      - name: Firmar el CLI antes de empaquetarlo en el instalador
+        shell: pwsh
+        env:
+          SPACEWISE_SIGN_MODE: none
+        run: ./scripts/release/sign-cli.ps1
+
       # La clave del updater NO esta en el entorno de este paso: `tauri build` ejecuta codigo de
       # terceros (vite, sus plugins, los build.rs de los crates) y podria robarla. Se desactiva la
       # generacion de artefactos firmados y la firma se hace despues, en un paso que solo firma.

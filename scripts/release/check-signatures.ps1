@@ -4,14 +4,17 @@
 
 .DESCRIPTION
   Compara la huella del SignerCertificate del instalador con la de Spacewise.exe y spacewise-cli.exe
-  del zip. Si el instalador esta firmado, los dos exe deben llevar la misma huella. Si no lo esta
+  del zip y, con -Release, el spacewise-cli.exe de target/release que va dentro del instalador. Si el instalador esta firmado, los dos exe deben llevar la misma huella. Si no lo esta
   (version sin Authenticode), ninguno de los tres puede llevar firma. El estado puede ser
   UnknownError con un certificado de prueba: lo que cuenta es la firma presente y el mismo firmante.
 #>
 [CmdletBinding()]
 param(
   [Parameter(Mandatory = $true)][string]$Installer,
-  [Parameter(Mandatory = $true)][string]$Zip
+  [Parameter(Mandatory = $true)][string]$Zip,
+  # target/release: el spacewise-cli.exe que el instalador NSIS empaqueta con `File` (sin extraer el
+  # instalador). Debe llevar la misma firma que el instalador y Spacewise.exe.
+  [string]$Release
 )
 $ErrorActionPreference = 'Stop'
 function Get-Signer([string]$file) {
@@ -32,8 +35,14 @@ try {
     Write-Host ("{0} del zip: {1}" -f $name, $(if ($got) { "firmado ($got)" } else { 'sin firma Authenticode' }))
     if ($got -ne $want) { $bad += $name }
   }
+  if ($Release) {
+    $file = Join-Path $Release 'spacewise-cli.exe'
+    $got = Get-Signer $file
+    Write-Host ("spacewise-cli.exe del instalador ({0}): {1}" -f $file, $(if ($got) { "firmado ($got)" } else { 'sin firma Authenticode' }))
+    if ($got -ne $want) { $bad += 'spacewise-cli.exe (instalador)' }
+  }
   if ($bad.Count -gt 0) { throw "La firma Authenticode de $($bad -join ', ') no coincide con la del instalador" }
-  Write-Host "Firmas coherentes: instalador y exe del portable, $label."
+  Write-Host "Firmas coherentes: instalador, exe del portable y CLI del instalador, $label."
 } finally {
   Remove-Item $tmp -Recurse -Force -ErrorAction SilentlyContinue
 }

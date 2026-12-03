@@ -63,4 +63,6 @@ if (findings.length > 0) {
   for (const f of findings) console.error(`  - ${f}`);
   process.exit(1);
 }
-console.log(`OK check-signing-key: ${files.length} workflow(s), la clave del updater solo esta en pasos de firma.`);
+console.log(
+  `OK check-signing-key: ${files.length} workflow(s), la clave del updater solo esta en pasos de firma.`,
+);

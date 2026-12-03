@@ -13,7 +13,8 @@ import { join, resolve } from 'node:path';
 const root = resolve(process.argv[2] ?? join(import.meta.dirname, '..'));
 const nsisDir = join(root, 'src-tauri', 'nsis');
 
-const ABSOLUTE = /^(?:\$SYSDIR|\$WINDIR|\$INSTDIR|\$PLUGINSDIR|\$PROGRAMFILES(?:32|64)?|[A-Za-z]:)[\\/]/;
+const ABSOLUTE =
+  /^(?:\$SYSDIR|\$WINDIR|\$INSTDIR|\$PLUGINSDIR|\$PROGRAMFILES(?:32|64)?|[A-Za-z]:)[\\/]/;
 // `Exec`, `ExecWait`, `nsExec::Exec`, `nsExec::ExecToLog`, `nsExec::ExecToStack`, con opciones `/X`.
 const EXEC = /^\s*(?:nsExec::\w+|ExecWait|Exec)\s+(?:\/\S+\s+)*(.*)$/i;
 

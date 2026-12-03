@@ -4,7 +4,7 @@
 const SECTION = /^## \[([^\]]+)\]/;
 
 export function extractSection(changelog, version) {
-  const lines = changelog.replace(/^﻿/, '').split(/\r?\n/);
+  const lines = changelog.replace(/^\uFEFF/, '').split(/\r?\n/);
   const start = lines.findIndex((l) => {
     const m = SECTION.exec(l);
     return m !== null && m[1] === version;

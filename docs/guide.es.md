@@ -6,6 +6,10 @@ Esta guía explica qué hace Spacewise, qué borra y qué no, cómo deshacer una
 portable. Describe el comportamiento según la especificación; la interfaz puede cambiar un poco antes de la
 primera versión.
 
+<!-- TODO(T36): pendiente de la UI (T28-T33). Las pantallas, botones y textos de la interfaz de esta guía se describen
+según la especificación y hay que revisarlos contra la app cuando esté terminada. -->
+
+
 ## Índice
 
 1. [Antes de empezar](#1-antes-de-empezar)

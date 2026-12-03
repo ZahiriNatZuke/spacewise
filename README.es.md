@@ -26,14 +26,20 @@ Hecho con Tauri 2, Rust y React.
 
 - [Guía de usuario (español)](docs/guide.es.md)
 - [Política de seguridad](SECURITY.es.md) y [cómo informar de una vulnerabilidad](SECURITY.es.md#cómo-informar-de-una-vulnerabilidad)
+- [Privacidad](docs/privacy.es.md) (qué datos se guardan y qué sale del equipo)
+- [Firma y comprobación de descargas](docs/signing.es.md)
 - [Modelo de amenazas](docs/security/threat-model.md)
 - [Formato de las reglas](docs/rules/README.md)
 
 ## Instalación
 
-<!-- TODO(T35): instalación y firma -->
+El instalador instala la app por usuario, en la carpeta fija `%LOCALAPPDATA%\Programs\Spacewise`, sin permisos de
+administrador. No hay página para elegir otra carpeta.
 
-Los pasos de instalación, el zip portable y los detalles de la firma se añadirán cuando se publique la primera versión.
+<!-- TODO(T36): los pasos de instalación en detalle, el zip portable y la comprobación de la firma se completan con la primera release (T35) -->
+
+El zip portable y los pasos de la primera release se añadirán cuando se publique la primera versión. Cómo comprobar la
+descarga está en [la guía de firma](docs/signing.es.md).
 
 ## Estado
 

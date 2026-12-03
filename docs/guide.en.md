@@ -6,6 +6,10 @@ This guide explains what Spacewise does, what it deletes and what it does not, h
 the portable version. It describes the behavior defined in the specification; the interface may change a little
 before the first release.
 
+<!-- TODO(T36): pending UI (T28-T33). The screens, buttons and interface text in this guide are described from the
+specification and must be checked against the app once it is finished. -->
+
+
 ## Contents
 
 1. [Before you start](#1-before-you-start)

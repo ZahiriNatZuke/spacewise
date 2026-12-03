@@ -376,6 +376,8 @@ Tanda final ejecutada el 2026-12-03 (hora de Uruguay) sobre la app instalada.
 
 Revisión probada: `2c79b7a` · Instalador: SHA-256 `D3BA0FDFDE925978A8172187E97185E2486D3A18392FF74F5CEFF7B6151BE518`, instalado con `/S /UPDATE` a las 13:37 · Windows 11 Enterprise LTSC 10.0.26200 · Fecha: 2026-12-03, 13:37 a 13:41 (hora de Uruguay).
 
+**Repetida sobre el commit etiquetado `v0.1.0` (`2c33f64`)**, que añade las pruebas Playwright al día con el diseño y dos arreglos de accesibilidad en Explorar (contraste de las sub-etiquetas del mosaico y orden de encabezados): instalador SHA-256 `269743F41EBAD91BAA8E1E2975CF5F6E91CDA16B38122168825CF61FA7E347D0`, instalado con `/S /UPDATE` a las 15:00. `run-v2.mjs` 13 de 13 PASA, `final-checks.mjs` 12 de 12 PASS (C: 38 s, 171 MiB, 0 conexiones no permitidas), `visual.mjs` 18 de 18 capturas, Playwright del simulador 15 de 15 y CI de `main` en verde sobre `2c33f64`. Las cifras de las tablas de abajo son de la pasada sobre `2c79b7a`; la repetición no cambió ningún resultado.
+
 El instalador local está firmado con un certificado de PRUEBA (`SPACEWISE_SIGN_MODE=test`); la release de GitHub la firma la CI. El instalador, el exe del portable y el CLI del instalador llevan la misma huella de firma.
 
 ### A. Pruebas e2e contra la app instalada (`e2e/installed/run-v2.mjs`, 13 de 13 PASA)

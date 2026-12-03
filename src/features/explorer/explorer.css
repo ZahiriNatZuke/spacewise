@@ -339,3 +339,29 @@
 .explorer-label[data-category='free'] {
   color: var(--color-ink);
 }
+
+.explorer-detail-cleanup {
+  padding: var(--space-2);
+}
+.explorer-detail-add {
+  gap: var(--space-2);
+}
+.explorer-detail-add-icon {
+  inline-size: 16px;
+  block-size: 16px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.25;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.explorer-detail-link {
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-decoration: underline;
+  cursor: pointer;
+}

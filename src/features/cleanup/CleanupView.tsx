@@ -22,6 +22,12 @@ interface CleanupViewProps {
   drive?: DriveDto | null;
   /** Avisa al shell de que se entra o se sale de «Revisar limpieza» (esa pantalla trae su título). */
   onReviewChange?: (reviewing: boolean) => void;
+  /** Candidatos añadidos desde Explorar: se marcan además de la selección por defecto. */
+  queued?: readonly number[];
+  /** Candidato que se muestra desplegado y a la vista al entrar. */
+  focusId?: number | null;
+  /** Avisa de que la fila pedida ya se mostró. */
+  onFocusHandled?: () => void;
 }
 
 function CopyButton({ text }: { text: string }) {
@@ -67,7 +73,15 @@ function SettingsButton({ api, id }: { api: IpcApi; id: number }) {
   );
 }
 
-export function CleanupView({ api, scanId, drive = null, onReviewChange }: CleanupViewProps) {
+export function CleanupView({
+  api,
+  scanId,
+  drive = null,
+  onReviewChange,
+  queued = [],
+  focusId = null,
+  onFocusHandled,
+}: CleanupViewProps) {
   const { t, bytes } = useI18n();
   const [items, setItems] = useState<CleanupCandidate[] | null>(null);
   const [failed, setFailed] = useState(false);
@@ -111,7 +125,9 @@ export function CleanupView({ api, scanId, drive = null, onReviewChange }: Clean
       (all) => {
         if (!alive) return;
         setItems(all);
-        setSelected(defaultSelection(all));
+        const start = defaultSelection(all);
+        for (const c of all) if (queued.includes(c.id) && isExecutable(c)) start.add(c.id);
+        setSelected(start);
         setFailed(false);
       },
       () => {
@@ -121,7 +137,16 @@ export function CleanupView({ api, scanId, drive = null, onReviewChange }: Clean
     return () => {
       alive = false;
     };
+    // `queued` solo se lee al cargar: cambia desde Explorar, que no está montado a la vez.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [api, scanId, reloadKey]);
+
+  // Al llegar desde Explorar, la fila pedida queda a la vista (la tabla ya la trae desplegada).
+  useEffect(() => {
+    if (items === null || focusId === null) return;
+    document.querySelector(`[data-cand-id="${focusId}"]`)?.scrollIntoView?.({ block: 'center' });
+    onFocusHandled?.();
+  }, [items, focusId, onFocusHandled]);
 
   const byId = useMemo(() => new Map((items ?? []).map((c) => [c.id, c])), [items]);
   const chosen = (items ?? []).filter((c) => selected.has(c.id) && isExecutable(c));
@@ -255,7 +280,12 @@ export function CleanupView({ api, scanId, drive = null, onReviewChange }: Clean
       {items === null && !failed && <StateMessage kind="loading" title={t('cleanup.loading')} />}
       {items !== null && items.length === 0 && <StateMessage title={t('cleanup.empty')} />}
       {items !== null && items.length > 0 && (
-        <CandidateTable items={items} renderSelect={renderSelect} renderDetail={renderDetail} />
+        <CandidateTable
+          items={items}
+          renderSelect={renderSelect}
+          renderDetail={renderDetail}
+          initialOpen={focusId === null ? undefined : [focusId]}
+        />
       )}
       {showLog && <OplogPanel api={api} />}
       {error !== null && <p role="alert">{error}</p>}

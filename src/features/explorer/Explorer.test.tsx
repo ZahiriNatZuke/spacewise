@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 
 import { I18nProvider } from '../../i18n';
-import type { ExplorerView, IpcApi, NodeView } from '../../ipc/types';
+import type { CandidateDto, ExplorerView, IpcApi, NodeView } from '../../ipc/types';
 import { Explorer } from './Explorer';
 
 const GIB = 1024 ** 3;
@@ -175,5 +175,107 @@ describe('Explorer', () => {
     expect(screen.getByRole('button', { name: /Otros \(87/ }).getAttribute('aria-disabled')).toBe(
       'true',
     );
+  });
+});
+
+function cand(id: number, nodeId: number, extra: Partial<CandidateDto> = {}): CandidateDto {
+  return {
+    id,
+    rule_id: 'regla',
+    node_id: nodeId,
+    path: `C:/Users/user/n${nodeId}`,
+    risk: 'revisar',
+    method: 'recycle',
+    regenerates: false,
+    actionability: { kind: 'executable' },
+    preselected: false,
+    permanent_delete_allowed: false,
+    freeable_bytes: GIB,
+    logical_bytes: GIB,
+    files: 1,
+    shared_files: 0,
+    cloud_files: 0,
+    unreadable_files: 0,
+    from_tree_only: false,
+    protected: false,
+    has_settings_action: false,
+    ...extra,
+  };
+}
+
+describe('Explorer: añadir a la limpieza', () => {
+  function withCleanup(candidates: CandidateDto[], extra: { queued?: readonly number[] } = {}) {
+    const { api } = fakeApi();
+    (api as unknown as { getRecommendations: unknown }).getRecommendations = vi.fn(() =>
+      Promise.resolve({
+        scan_id: 7,
+        total: candidates.length,
+        offset: 0,
+        total_freeable_bytes: 0,
+        items: candidates,
+        disabled: [],
+      }),
+    );
+    const onAdd = vi.fn();
+    const onGo = vi.fn();
+    const user = userEvent.setup();
+    render(
+      <I18nProvider initial="es">
+        <Explorer
+          api={api}
+          scanId={7}
+          rootId={1}
+          queued={extra.queued}
+          onAddToCleanup={onAdd}
+          onGoToCleanup={onGo}
+        />
+      </I18nProvider>,
+    );
+    return { user, onAdd, onGo };
+  }
+
+  const detail = () => screen.getByRole('complementary', { name: 'Detalle de la selección' });
+
+  it('aparece con un candidato coincidente y avisa con su id', async () => {
+    const { user, onAdd } = withCleanup([cand(11, 2)]);
+    await ready();
+    await user.hover(screen.getByRole('button', { name: /Games/ }));
+    const add = await within(detail()).findByRole('button', { name: 'Añadir a la limpieza' });
+    expect(add.className).toContain('btn');
+    await user.click(add);
+    expect(onAdd).toHaveBeenCalledWith(11);
+  });
+
+  it('no aparece sin coincidencia ni en un nodo protegido', async () => {
+    const { user } = withCleanup([cand(11, 2), cand(12, 4, { protected: true })]);
+    await ready();
+    await user.hover(screen.getByRole('button', { name: /evil/ }));
+    await waitFor(() => expect(detail().textContent).toMatch(/U\+202E/));
+    expect(within(detail()).queryByRole('button', { name: 'Añadir a la limpieza' })).toBeNull();
+    await user.hover(screen.getByRole('button', { name: /Windows/ }));
+    await waitFor(() => expect(detail().textContent).toMatch(/Windows/));
+    expect(within(detail()).queryByRole('button', { name: 'Añadir a la limpieza' })).toBeNull();
+  });
+
+  it('en un candidato solo guía muestra el aviso y un enlace a Limpieza', async () => {
+    const { user, onGo } = withCleanup([
+      cand(11, 2, { actionability: { kind: 'informative', reason: 'dangerous' } }),
+    ]);
+    await ready();
+    await user.hover(screen.getByRole('button', { name: /Games/ }));
+    await within(detail()).findByText(/Solo guía: mira cómo se limpia en Limpieza/);
+    expect(within(detail()).queryByRole('button', { name: 'Añadir a la limpieza' })).toBeNull();
+    await user.click(within(detail()).getByRole('button', { name: 'Ir a Limpieza' }));
+    expect(onGo).toHaveBeenCalledTimes(1);
+  });
+
+  it('si ya está en la selección dice que ya está y enlaza a Limpieza', async () => {
+    const { user, onGo } = withCleanup([cand(11, 2)], { queued: [11] });
+    await ready();
+    await user.hover(screen.getByRole('button', { name: /Games/ }));
+    await within(detail()).findByText(/Ya está en la limpieza/);
+    expect(within(detail()).queryByRole('button', { name: 'Añadir a la limpieza' })).toBeNull();
+    await user.click(within(detail()).getByRole('button', { name: 'Ir a Limpieza' }));
+    expect(onGo).toHaveBeenCalledTimes(1);
   });
 });

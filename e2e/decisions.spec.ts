@@ -1,7 +1,7 @@
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test } from '@playwright/test';
 
-import { expandRows, goTo, mockCalls, openApp, scanDriveC, text } from './helpers';
+import { expandRows, explorerDetail, goTo, mockCalls, openApp, scanDriveC, text } from './helpers';
 
 test('barra de título propia: zona de arrastre, tres botones con nombre y foco visible', async ({
   page,
@@ -87,4 +87,37 @@ test('patrones de daltonismo: apagados por defecto, el interruptor los activa en
   await expect(page.locator('svg.explorer-svg pattern[id*="-cat-"]').first()).toBeAttached();
   const { violations: explorer } = await new AxeBuilder({ page }).analyze();
   expect(explorer.map((v) => v.id)).toEqual([]);
+});
+
+test('Explorar: «Añadir a la limpieza» marca el candidato y abre Limpieza con su fila desplegada', async ({
+  page,
+}) => {
+  await openApp(page, { lang: 'es' });
+  await scanDriveC(page, 'es');
+  await goTo(page, 2);
+  // En el mock, `Users > usuario > carpeta-00` (nodo 3) coincide con el candidato 2 (revisar, sin marcar).
+  const block = (name: string) => page.locator(`.explorer-block[aria-label*="${name}"]`).first();
+  await block('Users').dispatchEvent('click');
+  await block('usuario').dispatchEvent('click');
+  await block('carpeta-00').focus();
+  const detail = explorerDetail(page);
+  const add = detail.getByRole('button', { name: 'Añadir a la limpieza' });
+  await expect(add).toBeVisible();
+  // Se alcanza con el teclado.
+  await add.focus();
+  await expect(add).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText(text.es.cleanup);
+  const row = page.locator('.cand-row[data-cand-id="2"]');
+  await expect(row).toBeVisible();
+  await expect(row).toHaveAttribute('data-open', 'true');
+  await expect(row.getByRole('checkbox')).toBeChecked();
+  // Otra fila sin añadir sigue sin marcar.
+  await expect(page.locator('.cand-row[data-cand-id="3"]').getByRole('checkbox')).not.toBeChecked();
+  // De vuelta en Explorar, el panel dice que ya está.
+  await goTo(page, 2);
+  await block('Users').dispatchEvent('click');
+  await block('usuario').dispatchEvent('click');
+  await block('carpeta-00').focus();
+  await expect(explorerDetail(page)).toContainText('Ya está en la limpieza');
 });

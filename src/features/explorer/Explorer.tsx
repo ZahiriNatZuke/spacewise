@@ -3,7 +3,8 @@ import type { KeyboardEvent, ReactNode } from 'react';
 import type { HierarchyNode } from 'd3-hierarchy';
 
 import { useI18n, type MessageKey } from '../../i18n';
-import type { Category, IpcApi, NodeId, NodeView } from '../../ipc/types';
+import type { CandidateDto, Category, IpcApi, NodeId, NodeView } from '../../ipc/types';
+import { defaultSelection } from '../cleanup/cleanup-model';
 import { StateMessage } from '../../components/StateMessage';
 import { UntrustedText } from '../../lib/UntrustedText';
 import { useColorPatterns } from '../../lib/color-patterns';
@@ -24,12 +25,20 @@ import './explorer.css';
 
 type Mode = 'sunburst' | 'treemap';
 
+/** Tiempo que el panel conserva el bloque señalado al salir el puntero hacia él. */
+const HOVER_GRACE_MS = 250;
+
 export interface ExplorerProps {
   api: IpcApi;
   scanId: number;
   /** Nodo desde el que se explora (la raíz del disco). */
   rootId: NodeId;
   sizeMode?: SizeMode;
+  /** Candidatos ya añadidos a la limpieza desde aquí (por id de candidato). */
+  queued?: readonly number[];
+  /** Sin esta función el panel no ofrece nada de limpieza ni consulta candidatos. */
+  onAddToCleanup?: (candidateId: number) => void;
+  onGoToCleanup?: () => void;
 }
 
 const CATEGORY_LABEL: Record<Category, MessageKey> = {
@@ -98,7 +107,15 @@ export function Explorer(props: ExplorerProps) {
   return <ExplorerView key={`${props.scanId}:${props.rootId}`} {...props} />;
 }
 
-function ExplorerView({ api, scanId, rootId, sizeMode = 'disk' }: ExplorerProps) {
+function ExplorerView({
+  api,
+  scanId,
+  rootId,
+  sizeMode = 'disk',
+  queued = [],
+  onAddToCleanup,
+  onGoToCleanup,
+}: ExplorerProps) {
   const { t, bytes, number } = useI18n();
   const patternId = useId();
   const [colorPatterns] = useColorPatterns();
@@ -106,8 +123,15 @@ function ExplorerView({ api, scanId, rootId, sizeMode = 'disk' }: ExplorerProps)
   const [trail, setTrail] = useState<Crumb[]>([{ id: rootId, name: null }]);
   const [held, setHeld] = useState<Held | null>(null);
   const [rootName, setRootName] = useState<string | null>(null);
+  const [candidates, setCandidates] = useState<readonly CandidateDto[]>([]);
   const [focusKey, setFocusKey] = useState<string | null>(null);
   const [hoverKey, setHoverKey] = useState<string | null>(null);
+  const hoverTimer = useRef<number | null>(null);
+  const cancelHoverClear = () => {
+    if (hoverTimer.current !== null) window.clearTimeout(hoverTimer.current);
+    hoverTimer.current = null;
+  };
+  useEffect(() => () => cancelHoverClear(), []);
   const frame = useRef<HTMLDivElement>(null);
   const pendingFocus = useRef<string | 'first' | null>(null);
   const currentId = trail[trail.length - 1]?.id ?? rootId;
@@ -267,11 +291,42 @@ function ExplorerView({ api, scanId, rootId, sizeMode = 'disk' }: ExplorerProps)
       'aria-disabled': enterable ? undefined : true,
       onClick: () => enter(item),
       onFocus: () => setFocusKey(d.key),
-      onMouseEnter: () => setHoverKey(d.key),
-      onMouseLeave: () => setHoverKey((k) => (k === d.key ? null : k)),
+      onMouseEnter: () => {
+        cancelHoverClear();
+        setHoverKey(d.key);
+      },
+      onMouseLeave: () => {
+        // Un instante de gracia: el puntero puede ir al panel de detalle (y a su botón).
+        cancelHoverClear();
+        hoverTimer.current = window.setTimeout(
+          () => setHoverKey((k) => (k === d.key ? null : k)),
+          HOVER_GRACE_MS,
+        );
+      },
       className: 'explorer-block',
     };
   };
+
+  // Candidatos del mismo escaneo, para relacionarlos con el nodo por su id (`node_id`).
+  const withCleanup = onAddToCleanup !== undefined;
+  useEffect(() => {
+    if (!withCleanup) return;
+    let alive = true;
+    void (async () => {
+      const all: CandidateDto[] = [];
+      for (;;) {
+        const page = await api.getRecommendations(scanId, all.length, 500);
+        all.push(...page.items);
+        if (page.items.length === 0 || all.length >= page.total) break;
+      }
+      if (alive) setCandidates(all);
+    })().catch(() => {
+      if (alive) setCandidates([]);
+    });
+    return () => {
+      alive = false;
+    };
+  }, [api, scanId, withCleanup]);
 
   const activeItem = byKey.get(hoverKey ?? focusKey ?? '');
   const shown = activeItem ?? tree;
@@ -280,8 +335,53 @@ function ExplorerView({ api, scanId, rootId, sizeMode = 'disk' }: ExplorerProps)
     const d = shown.data;
     const share = percentOf(d.bytes, parentBytes(shown));
     const children = [...(tree?.children ?? [])].sort((a, b) => b.data.bytes - a.data.bytes);
+    const nodeId = d.isOthers || d.protectedZone ? null : (d.node?.id ?? null);
+    const match =
+      nodeId === null || !withCleanup
+        ? undefined
+        : candidates.find((c) => c.node_id === nodeId && !c.protected);
+    let cleanup: ReactNode = null;
+    if (match !== undefined) {
+      if (match.actionability.kind !== 'executable') {
+        cleanup = (
+          <p className="explorer-detail-note">
+            {t('explorer.guideOnly')}{' '}
+            <button type="button" className="explorer-detail-link" onClick={onGoToCleanup}>
+              {t('explorer.goToCleanup')}
+            </button>
+          </p>
+        );
+      } else if (queued.includes(match.id) || defaultSelection([match]).has(match.id)) {
+        cleanup = (
+          <p className="explorer-detail-note">
+            {t('explorer.alreadyQueued')}{' '}
+            <button type="button" className="explorer-detail-link" onClick={onGoToCleanup}>
+              {t('explorer.goToCleanup')}
+            </button>
+          </p>
+        );
+      } else {
+        cleanup = (
+          <button
+            type="button"
+            className="btn explorer-detail-add"
+            onClick={() => onAddToCleanup?.(match.id)}
+          >
+            <svg viewBox="0 0 16 16" aria-hidden="true" className="explorer-detail-add-icon">
+              <path d="M3 4.5h10M6.5 4.5V3h3v1.5M4.5 4.5l.5 8.5h6l.5-8.5M7 7v4M9 7v4" />
+            </svg>
+            {t('explorer.addToCleanup')}
+          </button>
+        );
+      }
+    }
     detail = (
-      <aside className="explorer-detail" aria-label={t('explorer.details')}>
+      <aside
+        className="explorer-detail"
+        aria-label={t('explorer.details')}
+        onMouseEnter={cancelHoverClear}
+        onMouseLeave={() => setHoverKey(null)}
+      >
         <div className="explorer-detail-head">
           <p className="explorer-detail-cat">
             <span className="explorer-swatch" data-category={d.category} aria-hidden="true" />
@@ -316,6 +416,7 @@ function ExplorerView({ api, scanId, rootId, sizeMode = 'disk' }: ExplorerProps)
             <p className="explorer-detail-note explorer-detail-locked">{t('explorer.protected')}</p>
           )}
         </div>
+        {cleanup !== null && <div className="explorer-detail-cleanup">{cleanup}</div>}
         {children.length > 0 && (
           <ul className="explorer-detail-list">
             {children.map((child) => (

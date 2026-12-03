@@ -576,3 +576,33 @@ describe('qué se pierde y Configuración', () => {
     expect(screen.getByText('no hay página')).toBeTruthy();
   });
 });
+
+describe('candidato añadido desde Explorar', () => {
+  it('queda marcado además de la selección por defecto y su fila llega desplegada', async () => {
+    const items = [
+      candidate(0, { path: 'C:/Users/user/base' }),
+      candidate(1, { path: 'C:/Users/user/extra', preselected: false, risk: 'revisar' }),
+    ];
+    const mock = createMockIpc();
+    const { scan_id } = await mock.api.startScan('C');
+    await Promise.resolve();
+    const handled = vi.fn();
+    render(
+      <I18nProvider initial="es">
+        <CleanupView
+          api={{ ...mock.api, getRecommendations: pageOf(items) }}
+          scanId={scan_id}
+          queued={[1]}
+          focusId={1}
+          onFocusHandled={handled}
+        />
+      </I18nProvider>,
+    );
+    const extra = (await screen.findByRole('checkbox', { name: /extra/ })) as HTMLInputElement;
+    expect(extra.checked).toBe(true);
+    expect((screen.getByRole('checkbox', { name: /base/ }) as HTMLInputElement).checked).toBe(true);
+    expect(document.querySelector('[data-cand-id="1"]')?.getAttribute('data-open')).toBe('true');
+    expect(document.querySelector('[data-cand-id="0"]')?.getAttribute('data-open')).toBe('false');
+    await waitFor(() => expect(handled).toHaveBeenCalled());
+  });
+});

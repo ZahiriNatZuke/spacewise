@@ -21,6 +21,10 @@ export interface AppState {
   sizeMode: SizeMode;
   /** Id del último escaneo completado de la unidad elegida, o `null` si no hay. */
   scanId: number | null;
+  /** Candidatos que el usuario añadió a la limpieza desde Explorar (se suman a la selección). */
+  queued: readonly number[];
+  /** Candidato que Limpieza debe mostrar desplegado al entrar; `null` si ninguno. */
+  focusCandidate: number | null;
 }
 
 type Action =
@@ -29,7 +33,9 @@ type Action =
   | { type: 'drives-loaded'; drives: DriveDto[] }
   | { type: 'drives-failed' }
   | { type: 'scan-done'; scanId: number }
-  | { type: 'size-mode'; mode: SizeMode };
+  | { type: 'size-mode'; mode: SizeMode }
+  | { type: 'queue-candidate'; id: number }
+  | { type: 'focus-handled' };
 
 export function reducer(state: AppState, action: Action): AppState {
   switch (action.type) {
@@ -38,7 +44,7 @@ export function reducer(state: AppState, action: Action): AppState {
     case 'drive':
       return action.letter === state.drive
         ? state
-        : { ...state, drive: action.letter, scanId: null };
+        : { ...state, drive: action.letter, scanId: null, queued: [], focusCandidate: null };
     case 'drives-loaded': {
       const keep = action.drives.some((d) => d.letter === state.drive);
       const first = action.drives[0]?.letter ?? null;
@@ -47,12 +53,25 @@ export function reducer(state: AppState, action: Action): AppState {
         drives: { status: 'ready', drives: action.drives },
         drive: keep ? state.drive : first,
         scanId: keep ? state.scanId : null,
+        queued: keep ? state.queued : [],
+        focusCandidate: keep ? state.focusCandidate : null,
       };
     }
     case 'drives-failed':
       return { ...state, drives: { status: 'error' } };
     case 'scan-done':
-      return { ...state, scanId: action.scanId };
+      return action.scanId === state.scanId
+        ? state
+        : { ...state, scanId: action.scanId, queued: [], focusCandidate: null };
+    case 'queue-candidate':
+      return {
+        ...state,
+        view: 'cleanup',
+        queued: state.queued.includes(action.id) ? state.queued : [...state.queued, action.id],
+        focusCandidate: action.id,
+      };
+    case 'focus-handled':
+      return state.focusCandidate === null ? state : { ...state, focusCandidate: null };
     case 'size-mode':
       return { ...state, sizeMode: action.mode };
   }
@@ -64,6 +83,8 @@ export const INITIAL_STATE: AppState = {
   drives: { status: 'loading' },
   sizeMode: 'disk',
   scanId: null,
+  queued: [],
+  focusCandidate: null,
 };
 
 function withSavedSizeMode(initial: AppState): AppState {
@@ -84,6 +105,10 @@ interface AppContextValue {
   setSizeMode: (mode: SizeMode) => void;
   /** Un escaneo de la unidad elegida terminó bien: lo usan explorador, limpieza y programación. */
   setScanId: (scanId: number) => void;
+  /** Explorar añade un candidato a la limpieza: queda marcado y se abre Limpieza con su fila visible. */
+  queueCandidate: (id: number) => void;
+  /** Limpieza ya mostró la fila pedida. */
+  focusHandled: () => void;
 }
 
 const AppContext = createContext<AppContextValue | null>(null);
@@ -109,6 +134,8 @@ export function AppProvider({ api, children }: { api: IpcApi; children: ReactNod
   const setView = useCallback((view: View) => dispatch({ type: 'view', view }), []);
   const selectDrive = useCallback((letter: string) => dispatch({ type: 'drive', letter }), []);
   const setScanId = useCallback((scanId: number) => dispatch({ type: 'scan-done', scanId }), []);
+  const queueCandidate = useCallback((id: number) => dispatch({ type: 'queue-candidate', id }), []);
+  const focusHandled = useCallback(() => dispatch({ type: 'focus-handled' }), []);
   const setSizeMode = useCallback((mode: SizeMode) => {
     dispatch({ type: 'size-mode', mode });
     try {
@@ -118,8 +145,17 @@ export function AppProvider({ api, children }: { api: IpcApi; children: ReactNod
     }
   }, []);
   const value = useMemo<AppContextValue>(
-    () => ({ api, state, setView, selectDrive, setSizeMode, setScanId }),
-    [api, state, setView, selectDrive, setSizeMode, setScanId],
+    () => ({
+      api,
+      state,
+      setView,
+      selectDrive,
+      setSizeMode,
+      setScanId,
+      queueCandidate,
+      focusHandled,
+    }),
+    [api, state, setView, selectDrive, setSizeMode, setScanId, queueCandidate, focusHandled],
   );
   return <AppContext.Provider value={value}>{children}</AppContext.Provider>;
 }

@@ -332,7 +332,7 @@ Los comandos pesados (builds, tests, `tsc`, installs, navegador headless) van de
 
 ### Fase 8 — Cierre
 
-- [ ] T37 — Revisión de diseño con `impeccable-finish-reviewer` y pulido hasta cero hallazgos materiales (REQ-017, REQ-054)
+- [x] T37 — Revisión de diseño con `impeccable-finish-reviewer` y pulido hasta cero hallazgos materiales (REQ-017, REQ-054)
   - Files or modules: correcciones en `src/features/**` y `src/styles/**` (el dueño de cada fichero lo cede a esta tarea al cerrarse T29–T34).
   - Verification: la revisión contra `design/direction.md` y las maquetas termina sin hallazgos materiales abiertos; `axe-core` sigue en verde.
   - Depends on: T34, T42 (cambios de UI de la portable ya cerrados)

@@ -15,6 +15,8 @@ interface CandidateTableProps {
   renderDetail?: (candidate: CandidateDto) => ReactNode;
   /** Id del encabezado que nombra la tabla. */
   labelledBy?: string;
+  /** Filas que arrancan desplegadas. */
+  initialOpen?: readonly number[];
 }
 
 function Chevron() {
@@ -43,9 +45,10 @@ export function CandidateTable({
   renderSelect,
   renderDetail,
   labelledBy,
+  initialOpen,
 }: CandidateTableProps) {
   const { t, lang, bytes } = useI18n();
-  const [open, setOpen] = useState<ReadonlySet<number>>(new Set());
+  const [open, setOpen] = useState<ReadonlySet<number>>(() => new Set(initialOpen));
   const columns = renderSelect === undefined ? 5 : 6;
 
   const toggle = (id: number) =>
@@ -84,6 +87,7 @@ export function CandidateTable({
             <Fragment key={c.id}>
               <tr
                 className="cand-row"
+                data-cand-id={c.id}
                 data-open={isOpen ? 'true' : 'false'}
                 data-protected={c.protected ? 'true' : 'false'}
                 data-actionability={c.actionability.kind}

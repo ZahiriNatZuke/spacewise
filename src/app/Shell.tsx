@@ -121,7 +121,7 @@ function ViewButton({ view, index }: { view: View; index: number }) {
 
 export function Shell() {
   const { t, bytes } = useI18n();
-  const { api, state, setView, selectDrive } = useApp();
+  const { api, state, setView, selectDrive, queueCandidate, focusHandled } = useApp();
   const subtitleKey = SUBTITLE[state.view];
   const scheme = useColorScheme();
   const reduced = useReducedMotion();
@@ -224,6 +224,9 @@ export function Shell() {
             api={api}
             scanId={state.scanId}
             drive={drive}
+            queued={state.queued}
+            focusId={state.focusCandidate}
+            onFocusHandled={focusHandled}
             onReviewChange={setReviewing}
           />
         ) : state.drive === null ? (
@@ -231,7 +234,15 @@ export function Shell() {
         ) : state.scanId === null ? (
           <StateMessage title={t('view.noScan')} />
         ) : (
-          <Explorer api={api} scanId={state.scanId} rootId={ROOT_ID} sizeMode={state.sizeMode} />
+          <Explorer
+            api={api}
+            scanId={state.scanId}
+            rootId={ROOT_ID}
+            sizeMode={state.sizeMode}
+            queued={state.queued}
+            onAddToCleanup={queueCandidate}
+            onGoToCleanup={() => setView('cleanup')}
+          />
         )}
         <UpdateGate />
       </main>

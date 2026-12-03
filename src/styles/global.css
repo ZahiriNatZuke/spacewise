@@ -144,6 +144,55 @@ textarea {
   margin: 0 0 var(--space-4);
 }
 
+/* Solo para lectores de pantalla: la maqueta no pinta título genérico en Resumen, Explorar ni Limpieza. */
+.screen-head[data-hidden='true'],
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  border: 0;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* Casilla propia (maqueta base.css .chk): 18 px, trazo de 1,5 px, rellena en tinta con check. */
+input[type='checkbox'] {
+  appearance: none;
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: var(--size-check);
+  height: var(--size-check);
+  margin: 0;
+  border: var(--stroke-icon) solid var(--color-ink-3);
+  border-radius: var(--radius-check);
+  background: var(--color-surface);
+  cursor: pointer;
+}
+
+input[type='checkbox']:checked {
+  border-color: var(--color-ink);
+  background: var(--color-ink);
+}
+
+input[type='checkbox']:checked::after {
+  content: '';
+  width: var(--size-check-mark-w);
+  height: var(--size-check-mark-h);
+  border: var(--stroke-check-mark) solid var(--color-surface);
+  border-top: 0;
+  border-right: 0;
+  transform: translateY(calc(var(--stroke-rule) * -1)) rotate(-45deg);
+}
+
+input[type='checkbox']:disabled {
+  opacity: var(--dim-opacity);
+  cursor: not-allowed;
+}
+
 .subtitle {
   margin: var(--space-1) 0 0;
   font-size: var(--font-size-sm);
@@ -361,6 +410,38 @@ textarea {
   display: block;
   height: 100%;
   background: var(--color-rail-ink-2);
+}
+
+/* Tras escanear, la minibarra va por categorías (maqueta shell.js:48). */
+.rail-mini i[data-category] {
+  flex: none;
+}
+.rail-mini i[data-category='games'] {
+  background: var(--color-cat-games);
+}
+.rail-mini i[data-category='apps'] {
+  background: var(--color-cat-apps);
+}
+.rail-mini i[data-category='system'] {
+  background: var(--color-cat-system);
+}
+.rail-mini i[data-category='dev'] {
+  background: var(--color-cat-dev);
+}
+.rail-mini i[data-category='other'] {
+  background: var(--color-cat-other);
+}
+.rail-mini i[data-category='cache'] {
+  background: var(--color-cat-cache);
+}
+.rail-mini i[data-category='personal'] {
+  background: var(--color-cat-personal);
+}
+.rail-mini i[data-category='cloud'] {
+  background: var(--color-cat-cloud);
+}
+.rail-mini i[data-category='unaccounted'] {
+  background: var(--color-unaccounted);
 }
 
 .rail-item-detail {

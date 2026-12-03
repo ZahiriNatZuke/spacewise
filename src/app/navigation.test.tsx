@@ -22,7 +22,7 @@ afterEach(() => {
 const rail = () => within(screen.getByRole('navigation', { name: 'Drives and sections' }));
 const heading = (name: string) => screen.findByRole('heading', { level: 1, name });
 
-describe('recorrido por las cuatro vistas con el simulador', () => {
+describe('recorrido por las cinco vistas con el simulador', () => {
   it('sin escaneo, Explorar y Limpieza piden escanear antes', async () => {
     const user = userEvent.setup();
     render(<App api={createMockIpc().api} language="en" />);
@@ -35,7 +35,7 @@ describe('recorrido por las cuatro vistas con el simulador', () => {
     expect(screen.getByText('Scan a drive to see what can be cleaned.')).toBeTruthy();
   });
 
-  it('tras escanear, Alt+1..4 pintan resumen, explorador, limpieza y ajustes', async () => {
+  it('tras escanear, Alt+1..5 pintan resumen, explorador, limpieza, historial y ajustes', async () => {
     const user = userEvent.setup();
     render(<App api={createMockIpc().api} language="en" />);
     await heading('Summary');
@@ -53,6 +53,10 @@ describe('recorrido por las cuatro vistas con el simulador', () => {
     expect(await screen.findByRole('button', { name: 'Review cleanup' })).toBeTruthy();
 
     await user.keyboard('{Alt>}4{/Alt}');
+    await heading('History');
+    expect(screen.getByRole('button', { name: 'History', current: 'page' })).toBeTruthy();
+
+    await user.keyboard('{Alt>}5{/Alt}');
     await heading('Settings');
     expect(screen.getByRole('button', { name: 'Settings', current: 'page' })).toBeTruthy();
 
@@ -66,7 +70,8 @@ describe('pulsar un disco del riel lleva a su Resumen desde cualquier pantalla',
   const VIEW_KEYS = [
     ['Explore', '2'],
     ['Cleanup', '3'],
-    ['Settings', '4'],
+    ['History', '4'],
+    ['Settings', '5'],
   ] as const;
 
   for (const [name, key] of VIEW_KEYS) {
@@ -99,4 +104,32 @@ describe('pulsar un disco del riel lleva a su Resumen desde cualquier pantalla',
       expect(others[1]?.getAttribute('aria-pressed')).toBe('true');
     });
   }
+});
+
+describe('marco', () => {
+  it('el título de la sección no se pinta en Resumen, Explorar ni Limpieza, pero sigue para lectores', async () => {
+    const user = userEvent.setup();
+    render(<App api={createMockIpc().api} language="en" />);
+    const summary = await heading('Summary');
+    expect(summary.closest('header')?.getAttribute('data-hidden')).toBe('true');
+    await user.keyboard('{Alt>}4{/Alt}');
+    const history = await heading('History');
+    expect(history.closest('header')?.getAttribute('data-hidden')).toBe('false');
+  });
+
+  it('tras escanear, la minibarra del disco va por categorías', async () => {
+    const user = userEvent.setup();
+    render(<App api={createMockIpc().api} language="en" />);
+    await heading('Summary');
+    const disk = rail().getByRole('button', { name: /^C:/ });
+    expect(disk.querySelectorAll('.rail-mini i[data-category]')).toHaveLength(0);
+    await user.click(await screen.findByRole('button', { name: /Scan this drive/ }));
+    await screen.findByRole('group', { name: 'What the drive is used for' });
+    await vi.waitFor(() =>
+      expect(
+        rail().getByRole('button', { name: /^C:/ }).querySelectorAll('.rail-mini i[data-category]')
+          .length,
+      ).toBeGreaterThan(1),
+    );
+  });
 });

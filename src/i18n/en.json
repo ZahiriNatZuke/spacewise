@@ -9,7 +9,8 @@
     "explorer": "Explore",
     "cleanup": "Cleanup",
     "settings": "Settings",
-    "offline": "It only goes online to check for updates. Nothing from your drive leaves this computer."
+    "offline": "It only goes online to check for updates. Nothing from your drive leaves this computer.",
+    "history": "History"
   },
   "drives": {
     "loading": "Looking for drives…",
@@ -26,7 +27,9 @@
     "selectDrive": "Pick a drive to start.",
     "settingsTitle": "Settings",
     "settingsSubtitle": "Language, sizes, updates and scheduled tasks.",
-    "noScan": "Scan a drive in Summary to explore it."
+    "noScan": "Scan a drive in Summary to explore it.",
+    "historyTitle": "History",
+    "historySubtitle": "Every cleanup is kept here: what was cleaned, how much space it gave and where it went."
   },
   "explorer": {
     "label": "Space explorer",
@@ -60,7 +63,18 @@
       "cloud": "Cloud",
       "unaccounted": "System and unaccounted",
       "free": "Free"
-    }
+    },
+    "upLevel": "Go up one level",
+    "shareOf": "Of {name}",
+    "ruleSuffix": "{category} · rule “{rule}”",
+    "openInExplorer": "Show in Explorer",
+    "openFailed": "Windows Explorer could not be opened.",
+    "contentOf": "Contents of {name} · {size}",
+    "keyEnter": "Enter",
+    "keyBack": "Backspace",
+    "hintEnter": "opens",
+    "hintUp": "goes up",
+    "hintMove": "move"
   },
   "titlebar": {
     "minimize": "Minimize",
@@ -254,6 +268,7 @@
       "busy": "Another cleanup is running."
     },
     "result": {
+      "partial": "Partial: some items were not cleaned",
       "dryRun": "Simulated",
       "recycled": "Moved to the Recycle Bin",
       "contentsRecycled": "The contents went to the Recycle Bin; the folder stays",
@@ -272,20 +287,6 @@
       "confirm": "Empty",
       "done": "Recycle Bin emptied: {items} items, {size}.",
       "cancelled": "Cancelled: the Recycle Bin was not emptied."
-    },
-    "oplog": {
-      "open": "Show log",
-      "close": "Close log",
-      "title": "Operations log",
-      "empty": "The log is empty.",
-      "error": "The log could not be read.",
-      "restore": "Original path, to restore from the Recycle Bin",
-      "export": "Export log…",
-      "exported": "Log exported: {lines} lines.",
-      "exportCancelled": "Nothing was exported.",
-      "range": "{from} to {to} of {total}",
-      "previous": "Previous",
-      "next": "Next"
     },
     "missing": {
       "Projects": "I could not find your projects folder. The rules that clean projects (for example, node_modules) stay off.",
@@ -464,5 +465,54 @@
       "dockerPrune": "You lose stopped containers and unused images; they must be downloaded again."
     }
   },
-  "unit": { "B": "B", "KB": "KB", "MB": "MB", "GB": "GB", "TB": "TB" }
+  "unit": { "B": "B", "KB": "KB", "MB": "MB", "GB": "GB", "TB": "TB" },
+  "history": {
+    "loading": "Reading the history…",
+    "error": "The history could not be read.",
+    "empty": {
+      "title": "Nothing has been cleaned yet",
+      "text": "When you clean something it will show up here with the date, what was cleaned and how much space it gave."
+    },
+    "col": {
+      "when": "Date",
+      "what": "What was cleaned",
+      "where": "Where it went",
+      "size": "Space",
+      "state": "Status",
+      "details": "Details"
+    },
+    "dest": {
+      "recycle": "To the Recycle Bin",
+      "permanent": "Deleted for good",
+      "tool": "By the tool itself",
+      "bin": "Recycle Bin emptied",
+      "note": "Notice"
+    },
+    "what": {
+      "bin": "The Recycle Bin was emptied",
+      "note": "Notice from the cleanup"
+    },
+    "unknownRule": "Another cleanup",
+    "itemsOne": "{count} item",
+    "itemsMany": "{count} items",
+    "dryRun": "Dry run",
+    "show": "Show items",
+    "hide": "Hide items",
+    "restoreHint": "What went to the Recycle Bin can be restored from there, to its original path.",
+    "reason": {
+      "vanished": "it no longer existed",
+      "inUse": "another program was using it",
+      "cloud": "it is a cloud file",
+      "link": "it is a link or mount point",
+      "changed": "it changed since the review",
+      "otherVolume": "it is on another volume",
+      "rootUnavailable": "the rule folder could not be opened"
+    },
+    "export": "Export log…",
+    "exported": "Log exported: {lines} lines.",
+    "exportCancelled": "Nothing was exported.",
+    "range": "{from} to {to} of {total}",
+    "previous": "Previous",
+    "next": "Next"
+  }
 }

@@ -1,0 +1,165 @@
+// Lógica pura del Historial: convierte los registros crudos del registro de operaciones en
+// entradas legibles (una por regla y tanda de limpieza) con sus elementos.
+import type { MessageKey } from '../../i18n';
+import type { OplogRecord } from '../../ipc/types';
+import {
+  recordText,
+  resultKind,
+  untrustedAfterOf,
+  type ResultKind,
+} from '../cleanup/cleanup-model';
+
+/** Dos registros seguidos de la misma regla y acción son la misma limpieza si distan menos que esto. */
+export const SAME_RUN_MS = 10 * 60 * 1000;
+
+/** A dónde fue lo limpiado. */
+export type Destination = 'recycle' | 'permanent' | 'tool' | 'bin' | 'note';
+
+export interface HistoryItem {
+  path: string | null;
+  size: number;
+  kind: ResultKind;
+  /** Motivo traducible de «Omitido» o «Rechazado», si se reconoce. */
+  reason: MessageKey | null;
+  /** Texto de `untrusted_after`: la herramienta cambió tras comprobarla. */
+  untrustedAfter: string | null;
+  dryRun: boolean;
+}
+
+export interface HistoryEntry {
+  key: string;
+  /** Hora del registro más reciente de la tanda (ms), o `null` si no se pudo leer. */
+  time: number | null;
+  ruleId: string | null;
+  /** Letra de la unidad si todas las rutas son de la misma. */
+  drive: string | null;
+  destination: Destination;
+  items: HistoryItem[];
+  /** Bytes que salieron de su sitio, a la Papelera o borrados (no cuenta lo omitido ni lo fallido). */
+  movedBytes: number;
+  /** Estado de la tanda entera; `partial` cuando unos elementos fueron bien y otros no. */
+  kind: ResultKind | 'partial';
+  dryRun: boolean;
+}
+
+const DESTINATION: Record<string, Destination> = {
+  recycle: 'recycle',
+  permanent_delete: 'permanent',
+  command: 'tool',
+  empty_recycle_bin: 'bin',
+  note: 'note',
+};
+
+const REASONS: Record<string, MessageKey> = {
+  vanished: 'history.reason.vanished',
+  inuse: 'history.reason.inUse',
+  in_use: 'history.reason.inUse',
+  cloud: 'history.reason.cloud',
+  reparsecomponent: 'history.reason.link',
+  reparseitem: 'history.reason.link',
+  identitychanged: 'history.reason.changed',
+  pathchanged: 'history.reason.changed',
+  othervolume: 'history.reason.otherVolume',
+  rootunavailable: 'history.reason.rootUnavailable',
+};
+
+const MOVED: ReadonlySet<ResultKind> = new Set([
+  'recycled',
+  'contentsRecycled',
+  'freed',
+  'partiallyFreed',
+]);
+
+function reasonOf(result: string, detail: string | null): MessageKey | null {
+  const fromToken = result.split(':')[1];
+  const raw = fromToken ?? detail?.match(/^[A-Za-z]+/)?.[0] ?? '';
+  return REASONS[raw.toLowerCase()] ?? null;
+}
+
+/** Hora del registro: ISO con zona, o `null` si no se entiende. */
+export function recordTime(record: OplogRecord): number | null {
+  const text = recordText(record, 'time', 'ts');
+  if (text === null) return null;
+  const ms = Date.parse(text);
+  return Number.isNaN(ms) ? null : ms;
+}
+
+function driveOf(path: string | null): string | null {
+  const match = path?.match(/^([A-Za-z]):/);
+  return match?.[1] === undefined ? null : match[1].toUpperCase();
+}
+
+function itemOf(record: OplogRecord): HistoryItem {
+  const result = recordText(record, 'result') ?? '';
+  const detail = recordText(record, 'detail');
+  const size = record['size'];
+  const kind = resultKind(result);
+  return {
+    path: recordText(record, 'path'),
+    size: typeof size === 'number' && size > 0 ? size : 0,
+    kind,
+    reason: kind === 'skipped' || kind === 'failed' ? reasonOf(result, detail) : null,
+    untrustedAfter: untrustedAfterOf(detail),
+    dryRun: record['dry_run'] === true,
+  };
+}
+
+function runKind(items: HistoryItem[]): ResultKind | 'partial' {
+  const kinds = new Set(items.map((i) => i.kind));
+  if (kinds.size === 1) return items[0]?.kind ?? 'other';
+  const good = items.filter((i) => MOVED.has(i.kind) || i.kind === 'commandRan').length;
+  if (good === 0) return items.some((i) => i.kind === 'failed') ? 'failed' : 'skipped';
+  return 'partial';
+}
+
+/**
+ * Agrupa los registros (del más nuevo al más viejo, como los entrega el backend) en entradas:
+ * registros seguidos de la misma regla y acción, con horas cercanas.
+ */
+export function groupHistory(records: readonly OplogRecord[], pageOffset: number): HistoryEntry[] {
+  const entries: HistoryEntry[] = [];
+  let current: { entry: HistoryEntry; oldest: number | null; rule: string; action: string } | null =
+    null;
+  records.forEach((record, index) => {
+    const rule = recordText(record, 'rule', 'rule_id') ?? '';
+    const action = recordText(record, 'action', 'op') ?? '';
+    const time = recordTime(record);
+    const item = itemOf(record);
+    const joins =
+      current !== null &&
+      current.rule === rule &&
+      current.action === action &&
+      current.entry.dryRun === item.dryRun &&
+      current.oldest !== null &&
+      time !== null &&
+      current.oldest - time <= SAME_RUN_MS;
+    if (current !== null && joins) {
+      current.entry.items.push(item);
+      current.oldest = time;
+      return;
+    }
+    const entry: HistoryEntry = {
+      key: `${pageOffset + index}`,
+      time,
+      ruleId: rule === '' ? null : rule,
+      drive: null,
+      destination: DESTINATION[action] ?? 'note',
+      items: [item],
+      movedBytes: 0,
+      kind: 'other',
+      dryRun: item.dryRun,
+    };
+    entries.push(entry);
+    current = { entry, oldest: time, rule, action };
+  });
+  for (const entry of entries) {
+    const drives = new Set(entry.items.map((i) => driveOf(i.path)));
+    entry.drive = drives.size === 1 ? ([...drives][0] ?? null) : null;
+    entry.movedBytes = entry.items.reduce(
+      (sum, i) => (MOVED.has(i.kind) || i.kind === 'commandRan' ? sum + i.size : sum),
+      0,
+    );
+    entry.kind = runKind(entry.items);
+  }
+  return entries;
+}

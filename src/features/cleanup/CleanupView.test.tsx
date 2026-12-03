@@ -500,34 +500,6 @@ describe('resultados', () => {
   });
 });
 
-describe('registro', () => {
-  it('muestra la ruta original y exportar llama a export_oplog sin argumentos', async () => {
-    const getOplog: IpcApi['getOplog'] = () =>
-      Promise.resolve({
-        total: 1,
-        offset: 0,
-        items: [
-          {
-            time: '2026-12-02T10:00:00Z',
-            rule: 'regla-1',
-            path: 'C:\\Users\\user\\cache',
-            size: GIB,
-            action: 'command',
-            result: 'command_ran',
-            detail: 'exit_code=Some(0) timed_out=false untrusted_after=cambió',
-          },
-        ],
-      });
-    const { user, controls } = await setup({ getOplog });
-    await user.click(screen.getByRole('button', { name: 'Ver registro' }));
-    expect(await screen.findByText(/Ruta original, para restaurar/)).toBeTruthy();
-    expect(screen.getByText(/La herramienta cambió después de comprobarla/)).toBeTruthy();
-    await user.click(screen.getByRole('button', { name: /Exportar registro/ }));
-    expect(await screen.findByText(/Registro exportado: 25 líneas/)).toBeTruthy();
-    expect(controls.calls().find((c) => c.command === 'export_oplog')?.args).toEqual({});
-  });
-});
-
 describe('qué se pierde y Configuración', () => {
   it('cada candidato muestra su «qué se pierde» del contrato, en el idioma activo', async () => {
     await setup();

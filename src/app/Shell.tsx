@@ -7,6 +7,8 @@ import { SettingsScreen } from '../features/settings/SettingsScreen';
 import { UpdateGate } from '../features/update/UpdateGate';
 import { CleanupView } from '../features/cleanup/CleanupView';
 import { Explorer } from '../features/explorer/Explorer';
+import { HistoryScreen } from '../features/history/HistoryScreen';
+import { buildSegments, type Segment } from '../features/summary/model';
 import { SummaryScreen } from '../features/summary/SummaryScreen';
 import { formatElapsed } from '../features/summary/scan-model';
 import { UntrustedText } from '../lib/UntrustedText';
@@ -18,16 +20,26 @@ const VIEW_LABEL: Record<View, MessageKey> = {
   summary: 'nav.summary',
   explorer: 'nav.explorer',
   cleanup: 'nav.cleanup',
+  history: 'nav.history',
   settings: 'nav.settings',
 };
 const VIEW_TITLE: Record<View, MessageKey> = {
   summary: 'view.summaryTitle',
   explorer: 'view.explorerTitle',
   cleanup: 'view.cleanupTitle',
+  history: 'view.historyTitle',
   settings: 'view.settingsTitle',
 };
 /** Subtítulo opcional bajo el título de la pantalla. */
-const SUBTITLE: Partial<Record<View, MessageKey>> = { settings: 'view.settingsSubtitle' };
+const SUBTITLE: Partial<Record<View, MessageKey>> = {
+  history: 'view.historySubtitle',
+  settings: 'view.settingsSubtitle',
+};
+/**
+ * Pantallas cuyo título es otro (el disco o la tarea) y no el de la sección: el h1 de la sección
+ * se queda solo para lectores de pantalla (la maqueta no lo pinta; auditoría R4).
+ */
+const HIDDEN_TITLE: ReadonlySet<View> = new Set(['summary', 'explorer', 'cleanup']);
 
 /** Parte usada del disco, de 0 a 100. */
 function usedPercent(drive: { total_bytes: number; free_bytes: number }) {
@@ -48,6 +60,12 @@ const VIEW_ICON: Record<View, ReactNode> = {
     </>
   ),
   cleanup: <path d="M3.5 4.5h9M6.5 4.5V3h3v1.5M4.5 4.5l.7 8.5h5.6l.7-8.5" />,
+  history: (
+    <>
+      <path d="M8 4.5V8l2.5 1.5" />
+      <circle cx="8" cy="8" r="5.5" />
+    </>
+  ),
   settings: (
     <>
       <circle cx="8" cy="8" r="2" />
@@ -66,7 +84,7 @@ function NavIcon({ view }: { view: View }) {
 
 const PRIMARY_VIEWS = VIEWS.filter((view) => view !== 'settings');
 
-/** Alt+1, Alt+2, Alt+3 cambian de sección; las flechas se mueven dentro de un grupo de botones. */
+/** Alt+1 a Alt+5 cambian de sección; las flechas se mueven dentro de un grupo de botones. */
 export function shortcutView(
   event: Pick<globalThis.KeyboardEvent, 'altKey' | 'ctrlKey' | 'metaKey' | 'key'>,
 ) {
@@ -135,6 +153,36 @@ export function Shell() {
       ? (state.drives.drives.find((d) => d.letter === state.drive) ?? null)
       : null;
 
+  // Tras escanear, la minibarra del disco elegido va por categorías (auditoría R3). Se calcula aquí
+  // con los mismos datos del Resumen para no depender de que esa pantalla esté abierta.
+  const [mini, setMini] = useState<{ scanId: number; letter: string; segments: Segment[] } | null>(
+    null,
+  );
+  const { scanId, sizeMode } = state;
+  useEffect(() => {
+    if (scanId === null || drive === null) return;
+    let alive = true;
+    api.getNode(scanId, ROOT_ID).then(
+      (view) => {
+        if (alive) {
+          setMini({
+            scanId,
+            letter: drive.letter,
+            segments: buildSegments(view.root, drive, sizeMode),
+          });
+        }
+      },
+      () => undefined,
+    );
+    return () => {
+      alive = false;
+    };
+  }, [api, scanId, drive, sizeMode]);
+  const miniSegments =
+    mini !== null && mini.scanId === scanId && mini.letter === state.drive
+      ? mini.segments.filter((seg) => seg.key !== 'free' && seg.bytes > 0)
+      : null;
+
   // `tokens.css` pinta según `data-tema` en <html> cuando se fuerza; sin él sigue a Windows.
   useEffect(() => {
     const root = document.documentElement;
@@ -201,11 +249,23 @@ export function Shell() {
                     : bytes(drive.total_bytes)}
                 </span>
                 <span className="rail-mini" aria-hidden="true">
-                  <i
-                    style={{
-                      inlineSize: `${state.scanLive?.letter === drive.letter ? state.scanLive.percent : usedPercent(drive)}%`,
-                    }}
-                  />
+                  {miniSegments !== null &&
+                  state.drive === drive.letter &&
+                  state.scanLive?.letter !== drive.letter ? (
+                    miniSegments.map((seg) => (
+                      <i
+                        key={seg.key}
+                        data-category={seg.key}
+                        style={{ inlineSize: `${seg.fraction * 100}%` }}
+                      />
+                    ))
+                  ) : (
+                    <i
+                      style={{
+                        inlineSize: `${state.scanLive?.letter === drive.letter ? state.scanLive.percent : usedPercent(drive)}%`,
+                      }}
+                    />
+                  )}
                 </span>
                 <span className="rail-item-detail">
                   {state.scanLive?.letter === drive.letter
@@ -229,13 +289,15 @@ export function Shell() {
       </nav>
       <main id="contenido" className="content" ref={mainRef} tabIndex={-1}>
         {showHead && (
-          <header className="screen-head">
+          <header className="screen-head" data-hidden={HIDDEN_TITLE.has(state.view)}>
             <h1>{t(VIEW_TITLE[state.view])}</h1>
             {subtitleKey !== undefined && <p className="subtitle">{t(subtitleKey)}</p>}
           </header>
         )}
         {state.view === 'settings' ? (
           <SettingsScreen />
+        ) : state.view === 'history' ? (
+          <HistoryScreen api={api} scanId={state.scanId} />
         ) : state.view === 'summary' ? (
           <SummaryScreen />
         ) : state.view === 'cleanup' ? (

@@ -14,7 +14,6 @@ import { untrustedLabel } from '../../lib/untrusted-text';
 import { CandidateTable } from './CandidateTable';
 import { copyText, defaultSelection, isExecutable, type CleanupCandidate } from './cleanup-model';
 import { MissingFolders } from './MissingFolders';
-import { OplogPanel } from './OplogPanel';
 import { ResultsPanel } from './ResultsPanel';
 import { ReviewScreen } from './ReviewScreen';
 import './cleanup.css';
@@ -96,7 +95,6 @@ export function CleanupView({
   const [selected, setSelected] = useState<ReadonlySet<number>>(new Set());
   const [preview, setPreview] = useState<PreviewDto | null>(null);
   const [report, setReport] = useState<CleanReportDto | null>(null);
-  const [showLog, setShowLog] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [reloadKey, setReloadKey] = useState(0);
   const reviewButton = useRef<HTMLButtonElement>(null);
@@ -299,7 +297,6 @@ export function CleanupView({
           initialOpen={focusId === null ? undefined : [focusId]}
         />
       )}
-      {showLog && <OplogPanel api={api} />}
       {error !== null && <p role="alert">{error}</p>}
       <div className="cleanup-dock">
         <p className="cleanup-dock-sum">
@@ -307,9 +304,6 @@ export function CleanupView({
             t('cleanup.selected', { count: chosen.length, size: bytes(chosenBytes) })}
         </p>
         <div className="cleanup-dock-actions">
-          <button type="button" className="btn-ghost" onClick={() => setShowLog((v) => !v)}>
-            {showLog ? t('cleanup.oplog.close') : t('cleanup.oplog.open')}
-          </button>
           {items !== null && items.length > 0 && (
             <button
               type="button"

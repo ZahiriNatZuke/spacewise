@@ -67,12 +67,16 @@
   --scale-press: 0.98;
   --size-icon: 16px;
   --size-swatch: 12px;
+  --size-check: 18px;
+  --size-check-mark-w: 9px;
+  --size-check-mark-h: 5px;
   --size-hit-min: 24px;
   --size-ring: 28px;
   --size-rib-step-gb: 10;
   --stroke-rule: 1px;
   --stroke-gap: 2px;
   --stroke-icon: 1.5px;
+  --stroke-check-mark: 2px;
   --stroke-focus: 2px;
   --stroke-focus-offset: 2px;
   --ease-out: cubic-bezier(0.22, 1, 0.36, 1);

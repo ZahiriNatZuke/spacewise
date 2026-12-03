@@ -4,8 +4,8 @@ import type { ReactNode } from 'react';
 import type { ScanLive } from '../features/summary/scan-model';
 import type { DriveDto, IpcApi, Settings } from '../ipc/types';
 
-export type View = 'summary' | 'explorer' | 'cleanup' | 'settings';
-export const VIEWS: readonly View[] = ['summary', 'explorer', 'cleanup', 'settings'];
+export type View = 'summary' | 'explorer' | 'cleanup' | 'history' | 'settings';
+export const VIEWS: readonly View[] = ['summary', 'explorer', 'cleanup', 'history', 'settings'];
 
 /** Tamaño que usan totales y barras: en disco (por defecto) o lógico (REQ-007). */
 export type SizeMode = 'disk' | 'logical';

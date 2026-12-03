@@ -9,7 +9,8 @@
     "explorer": "Explorar",
     "cleanup": "Limpieza",
     "settings": "Ajustes",
-    "offline": "Solo se conecta a internet para buscar actualizaciones. Nada de tu disco sale de este equipo."
+    "offline": "Solo se conecta a internet para buscar actualizaciones. Nada de tu disco sale de este equipo.",
+    "history": "Historial"
   },
   "drives": {
     "loading": "Buscando discos…",
@@ -26,7 +27,9 @@
     "selectDrive": "Elige un disco para empezar.",
     "settingsTitle": "Ajustes",
     "settingsSubtitle": "Idioma, tamaños, actualizaciones y tareas programadas.",
-    "noScan": "Escanea un disco en Resumen para explorarlo."
+    "noScan": "Escanea un disco en Resumen para explorarlo.",
+    "historyTitle": "Historial",
+    "historySubtitle": "Cada limpieza queda aquí: qué se limpió, cuánto espacio dio y a dónde fue."
   },
   "explorer": {
     "label": "Explorador de espacio",
@@ -60,7 +63,18 @@
       "cloud": "Nube",
       "unaccounted": "Sistema y no contabilizado",
       "free": "Libre"
-    }
+    },
+    "upLevel": "Subir un nivel",
+    "shareOf": "De {name}",
+    "ruleSuffix": "{category} · regla «{rule}»",
+    "openInExplorer": "Abrir en el Explorador",
+    "openFailed": "No se pudo abrir el Explorador de Windows.",
+    "contentOf": "Contenido de {name} · {size}",
+    "keyEnter": "Intro",
+    "keyBack": "Retroceso",
+    "hintEnter": "entra",
+    "hintUp": "sube",
+    "hintMove": "recorren"
   },
   "titlebar": {
     "minimize": "Minimizar",
@@ -258,6 +272,7 @@
       "busy": "Hay otra limpieza en curso."
     },
     "result": {
+      "partial": "Parcial: algunos elementos no se limpiaron",
       "dryRun": "Simulado",
       "recycled": "Movido a la Papelera",
       "contentsRecycled": "El contenido se movió a la Papelera; la carpeta se queda",
@@ -276,20 +291,6 @@
       "confirm": "Vaciar",
       "done": "Papelera vaciada: {items} elementos, {size}.",
       "cancelled": "Se canceló: la Papelera no se vació."
-    },
-    "oplog": {
-      "open": "Ver registro",
-      "close": "Cerrar registro",
-      "title": "Registro de operaciones",
-      "empty": "El registro está vacío.",
-      "error": "No se pudo leer el registro.",
-      "restore": "Ruta original, para restaurar desde la Papelera",
-      "export": "Exportar registro…",
-      "exported": "Registro exportado: {lines} líneas.",
-      "exportCancelled": "No se exportó nada.",
-      "range": "{from} a {to} de {total}",
-      "previous": "Anterior",
-      "next": "Siguiente"
     },
     "missing": {
       "Projects": "No encontré tu carpeta de proyectos. Las reglas que limpian proyectos (por ejemplo, node_modules) siguen desactivadas.",
@@ -468,5 +469,54 @@
       "dockerPrune": "Se pierden imágenes y contenedores parados; hay que volver a bajarlos."
     }
   },
-  "unit": { "B": "B", "KB": "KB", "MB": "MB", "GB": "GB", "TB": "TB" }
+  "unit": { "B": "B", "KB": "KB", "MB": "MB", "GB": "GB", "TB": "TB" },
+  "history": {
+    "loading": "Leyendo el historial…",
+    "error": "No se pudo leer el historial.",
+    "empty": {
+      "title": "Todavía no has limpiado nada",
+      "text": "Cuando limpies algo, aparecerá aquí con la fecha, lo que se limpió y cuánto espacio dio."
+    },
+    "col": {
+      "when": "Fecha",
+      "what": "Qué se limpió",
+      "where": "A dónde fue",
+      "size": "Espacio",
+      "state": "Estado",
+      "details": "Detalle"
+    },
+    "dest": {
+      "recycle": "A la Papelera",
+      "permanent": "Borrado para siempre",
+      "tool": "Por la propia herramienta",
+      "bin": "Papelera vaciada",
+      "note": "Aviso"
+    },
+    "what": {
+      "bin": "Se vació la Papelera",
+      "note": "Aviso de la limpieza"
+    },
+    "unknownRule": "Otra limpieza",
+    "itemsOne": "{count} elemento",
+    "itemsMany": "{count} elementos",
+    "dryRun": "Simulación",
+    "show": "Ver elementos",
+    "hide": "Ocultar elementos",
+    "restoreHint": "Lo que fue a la Papelera se puede restaurar desde allí, con su ruta original.",
+    "reason": {
+      "vanished": "ya no existía",
+      "inUse": "otro programa lo estaba usando",
+      "cloud": "es un archivo de la nube",
+      "link": "es un enlace o punto de montaje",
+      "changed": "cambió desde la revisión",
+      "otherVolume": "está en otro volumen",
+      "rootUnavailable": "no se pudo abrir la carpeta de la regla"
+    },
+    "export": "Exportar registro…",
+    "exported": "Registro exportado: {lines} líneas.",
+    "exportCancelled": "No se exportó nada.",
+    "range": "{from} a {to} de {total}",
+    "previous": "Anterior",
+    "next": "Siguiente"
+  }
 }

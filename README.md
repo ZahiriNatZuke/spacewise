@@ -50,7 +50,9 @@ Get-FileHash -Algorithm SHA256 .\Spacewise-<version>-setup-x64.exe
 If they do not match, do not run the file. More details are in [the signing guide](docs/signing.en.md).
 
 **Windows SmartScreen.** The installer has no Authenticode signature yet, so Windows may show a warning when you run
-it. The signing guide explains why and how to verify the file.
+it (the portable zip is unsigned in the same way). To run it anyway, after checking the SHA-256 above, choose
+"More info" and then "Run anyway"; for the zip, unzip it and open `Spacewise.exe` the same way. The signing guide explains
+why and how to verify the file.
 
 **Requirements:** Windows 10 22H2 or Windows 11, 64-bit (x64). The changes in each version are in the
 [changelog](CHANGELOG.md).

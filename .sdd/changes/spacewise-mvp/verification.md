@@ -283,3 +283,62 @@ Script `e2e/installed/run-v2.mjs` (`pnpm e2e:installed`), app instalada conducid
 | 12 Controles | PASA | 7 botones pulsados (solo Ajustes: sin escaneo no hay más), sin errores de consola |
 
 Notas: las capturas de Playwright salen claras porque fuerza `colorScheme: light` (el script ya lo quita); el idioma de la app estaba en inglés al empezar y el script fuerza español.
+
+## Verificación final v0.1.0
+
+Plantilla preparada el 2026-12-03 (hora de Uruguay) para rellenar al terminar las pruebas finales. Nada de lo que está en
+PENDIENTE se ha comprobado todavía con la versión que lleva los arreglos del escaneo. Referencia de qué se prueba:
+`e2e/installed/run-v2.mjs` (`pnpm e2e:installed`) y `test-results/installed-v2/report.json` (fuera de git).
+
+Revisión probada: `<commit/tag>` · Instalador: `<nombre y SHA-256>` · Windows: `<compilación>` · Fecha y hora: `<…>`
+
+### A. Pruebas e2e contra la app instalada (las hace el agente, por CDP)
+
+| Prueba | Requisitos | Estado | Cifra a rellenar |
+| --- | --- | --- | --- |
+| 1 Arranque (pantalla de carga, sin blanco) | REQ-036 | PASA con `4916735` (repetir) | primera pintura `<s>`, % de blanco `<%>` |
+| 2 Escaneo completo de C: | REQ-005, REQ-011, REQ-040, REQ-041, REQ-042 | PENDIENTE (falló: 99 % congelado a los 6 min) | duración `<min:s>`, primer progreso `<ms>`, pico de memoria del motor `<MiB>`, suma de `msedgewebview2` `<MB>`, barra frente a «Usado» de Propiedades `<±GB>` |
+| 2b Escaneo completo de D: | REQ-043 | PENDIENTE de repetir (pasó en 80 s, pero la barra marcaba 99 % fijo) | duración `<s>`, barra avanza de 0 a 100 `<sí/no>`, GB analizados frente a ocupados `<…>` |
+| 3 Cancelar a mitad | REQ-005 | PENDIENTE (falló: «Cancelando…» más de 10 s) | tiempo hasta cancelar `<s>`, el escaneo siguiente arranca `<sí/no>` |
+| 4 Discos (orden, tamaño, nombres) | REQ-001 | PASA con `4916735` (repetir) | tamaños frente a `DriveInfo` `<±GB>` |
+| 5 Navegación (disco/sección, teclado) | REQ-053 | PASA con `4916735` (repetir) | navegaciones `<n>`, errores de consola `<n>` |
+| 6 Explorar (anillos, mosaico, subir nivel, abrir en el Explorador, añadir a limpieza) | — | PENDIENTE | `<…>` |
+| 7 Resumen y revisión de limpieza (casillas por limpieza, volver al resumen, lista completa, simular) | REQ-011 | PENDIENTE | `<…>` |
+| 8 Limpieza de la caché de npm (vista previa «verificada», sin `cmd.exe` en el árbol de procesos) | REQ-010, REQ-036 | PENDIENTE | espacio liberado `<…>` |
+| 9 Papelera: limpieza `seguro`, resumen «movido» frente a «liberado», restaurar | REQ-028, REQ-029 | PENDIENTE | elemento restaurado `<sí/no>` |
+| 10 Ajustes (idioma, tema Claro/Oscuro/Sistema, tamaño, marcadores) | — | PASA con `4916735` (repetir) | `<…>` |
+| 11 Tarea programada con la app cerrada (toast, resultado al abrir, sin procesos residentes) | REQ-069, REQ-072 | PASA con `4916735` (repetir) | `LastTaskResult` `<0>`, procesos vivos `<0>` |
+| 12 Controles (todos los botones pulsables, sin errores de consola) | — | PASA con `4916735` (repetir) | botones `<n>`, errores `<n>` |
+| 13 Comparación con las maquetas (`design/screens/`) | — | PENDIENTE | diferencias abiertas `<n>` frente a las 49 de `design/fidelity-audit-2026-12-03.md` |
+
+### B. Comprobaciones automáticas a repetir con el instalador final
+
+| Punto | Requisitos | Estado | Cifra |
+| --- | --- | --- | --- |
+| Instalador por usuario sin UAC, `asInvoker` | REQ-036, REQ-044 | PENDIENTE (hecho en T39 con el instalador anterior) | `<…>` |
+| Zip portable: mismo estado de firma que el instalador (`check-signatures.ps1`) | REQ-079 | PENDIENTE | `<…>` |
+| Sin red salvo la comprobación de actualizaciones | REQ-048 | PENDIENTE | `<…>` |
+| Datos solo bajo `%LOCALAPPDATA%\Spacewise` (o `data\` en portable) | REQ-049 | PENDIENTE | `<…>` |
+| Sin autoarranque ni procesos residentes | REQ-072 | PENDIENTE | `<…>` |
+| Windows 10 22H2 o posterior, solo x64 | REQ-053 | PENDIENTE | `<…>` |
+
+### C. Pruebas manuales que quedan para el usuario
+
+No comprobadas por el agente: requieren hardware, administrador o reinicio.
+
+| Prueba | Por qué la hace el usuario | Estado | Resultado |
+| --- | --- | --- | --- |
+| Memoria USB: sale como extraíble, se escanea, sin botón de limpiar (REQ-001) | hardware | NO COMPROBADA | `<…>` |
+| VHD con cuota de Papelera menor que el archivo: sale `NotRecycled` y el archivo sigue (REQ-028) | administrador | NO COMPROBADA | `<…>` |
+| Bench en frío tras reiniciar: `start /wait spacewise-cli.exe bench C:` y `D:` (REQ-040, REQ-043) | reinicio | NO COMPROBADA | C: `<min:s>` (meta 5 min), D: `<min:s>` (meta 2 min) |
+| Portable con Procmon: sin escrituras en `HKCU\Software\Spacewise` (REQ-079) | herramienta externa | NO COMPROBADA | `<…>` |
+| OneDrive «solo en línea»: no se descarga nada (REQ-010) | cuenta y datos del usuario | NO COMPROBADA | `<…>` |
+| Actualización encima del instalador conserva la tarea programada | instalador sobre instalación real | NO COMPROBADA | `<…>` |
+| Desinstalar: desaparece la carpeta `\Spacewise\` del Programador de tareas | cambia la instalación | NO COMPROBADA | `<…>` |
+
+### D. Cierre de las puertas (por hacer tras A, B y C)
+
+1. Una fila por cada REQ-001 a REQ-079 en la tabla `## Evidence` (resultado `pass`, `fail` o `skip`; `skip` con motivo) y una fila por cada comando declarado en `## Commands` (`build`, `package`, `test`, `e2e`, `lint`, `format`, `typecheck`, `supply-chain`).
+2. Marcar las cuatro casillas de `## Quality checks` y rellenar `## Environment`.
+3. Marcar T39 como hecha en `plan.md:347` y pasar `personal-harness sdd check spacewise-mvp` en verde.
+4. Puertas `quality` y `conformance` (revisión con la skill `personal-sdd-review`) y, después, `memory` (nota con `session-memory`).

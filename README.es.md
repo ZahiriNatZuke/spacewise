@@ -52,7 +52,9 @@ Get-FileHash -Algorithm SHA256 .\Spacewise-<versión>-setup-x64.exe
 Si no coinciden, no ejecutes el fichero. Hay más detalles en [la guía de firma](docs/signing.es.md).
 
 **Windows SmartScreen.** El instalador aún no lleva firma Authenticode, así que Windows puede mostrar un aviso al
-ejecutarlo. La guía de firma explica por qué y cómo verificar el fichero.
+ejecutarlo (el zip portable va sin firma igual). Para ejecutarlo de todos modos, tras comprobar el SHA-256 de arriba,
+pulsa «Más información» y después «Ejecutar de todas formas»; con el zip, descomprímelo y abre `Spacewise.exe` del mismo
+modo. La guía de firma explica por qué y cómo verificar el fichero.
 
 **Requisitos:** Windows 10 22H2 o Windows 11, de 64 bits (x64). Los cambios de cada versión están en el
 [registro de cambios](CHANGELOG.md).

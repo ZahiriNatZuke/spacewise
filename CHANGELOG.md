@@ -32,6 +32,26 @@ First public release.
 - **No administrator rights:** the app runs and installs per user, without a UAC prompt.
 - **Downloads you can verify:** each release ships `SHA256SUMS`, a software bill of materials (SBOM) and a signature
   file for each package.
+- **Loading screen and icon:** the window now opens on a loading screen with the logo instead of a blank frame, and the
+  placeholder icon was replaced by the approved three-bar mark.
+- **Live scan:** while scanning, the Summary fills the segmented bar category by category, with a status line and a
+  table of the largest folders found so far.
+- **Summary and cleanup review:** the Summary shows the disk header, the selection dock and an unscanned state as in the
+  approved mockups. Reviewing a cleanup has a checkbox per cleanup, the full file list and a way back to the Summary.
+- **Explorer:** titled tiles, a full detail panel, "Add to cleanup" and a native "Show in Explorer".
+- **History in local time:** past runs are listed in your local time.
+- **Theme selector:** Settings lets you pick System (default), Light or Dark.
+- **Marker folders outside Settings:** when a rule is off because a folder was not found, Cleanup says so and offers a
+  "Choose folder" button.
+
+### Fixed
+
+- Scan progress and cancellation (confirm before release): the progress bar and the elapsed time advance during the
+  scan instead of staying fixed at 99 %, hard-linked and repeated files are no longer counted twice, and cancelling a
+  scan answers right away.
+- Clicking a drive in the rail from Settings now always opens that drive's Summary.
+- The window is shown only after the loading screen is painted, so there is no blank or flat green window at launch.
+- Removed the `{DriveD}` marker: the two rules that used it now rely on the per-drive marker.
 
 ### Known limitations
 

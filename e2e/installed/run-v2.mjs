@@ -44,6 +44,20 @@ function ps(script, timeout = 60_000) {
   ).trim();
 }
 
+/** `ps` whose output is JSON: retries while it is empty or cut off (Task Scheduler answers late). */
+function psJson(script, tries = 8) {
+  let last = '';
+  for (let i = 0; i < tries; i++) {
+    last = ps(script);
+    try {
+      return JSON.parse(last);
+    } catch {
+      execFileSync('powershell.exe', ['-NoProfile', '-Command', 'Start-Sleep -Milliseconds 1500']);
+    }
+  }
+  throw new Error(`no valid JSON after ${tries} tries; last output: "${last.slice(0, 120)}"`);
+}
+
 function lookout(text) {
   try {
     execFileSync(
@@ -520,7 +534,24 @@ await run(
     );
     notes.push('up button and Backspace OK');
     // detail panel
-    await page.locator('[role=button][data-key]:not([data-others])').first().hover();
+    // A group's rectangle is covered by its children: hover a leaf block whose centre is its own.
+    const leafKey = await page.evaluate(() => {
+      for (const el of document.querySelectorAll('[role=button][data-key]:not([data-others])')) {
+        const r = el.getBoundingClientRect();
+        if (r.width < 8 || r.height < 8) continue;
+        const top = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+        if (top !== null && top.closest('[role=button][data-key]') === el) {
+          return el.getAttribute('data-key');
+        }
+      }
+      return null;
+    });
+    check(leafKey !== null, 'no touchable leaf block found in the explorer');
+    await page
+      .locator('[role=button][data-key]')
+      .and(page.locator(`[data-key="${leafKey}"]`))
+      .first()
+      .hover();
     await sleep(500);
     const detail = page
       .getByRole('region', { name: 'Detalle de la selección' })
@@ -658,6 +689,7 @@ async function onlyRule(letter, pattern) {
   const c = await box.count();
   return { box, c };
 }
+const notes8 = [];
 await run(8, 'Limpieza real de la cache de npm', 120_000 + 3 * 60_000, async () => {
   const { box, c } = await onlyRule('C', /^Elegir .*(npm|_cacache)/i);
   check(c >= 1, 'no npm cache row among recommendations (is the cache empty or not scanned?)');
@@ -665,9 +697,52 @@ await run(8, 'Limpieza real de la cache de npm', 120_000 + 3 * 60_000, async () 
   await page.getByRole('button', { name: /Revisar limpieza/ }).click();
   await page.getByRole('button', { name: 'Volver al resumen' }).waitFor({ timeout: 20_000 });
   const text = await page.locator('main').innerText();
-  check(/Herramienta verificada/.test(text), 'preview does not show "Herramienta verificada"');
   const sizeBtn = page.getByRole('button', { name: /^Limpiar [\d.,]+/ });
   await sizeBtn.waitFor({ timeout: 15_000 });
+  // REQ-076: a tool the table does not know (this PC's npm lives in a user-writable nvm folder
+  // and its version is newer than the table) must ask for approval; a verified one does not.
+  let path8;
+  if (/Versión desconocida/.test(text)) {
+    path8 = 'versión desconocida: aprobada en el diálogo nativo';
+    check(
+      await sizeBtn.isDisabled(),
+      '"Limpiar" is enabled before approving a tool of unknown version',
+    );
+    check(
+      !/is not in the table|writable by the current user/.test(text),
+      'the reason of the unknown version is shown in English',
+    );
+    // Only this test approves, and only the tool it is about to run.
+    await page.getByRole('button', { name: 'Aprobar esta herramienta' }).first().click({
+      noWaitAfter: true,
+    });
+    const pressed = ps(
+      `Add-Type -AssemblyName UIAutomationClient; $root=[System.Windows.Automation.AutomationElement]::RootElement
+$end=(Get-Date).AddSeconds(20); $done='no'
+while((Get-Date) -lt $end -and $done -eq 'no'){
+  $dlgs=$root.FindAll([System.Windows.Automation.TreeScope]::Children,(New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::ClassNameProperty,'#32770')))
+  foreach($d in $dlgs){
+    $b=$d.FindFirst([System.Windows.Automation.TreeScope]::Descendants,(New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::NameProperty,'Aprobar esta herramienta')))
+    if($b -ne $null){ $b.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke(); $done='yes'; break }
+  }
+  if($done -eq 'no'){ Start-Sleep -Milliseconds 300 }
+}
+$done`,
+      40_000,
+    );
+    check(pressed === 'yes', 'the native approval dialog did not show up');
+    await page.locator('.review-cmd-check', { hasText: 'Aprobada' }).first().waitFor({
+      timeout: 15_000,
+    });
+    check(await sizeBtn.isEnabled(), '"Limpiar" is still disabled after approving the tool');
+  } else {
+    path8 = 'herramienta verificada, sin aprobación';
+    check(
+      /Herramienta verificada/.test(text),
+      'preview shows neither "Versión desconocida" nor "Herramienta verificada"',
+    );
+  }
+  notes8.push(path8);
   // sampler: children of Spacewise named cmd.exe, every 200 ms
   const sf = join(OUT, 'sampler.ps1');
   const sampleOut = join(OUT, 'sampler.txt').replaceAll('\\', '/');
@@ -733,7 +808,7 @@ while((Get-Date) -lt $end){
   const [nh, nm] = now.split(' ')[1].split(':').map(Number);
   const diff = Math.abs(nh * 60 + nm - (Number(hm[1]) * 60 + Number(hm[2])));
   check(diff <= 5 || diff >= 1435, `history time ${hm[0]} vs now ${nh}:${nm} (diff ${diff} min)`);
-  return `button "${sizeLabel}"; freed: ${freed}; other subprocesses seen: ${samples === '' ? 0 : samples.split('\n').length} (cmd.exe: 0); history ${hm[0]} vs now ${nh}:${String(nm).padStart(2, '0')}`;
+  return `camino: ${notes8.join('; ')}; button "${sizeLabel}"; freed: ${freed}; other subprocesses seen: ${samples === '' ? 0 : samples.split('\n').length} (cmd.exe: 0); history ${hm[0]} vs now ${nh}:${String(nm).padStart(2, '0')}`;
 });
 
 // ---------- 9. recycle bin / temp files ----------
@@ -898,12 +973,12 @@ await run(11, 'Tarea programada solo escanear y avisar', 11 * 60_000, async () =
     const deadline = createdAt + 5 * 60_000;
     while (Date.now() < deadline) {
       await sleep(6000);
-      const j = ps(
+      const j = psJson(
         `Get-ScheduledTask | Where-Object { $_.TaskPath -like '*Spacewise*' } | Get-ScheduledTaskInfo | Select-Object LastRunTime,LastTaskResult | ConvertTo-Json -Compress`,
       );
       const alive = ps(`@(Get-Process Spacewise -ErrorAction SilentlyContinue).Count`);
       const nowFiles = existsSync(resDir) ? ps(`@(Get-ChildItem '${resDir}').Count`) : '0';
-      info = { j: JSON.parse(j), alive, nowFiles };
+      info = { j, alive, nowFiles };
       if (Number(nowFiles) > Number(before) && alive === '0') break;
     }
     check(
@@ -917,10 +992,8 @@ await run(11, 'Tarea programada solo escanear y avisar', 11 * 60_000, async () =
       const state = ps(
         `Get-ScheduledTask | Where-Object { $_.TaskPath -like '*Spacewise*' } | Select-Object -ExpandProperty State`,
       );
-      const again = JSON.parse(
-        ps(
-          `Get-ScheduledTask | Where-Object { $_.TaskPath -like '*Spacewise*' } | Get-ScheduledTaskInfo | Select-Object LastRunTime,LastTaskResult | ConvertTo-Json -Compress`,
-        ),
+      const again = psJson(
+        `Get-ScheduledTask | Where-Object { $_.TaskPath -like '*Spacewise*' } | Get-ScheduledTaskInfo | Select-Object LastRunTime,LastTaskResult | ConvertTo-Json -Compress`,
       );
       info.j = again;
       if (state !== 'Running' && again.LastTaskResult !== 267009) break;

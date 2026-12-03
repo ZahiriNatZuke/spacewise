@@ -761,7 +761,16 @@ fn req057_the_capability_is_minimal_and_only_for_the_main_window() {
             perm,
             "core:event:allow-listen" | "core:event:allow-unlisten"
         );
-        assert!(own || event, "unexpected permission {perm}");
+        // Own title bar (decorations: false): only the window actions it uses.
+        let window = matches!(
+            perm,
+            "core:window:allow-minimize"
+                | "core:window:allow-toggle-maximize"
+                | "core:window:allow-close"
+                | "core:window:allow-start-dragging"
+                | "core:window:allow-is-maximized"
+        );
+        assert!(own || event || window, "unexpected permission {perm}");
     }
     // No forbidden plugin in the manifest.
     for plugin in ["plugin-fs", "plugin-shell", "plugin-http", "plugin-opener"] {

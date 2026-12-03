@@ -2,213 +2,312 @@
 
 > Versión en español: [guide.es.md](guide.es.md). Both versions say the same thing; if they ever differ, the Spanish one wins.
 
-This guide explains what Spacewise does, what it deletes and what it does not, how to undo a cleanup, and how to use
-the portable version. It describes the behavior defined in the specification; the interface may change a little
-before the first release.
-
-<!-- TODO(T36): pending UI (T28-T33). The screens, buttons and interface text in this guide are described from the
-specification and must be checked against the app once it is finished. -->
-
+This guide is for people who are not technical. It explains, screen by screen, what Spacewise does and how to use
+it without worry. Button and screen names are the ones you see in the English version of the app.
 
 ## Contents
 
-1. [Before you start](#1-before-you-start)
-2. [Scanning your disk](#2-scanning-your-disk)
-3. [Protected areas and removable drives](#3-protected-areas-and-removable-drives)
-4. [Cleaning: the Recycle Bin by default](#4-cleaning-the-recycle-bin-by-default)
-5. [Restoring what went to the Recycle Bin](#5-restoring-what-went-to-the-recycle-bin)
-6. [Permanent deletion](#6-permanent-deletion)
-7. [Guide-only and informational rules](#7-guide-only-and-informational-rules)
-8. [Official tools (npm, pip, uv and others)](#8-official-tools-npm-pip-uv-and-others)
-9. [Privacy and update check](#9-privacy-and-update-check)
-10. [Portable version](#10-portable-version)
-11. [Command line (spacewise-cli)](#11-command-line-spacewise-cli)
-12. [Installation and signing](#12-installation-and-signing)
-13. [Security](#13-security)
+1. [What Spacewise is and what it does not do](#1-what-spacewise-is-and-what-it-does-not-do)
+2. [Installing](#2-installing)
+3. [First scan and the Summary screen](#3-first-scan-and-the-summary-screen)
+4. [Explore](#4-explore)
+5. [Cleanup](#5-cleanup)
+6. [Scheduled cleanup](#6-scheduled-cleanup)
+7. [Settings](#7-settings)
+8. [Updates](#8-updates)
+9. [The command line (spacewise-cli)](#9-the-command-line-spacewise-cli)
+10. [Privacy, problems and reports](#10-privacy-problems-and-reports)
 
-## 1. Before you start
+## 1. What Spacewise is and what it does not do
 
-- Spacewise is for **64-bit Windows 10 (version 22H2 or later) and Windows 11**.
-- It needs **WebView2** (Microsoft's web rendering engine). If it is missing, the app says so and does not open a
-  window.
-- Normal use does not need administrator rights. Some system areas can only be cleaned with administrator rights;
-  in the current version they are shown as information and are not touched.
+Spacewise shows you what is using the space on your drives and helps you free what you do not need: temporary
+files, program caches, update downloads and similar things.
 
-## 2. Scanning your disk
+What it **does**:
 
-A scan covers:
+- Measures your drives and shows the result in charts and lists.
+- Suggests what can be cleaned, with an explanation of **what you lose** in each case.
+- Shows a **preview** before touching anything. Until you confirm, nothing is moved or deleted.
 
-- **fixed disks** (C: first, then the rest);
-- **removable and USB drives**, which are scanned and shown but never cleaned (see section 3).
+What it **does not** do:
 
-Network drives and CD or RAM drives are not part of the analysis.
+- **It never deletes anything outside its rules.** It only cleans known places, kept in a closed list inside the
+  program. Your documents, photos and other personal files are not on that list. System areas appear as "Protected
+  area": they are measured only, with no actions.
+- **By default, everything goes to the Recycle Bin.** You can recover it from there. Permanent deletion exists only
+  for a few safe rules and asks for an extra confirmation (see [Cleanup](#5-cleanup)).
+- **It does not use the network,** except to check for a new version (and that can be turned off in Settings).
+- It does not need administrator rights. Anything that would need them is shown as information only.
+- **It does not clean removable drives** (a USB stick, for example): they are scanned and shown, so you can see what
+  they hold, but with no clean button. Network drives, CD drives and RAM disks are not scanned.
 
-The result shows each folder with its size and a bar. A file that has several links (hardlinks) is counted only
-once, so totals are not inflated. For example, the `uv` cache shares files with Python virtual environments, so its
-apparent size can be much larger than the space it really frees; the app says so in the rule's explanation.
+## 2. Installing
 
-## 3. Protected areas and removable drives
+### Before you start
 
-**Protected areas.** Some sensitive folders and files are measured and shown in the charts with their size and a
-**padlock**. They never offer any action: no cleaning, no deletion, no inclusion in a preview. Spacewise does not
-touch them even if a rule mentions them.
+- Spacewise is for **Windows 10 (version 22H2 or later) and Windows 11, 64-bit**.
+- It needs **WebView2** (Microsoft's page engine). If it is not installed, the app says so and opens no window.
 
-**Removable and USB drives.** They are scanned and shown so you can see what they hold. On them, every candidate is
-**information only**: there is no clean button. If you plug in a USB stick, Spacewise lists it next to C: and D:,
-but it deletes nothing from it.
+### Installer
 
-## 4. Cleaning: the Recycle Bin by default
+The installer installs Spacewise **for your user only**, in `C:\Users\usuario\AppData\Local\Programs\Spacewise`.
+It does not ask for administrator rights and does not let you pick another folder.
 
-Spacewise proposes candidates from the rule list. Each candidate shows:
+While the paid signature is not in place, Windows may show a **SmartScreen** warning ("Windows protected your PC")
+when you open the installer. This is normal for a program without a paid signature. To continue, click "More info"
+and then "Run anyway". If you prefer to check the download first, the [signing guide](signing.en.md) explains how
+to look at its hash (SHA-256).
 
-- the **size** that can be recovered;
-- an **explanation** of what it is and what happens if you delete it;
-- a **risk level**: `seguro` (safe), `revisar` (review) or `peligroso` (dangerous).
+### Portable version
 
-You can select the candidates you want. By default, **everything goes to the Windows Recycle Bin**, so you can
-restore it as long as the Recycle Bin is not emptied.
+The portable version is a zip that is not installed. Unzip it into a folder of its own that is empty, and open
+`Spacewise.exe`.
 
-Keep in mind:
+**Put it inside your user folder,** for example in `C:\Users\usuario\Apps\Spacewise`. If you put it in a folder where
+other people or programs can write (the root of `C:\`, `C:\Temp`, a shared folder), **it does not start**, and the
+reason it gives is this (the message is shown in Spanish):
 
-- After a cleanup, the app distinguishes **"moved to the Recycle Bin"** from **"freed"**. Space is not freed until you
-  empty the Recycle Bin.
-- Emptying the Recycle Bin is a **separate step**, with its own confirmation.
-- If Windows cannot send an item to the Recycle Bin (for example, because it is larger than the Recycle Bin quota of
-  its drive), that item is marked **not recycled** and is not deleted silently. It stays where it is.
+> otros usuarios pueden cambiar la carpeta del programa (…); muévela a una carpeta de tu perfil de usuario
 
-## 5. Restoring what went to the Recycle Bin
+In English: other users can change the program folder; move it to a folder in your user profile. The reason is
+security: whoever can write in that folder could swap the program for another one. The drive must also be NTFS
+(drives with another format do not keep permissions and do not start either).
 
-Anything moved to the Recycle Bin can be restored from the **Windows Recycle Bin**, like any deleted file.
-Spacewise keeps an **operations log** with the original path of each item, so you can tell where it came from. The
-log is stored in your data folder (see section 10) and is rotated when it passes 10 MB.
+What the portable version does not do:
 
-If you emptied the Recycle Bin, the item can no longer be restored from it. That is why permanent deletion, in the
-next section, requires a double confirmation.
+- **It creates no scheduled tasks** (the [Scheduled cleanup](#6-scheduled-cleanup) section only works in the
+  installed version).
+- **It does not update itself.** If there is a new version, it tells you and offers "Open the downloads page"; the
+  app downloads and installs nothing. How to update it by hand is below.
+- **It does not add its folder to the DLL search path:** the program never loads libraries from there. That does not
+  remove the need to put it in a folder of your profile.
 
-## 6. Permanent deletion
+**Where it keeps its data.** It depends on a **file** called `portable` (no extension) that must be in the same folder
+as `Spacewise.exe`:
 
-Permanent deletion, which skips the Recycle Bin, is **only offered** for candidates that meet **all** of these
-conditions:
+- **With the `portable` file:** data goes to the `data` folder next to the `.exe`. If `portable` is a folder, or
+  `data` cannot be trusted (for example, another user can write in it), the app does not start and says so; it never
+  silently switches to the other location.
+- **Without it:** data goes to `C:\Users\usuario\AppData\Local\Spacewise`, the same as the installed version.
 
-- their rule deletes files directly (`delete` or `recycle`), rather than running an external command;
-- their risk is `seguro`, and the tool or Windows recreates them without loss (`regenerates`);
-- they do not need administrator rights.
+**How to update the portable version by hand.** Download the new zip from the downloads page, unzip it into a new,
+empty folder, copy your `portable` file there and, if you want to keep your data, the `data` folder. When you have
+checked the new one works, delete the old folder.
 
-In the current version, **fourteen rules** meet these conditions. The app marks them as such. For any other rule,
-deletion always goes to the Recycle Bin.
+## 3. First scan and the Summary screen
 
-Permanent deletion has **two confirmations**:
+When you open Spacewise you see the list of **Drives** on the left (with how much free space each has) and the
+**Summary**, **Explore**, **Cleanup** and **Settings** sections.
 
-1. A **first dialog in the app** lists what will be deleted forever and how much space it takes. Nothing is
-   pre-selected.
-2. A **second dialog, a native Windows dialog**, asks for an action different from the first click: tick the box
-   **"I understand that this cannot be undone"** and press **"Delete permanently"**. The default button is
-   **Cancel**.
+1. Pick a drive. If none is picked, the app says "Pick a drive to start."
+2. Click **Scan this drive**. You see how much has been read so far and "Largest so far". You can click **Cancel**
+   at any time; if you cancel, no result is saved.
+3. When it finishes, the Summary shows:
+   - **What the drive is used for:** a bar by category (Games, Apps, System, Development, Other, Temporary files
+     and caches, Personal files, Cloud, Free and "System and unaccounted"). **View as table** gives the same as a
+     table with size and share of the drive.
+   - **What can be freed:** the list of recommendations, largest first, each with its risk level (Safe, Review or
+     Dangerous), whether it comes back on its own and what you lose.
 
-Without the second confirmation, Spacewise deletes nothing permanently.
+The scan only reads names and sizes: it does not open your files. Cloud files (OneDrive, for example) that are not
+downloaded count as 0 bytes on your drive and are not downloaded.
 
-## 7. Guide-only and informational rules
+## 4. Explore
 
-Three kinds of rules are not run by the app:
+**Explore** lets you see, folder by folder, what takes the most room. You need to have scanned the drive first
+(otherwise it says "Scan a drive in Summary to explore it").
 
-- **Informational rules**: those that need administrator rights and those with `peligroso` risk. They show size and
-  explanation, and the official action as copyable text or as a link to the matching Windows Settings page
-  (`ms-settings:`). They have no run button.
-- **Guide-only rules** (`guide_only`): they show the official command with a "Copy" button. The app does not run it;
-  you can run it yourself in your terminal if you choose to.
-- Candidates on removable drives, which are always informational (section 3).
+- You can change the **Chart type** between **Rings** and **Tiles**.
+- Click a block to go into that folder; the **Path** at the top lets you go back.
+- Small things are grouped as "Others (N items)" and cannot be opened.
+- System areas appear as "Protected area: measured only, no actions."
 
-## 8. Official tools (npm, pip, uv and others)
+This is look-only: nothing is deleted from Explore.
 
-For some caches, the tool's own cleanup is better than deleting files by hand, for example `uv cache prune` or
-`npm cache clean --force`. In those cases Spacewise:
+## 5. Cleanup
 
-- runs the tool's program with **fixed arguments**, without going through a shell or a `.cmd` file;
-- looks for the real tool. If `pnpm` or `yarn` are **corepack shims** (wrappers that Node installs for the tool),
-  Spacewise does not launch corepack; it looks for the real package in the corepack cache.
+The **Cleanup** screen shows the recommendations list and is where you clean.
 
-**Checking the executable.** Before running an external program, Spacewise checks its signature and version. The
-result can be:
+### Choosing what to clean
 
-- **verified**: the signature and version match the table of known versions;
-- **untrusted**: the signature is invalid, the publisher is not the expected one, or the files do not match the known
-  version. Spacewise **never runs it**;
-- **unknown version**: the program is not in the table of known versions. This is the normal case for `cargo-cache`
-  when you installed it with `cargo install`, because it is compiled on your machine and has no official signature.
-  Spacewise **asks for your confirmation** before using it, showing its path, its SHA-256 and the reason. In
-  unattended mode (scheduled tasks) it is skipped.
+At the top you see "Up to … could be freed." Tick what you want to clean (**Choose …**) and below you see how many
+you chose and their size. Each recommendation tells you:
 
-The phrase **"revocation not checkable"** means that the signature looks valid, but Spacewise could not check whether
-the certificate was revoked (for example, without a connection or in cache-only mode). In that case the result is
-**unknown version**, never "verified".
+- its risk: **Safe**, **Review** or **Dangerous**;
+- **What you lose**: one plain sentence about what you will no longer have (for example, the local copy of npm
+  packages, which npm downloads again when it needs it);
+- how it is cleaned: **To the Recycle Bin**, **Delete** or **Tool command**;
+- **Comes back on its own**, when the program recreates it.
 
-## 9. Privacy and update check
+Safe recommendations come ticked; risky ones you have to tick on purpose.
 
-- **No telemetry.** Spacewise does not send analytics, crash reports, paths, or identifiers of the computer or the
-  user.
-- **One network connection**: the update check against the versions published on GitHub. At startup it looks for a
-  newer version. If there is one, it **asks you first** before downloading or installing anything. It never installs
-  without your confirmation.
-- **You can turn it off** in **Settings**. With the check off, the app makes no network request at all. A network
-  failure during the check shows no blocking error.
-- Your data (settings, last scan, operations log and history) stays on your computer.
+### Informational-only rules
 
-## 10. Portable version
+Some rules are not cleaned from Spacewise and only inform you: a removable drive, something that needs
+administrator rights, or something dangerous to touch. Others are **guide only**: Spacewise runs nothing, it gives
+you the official command and a **Copy** button so you paste it yourself in your terminal, if you want. And some have the **Open Settings** button,
+which opens the matching Windows Settings page (the app only opens pages from a closed list).
 
-The portable version is a zip file that needs no installation. To use it:
+### Preview
 
-1. Unzip the file into an **own, empty folder**, for example `%USERPROFILE%\Apps\Spacewise`.
-2. Open `Spacewise.exe`. To keep the data next to the program, create a **file** named `portable` (no extension) in
-   the same folder as the `.exe`. A folder with that name does not count.
-3. With that file, the data goes to the `data\` folder next to the `.exe`. Without it, the data goes to
-   `%LOCALAPPDATA%\Spacewise\`, as in the installed version.
+With **Show preview** the "Cleanup preview" appears: the exact list of what will be touched, the total and, if there
+are external tools, the **exact command**. Here you can also click **Simulate (touches nothing)** to see what would
+happen without changing anything. When you agree, click **Clean**. "Nothing is touched until you confirm."
 
-Differences from the installed version:
+### Recycle Bin versus permanent deletion
 
-- **It does not register scheduled tasks.** The scheduling section does not appear, and the portable command-line
-  tool rejects task commands. If you need scheduled cleanups, use the installed version.
-- **Updates only notify.** If there is a newer version, the app shows its version number and a button that opens the
-  repository's releases page in your browser. It does not download or install anything.
-- **It does not add its folder to the DLL search path.** You can put it anywhere, even in Downloads, without the
-  program loading DLLs from that folder.
-- **It leaves no traces outside its folder and `%LOCALAPPDATA%\Spacewise\`**: it writes no registry keys of its own.
+- The normal way is **To the Recycle Bin**. You see "Moved to the Recycle Bin: …". Note: the space is not really
+  freed until you empty the Recycle Bin; there is **Empty the Recycle Bin…** for that (it deletes **everything** in
+  the Recycle Bin, not only what Spacewise moved).
+- If Windows cannot send an item to the Recycle Bin (for example, because it is bigger than the Recycle Bin quota of
+  its drive), it is not deleted silently: it stays where it is.
+- Only for a few safe rules the box **Delete permanently, skipping the Recycle Bin** appears. If you tick it, the app
+  warns you ("deleted for good… cannot be undone") and then **Windows asks for the final confirmation** in a dialog
+  that the app cannot click for you.
 
-**How to update the portable version by hand.** Download the new zip, unzip it into a new empty folder, copy your
-`portable` file there and, if you want to keep your data, the `data\` folder. Once you have checked that the new
-copy works, delete the old folder.
+### External tools and "unknown version"
 
-## 11. Command line (spacewise-cli)
+Some cleanups use an official program (for example npm, pip or uv). Spacewise runs it with fixed arguments, without
+going through a shell, and first **verifies** it (signature and version). The preview shows the state:
 
-`spacewise-cli.exe` is the console version of the engine. It is used to scan, plan and clean from a script, and for
-the scheduled tasks of the installed version.
+- **Verified tool:** it runs normally.
+- **Unknown version: needs your confirmation:** the program looks genuine but is not a version the app knows. It
+  does not run until you click **Approve this tool** (and confirm in the Windows dialog).
+- **Untrusted / Not verified:** it never runs. This happens if the signature is not valid, the publisher is not the
+  expected one, or the files do not match the known version.
 
-It is a `windows`-subsystem application, so from `cmd.exe` or PowerShell it **does not reliably wait or print**. To
-use it from a console, launch it like this:
+Three cases worth understanding:
+
+- **`cargo-cache` installed with `cargo install`** always shows as "unknown version". This is normal: it is built on
+  your machine and has no signature or published hash that Spacewise could know in advance. You decide whether to
+  approve it; in scheduled tasks, which run with nobody in front, it is skipped.
+- **Corepack shims.** If `pnpm` or `yarn` are wrappers (shims) installed by corepack, Spacewise does not launch
+  corepack: it looks for the real package in the corepack cache and verifies that one.
+- **"Revocation not checkable".** The signature looks valid, but Spacewise could not check whether the certificate
+  was revoked (it only looks at the local Windows cache, without connecting). The result is "unknown version", never
+  "verified".
+
+### Operations log
+
+**Show log** lists everything that has been done, with the "original path, to restore from the Recycle Bin".
+**Export log…** saves it to a file.
+
+#### Restoring what was sent to the Recycle Bin
+
+What Spacewise moved to the Recycle Bin is restored like any deleted file: open the **Windows Recycle Bin**, find the
+item and choose "Restore". If you do not remember where it came from, look at its "original path" in the operations
+log. The log is in your data folder (`<data>\operations\`, see
+[the command line](#9-the-command-line-spacewise-cli)) and rotates at 10 MB, with at most 5 files. If you already
+emptied the Recycle Bin, the item cannot be restored.
+
+## 6. Scheduled cleanup
+
+It is in **Settings**, in the **Scheduled cleanup** section. **Spacewise does not stay open:** Windows runs the
+cleanup at the chosen time, only as your user and without administrator rights. It is only in the installed version.
+
+To create one, click **New task** and choose:
+
+- the **Drive**;
+- the **Frequency** (**Every day** or **Chosen days**) and the **Time**;
+- the **Mode**: **Only scan and notify** (moves nothing) or **Clean** (sends the chosen rules to the Recycle Bin);
+- the **Rules**, among the safe ones. You must have scanned the drive first to be able to choose them. Rules that
+  use an external tool only run if the tool is verified in that run.
+
+Each task shows its next run ("Next run" in the list). You can **Edit** or **Delete** a task.
+
+**The safety brake.** If a rule is about to move much more than usual, it is skipped. It is tuned with three numbers:
+the **times the median** (how many times more than normal), the **minimum in GB** and the **reference runs** (how
+many earlier runs define "normal"). A rule is skipped only if **both** things happen: it exceeds that many times its
+median and also the minimum. You can turn it off ("Brake off").
+
+**Last result and notices.** Each task shows its "Last run": "Scan done" or "Cleanup done" (with how much could be
+freed or was moved to the Recycle Bin), "Did not run", "The task was not valid" or "Failed", with the reason, the
+braked rules and the warnings. A result you have not seen is marked **Unseen**, and when you open the app the notice
+"Last scheduled run:" appears, which you can remove with **Dismiss notice**.
+
+## 7. Settings
+
+- **Language:** Español or English.
+- **Accessibility:** "Use patterns as well as color" adds stripes and dots to the bars, the Explore map and the risk
+  badges, so you can tell them apart without relying on color (useful with color blindness).
+- **Size shown:** "On disk" (what it really takes) or "Logical" (the sum of each file's bytes).
+- **Marker paths:** folders such as `{Projects}`, `{DriveD}` and `{SteamLibrary}` are detected on their own; a path
+  you enter here overrides the detected one, and empty goes back to detection. Click **Save paths**.
+- **Updates:** see [Updates](#8-updates).
+- **Local data → Delete local data…:** deletes the preferences, the last scan and the operations log, and the
+  settings go back to the defaults. In the installed version it also removes Spacewise's scheduled tasks in Windows;
+  in the portable one no task is touched (it creates none). It **does not delete** what you already sent to the
+  Recycle Bin and does not uninstall the program. When done, it tells you how many files and folders it removed.
+
+## 8. Updates
+
+In Settings, "Check for updates when the app opens" is on or off as you like, and **Check now** checks right away.
+When it is off, the app makes no network request. **Nothing is ever installed without your confirmation:** if there
+is a new version you see its "What is new" and choose **Install** or **Not now**. Each update is signed and the app
+rejects any that do not match.
+
+The portable version has no automatic install: a notice appears with **Open the downloads page**.
+
+## 9. The command line (spacewise-cli)
+
+`spacewise-cli.exe` is the console version of the engine. It is for people who want to use it from a script or a
+PowerShell window; otherwise you can ignore it.
+
+**How to launch it.** It is a `windows`-subsystem program, so from `cmd.exe` or PowerShell it **does not wait or print
+reliably**. From a console, launch it like this:
 
 ```bat
 start /wait spacewise-cli.exe <subcommand>
 ```
 
-Main subcommands: `scan`, `plan`, `clean`, `bench`, `tasks` (installed version only) and `wait-idle`.
+Type `spacewise-cli --help` (or `spacewise-cli <command> --help`) to see the help.
 
-- `bench` prints its result as JSON when attached to the console.
-- `wait-idle` waits until no other cleanup is running. It returns an exit code:
-  - **0**: free; nothing had to be stopped.
-  - **3**: the process holding the wait was forcibly stopped when the time limit expired.
-  - **4**: it could not be freed; the installer stops the update with a message.
+| Command | What it does |
+| --- | --- |
+| `spacewise-cli scan C:` | Scans a drive or folder, read-only. Writes a JSON report. `--top 10` changes how many large items it lists (20 by default). |
+| `spacewise-cli plan C:` | Scans and saves a cleanup plan with the safe candidates. Gives a plan id. |
+| `spacewise-cli clean <plan-id>` | Runs that saved plan (to the Recycle Bin). With `--dry-run` it only counts what it would do, touching nothing. |
+| `spacewise-cli clean --task <id>` | Runs a scheduled task. This is what Windows launches; you normally do not use it. |
+| `spacewise-cli bench <drive>` | Measures a full scan, read-only. **Prints its result as JSON** when attached to the console. |
+| `spacewise-cli wait-idle` | Waits until no other `spacewise-cli` is running (`--timeout <seconds>`, 60 by default; `--kill-on-timeout` ends those processes when the deadline passes). The installer uses it. |
+| `spacewise-cli tasks remove-all` | Deletes Spacewise's scheduled tasks. The uninstaller uses it. Installed version only: the portable one refuses it. |
 
-## 12. Installation and signing
+Example of a manual cleanup, simulated first:
 
-<!-- TODO(T35): instalación y firma -->
+```powershell
+spacewise-cli plan C:
+spacewise-cli clean <plan-id> --dry-run
+spacewise-cli clean <plan-id>
+```
 
-Installation steps, an explanation of signing (test mode and production signing), and how to check the installer
-against `SHA256SUMS` will be added when the first release is published.
+Exit codes: 0 all good, 1 error, 2 wrong use (nothing was touched), 5 another cleanup is running.
 
-## 13. Security
+`wait-idle` uses different codes: **0** it became free (nothing had to be ended), **3** the deadline passed and the
+processes holding it were ended, **4** the deadline passed and it could not be released (the installer aborts the
+update with a message).
 
-- Spacewise does not delete anything outside the candidates it shows, nor anything in protected areas or on removable
-  drives.
-- Cleanups go to the Recycle Bin, except for the case in section 6, which requires two confirmations.
-- If you find a security problem, report it privately, as explained in [SECURITY.md](../SECURITY.md).
-- The threat model, with what we protect against and the risks we accept, is in
-  [docs/security/threat-model.md](security/threat-model.md).
+The CLI problem log is at `<data>\logs\spacewise-cli.log`, where `<data>` is
+`C:\Users\usuario\AppData\Local\Spacewise` (installed, or portable without a `portable` file) or the `data` folder
+next to the program (portable with a `portable` file). Cleanup
+operations are recorded in `<data>\operations\`.
+
+## 10. Privacy, problems and reports
+
+**Privacy.** No telemetry; the only thing that leaves your computer is the update check, and it can be turned off.
+Everything else stays on your PC. Details in [Privacy](privacy.en.md).
+
+**Troubleshooting**
+
+- **The antivirus complains or blocks something.** Spacewise moves files and uses an installer without a paid
+  signature, and some antivirus programs are wary of that. Check your download's hash with the
+  [signing guide](signing.en.md) and, if it matches, add the program folder to your antivirus exceptions.
+- **Cloud notices.** OneDrive or other cloud files that are not downloaded count as 0 local bytes, and Spacewise
+  neither touches nor downloads them. Freeing space from those files is done from the cloud program itself.
+- **The portable version does not start.** It is almost always because it sits in a folder where others can write,
+  or on a drive that is not NTFS. Move it to a folder in your profile, such as
+  `C:\Users\usuario\Apps\Spacewise`.
+- **"Another cleanup is running."** Only one cleanup can run at a time; wait for it to finish.
+
+**Reporting a bug.** Open an issue in [GitHub Issues of `ZahiriNatZuke/spacewise`](https://github.com/ZahiriNatZuke/spacewise/issues).
+Say what you were doing, what you expected and what happened, without paths or personal data. If the problem is a
+**security** one, do not post it: use GitHub Security Advisories as [SECURITY.md](../SECURITY.md) explains.

@@ -36,15 +36,12 @@ Hecho con Tauri 2, Rust y React.
 El instalador instala la app por usuario, en la carpeta fija `%LOCALAPPDATA%\Programs\Spacewise`, sin permisos de
 administrador. No hay página para elegir otra carpeta.
 
-<!-- TODO(T36): los pasos de instalación en detalle, el zip portable y la comprobación de la firma se completan con la primera release (T35) -->
-
 El zip portable y los pasos de la primera release se añadirán cuando se publique la primera versión. Cómo comprobar la
 descarga está en [la guía de firma](docs/signing.es.md).
 
 ## Estado
 
-Spacewise está en desarrollo. La primera versión pública es parte del MVP. La interfaz todavía no es definitiva,
-así que la guía describe el comportamiento según la especificación.
+Spacewise está en desarrollo. La primera versión pública es parte del MVP. La [guía de usuario](docs/guide.es.md) describe la app tal como es hoy.
 
 ## Contribuir y seguridad
 

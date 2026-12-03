@@ -34,15 +34,12 @@ Built with Tauri 2, Rust and React.
 The installer installs the app per user, in the fixed folder `%LOCALAPPDATA%\Programs\Spacewise`, without
 administrator rights. There is no page to choose another folder.
 
-<!-- TODO(T36): the detailed installation steps, the portable zip and signature checks are completed with the first release (T35) -->
-
 The portable zip and the first release steps will be added when the first version is published. How to check your
 download is in [the signing guide](docs/signing.en.md).
 
 ## Status
 
-Spacewise is under development. The first public release is part of the MVP. The interface is not final yet, so
-the guide describes behavior from the specification.
+Spacewise is under development. The first public release is part of the MVP. The [user guide](docs/guide.en.md) describes the app as it is today.
 
 ## Contributing and security
 

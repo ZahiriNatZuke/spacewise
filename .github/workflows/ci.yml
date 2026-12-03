@@ -66,6 +66,17 @@ jobs:
       - name: Auditoría de paquetes npm
         run: pnpm audit --audit-level=moderate
 
+  # gitleaks-action solo sabe instalarse en Linux: en Windows busca un .tar.gz que no existe.
+  secrets:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Clonar el repositorio con todo el historial
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+
       - name: Escaneo de secretos (gitleaks)
         uses: gitleaks/gitleaks-action@e0c47f4f8be36e29cdc102c57e68cb5cbf0e8d1e # v3.0.0
         env:

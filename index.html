@@ -5,12 +5,12 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Spacewise</title>
     <meta name="color-scheme" content="light dark" />
-    <!-- Splash: painted from the first frame, before React or the IPC. Colors are those of tokens.css. -->
+    <!-- Splash: painted from the first frame, before React or the IPC. Same rail green (#173a33) in both themes: it is also the native window background, so there is no color jump. -->
     <style>
       html,
       body {
         margin: 0;
-        background: #e9ecea;
+        background: #173a33;
       }
       #splash {
         position: fixed;
@@ -21,13 +21,13 @@
         align-items: center;
         justify-content: center;
         gap: 16px;
-        background: #e9ecea;
-        color: #161b1d;
+        background: #173a33;
+        color: #e6eae8;
         font-family: 'Archivo', 'Segoe UI Variable Text', sans-serif;
         opacity: 1;
         transition: opacity 220ms linear;
       }
-      #splash[data-leaving] {
+      #splash[data-fading] {
         opacity: 0;
         pointer-events: none;
       }
@@ -45,7 +45,7 @@
         width: 120px;
         height: 2px;
         overflow: hidden;
-        background: rgba(23, 58, 51, 0.2);
+        background: rgba(169, 195, 186, 0.25);
       }
       #splash .splash-bar::after {
         content: '';
@@ -64,18 +64,13 @@
           left: 100%;
         }
       }
-      @media (prefers-color-scheme: dark) {
-        html,
-        body,
-        #splash {
-          background: #121617;
-          color: #e6eae8;
-        }
-        #splash .splash-bar {
-          background: rgba(169, 195, 186, 0.25);
-        }
+      ::view-transition-group(root) {
+        animation-duration: 220ms;
       }
       @media (prefers-reduced-motion: reduce) {
+        ::view-transition-group(root) {
+          animation-duration: 0s;
+        }
         #splash {
           transition: none;
         }
@@ -99,6 +94,7 @@
       <div class="splash-bar"></div>
     </div>
     <div id="root"></div>
+    <script type="module" src="/src/splash-boot.ts"></script>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

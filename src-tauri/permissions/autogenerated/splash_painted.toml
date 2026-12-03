@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-splash-painted"
+description = "Enables the splash_painted command without any pre-configured scope."
+commands.allow = ["splash_painted"]
+
+[[permission]]
+identifier = "deny-splash-painted"
+description = "Denies the splash_painted command without any pre-configured scope."
+commands.deny = ["splash_painted"]

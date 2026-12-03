@@ -32,7 +32,11 @@ describe('command names', () => {
   it('match COMMAND_NAMES in commands.rs, in the same order', () => {
     const block = /COMMAND_NAMES: &\[&str\] = &\[([^\]]*)\]/.exec(commandsRs);
     expect(block).not.toBeNull();
-    const names = [...(block?.[1] ?? '').matchAll(/"([a-z_]+)"/g)].map((m) => m[1]);
+    // `splash_painted` is called only by `splash-boot.ts` (raw invoke, no client method).
+    const names = [...(block?.[1] ?? '').matchAll(/"([a-z_]+)"/g)]
+      .map((m) => m[1])
+      .filter((n) => n !== 'splash_painted');
+    expect(commandsRs).toContain('"splash_painted"');
     expect(names).toHaveLength(28);
     expect([...COMMANDS]).toEqual(names);
   });

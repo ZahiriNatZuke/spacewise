@@ -81,6 +81,7 @@ fn main() {
             ipc::commands::open_settings,
             ipc::commands::open_releases_page,
             ipc::commands::app_ready,
+            ipc::commands::splash_painted,
             scheduled_ipc::list_scheduled,
             scheduled_ipc::create_scheduled,
             scheduled_ipc::update_scheduled,

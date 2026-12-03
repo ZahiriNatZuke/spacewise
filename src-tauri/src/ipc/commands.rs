@@ -165,6 +165,14 @@ pub fn app_ready<R: Runtime>(app: AppHandle<R>) {
     crate::window::reveal_main_window(&app);
 }
 
+/// The inline splash has been painted (double `requestAnimationFrame` in `splash-boot.ts`): shows
+/// the window created hidden, so the first thing seen is the splash. Takes no argument; the
+/// capability allows it only for the `main` window.
+#[tauri::command]
+pub fn splash_painted<R: Runtime>(app: AppHandle<R>) {
+    crate::window::reveal_main_window(&app);
+}
+
 /// Names of the commands above; a test keeps `build.rs`, `main.rs` and the capability in step.
 #[cfg(test)]
 pub const COMMAND_NAMES: &[&str] = &[
@@ -188,6 +196,7 @@ pub const COMMAND_NAMES: &[&str] = &[
     "open_settings",
     "open_releases_page",
     "app_ready",
+    "splash_painted",
     "list_scheduled",
     "create_scheduled",
     "update_scheduled",

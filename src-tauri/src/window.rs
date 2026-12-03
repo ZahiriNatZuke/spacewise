@@ -4,19 +4,20 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use tauri::{
-    App, AppHandle, Manager, Runtime, Url, WebviewWindowBuilder, webview::{NewWindowResponse, PageLoadEvent},
+    App, AppHandle, Manager, Runtime, Url, WebviewWindowBuilder, webview::NewWindowResponse,
     window::Color,
 };
 
-/// How long the hidden window waits for the UI's `app_ready` before it is shown anyway.
-pub const REVEAL_DEADLINE: Duration = Duration::from_secs(4);
+/// How long the hidden window waits for `splash_painted` (or `app_ready`) before it is shown
+/// anyway, in case the boot script fails.
+pub const REVEAL_DEADLINE: Duration = Duration::from_secs(3);
 
 /// Rail green (`--color-rail`): what the WebView paints before the page does. It sits well with
 /// both the light and the dark splash, so the system theme need not be read.
 const BOOT_BACKGROUND: Color = Color(0x17, 0x3a, 0x33, 0xff);
 
 /// The window is created hidden and shown once, by whichever comes first: the UI saying it has
-/// painted (`app_ready`) or the safety deadline. Later calls do nothing, so the deadline never
+/// painted (`splash_painted`; `app_ready` as a fallback) or the safety deadline. Later calls do nothing, so the deadline never
 /// brings back a window the user already minimized or closed to the tray.
 #[derive(Default)]
 pub struct Reveal(AtomicBool);
@@ -94,13 +95,6 @@ pub fn create_main_window(
             allowed
         })
         .on_new_window(|_url, _features| NewWindowResponse::Deny)
-        // The page (with its inline splash) is loaded: showing the window now means the first
-        // thing seen is the splash, never a blank frame. `app_ready` and the deadline also reveal.
-        .on_page_load(|window, payload| {
-            if matches!(payload.event(), PageLoadEvent::Finished) {
-                reveal_main_window(window.app_handle());
-            }
-        })
         .build()?;
     let handle = app.handle().clone();
     std::thread::spawn(move || {
@@ -152,6 +146,15 @@ mod tests {
     fn the_safety_deadline_is_short_but_not_instant() {
         assert!(REVEAL_DEADLINE >= Duration::from_secs(2));
         assert!(REVEAL_DEADLINE <= Duration::from_secs(5));
+    }
+
+    #[test]
+    fn the_reveal_is_shared_by_every_trigger() {
+        // `splash_painted`, `app_ready` and the deadline claim the same flag: whoever is first
+        // shows the window, the rest do nothing.
+        let reveal = Reveal::default();
+        let shown = (0..3).filter(|_| reveal.claim()).count();
+        assert_eq!(shown, 1);
     }
 
     #[test]

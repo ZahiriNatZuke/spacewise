@@ -56,7 +56,7 @@ writeFileSync(
 // SBOM: componentes de npm (pnpm sbom) + paquetes de Cargo (cargo metadata).
 function readJson(name) {
   // Out-File -Encoding utf8 de PowerShell 7 no añade BOM, pero se tolera por si acaso.
-  return JSON.parse(readFileSync(join(tmp, name), 'utf8').replace(/^﻿/, ''));
+  return JSON.parse(readFileSync(join(tmp, name), 'utf8').replace(/^\uFEFF/, ''));
 }
 const npm = readJson('sbom-npm.json');
 const cargo = readJson('cargo-metadata.json');

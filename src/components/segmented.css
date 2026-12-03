@@ -23,6 +23,8 @@
 .segmented button[aria-pressed='true'] {
   background: var(--color-surface);
   color: var(--color-ink);
+  /* En oscuro la superficie es más oscura que la pista: el filete marca la pieza activa. */
+  border-color: var(--color-rule-strong);
   box-shadow: var(--shadow-pill);
 }
 .segmented button:disabled {

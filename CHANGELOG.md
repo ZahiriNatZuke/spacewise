@@ -46,17 +46,22 @@ First public release.
 
 ### Fixed
 
-- Scan progress and cancellation (confirm before release): the progress bar and the elapsed time advance during the
+- Scan progress and cancellation: the progress bar and the elapsed time advance during the
   scan instead of staying fixed at 99 %, hard-linked and repeated files are no longer counted twice, and cancelling a
   scan answers right away.
 - Clicking a drive in the rail from Settings now always opens that drive's Summary.
 - The window is shown only after the loading screen is painted, so there is no blank or flat green window at launch.
 - Removed the `{DriveD}` marker: the two rules that used it now rely on the per-drive marker.
+- Cancelling or failing a new scan of a drive keeps its last finished result.
+- The taskbar shows the app icon, and the app uses the same identity as its Start menu shortcut.
+- The reason a tool could not be verified is shown in the app's language.
 
 ### Known limitations
 
 - The installer has no Authenticode signature, so Windows SmartScreen may show a warning when you run it. The
   packages carry the updater signature, which the app checks itself.
 - Windows 10 22H2 and Windows 11, 64-bit (x64) only.
+- Only NTFS drives can be scanned; FAT32 and exFAT drives are listed as not supported.
+- To stay under 1 GB of memory, one drive's analysis is kept at a time; analysing another drive discards it.
 
 [0.1.0]: https://github.com/ZahiriNatZuke/spacewise/releases/tag/v0.1.0

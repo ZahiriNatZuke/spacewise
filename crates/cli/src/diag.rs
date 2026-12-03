@@ -39,7 +39,7 @@ mod tests {
             (
                 Vec::new(),
                 vec![
-                    r"sync root provider `Contoso` at C:\Users\user: value 0 cannot be read (code 5)"
+                    r"sync root provider `Contoso` at C:\Users\user\Contoso: value 0 cannot be read (code 5)"
                         .to_owned(),
                 ],
             )

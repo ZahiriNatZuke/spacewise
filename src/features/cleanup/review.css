@@ -40,8 +40,11 @@
   display: grid;
   grid-template-columns: minmax(0, 1fr) var(--review-panel-w);
   gap: var(--space-6);
-  align-items: start;
+  align-items: stretch;
   min-width: 0;
+  /* El panel llega al borde derecho y al pie de la ventana (maqueta: columna de 300 px a todo el alto). */
+  margin-inline-end: calc(var(--space-6) * -1);
+  margin-block-end: calc(var(--space-6) * -1);
 }
 
 .review-list {
@@ -63,7 +66,7 @@
 
 .review-card-head {
   display: grid;
-  grid-template-columns: auto minmax(0, 1fr) auto auto;
+  grid-template-columns: var(--size-check) minmax(0, 1fr) auto auto auto;
   align-items: center;
   gap: var(--space-3);
   padding: var(--space-3) var(--space-4);
@@ -239,7 +242,7 @@
 /* Rutas más grandes de la regla. */
 .review-rows {
   border-top: var(--stroke-rule) solid var(--color-rule);
-  padding: var(--space-2) var(--space-4) var(--space-3) calc(var(--space-4) * 3);
+  padding: var(--space-2) var(--space-4) var(--space-3) var(--space-4);
   min-width: 0;
 }
 
@@ -251,7 +254,7 @@
 
 .review-row {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto calc(var(--space-8) * 3);
+  grid-template-columns: var(--size-check) minmax(0, 1fr) auto calc(var(--space-8) * 3);
   align-items: center;
   gap: var(--space-3);
   min-height: var(--size-btn-sm);
@@ -304,18 +307,20 @@
   background: none;
 }
 
-/* Panel lateral fijo. */
+/* Panel lateral a todo el alto, con filete a la izquierda; su contenido se queda a la vista. */
 .review-panel {
+  padding: var(--space-4) var(--space-5);
+  border-inline-start: var(--stroke-rule) solid var(--color-rule);
+  background: var(--color-surface-2);
+  min-width: 0;
+}
+
+.review-panel-inner {
   position: sticky;
   top: 0;
   display: flex;
   flex-direction: column;
   gap: var(--space-2);
-  padding: var(--space-4) var(--space-5);
-  border: var(--stroke-rule) solid var(--color-rule);
-  border-radius: var(--radius-control);
-  background: var(--color-surface-2);
-  min-width: 0;
 }
 
 .review-panel p {
@@ -446,7 +451,11 @@
     grid-template-columns: minmax(0, 1fr);
   }
 
-  .review-panel {
+  .review-body {
+    margin-inline-end: 0;
+  }
+
+  .review-panel-inner {
     position: static;
   }
 }
@@ -482,4 +491,67 @@
   overflow-wrap: anywhere;
   font-size: var(--font-size-xs);
   color: var(--color-ink-2);
+}
+
+/* Una limpieza desmarcada se ve atenuada. */
+.review-card[data-excluded='true'] .review-card-what,
+.review-card[data-excluded='true'] .review-card-size,
+.review-row[data-excluded='true'] .review-row-path,
+.review-row[data-excluded='true'] .review-row-size {
+  opacity: var(--dim-opacity);
+}
+
+/* Guía al pie: lo que el usuario puede hacer por su cuenta. */
+.review-guide {
+  margin: var(--space-3) 0 0;
+  padding-top: var(--space-4);
+  border-top: var(--stroke-rule) solid var(--color-rule-strong);
+  list-style: none;
+}
+
+.review-guide-title {
+  margin: 0 0 var(--space-1);
+  font-size: var(--font-size-md);
+  font-weight: var(--font-weight-bold);
+}
+
+.review-guide p {
+  margin: 0 0 var(--space-1);
+  max-width: 70ch;
+  font-size: var(--font-size-sm);
+  color: var(--color-ink-2);
+}
+
+.review-guide-item {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  margin-top: var(--space-3);
+  font-size: var(--font-size-sm);
+}
+
+.review-guide-cmd {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  padding: var(--space-2) var(--space-2) var(--space-2) var(--space-3);
+  background: var(--color-surface-2);
+  border-radius: var(--radius-control);
+}
+
+.review-guide-cmd code {
+  flex: 1;
+  min-width: 0;
+  font-family: 'Cascadia Mono', Consolas, monospace;
+  font-size: var(--font-size-sm);
+  overflow-wrap: anywhere;
+}
+
+.review-guide-state {
+  font-size: var(--font-size-xs);
+  color: var(--color-ok);
+}
+
+.review-main {
+  min-width: 0;
 }

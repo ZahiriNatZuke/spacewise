@@ -174,7 +174,7 @@ describe('revisar limpieza y confirmación', () => {
       screen.getByRole('heading', { level: 1, name: 'Revisar limpieza' }),
     );
     expect(within(page).getByText(/Todavía no se ha borrado nada/)).toBeTruthy();
-    expect(screen.queryByRole('checkbox', { name: /Downloads/ })).toBeNull();
+    expect(screen.queryByRole('checkbox', { name: /^Elegir/ })).toBeNull();
     await user.click(within(page).getByRole('button', { name: 'Volver a la lista' }));
     expect(screen.queryByRole('heading', { level: 1, name: 'Revisar limpieza' })).toBeNull();
     expect((checkbox(/Downloads/) as HTMLInputElement).checked).toBe(true);
@@ -332,6 +332,54 @@ describe('herramientas de versión desconocida (REQ-076)', () => {
       (within(page).getByRole('button', { name: /^Limpiar/ }) as HTMLButtonElement).disabled,
     ).toBe(true);
     expect(run).not.toHaveBeenCalled();
+  });
+});
+
+describe('revisión: casillas, lista completa y guía', () => {
+  it('«y N archivos más · Ver la lista completa» abre la lista de rutas', async () => {
+    const items = [0, 1, 2, 3, 4].map((id) => ({
+      id,
+      candidate_id: 0,
+      rule_id: 'regla-0',
+      path: `C:/Users/user/ruta-${id}`,
+      size_on_disk: GIB,
+      action: 'recycle' as const,
+      permanent_allowed: false,
+    }));
+    const preview: PreviewDto = { plan_id: 'p', total_bytes: 5 * GIB, items };
+    const { user } = await setup({
+      getRecommendations: pageOf([candidate(0, { files: 4809 })]),
+      buildPreview: () => Promise.resolve(preview),
+    });
+    await user.click(screen.getByRole('button', { name: 'Revisar limpieza' }));
+    const page = await review();
+    expect(within(page).getByText(/y 4.?806 archivos más/)).toBeTruthy();
+    expect(within(page).queryByText(/ruta-4/)).toBeNull();
+    await user.click(within(page).getByRole('button', { name: 'Ver la lista completa' }));
+    const dialog = await screen.findByRole('dialog');
+    expect(within(dialog).getByText(/ruta-4/)).toBeTruthy();
+    expect(within(dialog).getByText(/ruta-0/)).toBeTruthy();
+    await user.click(within(dialog).getByRole('button', { name: 'Cerrar' }));
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  it('la guía de la regla va al pie de la revisión con «Copiar»', async () => {
+    const guide = candidate(7, {
+      method: 'command',
+      actionability: { kind: 'guide' },
+      guide_text: 'docker system prune',
+    });
+    const { user } = await setup({
+      getRecommendations: pageOf([candidate(0, {}), guide]),
+    });
+    await user.click(screen.getByRole('button', { name: 'Revisar limpieza' }));
+    const page = await review();
+    const section = page.querySelector<HTMLElement>('.review-guide')!;
+    expect(within(section).getByText('docker system prune')).toBeTruthy();
+    expect(within(section).getByRole('button', { name: 'Copiar' })).toBeTruthy();
+    expect(page.querySelectorAll('.review-list > li').length).toBe(
+      page.querySelectorAll('.review-card').length,
+    );
   });
 });
 

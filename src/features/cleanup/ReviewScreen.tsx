@@ -13,23 +13,27 @@ import type {
 import { UntrustedText } from '../../lib/UntrustedText';
 import { untrustedLabel } from '../../lib/untrusted-text';
 import { ruleLoses, ruleName } from '../rule-name';
-import { isBlocked, needsApproval, permanentOffered } from './cleanup-model';
+import { copyText, isBlocked, needsApproval, permanentOffered } from './cleanup-model';
 import { ModalDialog } from '../../components/ModalDialog';
 import './review.css';
 
 interface ReviewScreenProps {
   api: IpcApi;
   preview: PreviewDto;
+  /** Escaneo del plan: hace falta para rehacer el plan sin las limpiezas que se desmarquen. */
+  scanId?: number;
   candidates: ReadonlyMap<number, CandidateDto>;
   /** Disco del escaneo, para «Después de limpiar, C: tendrá…»; `null` si no se conoce. */
   drive: DriveDto | null;
+  /** A dónde lleva «Volver»: la lista de Limpieza (por defecto) o el Resumen, si la revisión vino de allí. */
+  backTo?: 'list' | 'summary';
   onBack: () => void;
   onDone: (report: CleanReportDto) => void;
 }
 
 type Destination = 'recycle' | 'tool' | 'permanent';
 
-/** Rutas que se ven de entrada en cada tarjeta; el resto, con «Ver la lista completa». */
+/** Rutas que se ven de entrada en cada tarjeta; el resto, en «Ver la lista completa». */
 const VISIBLE_ROWS = 3;
 
 interface RuleGroup {
@@ -57,6 +61,30 @@ function groupByRule(
   return [...groups.values()];
 }
 
+function GuideCommand({ text }: { text: string }) {
+  const { t } = useI18n();
+  const [state, setState] = useState<'idle' | 'copied' | 'failed'>('idle');
+  return (
+    <div className="review-guide-cmd">
+      <TerminalIcon />
+      <code>
+        <UntrustedText value={text} />
+      </code>
+      <button
+        type="button"
+        onClick={() => void copyText(text).then((ok) => setState(ok ? 'copied' : 'failed'))}
+      >
+        {t('cleanup.copy')}
+      </button>
+      {state !== 'idle' && (
+        <span role="status" className="review-guide-state">
+          {t(state === 'copied' ? 'cleanup.copied' : 'cleanup.copyFailed')}
+        </span>
+      )}
+    </div>
+  );
+}
+
 function TerminalIcon() {
   return (
     <svg className="review-icon" viewBox="0 0 16 16" aria-hidden="true">
@@ -81,16 +109,23 @@ function BinIcon() {
  */
 export function ReviewScreen({
   api,
-  preview,
+  preview: base,
+  scanId,
   candidates,
   drive,
+  backTo = 'list',
   onBack,
   onDone,
 }: ReviewScreenProps) {
   const { t, lang, bytes, number } = useI18n();
   const [permanent, setPermanent] = useState<ReadonlySet<number>>(new Set());
   const [approved, setApproved] = useState<ReadonlySet<number>>(new Set());
-  const [expanded, setExpanded] = useState<ReadonlySet<string>>(new Set());
+  // La orden de limpieza debe coincidir con el plan (REQ-050): desmarcar una limpieza rehace el plan.
+  const [excluded, setExcluded] = useState<ReadonlySet<string>>(new Set());
+  const [plan, setPlan] = useState<PreviewDto | null>(base);
+  const [rebuilding, setRebuilding] = useState(false);
+  const rebuildSeq = useRef(0);
+  const [listOf, setListOf] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [working, setWorking] = useState(false);
   const [step, setStep] = useState<'main' | 'permanent'>('main');
@@ -114,11 +149,14 @@ export function ReviewScreen({
     };
   }, [api]);
 
-  const groups = groupByRule(preview.items, candidates);
-  const runnable = preview.items.filter((item) => !isBlocked(item.command));
+  const groups = groupByRule(base.items, candidates);
+  const runnable = (plan?.items ?? []).filter(
+    (item) => !isBlocked(item.command) && !excluded.has(item.rule_id),
+  );
   const pending = runnable.filter((item) => needsApproval(item.command) && !approved.has(item.id));
   const permanentItems = runnable.filter((item) => permanent.has(item.id));
-  const canConfirm = !busy && !working && runnable.length > 0 && pending.length === 0;
+  const canConfirm =
+    !busy && !working && !rebuilding && runnable.length > 0 && pending.length === 0;
 
   const destinationOf = (item: PreviewItemDto): Destination =>
     item.action === 'command' ? 'tool' : permanent.has(item.id) ? 'permanent' : 'recycle';
@@ -126,7 +164,12 @@ export function ReviewScreen({
   const totals: Record<Destination, number> = { recycle: 0, tool: 0, permanent: 0 };
   for (const item of runnable) totals[destinationOf(item)] += item.size_on_disk;
   const total = totals.recycle + totals.tool + totals.permanent;
-  const cleanups = groups.filter((g) => g.items.some((item) => !isBlocked(item.command))).length;
+  const cleanups = groups.filter(
+    (g) => !excluded.has(g.ruleId) && g.items.some((i) => !isBlocked(i.command)),
+  ).length;
+  const guides = [...candidates.values()].filter(
+    (c) => c.actionability.kind === 'guide' && c.guide_text !== undefined,
+  );
 
   const fail = (error: unknown) => {
     if (error instanceof IpcError && error.code === 'Cancelled') {
@@ -155,7 +198,7 @@ export function ReviewScreen({
   const approve = async (id: number) => {
     setMessage(null);
     try {
-      await api.confirmUnknownTool(preview.plan_id, id);
+      await api.confirmUnknownTool(plan!.plan_id, id);
       setApproved((prev) => new Set(prev).add(id));
     } catch (error) {
       if (error instanceof IpcError && error.code === 'Cancelled') {
@@ -169,7 +212,7 @@ export function ReviewScreen({
   const doRun = () =>
     run(() =>
       api.runCleanup(
-        preview.plan_id,
+        plan!.plan_id,
         runnable.map((item) => item.id),
         permanentItems.map((item) => item.id),
       ),
@@ -186,12 +229,37 @@ export function ReviewScreen({
       return next;
     });
 
-  const toggleExpanded = (ruleId: string) =>
-    setExpanded((prev) => {
-      const next = new Set(prev);
-      if (!next.delete(ruleId)) next.add(ruleId);
-      return next;
-    });
+  /** Marca o desmarca una limpieza entera: el plan se rehace solo con las que quedan marcadas. */
+  const setIncluded = (ruleId: string, on: boolean) => {
+    const next = new Set(excluded);
+    if (on) next.delete(ruleId);
+    else next.add(ruleId);
+    setExcluded(next);
+    setMessage(null);
+    const kept = [
+      ...new Set(base.items.filter((i) => !next.has(i.rule_id)).map((i) => i.candidate_id)),
+    ];
+    const seq = ++rebuildSeq.current;
+    if (kept.length === 0 || scanId === undefined) {
+      setPlan(kept.length === 0 ? null : base);
+      setRebuilding(false);
+      return;
+    }
+    setRebuilding(true);
+    api.buildPreview(scanId, kept).then(
+      (built) => {
+        if (seq !== rebuildSeq.current) return;
+        setPlan(built);
+        setApproved(new Set());
+        setRebuilding(false);
+      },
+      (error: unknown) => {
+        if (seq !== rebuildSeq.current) return;
+        setRebuilding(false);
+        fail(error);
+      },
+    );
+  };
 
   const destLabel = (dest: Destination) =>
     t(
@@ -211,8 +279,8 @@ export function ReviewScreen({
     const name = group.candidate === undefined ? group.ruleId : ruleName(group.candidate, lang, t);
     const loses = group.candidate === undefined ? null : ruleLoses(group.candidate, lang, t);
     const size = group.items.reduce((sum, item) => sum + item.size_on_disk, 0);
-    const files = group.items.reduce(
-      (sum, item) => sum + (candidates.get(item.candidate_id)?.files ?? 0),
+    const files = [...new Set(group.items.map((item) => item.candidate_id))].reduce(
+      (sum, id) => sum + (candidates.get(id)?.files ?? 0),
       0,
     );
     const commands = group.items.filter((item) => item.command !== undefined);
@@ -221,9 +289,10 @@ export function ReviewScreen({
       .filter((item) => permanentOffered(item, candidates.get(item.candidate_id)))
       .map((item) => item.id);
     const groupPermanent = offered.length > 0 && offered.every((id) => permanent.has(id));
-    const isOpen = expanded.has(group.ruleId);
-    const shown = isOpen ? paths : paths.slice(0, VISIBLE_ROWS);
-    const hidden = paths.length - shown.length;
+    const shown = paths.slice(0, VISIBLE_ROWS);
+    // «y N archivos más»: los archivos de la regla que no salen en las rutas visibles.
+    const more = files > shown.length ? files - shown.length : paths.length - shown.length;
+    const off = excluded.has(group.ruleId);
     const headId = `review-rule-${group.ruleId}`;
 
     let method;
@@ -274,8 +343,16 @@ export function ReviewScreen({
     }
 
     return (
-      <li key={group.ruleId} className="review-card">
+      <li key={group.ruleId} className="review-card" data-excluded={off ? 'true' : 'false'}>
         <div className="review-card-head">
+          <input
+            type="checkbox"
+            className="review-chk"
+            checked={!off}
+            disabled={working || scanId === undefined}
+            aria-label={t('cleanup.review.include', { name: untrustedLabel(name) })}
+            onChange={() => setIncluded(group.ruleId, off)}
+          />
           <i
             className="review-sw"
             data-category={group.candidate?.category ?? 'other'}
@@ -341,38 +418,38 @@ export function ReviewScreen({
               {shown.map((item) => {
                 const dest = destinationOf(item);
                 return (
-                  <li key={item.id} className="review-row">
+                  <li key={item.id} className="review-row" data-excluded={off}>
+                    <span />
                     <span className="review-row-path">
                       <UntrustedText value={item.path} />
                     </span>
                     <span className="review-row-size num">{bytes(item.size_on_disk)}</span>
                     <span className="review-row-dest" data-dest={dest}>
                       <BinIcon />
-                      {destLabel(dest)}
+                      {off ? t('cleanup.review.destSkipped') : destLabel(dest)}
                     </span>
                   </li>
                 );
               })}
             </ul>
-            {paths.length > VISIBLE_ROWS && (
+            {(more > 0 || paths.length > VISIBLE_ROWS) && (
               <p className="review-more">
-                {hidden > 0 && (
+                {more > 0 && (
                   <>
-                    {t('cleanup.review.more', { count: number(hidden) })}
+                    {t('cleanup.review.more', { count: number(more) })}
                     {' · '}
                   </>
                 )}
                 <button
                   type="button"
                   className="review-link"
-                  aria-expanded={isOpen}
-                  onClick={() => toggleExpanded(group.ruleId)}
+                  aria-haspopup="dialog"
+                  onClick={() => setListOf(group.ruleId)}
                 >
-                  {isOpen ? t('cleanup.review.showLess') : t('cleanup.review.showAll')}
+                  {t('cleanup.review.showAll')}
                 </button>
               </p>
             )}
-            {files > 0 && <p className="review-files num">{filesText(files)}</p>}
           </div>
         )}
       </li>
@@ -411,98 +488,149 @@ export function ReviewScreen({
           </p>
         </div>
         <button type="button" className="btn-ghost" onClick={onBack} disabled={working}>
-          {t('cleanup.review.back')}
+          {t(backTo === 'summary' ? 'cleanup.review.backSummary' : 'cleanup.review.back')}
         </button>
       </header>
       <div className="review-body">
-        <ul className="review-list" aria-label={t('cleanup.review.list')}>
-          {groups.map(renderGroup)}
-        </ul>
-        <aside className="review-panel" aria-labelledby="review-panel-title">
-          <h2 id="review-panel-title" className="review-panel-title">
-            {t('cleanup.review.panel')}
-          </h2>
-          <p className="review-total num">{bytes(total)}</p>
-          <p className="review-count">
-            {cleanups === 1
-              ? t('cleanup.review.inCleanupsOne')
-              : t('cleanup.review.inCleanups', { count: number(cleanups) })}
-          </p>
-          <div className="review-split" aria-hidden="true">
-            {destinations.map(({ dest }) =>
-              totals[dest] > 0 ? (
-                <i
-                  key={dest}
-                  className="review-split-seg"
-                  data-dest={dest}
-                  style={{ inlineSize: `${percent(totals[dest])}%` }}
-                />
-              ) : null,
-            )}
-          </div>
-          <dl className="review-legend" aria-label={t('cleanup.review.split')}>
-            {destinations.map(({ dest, label }) => (
-              <div key={dest} className="review-legend-row">
-                <dt>
-                  <i className="review-key" data-dest={dest} aria-hidden="true" />
-                  {label}
-                </dt>
-                <dd className="num">{bytes(totals[dest])}</dd>
-              </div>
-            ))}
-          </dl>
-          {drive !== null && (
-            <div className="review-after">
-              <p>
-                {t('cleanup.review.after', {
-                  drive: untrustedLabel(`${drive.letter}:`),
-                  size: bytes(freeAfter),
-                })}
-              </p>
-              {totals.recycle > 0 && (
-                <p className="review-after-bin">
-                  {t('cleanup.review.afterBin', { size: bytes(totals.recycle) })}
-                </p>
-              )}
-              <div className="review-usage" aria-hidden="true">
-                <i style={{ inlineSize: `${usedPercent}%` }} />
-              </div>
-              <p className="review-used num">
-                {t('cleanup.review.used', {
-                  used: bytes(usedAfter),
-                  total: bytes(drive.total_bytes),
-                })}
-              </p>
-            </div>
+        <div className="review-main">
+          <ul className="review-list" aria-label={t('cleanup.review.list')}>
+            {groups.map(renderGroup)}
+          </ul>
+          {guides.length > 0 && (
+            <section className="review-guide" aria-labelledby="review-guide-title">
+              <h2 id="review-guide-title" className="review-guide-title">
+                {t('cleanup.review.guideTitle')}
+              </h2>
+              <p>{t('cleanup.review.guideIntro')}</p>
+              {guides.map((c) => (
+                <div key={c.id} className="review-guide-item">
+                  <b>
+                    <UntrustedText value={ruleName(c, lang, t)} />
+                  </b>
+                  <GuideCommand text={c.guide_text!} />
+                </div>
+              ))}
+            </section>
           )}
-          <div className="review-actions">
-            {busy && <p role="alert">{t('cleanup.preview.busy')}</p>}
-            {pending.length > 0 && <p>{t('cleanup.preview.needApproval')}</p>}
-            {runnable.length === 0 && <p>{t('cleanup.preview.nothingRunnable')}</p>}
-            {message !== null && <p role="alert">{message}</p>}
-            <button
-              type="button"
-              className="btn-primary"
-              disabled={!canConfirm}
-              onClick={() => (permanentItems.length > 0 ? setStep('permanent') : void doRun())}
-            >
-              {working
-                ? t('cleanup.preview.working')
-                : permanentItems.length > 0
-                  ? t('cleanup.preview.confirmPermanent')
-                  : t('cleanup.review.clean', { size: bytes(total) })}
-            </button>
-            <button
-              type="button"
-              disabled={working || busy || runnable.length === 0}
-              onClick={() => void run(() => api.dryRun(preview.plan_id))}
-            >
-              {t('cleanup.review.simulate')}
-            </button>
-            <p className="review-note">{t('cleanup.review.note')}</p>
+        </div>
+        <aside className="review-panel" aria-labelledby="review-panel-title">
+          <div className="review-panel-inner">
+            <h2 id="review-panel-title" className="review-panel-title">
+              {t('cleanup.review.panel')}
+            </h2>
+            <p className="review-total num">{bytes(total)}</p>
+            <p className="review-count">
+              {cleanups === 1
+                ? t('cleanup.review.inCleanupsOne')
+                : t('cleanup.review.inCleanups', { count: number(cleanups) })}
+            </p>
+            <div className="review-split" aria-hidden="true">
+              {destinations.map(({ dest }) =>
+                totals[dest] > 0 ? (
+                  <i
+                    key={dest}
+                    className="review-split-seg"
+                    data-dest={dest}
+                    style={{ inlineSize: `${percent(totals[dest])}%` }}
+                  />
+                ) : null,
+              )}
+            </div>
+            <dl className="review-legend" aria-label={t('cleanup.review.split')}>
+              {destinations.map(({ dest, label }) => (
+                <div key={dest} className="review-legend-row">
+                  <dt>
+                    <i className="review-key" data-dest={dest} aria-hidden="true" />
+                    {label}
+                  </dt>
+                  <dd className="num">{bytes(totals[dest])}</dd>
+                </div>
+              ))}
+            </dl>
+            {drive !== null && (
+              <div className="review-after">
+                <p>
+                  {t('cleanup.review.after', {
+                    drive: untrustedLabel(`${drive.letter}:`),
+                    size: bytes(freeAfter),
+                  })}
+                </p>
+                {totals.recycle > 0 && (
+                  <p className="review-after-bin">
+                    {t('cleanup.review.afterBin', { size: bytes(totals.recycle) })}
+                  </p>
+                )}
+                <div className="review-usage" aria-hidden="true">
+                  <i style={{ inlineSize: `${usedPercent}%` }} />
+                </div>
+                <p className="review-used num">
+                  {t('cleanup.review.used', {
+                    used: bytes(usedAfter),
+                    total: bytes(drive.total_bytes),
+                  })}
+                </p>
+              </div>
+            )}
+            <div className="review-actions">
+              {busy && <p role="alert">{t('cleanup.preview.busy')}</p>}
+              {pending.length > 0 && <p>{t('cleanup.preview.needApproval')}</p>}
+              {runnable.length === 0 && <p>{t('cleanup.preview.nothingRunnable')}</p>}
+              {message !== null && <p role="alert">{message}</p>}
+              <button
+                type="button"
+                className="btn-primary"
+                disabled={!canConfirm}
+                onClick={() => (permanentItems.length > 0 ? setStep('permanent') : void doRun())}
+              >
+                {working
+                  ? t('cleanup.preview.working')
+                  : permanentItems.length > 0
+                    ? t('cleanup.preview.confirmPermanent')
+                    : t('cleanup.review.clean', { size: bytes(total) })}
+              </button>
+              <button
+                type="button"
+                disabled={working || busy || runnable.length === 0}
+                onClick={() => void run(() => api.dryRun(plan!.plan_id))}
+              >
+                {t('cleanup.review.simulate')}
+              </button>
+              <p className="review-note">{t('cleanup.review.note')}</p>
+            </div>
           </div>
         </aside>
       </div>
+      {listOf !== null &&
+        (() => {
+          const group = groups.find((g) => g.ruleId === listOf);
+          if (group === undefined) return null;
+          const name =
+            group.candidate === undefined ? group.ruleId : ruleName(group.candidate, lang, t);
+          return (
+            <ModalDialog
+              title={t('cleanup.review.listTitle', { name: untrustedLabel(name) })}
+              onDismiss={() => setListOf(null)}
+              actions={
+                <button type="button" onClick={() => setListOf(null)}>
+                  {t('cleanup.review.close')}
+                </button>
+              }
+            >
+              <ul className="review-targets">
+                {group.items
+                  .filter((item) => item.command === undefined)
+                  .map((item) => (
+                    <li key={item.id} className="review-target">
+                      <span className="review-target-name review-row-path">
+                        <UntrustedText value={item.path} />
+                      </span>
+                      <span className="review-target-size num">{bytes(item.size_on_disk)}</span>
+                    </li>
+                  ))}
+              </ul>
+            </ModalDialog>
+          );
+        })()}
       {step === 'permanent' && (
         <ModalDialog
           title={t('cleanup.permanent.titleSize', { size: bytes(totals.permanent) })}

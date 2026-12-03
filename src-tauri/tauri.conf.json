@@ -37,7 +37,27 @@
     }
   },
   "bundle": {
-    "active": false,
-    "icon": ["icons/icon.ico"]
+    "active": true,
+    "targets": ["nsis"],
+    "publisher": "Spacewise",
+    "createUpdaterArtifacts": true,
+    "icon": ["icons/icon.ico"],
+    "resources": {
+      "../target/release/spacewise-cli.exe": "spacewise-cli.exe",
+      "nsis/set-aumid.ps1": "set-aumid.ps1"
+    },
+    "windows": {
+      "signCommand": "pwsh -NoProfile -ExecutionPolicy Bypass -File ../scripts/signing/sign.ps1 %1",
+      "nsis": {
+        "installMode": "currentUser",
+        "template": "nsis/installer.nsi",
+        "installerHooks": "nsis/hooks.nsh",
+        "displayLanguageSelector": false
+      },
+      "webviewInstallMode": {
+        "type": "downloadBootstrapper",
+        "silent": true
+      }
+    }
   }
 }

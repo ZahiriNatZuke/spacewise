@@ -1,8 +1,17 @@
-# Hardened MSVC build (REQ-059): CFG, ASLR and high-entropy ASLR.
+# Hardened MSVC build (REQ-059): CFG, ASLR, high-entropy ASLR, system32-only dependent loads and
+# delay-loaded imports for DLLs that are not KnownDLLs (resolved only when first used, from System32).
 [target.x86_64-pc-windows-msvc]
 rustflags = [
   "-C", "control-flow-guard",
   "-C", "link-arg=/guard:cf",
   "-C", "link-arg=/DYNAMICBASE",
   "-C", "link-arg=/HIGHENTROPYVA",
+  "-C", "link-arg=/DEPENDENTLOADFLAG:0x800",
+  "-C", "link-arg=delayimp.lib",
+  "-C", "link-arg=/DELAYLOAD:dwmapi.dll",
+  "-C", "link-arg=/DELAYLOAD:msimg32.dll",
+  "-C", "link-arg=/DELAYLOAD:bcrypt.dll",
+  "-C", "link-arg=/DELAYLOAD:crypt32.dll",
+  "-C", "link-arg=/DELAYLOAD:wintrust.dll",
+  "-C", "link-arg=/DELAYLOAD:psapi.dll",
 ]

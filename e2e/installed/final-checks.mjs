@@ -107,9 +107,12 @@ function runPs(exe, script, timeout) {
 }
 const ps = (script, timeout = 60_000) => runPs('pwsh', script, timeout);
 const psWin = (script, timeout = 30_000) => runPs('powershell.exe', script, timeout);
+// PowerShell (and files it writes) may start with a UTF-8 BOM, which JSON.parse rejects.
+const BOM_RE = new RegExp('^' + String.fromCharCode(0xfeff));
+const parseJson = (text) => JSON.parse(String(text).replace(BOM_RE, ''));
 const psj = (script, timeout) => {
-  const out = ps(script, timeout);
-  return out === '' ? null : JSON.parse(out);
+  const out = ps(script, timeout).replace(BOM_RE, '').trim();
+  return out === '' ? null : parseJson(out);
 };
 const arr = (x) => (x === null || x === undefined ? [] : Array.isArray(x) ? x : [x]);
 const q = (s) => `'${String(s).replaceAll("'", "''")}'`; // PowerShell single-quoted literal
@@ -611,7 +614,39 @@ function installerResults(items) {
   const failing = items.filter((i) => !i.ok);
   const own = failing.filter((i) => !i.installed);
   const instFail = failing.filter((i) => i.installed);
-  const detail = items.map((i) => `${i.ok ? 'ok' : 'FALLA'}: ${i.name} (${i.detail})`);
+  const line = (i) => `${i.ok ? 'ok' : 'FALLA'}: ${i.name} (${i.detail})`;
+  const isElev = (i) => /manifiesto|asInvoker|InstallLocation|desinstalacion/.test(i.name);
+  // Evidence is split per requirement: elevation (REQ-036) vs signature and version (REQ-044).
+  const elevItems = items.filter(isElev);
+  const sigItems = items.filter((i) => !isElev(i));
+  // One verdict line per installed exe, so a CLI without signature or manifest is not hidden by the app.
+  const perExe = (label, exeRe, kindRe, what) => {
+    const mine = items.filter((i) => exeRe.test(i.name) && kindRe.test(i.name));
+    if (mine.length === 0) return label + ': no instalado';
+    return mine.every((i) => i.ok)
+      ? label + ': OK (' + what + ')'
+      : label +
+          ': FALLA, ' +
+          what +
+          ' (' +
+          mine
+            .filter((i) => !i.ok)
+            .map((i) => i.detail)
+            .join('; ') +
+          ')';
+  };
+  const APP_RE = /^Spacewise.exe instalado/;
+  const CLI_RE = /^spacewise-cli.exe instalado/;
+  const elevSummary = [
+    perExe('Spacewise.exe', APP_RE, /asInvoker/, 'manifiesto asInvoker'),
+    perExe('spacewise-cli.exe', CLI_RE, /asInvoker/, 'manifiesto asInvoker'),
+  ];
+  const sigSummary = [
+    perExe('Spacewise.exe', APP_RE, /firmado|marca de tiempo|firmante/, 'firma'),
+    perExe('spacewise-cli.exe', CLI_RE, /firmado|marca de tiempo|firmante/, 'firma'),
+  ];
+  const evidence036 = [...elevSummary, ...elevItems.map(line)].join('\n');
+  const evidence044 = [...sigSummary, ...sigItems.map(line)].join('\n');
   const dryNote =
     DRY && instFail.length > 0
       ? `; en --dry la app instalada es la vieja, no cuenta: ${instFail.map((i) => i.name).join(' | ')}`
@@ -637,7 +672,7 @@ function installerResults(items) {
         `instalacion por usuario sin elevar (umbral: asInvoker, sin UAC, HKCU)${dryNote}`,
         {
           threshold: 'asInvoker + instalacion por usuario sin elevacion',
-          evidence: detail.join('\n'),
+          evidence: evidence036,
         },
       ),
     },
@@ -650,7 +685,7 @@ function installerResults(items) {
         {
           threshold:
             'instalador y Spacewise.exe firmados con marca de tiempo; version = tauri.conf.json',
-          evidence: detail.join('\n'),
+          evidence: evidence044,
         },
       ),
     },
@@ -685,6 +720,12 @@ async function checkPortable() {
       }
     }
   });
+  // The portable build refuses to start when other users can write to its folder (DataDirUnavailable),
+  // and %TEMP% may inherit write access for other accounts: make the folder owner-only first.
+  ps(
+    `icacls ${q(dir)} /inheritance:r /grant:r ('{0}:(OI)(CI)F' -f [Security.Principal.WindowsIdentity]::GetCurrent().Name) | Out-Null; if ($LASTEXITCODE -ne 0) { throw 'icacls fallo' }`,
+    30_000,
+  );
   ps(`Expand-Archive -LiteralPath ${q(ZIP)} -DestinationPath ${q(dir)} -Force`, 60_000);
   const files = readdirSync(dir).sort();
   const expected = [
@@ -697,6 +738,7 @@ async function checkPortable() {
   const exe = join(dir, 'Spacewise.exe');
   const cli = join(dir, 'spacewise-cli.exe');
   const [zApp, zCli, setup] = signatures([exe, cli, INSTALLER]);
+  const zipOk = files.join('|') === expected.join('|');
   const sameSigner = zApp.thumb === setup.thumb && zCli.thumb === setup.thumb;
 
   // The user creates `portable` next to the exe; plant the canary DLLs (genuine System32 copies).
@@ -918,7 +960,7 @@ async function checkToast() {
   } catch {
     dbBefore = null;
   }
-  const prev = original === null ? { tasks: [] } : JSON.parse(original.toString('utf8'));
+  const prev = original === null ? { tasks: [] } : parseJson(original.toString('utf8'));
   prev.tasks = [...arr(prev.tasks), { id, mode: 'scan_only', target, rules: [] }];
   writeFileSync(tasksFile, JSON.stringify(prev));
   const startedAt = Date.now();
@@ -938,7 +980,7 @@ async function checkToast() {
   const resultFile = existsSync(resultsDir)
     ? readdirSync(resultsDir).find((f) => f.startsWith(`${id}.`))
     : undefined;
-  const result = resultFile ? JSON.parse(readFileSync(join(resultsDir, resultFile), 'utf8')) : null;
+  const result = resultFile ? parseJson(readFileSync(join(resultsDir, resultFile), 'utf8')) : null;
 
   let toast = null;
   let dbError = '';
@@ -1288,7 +1330,7 @@ async function installedSession(want) {
       const samples = readFileSync(netOut, 'utf8')
         .split('\n')
         .filter(Boolean)
-        .map((l) => JSON.parse(l));
+        .map((l) => parseJson(l));
       const live = samples.filter((s) => s.pids > 0);
       const conns = new Map();
       const udp = new Set();
@@ -1296,7 +1338,7 @@ async function installedSession(want) {
         for (const c of arr(s.tcp)) conns.set(`${c.p}|${c.s}|${c.la}:${c.lp}|${c.ra}:${c.rp}`, c);
         for (const u of arr(s.udp)) udp.add(`${u.p}|${u.la}:${u.lp}`);
       }
-      const settings = JSON.parse(readFileSync(join(DATA, 'settings.json'), 'utf8'));
+      const settings = parseJson(readFileSync(join(DATA, 'settings.json'), 'utf8'));
       const external = [...conns.values()].filter((c) =>
         c.s === 'Listen' ? !isLoopback(c.la) : !isLoopback(c.ra),
       );

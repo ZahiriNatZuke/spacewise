@@ -89,8 +89,8 @@ interface StowBarProps {
 
 /**
  * Barra de estiba (REQ-014, REQ-018): regla fina con escala de 0 a la capacidad, segmentos por
- * categoría con su nombre dentro cuando caben (≥ 96 px), costillas cada 10 GB, leyenda con las diez
- * entradas (también las vacías, con «0 B»), nombre, cifra y porcentaje, y vista de tabla.
+ * categoría con su nombre dentro cuando caben (≥ 96 px), costillas cada 10 GB, leyenda con las categorías
+ * que tienen espacio (más «Libre»; las vacías no salen), nombre, cifra y porcentaje, y vista de tabla.
  */
 export function StowBar({
   segments,
@@ -191,24 +191,26 @@ export function StowBar({
         </table>
       ) : (
         <ul className="stow-legend">
-          {ordered.map((s) => (
-            <li key={s.key}>
-              <button
-                type="button"
-                className="stow-legend-item"
-                data-on={active === s.key ? 'true' : 'false'}
-                onMouseEnter={() => setActive(s.key)}
-                onMouseLeave={() => setActive(null)}
-                onFocus={() => setActive(s.key)}
-                onBlur={() => setActive(null)}
-              >
-                <span className="swatch" data-category={s.key} aria-hidden="true" />
-                <span className="stow-legend-name">{t(LABEL[s.key])}</span>
-                <span className="stow-legend-value">{bytes(s.bytes)}</span>
-                <span className="stow-legend-pct">{percent(s.fraction)}</span>
-              </button>
-            </li>
-          ))}
+          {ordered
+            .filter((s) => s.bytes > 0 || s.key === 'free')
+            .map((s) => (
+              <li key={s.key}>
+                <button
+                  type="button"
+                  className="stow-legend-item"
+                  data-on={active === s.key ? 'true' : 'false'}
+                  onMouseEnter={() => setActive(s.key)}
+                  onMouseLeave={() => setActive(null)}
+                  onFocus={() => setActive(s.key)}
+                  onBlur={() => setActive(null)}
+                >
+                  <span className="swatch" data-category={s.key} aria-hidden="true" />
+                  <span className="stow-legend-name">{t(LABEL[s.key])}</span>
+                  <span className="stow-legend-value">{bytes(s.bytes)}</span>
+                  <span className="stow-legend-pct">{percent(s.fraction)}</span>
+                </button>
+              </li>
+            ))}
         </ul>
       )}
     </section>

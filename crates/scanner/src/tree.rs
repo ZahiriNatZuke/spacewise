@@ -347,6 +347,7 @@ impl Tree {
                 categorize::classify_file(parent_cat, name)
             };
         }
+        Self::dominant_dir_categories(&mut nodes, &names);
         nodes.shrink_to_fit();
         names.shrink_to_fit();
         Self {
@@ -354,6 +355,55 @@ impl Tree {
             names,
             linked: None,
             group_len: Vec::new(),
+        }
+    }
+
+    /// A folder that no name rule classifies (`SteamLibrary`, `Users`, a scan root) takes the
+    /// category holding most of its bytes, like the live top counter does. Folders a rule
+    /// names (`Windows`, `steamapps`, `Temp`...) keep it. Files keep their inherited
+    /// category, so the bar totals do not change.
+    fn dominant_dir_categories(nodes: &mut [Node], names: &NameArena) {
+        let mut dir_idx = vec![u32::MAX; nodes.len()];
+        let mut dirs = 0u32;
+        for (i, n) in nodes.iter().enumerate() {
+            if n.flags.contains(NodeFlags::DIR) {
+                dir_idx[i] = dirs;
+                dirs += 1;
+            }
+        }
+        let mut tally = vec![[0u64; 8]; dirs as usize];
+        for i in (0..nodes.len()).rev() {
+            let n = nodes[i];
+            let di = dir_idx[i];
+            if di != u32::MAX {
+                let t = tally[di as usize];
+                if n.parent != NO_NODE {
+                    let pt = &mut tally[dir_idx[n.parent as usize] as usize];
+                    for (a, b) in pt.iter_mut().zip(t) {
+                        *a = a.saturating_add(b);
+                    }
+                }
+                let ruled = n.parent != NO_NODE
+                    && categorize::dir_rule(names.get(n.name_off, n.name_len)).is_some();
+                let best = t
+                    .iter()
+                    .enumerate()
+                    .filter(|&(_, &b)| b > 0)
+                    .max_by_key(|&(k, &b)| (b, std::cmp::Reverse(k)));
+                // The scan root is the drive itself: it keeps its name-rule category.
+                if !ruled
+                    && n.parent != NO_NODE
+                    && let Some((k, _)) = best
+                    && let Some(&c) = Category::BAR_ORDER.get(k)
+                {
+                    nodes[i].category = c;
+                }
+            } else if n.parent != NO_NODE {
+                let pt = &mut tally[dir_idx[n.parent as usize] as usize];
+                if let Some(slot) = pt.get_mut(n.category.bar_index()) {
+                    *slot = slot.saturating_add(n.on_disk);
+                }
+            }
         }
     }
 
@@ -557,13 +607,53 @@ mod tests {
         let d = b.add(Some(docs), &w("x.bin"), file(1, 100)).unwrap();
         let c = b.add(Some(tmp), &w("y.bin"), file(1, 200)).unwrap();
         let t = b.finish();
-        assert_eq!(t.category(users), Category::Other);
+        // `Users` has no rule: it takes the dominant category of what it holds.
+        assert_eq!(t.category(users), Category::Cache);
+        assert_eq!(t.category(docs), Category::Personal);
         assert_eq!(t.category(d), Category::Personal);
         assert_eq!(t.category(c), Category::Cache);
         let totals = t.category_totals();
         assert_eq!(totals[Category::Personal.bar_index()], 100);
         assert_eq!(totals[Category::Cache.bar_index()], 200);
         assert_eq!(totals.iter().sum::<u64>(), 300);
+    }
+
+    #[test]
+    fn unruled_folder_takes_the_dominant_category_of_its_bytes() {
+        let mut b = TreeBuilder::new();
+        let root = b.add(None, &w(r"D:\"), dir()).unwrap();
+        let lib = b.add(Some(root), &w("SteamLibrary"), dir()).unwrap();
+        let steam = b.add(Some(lib), &w("steamapps"), dir()).unwrap();
+        let common = b.add(Some(steam), &w("common"), dir()).unwrap();
+        let game = b.add(Some(common), &w("The Legend Of Zelda"), dir()).unwrap();
+        b.add(Some(game), &w("data.bin"), file(1, 450)).unwrap();
+        b.add(Some(lib), &w("note.dat"), file(1, 10)).unwrap();
+        let other = b.add(Some(root), &w("Misc"), dir()).unwrap();
+        b.add(Some(other), &w("a.dat"), file(1, 20)).unwrap();
+        let empty = b.add(Some(root), &w("Empty"), dir()).unwrap();
+        let t = b.finish();
+        assert_eq!(t.category(lib), Category::Games);
+        assert_eq!(t.category(steam), Category::Games);
+        assert_eq!(t.category(game), Category::Games);
+        assert_eq!(t.category(root), Category::Other);
+        assert_eq!(t.category(other), Category::Other);
+        assert_eq!(t.category(empty), Category::Other);
+        // The bar counts files by their own category: the loose file stays «Otros».
+        let totals = t.category_totals();
+        assert_eq!(totals[Category::Games.bar_index()], 450);
+        assert_eq!(totals[Category::Other.bar_index()], 30);
+    }
+
+    #[test]
+    fn ruled_folder_keeps_its_category_whatever_it_holds() {
+        let mut b = TreeBuilder::new();
+        let root = b.add(None, &w(r"C:\"), dir()).unwrap();
+        let win = b.add(Some(root), &w("Windows"), dir()).unwrap();
+        let sub = b.add(Some(win), &w("Fonts"), dir()).unwrap();
+        b.add(Some(sub), &w("x.bin"), file(1, 5)).unwrap();
+        let t = b.finish();
+        assert_eq!(t.category(win), Category::System);
+        assert_eq!(t.category(sub), Category::System);
     }
 
     #[test]

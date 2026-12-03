@@ -190,26 +190,33 @@ const PERSONAL_EXT: &[&str] = &[
     "doc", "docx", "xls", "xlsx", "ppt", "pptx", "pdf", "txt",
 ];
 
+/// Category a directory gets from its own name, or `None` when no rule names it
+/// (it then inherits its parent's category).
+#[must_use]
+pub fn dir_rule(name: &[u16]) -> Option<Category> {
+    if any_eq(name, CACHE) {
+        Some(Category::Cache)
+    } else if any_eq(name, GAMES) {
+        Some(Category::Games)
+    } else if any_eq(name, SYSTEM) {
+        Some(Category::System)
+    } else if any_eq(name, APPS) {
+        Some(Category::Apps)
+    } else if any_eq(name, DEV) {
+        Some(Category::Dev)
+    } else if any_eq(name, PERSONAL) {
+        Some(Category::Personal)
+    } else if any_eq(name, CLOUD) || starts_ci(name, "onedrive") {
+        Some(Category::Cloud)
+    } else {
+        None
+    }
+}
+
 /// Category of a directory named `name` whose parent has `parent`.
 #[must_use]
 pub fn classify_dir(parent: Category, name: &[u16]) -> Category {
-    if any_eq(name, CACHE) {
-        Category::Cache
-    } else if any_eq(name, GAMES) {
-        Category::Games
-    } else if any_eq(name, SYSTEM) {
-        Category::System
-    } else if any_eq(name, APPS) {
-        Category::Apps
-    } else if any_eq(name, DEV) {
-        Category::Dev
-    } else if any_eq(name, PERSONAL) {
-        Category::Personal
-    } else if any_eq(name, CLOUD) || starts_ci(name, "onedrive") {
-        Category::Cloud
-    } else {
-        parent
-    }
+    dir_rule(name).unwrap_or(parent)
 }
 
 /// Category of a file named `name` inside a directory of category `parent`.

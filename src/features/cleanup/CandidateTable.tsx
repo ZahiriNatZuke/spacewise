@@ -26,6 +26,14 @@ interface CandidateTableProps {
   isDimmed?: (candidate: CandidateDto) => boolean;
 }
 
+/** Ruta acortada por el medio: la unidad, «…» y las dos últimas carpetas. */
+function shortPath(path: string): string {
+  const parts = path.split(/[\\/]+/).filter((p) => p !== '');
+  if (parts.length <= 3) return path;
+  const sep = '\\';
+  return [parts[0], '…', ...parts.slice(-2)].join(sep);
+}
+
 function Chevron() {
   return (
     <svg className="cand-chev" viewBox="0 0 16 16" aria-hidden="true">
@@ -73,10 +81,18 @@ export function CandidateTable({
       ? t(`cleanup.informative.${c.actionability.reason ?? 'dangerous'}`)
       : t(`cleanup.method.${c.method}`);
 
-  const describe = (c: CandidateDto) =>
-    c.desc_es !== undefined && c.desc_en !== undefined
-      ? pickLocalized({ es: c.desc_es, en: c.desc_en }, lang)
-      : c.path;
+  // Varias filas con el mismo nombre (una por biblioteca o carpeta) se distinguen por la ruta; cada
+  // fila sigue siendo un candidato del plan, así que no se agrupan.
+  const nameCount = new Map<string, number>();
+  for (const c of items) {
+    const n = ruleName(c, lang, t);
+    nameCount.set(n, (nameCount.get(n) ?? 0) + 1);
+  }
+  const describe = (c: CandidateDto) => {
+    if (c.desc_es === undefined || c.desc_en === undefined) return c.path;
+    const text = pickLocalized({ es: c.desc_es, en: c.desc_en }, lang);
+    return (nameCount.get(ruleName(c, lang, t)) ?? 0) > 1 ? `${text} · ${shortPath(c.path)}` : text;
+  };
 
   const zoneName = (z: ProtectedZoneDto) =>
     z.name_es !== undefined && z.name_en !== undefined

@@ -203,7 +203,12 @@ describe('resumen de una unidad', () => {
       expect(screen.getByText('Lleva 0:03')).toBeTruthy();
       // El tiempo del evento de progreso no manda: cuenta el reloj propio.
       act(() => {
-        mock.controls.emitProgress({ allocated_bytes: GIB, entries: 10, directories: 1, elapsed_ms: 500 });
+        mock.controls.emitProgress({
+          allocated_bytes: GIB,
+          entries: 10,
+          directories: 1,
+          elapsed_ms: 500,
+        });
       });
       expect(screen.getByText('Lleva 0:03')).toBeTruthy();
       await act(async () => void (await vi.advanceTimersByTimeAsync(65_000)));
@@ -247,22 +252,25 @@ describe('resumen de una unidad', () => {
         done: true,
       });
     });
-    expect((await screen.findAllByText('Calculando lo que se puede liberar…')).length).toBeGreaterThan(0);
+    expect(
+      (await screen.findAllByText('Calculando lo que se puede liberar…')).length,
+    ).toBeGreaterThan(0);
     expect(screen.queryByText(/ 99 %/)).toBeNull();
   });
 
-  it('la leyenda trae las diez categorías, también las vacías con «0 B», y el porcentaje', async () => {
+  it('la leyenda solo lista las categorías con espacio (y Libre), con su porcentaje', async () => {
     await scanned();
     const bar = await screen.findByRole('group', { name: 'En qué se usa el disco' });
     const legend = bar.closest('section')!.querySelector('.stow-legend')! as HTMLElement;
     const entries = within(legend).getAllByRole('button');
-    expect(entries).toHaveLength(SEGMENT_ORDER.length);
+    expect(entries.length).toBeGreaterThan(1);
+    expect(entries.length).toBeLessThan(SEGMENT_ORDER.length);
     const empty = entries.filter(
       (e) => e.querySelector('.stow-legend-value')!.textContent === '0 B',
     );
-    expect(empty.length).toBeGreaterThan(0);
+    expect(empty).toHaveLength(0);
     expect(within(legend).getByText('Libre')).toBeTruthy();
-    expect(within(legend).getAllByText(/ %$/)).toHaveLength(SEGMENT_ORDER.length);
+    expect(within(legend).getAllByText(/ %$/)).toHaveLength(entries.length);
     // La escala va de 0 a la capacidad.
     const ticks = bar.closest('section')!.querySelectorAll('.stow-tick');
     expect(ticks[0]!.textContent).toBe('0');
@@ -412,5 +420,67 @@ describe('recomendaciones protegidas', () => {
     );
     expect(screen.getByRole('img', { name: 'Zona protegida' })).toBeTruthy();
     expect(screen.queryAllByRole('button')).toHaveLength(0);
+  });
+});
+
+describe('recomendaciones con el mismo nombre', () => {
+  const base = {
+    rule_id: 'temp-usuario',
+    name_es: 'Grabaciones y clips de Steam',
+    name_en: 'Steam recordings and clips',
+    desc_es: 'Clips grabados por Steam.',
+    desc_en: 'Clips recorded by Steam.',
+    has_settings_action: false,
+    risk: 'revisar' as const,
+    method: 'recycle' as const,
+    regenerates: false,
+    actionability: { kind: 'executable' as const },
+    preselected: false,
+    permanent_delete_allowed: false,
+    logical_bytes: 1,
+    files: 1,
+    shared_files: 0,
+    cloud_files: 0,
+    unreadable_files: 0,
+    from_tree_only: false,
+    protected: false,
+  };
+
+  it('una por carpeta: cada fila dice dónde está, sin agruparlas', () => {
+    render(
+      <I18nProvider initial="es">
+        <Recommendations
+          items={[
+            {
+              ...base,
+              id: 1,
+              node_id: 2,
+              path: 'D:\\SteamLibrary\\userdata\\1\\gamerecordings',
+              freeable_bytes: 33 * MIB,
+            },
+            {
+              ...base,
+              id: 2,
+              node_id: 3,
+              path: 'C:\\Program Files (x86)\\Steam\\userdata\\2\\clips',
+              freeable_bytes: 16 * MIB,
+            },
+            {
+              ...base,
+              id: 3,
+              node_id: 4,
+              rule_id: 'cache-npm',
+              name_es: 'Caché de npm',
+              name_en: 'npm cache',
+              path: 'C:\\Cache\\npm-cache',
+              freeable_bytes: MIB,
+            },
+          ]}
+        />
+      </I18nProvider>,
+    );
+    expect(screen.getAllByText('Grabaciones y clips de Steam')).toHaveLength(2);
+    expect(screen.getByText(/Clips grabados por Steam\. · D:\\…\\1\\gamerecordings/)).toBeTruthy();
+    expect(screen.getByText(/Clips grabados por Steam\. · C:\\…\\2\\clips/)).toBeTruthy();
   });
 });

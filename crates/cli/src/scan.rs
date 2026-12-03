@@ -1,10 +1,12 @@
 //! `spacewise-cli scan <unit>`: read-only scan on the real engine, JSON report on stdout (REQ-066).
 
+use std::collections::BTreeMap;
 use std::path::PathBuf;
 
 use clap::Args;
 use serde::Serialize;
 use spacewise_scanner::cancel::CancelToken;
+use spacewise_scanner::categorize::Category;
 use spacewise_scanner::entry::EntryStatus;
 use spacewise_scanner::progress::{Progress, SystemClock};
 use spacewise_scanner::strategy::{ScanStrategy, SystemProbe, select_strategy};
@@ -28,6 +30,8 @@ pub struct Child {
     pub is_dir: bool,
     pub logical_bytes: u64,
     pub on_disk_bytes: u64,
+    /// Category of the node (a folder takes the dominant one by bytes).
+    pub category: Category,
 }
 
 #[derive(Debug, Serialize)]
@@ -41,6 +45,8 @@ pub struct Report {
     pub cancelled: bool,
     /// Largest direct children of the target, by size on disk.
     pub top: Vec<Child>,
+    /// On-disk bytes of files per bar category (the first eight segments).
+    pub categories: BTreeMap<String, u64>,
 }
 
 /// Runs the scan. Errors are plain messages for stderr.
@@ -81,6 +87,7 @@ pub fn run(args: &ScanArgs) -> Result<Report, String> {
             is_dir: tree.is_dir(id),
             logical_bytes: tree.logical(id),
             on_disk_bytes: tree.on_disk(id),
+            category: tree.category(id),
         })
         .collect();
     top.sort_by(|a, b| {
@@ -102,5 +109,10 @@ pub fn run(args: &ScanArgs) -> Result<Report, String> {
         access_denied,
         cancelled,
         top,
+        categories: Category::BAR_ORDER
+            .iter()
+            .zip(tree.category_totals())
+            .map(|(c, b)| (format!("{c:?}").to_lowercase(), b))
+            .collect(),
     })
 }

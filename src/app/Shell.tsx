@@ -150,8 +150,7 @@ export function Shell() {
     queueCandidate,
     focusHandled,
     reviewHandled,
-  } =
-    useApp();
+  } = useApp();
   const subtitleKey = SUBTITLE[state.view];
   const scheme = useColorScheme(state.theme);
   const reduced = useReducedMotion();
@@ -252,9 +251,7 @@ export function Shell() {
                 onClick={() => selectDrive(drive.letter)}
               >
                 <span className="rail-item-name">
-                  <UntrustedText
-                    value={driveDisplayName(drive)}
-                  />
+                  <UntrustedText value={driveDisplayName(drive)} />
                 </span>
                 <span className="rail-item-size num">
                   {scanLive?.letter === drive.letter
@@ -270,7 +267,11 @@ export function Shell() {
                   }
                 >
                   {scanLive?.letter === drive.letter ? (
-                    <i style={scanLive.indeterminate ? undefined : { inlineSize: `${scanLive.percent}%` }} />
+                    <i
+                      style={
+                        scanLive.indeterminate ? undefined : { inlineSize: `${scanLive.percent}%` }
+                      }
+                    />
                   ) : miniSegments !== null && state.drive === drive.letter ? (
                     miniSegments.map((seg) => (
                       <i

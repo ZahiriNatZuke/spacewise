@@ -42,7 +42,10 @@ export function isScanActive(state: ScanState): boolean {
  * Escaneo de la sesión: arranca, sigue `scan://progress` y `scan://finished` y permite cancelar.
  * Vive en `AppProvider`, no en una pantalla: sigue contando aunque se mire otra unidad o vista.
  */
-export function useScan(api: IpcApi, onDone?: (letter: string, event: FinishedEvent) => void): ScanControls {
+export function useScan(
+  api: IpcApi,
+  onDone?: (letter: string, event: FinishedEvent) => void,
+): ScanControls {
   const onDoneRef = useRef(onDone);
   useEffect(() => {
     onDoneRef.current = onDone;
@@ -108,7 +111,13 @@ export function useScan(api: IpcApi, onDone?: (letter: string, event: FinishedEv
           early.current.delete(scan_id);
           if (done !== undefined) finish(done);
           else
-            setState({ status: 'scanning', scanId: scan_id, startedAt, progress: null, cancelling: false });
+            setState({
+              status: 'scanning',
+              scanId: scan_id,
+              startedAt,
+              progress: null,
+              cancelling: false,
+            });
         },
         (error: unknown) => {
           const busy =

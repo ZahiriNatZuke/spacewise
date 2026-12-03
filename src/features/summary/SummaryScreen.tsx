@@ -95,14 +95,15 @@ export function SummaryScreen() {
 
   // Un escaneo que acabó mientras se miraba otra unidad se recoge al abrir la suya.
   useEffect(() => {
-    if (scanState.status !== 'done' || state.scanId === scanState.scanId) return;
-    setScanId(scanState.scanId, {
+    if (scanState.status !== 'done' || state.drive === null || state.scanId === scanState.scanId)
+      return;
+    setScanId(state.drive, scanState.scanId, {
       scanId: scanState.scanId,
       files: scanState.event.files,
       elapsedMs: scanState.event.elapsed_ms,
       finishedAtMs: scanState.event.finished_at_ms,
     });
-  }, [scanState, state.scanId, setScanId]);
+  }, [scanState, state.drive, state.scanId, setScanId]);
 
   useEffect(() => {
     if (doneId === null || drive === undefined) return;
@@ -155,6 +156,7 @@ export function SummaryScreen() {
       : new Intl.DateTimeFormat(localeOf(lang), { timeStyle: 'short' }).format(finished);
   const duration = stats === null ? '' : formatDuration(stats.elapsedMs);
   const showEmpty = doneId === null && !scanning;
+  const discardedBy = state.drive === null ? undefined : state.discarded[state.drive];
 
   return (
     <div className="summary">
@@ -268,9 +270,15 @@ export function SummaryScreen() {
               <StowEmpty capacity={drive.total_bytes} free={drive.free_bytes} />
               <section className="unscanned" aria-labelledby="unscanned-title">
                 <h2 id="unscanned-title" className="unscanned-title">
-                  {t('summary.emptyTitle')}
+                  {discardedBy === undefined
+                    ? t('summary.emptyTitle')
+                    : t('summary.discardedTitle', { letter: discardedBy })}
                 </h2>
-                <p className="unscanned-text">{t('summary.emptyText')}</p>
+                <p className="unscanned-text">
+                  {discardedBy === undefined
+                    ? t('summary.emptyText')
+                    : t('summary.discarded', { letter: discardedBy })}
+                </p>
                 <div className="unscanned-action">
                   <button
                     type="button"

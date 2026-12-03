@@ -240,8 +240,8 @@ impl ScanHub {
                 id,
                 cancel: cancel.clone(),
             });
-            // The ids of the previous tree are stale from now on: free it.
-            state.loaded = None;
+            // The previous tree stays loaded until the new scan completes: a cancelled or failed
+            // scan never discards the last finished result.
             id
         };
         let hub = self.clone();
@@ -261,7 +261,9 @@ impl ScanHub {
                 {
                     let mut state = hub.lock();
                     state.running = None;
-                    state.loaded = loaded.map(Arc::new);
+                    if let Some(done) = loaded {
+                        state.loaded = Some(Arc::new(done));
+                    }
                 }
                 sink.finished(&event);
             });

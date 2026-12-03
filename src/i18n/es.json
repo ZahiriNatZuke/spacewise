@@ -430,6 +430,8 @@
     "selectedNone": "Nada seleccionado. Marca lo que quieras limpiar.",
     "reviewButton": "Revisar limpieza",
     "emptyTitle": "Este disco aún no se ha analizado",
+    "discardedTitle": "Se descartó al analizar {letter}:",
+    "discarded": "Solo se guarda un resultado a la vez. Vuelve a analizar este disco para ver su resumen.",
     "emptyText": "Analizarlo lee los nombres y tamaños de las carpetas para mostrar en qué se usa el espacio y qué se puede recuperar. No se cambia ni se borra nada.",
     "reading": "Leyendo {path}",
     "starting": "Preparando el escaneo…",

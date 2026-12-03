@@ -5,7 +5,6 @@ import {
   useEffect,
   useMemo,
   useReducer,
-  useRef,
   useState,
 } from 'react';
 import type { ReactNode } from 'react';
@@ -44,6 +43,13 @@ export interface AppState {
   theme: ThemeChoice;
   /** Id del último escaneo completado de la unidad elegida, o `null` si no hay. */
   scanId: number | null;
+  /**
+   * Último escaneo terminado de cada unidad que aún tiene resultado. El motor guarda un solo árbol
+   * (REQ-041, memoria): al terminar bien el escaneo de otra unidad, esta entrada pasa a `discarded`.
+   */
+  results: Readonly<Record<string, ScanStats>>;
+  /** Unidades cuyo resultado se descartó, con la letra de la unidad cuyo escaneo lo sustituyó. */
+  discarded: Readonly<Record<string, string>>;
   /** Archivos, duración y hora del último análisis, para la cabecera del Resumen. */
   scanStats: ScanStats | null;
   /** Candidatos que el usuario añadió a la limpieza desde Explorar (se suman a la selección). */
@@ -61,7 +67,7 @@ type Action =
   | { type: 'drive'; letter: string }
   | { type: 'drives-loaded'; drives: DriveDto[] }
   | { type: 'drives-failed' }
-  | { type: 'scan-done'; scanId: number; stats?: ScanStats }
+  | { type: 'scan-done'; letter: string; scanId: number; stats?: ScanStats }
   | { type: 'size-mode'; mode: SizeMode }
   | { type: 'theme'; theme: ThemeChoice }
   | { type: 'queue-candidate'; id: number }
@@ -84,12 +90,12 @@ export function reducer(state: AppState, action: Action): AppState {
             ...state,
             view: 'summary',
             drive: action.letter,
-            scanId: null,
+            scanId: state.results[action.letter]?.scanId ?? null,
             queued: [],
             focusCandidate: null,
             picked: null,
             reviewIds: null,
-            scanStats: null,
+            scanStats: state.results[action.letter] ?? null,
           };
     case 'drives-loaded': {
       const keep = action.drives.some((d) => d.letter === state.drive);
@@ -108,13 +114,39 @@ export function reducer(state: AppState, action: Action): AppState {
     }
     case 'drives-failed':
       return { ...state, drives: { status: 'error' } };
-    case 'scan-done':
+    case 'scan-done': {
+      // El motor conserva un solo árbol: el resto de unidades pierde su resultado.
+      const discarded: Record<string, string> = { ...state.discarded };
+      for (const letter of Object.keys(state.results)) {
+        if (letter !== action.letter) discarded[letter] = action.letter;
+      }
+      delete discarded[action.letter];
+      const results: Record<string, ScanStats> = {
+        [action.letter]: action.stats ?? {
+          scanId: action.scanId,
+          files: 0,
+          elapsedMs: 0,
+          finishedAtMs: 0,
+        },
+      };
+      const base = { ...state, results, discarded };
+      if (action.letter !== state.drive) {
+        return state.scanId === null
+          ? base
+          : {
+              ...base,
+              scanId: null,
+              scanStats: null,
+              queued: [],
+              focusCandidate: null,
+              picked: null,
+              reviewIds: null,
+            };
+      }
       return action.scanId === state.scanId
-        ? action.stats === undefined
-          ? state
-          : { ...state, scanStats: action.stats }
+        ? { ...base, scanStats: action.stats ?? state.scanStats }
         : {
-            ...state,
+            ...base,
             scanId: action.scanId,
             scanStats: action.stats ?? null,
             queued: [],
@@ -122,6 +154,7 @@ export function reducer(state: AppState, action: Action): AppState {
             picked: null,
             reviewIds: null,
           };
+    }
     case 'pick':
       return { ...state, picked: action.ids };
     case 'review-selection':
@@ -151,6 +184,8 @@ export const INITIAL_STATE: AppState = {
   sizeMode: 'disk',
   theme: 'system',
   scanId: null,
+  results: {},
+  discarded: {},
   scanStats: null,
   queued: [],
   focusCandidate: null,
@@ -177,7 +212,7 @@ interface AppContextValue {
   /** Cambia el tema al momento; Ajustes lo guarda en el backend. */
   setTheme: (theme: ThemeChoice) => void;
   /** Un escaneo de la unidad elegida terminó bien: lo usan explorador, limpieza y programación. */
-  setScanId: (scanId: number, stats?: ScanStats) => void;
+  setScanId: (letter: string, scanId: number, stats?: ScanStats) => void;
   /** Escaneo de la sesión (una unidad a la vez); sigue aunque se cambie de unidad o de vista. */
   scan: ScanControls;
   /** Unidad, porcentaje y tiempo del escaneo en curso para el riel, o `null` si no hay. */
@@ -198,18 +233,13 @@ const AppContext = createContext<AppContextValue | null>(null);
 
 export function AppProvider({ api, children }: { api: IpcApi; children: ReactNode }) {
   const [state, dispatch] = useReducer(reducer, INITIAL_STATE, withSavedSizeMode);
-  const driveRef = useRef<string | null>(null);
-  useEffect(() => {
-    driveRef.current = state.drive;
-  });
-  // Un escaneo que acaba cuando se mira otra unidad no toca el resultado de esa otra: el Resumen
-  // de la unidad escaneada lo recoge al abrirse.
+  // El resultado se guarda a nombre de la unidad escaneada, se mire la que se mire.
   const scan = useScan(
     api,
     useCallback((letter, event) => {
-      if (letter !== driveRef.current) return;
       dispatch({
         type: 'scan-done',
+        letter,
         scanId: event.scan_id,
         stats: {
           scanId: event.scan_id,
@@ -291,7 +321,8 @@ export function AppProvider({ api, children }: { api: IpcApi; children: ReactNod
   const setView = useCallback((view: View) => dispatch({ type: 'view', view }), []);
   const selectDrive = useCallback((letter: string) => dispatch({ type: 'drive', letter }), []);
   const setScanId = useCallback(
-    (scanId: number, stats?: ScanStats) => dispatch({ type: 'scan-done', scanId, stats }),
+    (letter: string, scanId: number, stats?: ScanStats) =>
+      dispatch({ type: 'scan-done', letter, scanId, stats }),
     [],
   );
   const setPicked = useCallback((ids: readonly number[]) => dispatch({ type: 'pick', ids }), []);

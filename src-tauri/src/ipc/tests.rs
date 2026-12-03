@@ -346,6 +346,25 @@ fn req005_cancel_stops_the_scan_and_discards_the_partial_tree() {
 }
 
 #[test]
+fn a_cancelled_scan_keeps_the_last_finished_result() {
+    let f = fixture();
+    populate(&f.tree);
+    let (first, finished, _) = scan_and_wait(&f, "c");
+    assert_eq!(finished.outcome, Outcome::Completed);
+    let (sink, rx) = recorder();
+    f.platform.gate.set(false);
+    let second = read::start_scan(&f.state, sink, "C").expect("start");
+    // While the second scan runs, the first result is still readable.
+    assert!(read::get_node(&f.state, first, 0, None).is_ok());
+    assert!(read::cancel_scan(&f.state, second.scan_id).is_ok());
+    f.platform.gate.set(true);
+    let done = rx.recv_timeout(WAIT).expect("finished");
+    if done.outcome == Outcome::Cancelled {
+        assert!(read::get_node(&f.state, first, 0, None).is_ok());
+    }
+}
+
+#[test]
 fn a_second_scan_while_one_runs_is_busy_and_so_is_deleting_local_data() {
     let f = fixture();
     populate(&f.tree);

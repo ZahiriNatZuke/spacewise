@@ -426,6 +426,8 @@
     "selectedNone": "Nothing selected. Tick what you want to clean.",
     "reviewButton": "Review cleanup",
     "emptyTitle": "This drive has not been scanned yet",
+    "discardedTitle": "Discarded when {letter}: was scanned",
+    "discarded": "Only one result is kept at a time. Scan this drive again to see its summary.",
     "emptyText": "Scanning reads folder names and sizes to show what the space is used for and what can be recovered. Nothing is changed or deleted.",
     "reading": "Reading {path}",
     "starting": "Getting the scan ready…",

@@ -338,6 +338,56 @@ describe('resumen de una unidad', () => {
   });
 });
 
+describe('un resultado por disco', () => {
+  async function scanC() {
+    const mock = createMockIpc({ autoFinishScan: false });
+    render(<App api={mock.api} language="es" />);
+    await userEvent.click(await screen.findByRole('button', { name: /Escanear este disco/ }));
+    await screen.findAllByText('Esperando los primeros resultados…');
+    act(() => {
+      mock.controls.finishScan('completed');
+    });
+    await screen.findByRole('group', { name: 'En qué se usa el disco' });
+    return mock;
+  }
+
+  it('cancelar el escaneo de D: no borra el resultado terminado de C:', async () => {
+    const mock = await scanC();
+    await userEvent.click(screen.getByRole('button', { name: /Datos/ }));
+    await screen.findByRole('heading', { level: 2, name: 'Datos (D:)' });
+    await userEvent.click(screen.getByRole('button', { name: /Escanear este disco/ }));
+    await screen.findByRole('button', { name: 'Cancelar análisis' });
+    await userEvent.click(screen.getByRole('button', { name: 'Cancelar análisis' }));
+    act(() => {
+      mock.controls.finishScan('cancelled');
+    });
+    await screen.findByText(/Escaneo cancelado/);
+    await userEvent.click(screen.getAllByRole('button', { name: /Windows/ })[0]);
+    expect(await screen.findByRole('group', { name: 'En qué se usa el disco' })).toBeTruthy();
+    expect(screen.queryByText('Este disco aún no se ha analizado')).toBeNull();
+    // Explorar sigue usando el escaneo de C:.
+    await userEvent.click(screen.getByRole('button', { name: /Explorar/ }));
+    expect(screen.queryByText(/Escanea un disco en Resumen/)).toBeNull();
+  });
+
+  it('si D: termina bien, C: dice que se descartó y no que nunca se analizó', async () => {
+    const mock = await scanC();
+    await userEvent.click(screen.getByRole('button', { name: /Datos/ }));
+    await userEvent.click(await screen.findByRole('button', { name: /Escanear este disco/ }));
+    await screen.findByRole('button', { name: 'Cancelar análisis' });
+    act(() => {
+      mock.controls.finishScan('completed');
+    });
+    await screen.findByRole('group', { name: 'En qué se usa el disco' });
+    await userEvent.click(screen.getAllByRole('button', { name: /Windows/ })[0]);
+    expect(await screen.findByText('Se descartó al analizar D:')).toBeTruthy();
+    expect(screen.queryByText('Este disco aún no se ha analizado')).toBeNull();
+    // Y al volver a D: su resultado sigue ahí.
+    await userEvent.click(screen.getByRole('button', { name: /Datos/ }));
+    expect(await screen.findByRole('group', { name: 'En qué se usa el disco' })).toBeTruthy();
+  });
+});
+
 describe('selección y barra de acción', () => {
   async function scannedWithRecs() {
     const mock = createMockIpc();

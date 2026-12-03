@@ -91,7 +91,9 @@ export function ScanProgress({ drive, progress, elapsedMs }: Props) {
             ) : (
               <>
                 <b className="num">{bytes(analyzed)}</b>{' '}
-                {percent === null ? t('summary.scanAnalyzedPlain') : t('summary.scanAnalyzedOf', { used: bytes(used) })}
+                {percent === null
+                  ? t('summary.scanAnalyzedPlain')
+                  : t('summary.scanAnalyzedOf', { used: bytes(used) })}
               </>
             )}
           </span>
@@ -105,7 +107,9 @@ export function ScanProgress({ drive, progress, elapsedMs }: Props) {
           )}
         </div>
         <p role="status" className="visually-hidden">
-          {percent === null ? phaseText : t('summary.scanAnnounce', { percent: number(announced, 0) })}
+          {percent === null
+            ? phaseText
+            : t('summary.scanAnnounce', { percent: number(announced, 0) })}
         </p>
       </section>
       <section className="section" aria-labelledby="scan-top-title">

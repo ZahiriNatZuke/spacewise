@@ -1,4 +1,4 @@
-import { act, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -76,9 +76,11 @@ describe('umbral relativo de «Otros»', () => {
 describe('estado de escaneo (lógica)', () => {
   it('el porcentaje es bytes analizados sobre ocupados y topa en 99 hasta terminar', () => {
     expect(scanPercent(50, 100)).toBe(50);
-    expect(scanPercent(100, 100)).toBe(99);
-    expect(scanPercent(300, 100)).toBe(99);
-    expect(scanPercent(5, 0)).toBe(0);
+    expect(scanPercent(99, 100)).toBe(99);
+    // Sin dato fiable (analizado alcanza o pasa lo ocupado, o no se sabe lo ocupado): indeterminado.
+    expect(scanPercent(100, 100)).toBeNull();
+    expect(scanPercent(300, 100)).toBeNull();
+    expect(scanPercent(5, 0)).toBeNull();
   });
 
   it('el tiempo sale como m:ss y h:mm:ss', () => {
@@ -109,8 +111,11 @@ describe('resumen de una unidad', () => {
     const head = title.closest('header')!;
     expect(head.textContent).toContain('SSD NVMe · NTFS');
     expect(within(head).queryByText(/Analizado/)).toBeNull();
-    const scan = within(head).getByRole('button', { name: /Escanear este disco/ });
+    // El botón va bajo el mensaje, en un bloque ordenado, no en la cabecera.
+    expect(within(head).queryByRole('button', { name: /Escanear este disco/ })).toBeNull();
+    const scan = screen.getByRole('button', { name: /Escanear este disco/ });
     expect(scan.classList.contains('btn-primary')).toBe(true);
+    expect((scan as HTMLButtonElement).disabled).toBe(false);
     // Estado vacío: barra sin segmentos, con lo usado y lo libre, y un aviso de qué pasará.
     expect(screen.getByText('Este disco aún no se ha analizado')).toBeTruthy();
     expect(screen.getByRole('img', { name: 'Este disco aún no se ha analizado' })).toBeTruthy();
@@ -154,6 +159,96 @@ describe('resumen de una unidad', () => {
     });
     expect(await screen.findByText(/Escaneo cancelado/)).toBeTruthy();
     expect(screen.queryByRole('group', { name: 'En qué se usa el disco' })).toBeNull();
+  });
+
+  it('el riel sigue mostrando el escaneo del disco aunque se mire otro, con barra propia', async () => {
+    const mock = await scanned(false);
+    await screen.findAllByText('Esperando los primeros resultados…');
+    const rail = () => document.querySelector('.rail-mini[data-scan]');
+    // Antes del primer progreso no hay porcentaje fiable: barra indeterminada.
+    expect(rail()?.getAttribute('data-indeterminate')).toBe('true');
+    expect(screen.getByText('Escaneando…')).toBeTruthy();
+    act(() => {
+      mock.controls.emitProgress({ allocated_bytes: 11 * GIB, entries: 1200, directories: 200 });
+    });
+    expect(await screen.findByText(/Escaneando… 3 %/)).toBeTruthy();
+    expect(rail()?.getAttribute('data-indeterminate')).toBeNull();
+    // Se mira otra unidad: C: sigue escaneando en el riel.
+    await userEvent.click(screen.getByRole('button', { name: /Datos/ }));
+    await screen.findByRole('heading', { level: 2, name: 'Datos (D:)' });
+    expect(screen.getByText(/Escaneando… 3 %/)).toBeTruthy();
+    expect(rail()).not.toBeNull();
+    // Y al volver a C: el progreso sigue ahí, sin pedir otro escaneo.
+    await userEvent.click(screen.getByRole('button', { name: /Windows/ }));
+    expect(await screen.findByRole('progressbar')).toBeTruthy();
+    expect(mock.controls.calls().filter((c) => c.command === 'start_scan')).toHaveLength(1);
+    act(() => {
+      mock.controls.finishScan('completed');
+    });
+    await waitFor(() => expect(document.querySelector('.rail-mini[data-scan]')).toBeNull());
+  });
+
+  it('el reloj es el tiempo transcurrido y avanza cada segundo aunque no llegue progreso', async () => {
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval', 'Date'] });
+    try {
+      const mock = createMockIpc({ autoFinishScan: false });
+      render(<App api={mock.api} language="es" />);
+      const flush = () => act(async () => void (await vi.advanceTimersByTimeAsync(0)));
+      await flush();
+      await flush();
+      fireEvent.click(screen.getByRole('button', { name: /Escanear este disco/ }));
+      await flush();
+      expect(screen.getByText('Lleva 0:00')).toBeTruthy();
+      await act(async () => void (await vi.advanceTimersByTimeAsync(3000)));
+      expect(screen.getByText('Lleva 0:03')).toBeTruthy();
+      // El tiempo del evento de progreso no manda: cuenta el reloj propio.
+      act(() => {
+        mock.controls.emitProgress({ allocated_bytes: GIB, entries: 10, directories: 1, elapsed_ms: 500 });
+      });
+      expect(screen.getByText('Lleva 0:03')).toBeTruthy();
+      await act(async () => void (await vi.advanceTimersByTimeAsync(65_000)));
+      expect(screen.getByText('Lleva 1:08')).toBeTruthy();
+      // El riel marca el mismo tiempo.
+      expect(screen.getAllByText('1:08').length).toBeGreaterThan(0);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('con otro disco escaneando, uno sin analizar desactiva «Escanear» y dice por qué, con enlace', async () => {
+    const mock = await scanned(false);
+    await screen.findAllByText('Esperando los primeros resultados…');
+    await userEvent.click(screen.getByRole('button', { name: /Datos/ }));
+    await screen.findByRole('heading', { level: 2, name: 'Datos (D:)' });
+    const scan = screen.getByRole('button', { name: /Escanear este disco/ }) as HTMLButtonElement;
+    expect(scan.disabled).toBe(true);
+    expect(screen.getByText(/Espera a que termine el escaneo de/)).toBeTruthy();
+    // Sin bloque de error en mitad de la pantalla.
+    expect(screen.queryByRole('alert')).toBeNull();
+    await userEvent.click(screen.getByRole('button', { name: 'C:' }));
+    expect(await screen.findByRole('progressbar')).toBeTruthy();
+    expect(mock.controls.calls().filter((c) => c.command === 'start_scan')).toHaveLength(1);
+  });
+
+  it('si lo analizado pasa de lo ocupado, o el recorrido terminó, no hay porcentaje: se dice la fase', async () => {
+    const mock = await scanned(false);
+    await screen.findAllByText('Esperando los primeros resultados…');
+    act(() => {
+      mock.controls.emitProgress({ allocated_bytes: 400 * GIB, entries: 1200, directories: 200 });
+    });
+    const bar = await screen.findByRole('progressbar');
+    expect(bar.getAttribute('aria-valuenow')).toBeNull();
+    expect(screen.queryByText(/99 %/)).toBeNull();
+    act(() => {
+      mock.controls.emitProgress({
+        allocated_bytes: 10 * GIB,
+        entries: 1500,
+        directories: 300,
+        done: true,
+      });
+    });
+    expect((await screen.findAllByText('Calculando lo que se puede liberar…')).length).toBeGreaterThan(0);
+    expect(screen.queryByText(/ 99 %/)).toBeNull();
   });
 
   it('la leyenda trae las diez categorías, también las vacías con «0 B», y el porcentaje', async () => {

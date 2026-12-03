@@ -10,9 +10,13 @@ export function usedBytes(drive: Pick<DriveDto, 'total_bytes' | 'free_bytes'>): 
   return Math.max(0, drive.total_bytes - drive.free_bytes);
 }
 
-/** Porcentaje entero de lo analizado (bytes analizados / bytes ocupados), de 0 a 99 hasta terminar. */
-export function scanPercent(analyzedBytes: number, used: number): number {
-  if (used <= 0) return 0;
+/**
+ * Porcentaje entero de lo analizado (bytes analizados / bytes ocupados), de 0 a 99 hasta terminar.
+ * `null` (indeterminado) cuando lo analizado ya alcanza lo ocupado o no hay dato de lo ocupado: un
+ * porcentaje recortado a 99 durante minutos mentiría sobre el avance.
+ */
+export function scanPercent(analyzedBytes: number, used: number): number | null {
+  if (used <= 0 || analyzedBytes >= used) return null;
   return Math.min(MAX_LIVE_PERCENT, Math.max(0, Math.floor((analyzedBytes / used) * 100)));
 }
 
@@ -41,15 +45,19 @@ export function liveSegments(categories: readonly number[]): LiveSegment[] {
 /** Lo que el riel y la pantalla muestran del escaneo en curso de una unidad. */
 export interface ScanLive {
   letter: string;
-  /** 0 a 99. */
+  /** 0 a 99; 0 cuando `indeterminate` (no hay porcentaje fiable). */
   percent: number;
+  /** Lo analizado ya alcanza lo ocupado, o el recorrido acabó y se arma el resultado. */
+  indeterminate: boolean;
   elapsedMs: number;
 }
 
 export function scanLiveOf(letter: string, drive: DriveDto, progress: ProgressEvent): ScanLive {
+  const percent = progress.done ? null : scanPercent(progress.allocated_bytes, usedBytes(drive));
   return {
     letter,
-    percent: scanPercent(progress.allocated_bytes, usedBytes(drive)),
+    percent: percent ?? 0,
+    indeterminate: percent === null,
     elapsedMs: progress.elapsed_ms,
   };
 }

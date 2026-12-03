@@ -170,12 +170,15 @@
   height: 7px;
   margin-inline-end: var(--space-2);
   background: var(--color-ok);
-  animation: scan-blink 1.2s steps(2) infinite;
+  animation: scan-blink 1.4s ease-in-out infinite alternate;
 }
 
 @keyframes scan-blink {
-  50% {
-    opacity: 0.25;
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 0.3;
   }
 }
 
@@ -590,4 +593,72 @@
 
 .disk-meta .num {
   font-weight: var(--font-weight-regular);
+}
+
+/* Avisos de la pantalla: una franja compacta bajo la cabecera, nunca un bloque central. */
+.summary-strip {
+  margin: 0;
+  padding: var(--space-2) var(--space-3);
+  border-inline-start: var(--stroke-gap, 3px) solid var(--color-ink-3);
+  background: var(--color-surface-2);
+  font-size: var(--font-size-sm);
+  color: var(--color-ink-2);
+}
+
+.summary-strip[data-tone='error'] {
+  border-inline-start-color: var(--color-danger);
+  color: var(--color-ink);
+}
+
+/* Disco sin analizar: la barra arriba y, debajo, el mensaje y el botón alineados a la izquierda. */
+.unscanned {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-2);
+  margin-top: var(--space-5);
+}
+
+.unscanned-title {
+  margin: 0;
+  font-size: var(--font-size-md);
+  font-weight: var(--font-weight-semibold);
+  color: var(--color-ink);
+}
+
+.unscanned-text {
+  max-width: var(--size-state-text);
+  margin: 0;
+  font-size: var(--font-size-sm);
+  color: var(--color-ink-2);
+}
+
+.unscanned-action {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3);
+  margin-top: var(--space-2);
+}
+
+.scan-elsewhere {
+  margin: 0;
+  font-size: var(--font-size-sm);
+  color: var(--color-ink-2);
+}
+
+.link-btn {
+  display: inline;
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--color-ink);
+  font: inherit;
+  font-weight: var(--font-weight-semibold);
+  text-decoration: underline;
+}
+
+.link-btn:hover {
+  background: none;
 }

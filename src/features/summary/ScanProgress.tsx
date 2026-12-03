@@ -14,6 +14,8 @@ const ANNOUNCE_STEP = 10;
 interface Props {
   drive: DriveDto;
   progress: ProgressEvent | null;
+  /** Tiempo transcurrido desde que se pidió el escaneo: lo cuenta el frontend, segundo a segundo. */
+  elapsedMs: number;
 }
 
 /**
@@ -21,17 +23,19 @@ interface Props {
  * lo que falta por analizar en gris, la línea de estado y las carpetas mayores hasta ahora. Se
  * actualiza con `scan://progress`; «Cancelar análisis» está en la cabecera de la unidad.
  */
-export function ScanProgress({ drive, progress }: Props) {
+export function ScanProgress({ drive, progress, elapsedMs }: Props) {
   const { t, bytes, number } = useI18n();
   const capacity = drive.total_bytes;
   const used = usedBytes(drive);
   const analyzed = progress?.allocated_bytes ?? 0;
-  const percent = scanPercent(analyzed, used);
+  const finalizing = progress?.done === true;
+  const percent = finalizing ? null : scanPercent(analyzed, used);
   const segments = liveSegments(progress?.categories ?? []);
   const pending = Math.max(0, used - analyzed);
   const files = progress === null ? 0 : Math.max(0, progress.entries - progress.directories);
-  const announced = Math.floor(percent / ANNOUNCE_STEP) * ANNOUNCE_STEP;
+  const announced = Math.floor((percent ?? 0) / ANNOUNCE_STEP) * ANNOUNCE_STEP;
   const summary = t('summary.scanAnalyzed', { done: bytes(analyzed), used: bytes(used) });
+  const phaseText = finalizing ? t('summary.scanFinalizing') : t('summary.scanIndeterminate');
   const top = (progress?.top ?? []).slice(0, TOP_ROWS);
 
   return (
@@ -48,8 +52,12 @@ export function ScanProgress({ drive, progress }: Props) {
           aria-labelledby="scan-bar-title"
           aria-valuemin={0}
           aria-valuemax={100}
-          aria-valuenow={percent}
-          aria-valuetext={t('summary.scanValueText', { summary, percent: number(percent, 0) })}
+          aria-valuenow={percent ?? undefined}
+          aria-valuetext={
+            percent === null
+              ? phaseText
+              : t('summary.scanValueText', { summary, percent: number(percent, 0) })
+          }
           style={ribStyle(capacity)}
         >
           {segments.map((s) => (
@@ -83,13 +91,13 @@ export function ScanProgress({ drive, progress }: Props) {
             ) : (
               <>
                 <b className="num">{bytes(analyzed)}</b>{' '}
-                {t('summary.scanAnalyzedOf', { used: bytes(used) })}
+                {percent === null ? t('summary.scanAnalyzedPlain') : t('summary.scanAnalyzedOf', { used: bytes(used) })}
               </>
             )}
           </span>
-          <span className="num">{`${number(percent, 0)} %`}</span>
+          <span className="num">{percent === null ? phaseText : `${number(percent, 0)} %`}</span>
           <span className="num">{t('summary.scanFiles', { count: number(files, 0) })}</span>
-          <span className="num">{formatElapsed(progress?.elapsed_ms ?? 0)}</span>
+          <span className="num">{t('summary.elapsed', { time: formatElapsed(elapsedMs) })}</span>
           {progress?.current_path !== undefined && progress.current_path !== '' && (
             <span className="scan-reading" title={progress.current_path}>
               <UntrustedText value={t('summary.reading', { path: progress.current_path })} />
@@ -97,7 +105,7 @@ export function ScanProgress({ drive, progress }: Props) {
           )}
         </div>
         <p role="status" className="visually-hidden">
-          {t('summary.scanAnnounce', { percent: number(announced, 0) })}
+          {percent === null ? phaseText : t('summary.scanAnnounce', { percent: number(announced, 0) })}
         </p>
       </section>
       <section className="section" aria-labelledby="scan-top-title">

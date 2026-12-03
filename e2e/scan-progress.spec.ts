@@ -14,7 +14,7 @@ for (const scheme of ['light', 'dark'] as const) {
     const lang: Lang = 'es';
     await page.setViewportSize({ width: 1280, height: 800 });
     await openApp(page, { lang, scheme, holdscan: true });
-    await page.locator('.rail-item', { hasText: /^D:/ }).click();
+    await page.locator('.rail-item', { hasText: /(D:)/ }).click();
     await page.getByRole('button', { name: 'Escanear este disco' }).click();
     // D: ocupa 431 GiB en el simulador; 275 GiB analizados son el 63 %.
     await expect(page.getByRole('button', { name: 'Cancelar análisis' })).toBeVisible();
@@ -38,7 +38,7 @@ for (const scheme of ['light', 'dark'] as const) {
     await expect(bar).toHaveAttribute('aria-valuenow', '63');
     await expect(page.getByText(/^D:.Juegos$/)).toBeVisible();
     await expect(page.getByText(/572[\s\u00a0.]?905 archivos/)).toBeVisible();
-    await expect(page.getByText('0:41')).toHaveCount(2);
+    await expect(page.getByText(/^Lleva 0:0\d$/)).toBeVisible();
     await expect(page.getByText('Escaneando… 63 %')).toBeVisible();
     await expect(page.getByRole('heading', { name: 'Qué se puede liberar' })).toHaveCount(0);
     if (SHOTS !== undefined) {

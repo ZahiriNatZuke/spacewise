@@ -18,7 +18,8 @@
     "error": "Could not read the drives.",
     "free": "{size} free",
     "removable": "Removable",
-    "scanning": "Scanning… {percent} %"
+    "scanning": "Scanning… {percent} %",
+    "scanningIndeterminate": "Scanning…"
   },
   "view": {
     "summaryTitle": "Summary",
@@ -429,8 +430,14 @@
     "reading": "Reading {path}",
     "starting": "Getting the scan ready…",
     "scanWaiting": "Waiting for the first results…",
+    "elapsed": "Elapsed {time}",
+    "scanElsewhereBefore": "Wait for the scan of ",
+    "scanElsewhereAfter": " to finish.",
     "scanBarTitle": "Use by category (partial)",
     "scanAnalyzed": "{done} analyzed of about {used} in use",
+    "scanAnalyzedPlain": "analyzed",
+    "scanFinalizing": "Working out what can be freed…",
+    "scanIndeterminate": "Analyzing…",
     "scanAnalyzedOf": "analyzed of about {used} in use",
     "scanValueText": "{summary}, {percent} %",
     "scanAnnounce": "Scanning, {percent} % analyzed",

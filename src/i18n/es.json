@@ -18,7 +18,8 @@
     "error": "No se pudieron leer los discos.",
     "free": "{size} libres",
     "removable": "Extraíble",
-    "scanning": "Escaneando… {percent} %"
+    "scanning": "Escaneando… {percent} %",
+    "scanningIndeterminate": "Escaneando…"
   },
   "view": {
     "summaryTitle": "Resumen",
@@ -433,8 +434,14 @@
     "reading": "Leyendo {path}",
     "starting": "Preparando el escaneo…",
     "scanWaiting": "Esperando los primeros resultados…",
+    "elapsed": "Lleva {time}",
+    "scanElsewhereBefore": "Espera a que termine el escaneo de ",
+    "scanElsewhereAfter": ".",
     "scanBarTitle": "Uso por categorías (parcial)",
     "scanAnalyzed": "{done} analizados de unos {used} ocupados",
+    "scanAnalyzedPlain": "analizados",
+    "scanFinalizing": "Calculando lo que se puede liberar…",
+    "scanIndeterminate": "Analizando…",
     "scanAnalyzedOf": "analizados de unos {used} ocupados",
     "scanValueText": "{summary}, {percent} %",
     "scanAnnounce": "Escaneando, {percent} % analizado",

@@ -1,19 +1,18 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 
 import { useApp } from '../../app/state';
 import { StateMessage } from '../../components/StateMessage';
 import { useI18n, type MessageKey } from '../../i18n';
 import { localeOf } from '../../i18n/format';
 import { UntrustedText } from '../../lib/UntrustedText';
-import type { CandidateDto, DriveDto, FinishedEvent, ProtectedZoneDto } from '../../ipc/types';
+import type { CandidateDto, DriveDto, ProtectedZoneDto } from '../../ipc/types';
 import { defaultSelection, isExecutable } from '../cleanup/cleanup-model';
 import { DriveList } from './DriveList';
 import { buildSegments, type Segment, type SegmentKey } from './model';
 import { Recommendations } from './Recommendations';
 import { ScanProgress } from './ScanProgress';
-import { scanLiveOf } from './scan-model';
 import { StowBar, StowEmpty } from './StowBar';
-import { useScan } from './useScan';
+import { isScanActive, scanStateFor } from './useScan';
 import './summary.css';
 
 const ROOT_ID = 0;
@@ -52,26 +51,36 @@ function RescanIcon() {
   );
 }
 
+/** Motivo por el que no se puede escanear esta unidad: otra se está escaneando, con enlace a ella. */
+function ScanElsewhere({ letter, onGo }: { letter: string; onGo: (letter: string) => void }) {
+  const { t } = useI18n();
+  return (
+    <p role="status" className="scan-elsewhere">
+      {t('summary.scanElsewhereBefore')}
+      <button type="button" className="link-btn" onClick={() => onGo(letter)}>
+        {`${letter}:`}
+      </button>
+      {t('summary.scanElsewhereAfter')}
+    </p>
+  );
+}
+
 /** Resumen de la unidad elegida: lista de discos, escaneo, barra por categorías y recomendaciones. */
 export function SummaryScreen() {
-  const { api, state, selectDrive, setScanId, setScanLive, setPicked, reviewSelection } = useApp();
+  const { api, state, selectDrive, setScanId, scan, scanLive, setPicked, reviewSelection } =
+    useApp();
   const { t, bytes, lang, date, number } = useI18n();
   const drives = state.drives.status === 'ready' ? state.drives.drives : [];
   const drive: DriveDto | undefined = drives.find((d) => d.letter === state.drive);
-  const onScanDone = useCallback(
-    (scanId: number, event: FinishedEvent) =>
-      setScanId(scanId, {
-        scanId,
-        files: event.files,
-        elapsedMs: event.elapsed_ms,
-        finishedAtMs: event.finished_at_ms,
-      }),
-    [setScanId],
-  );
-  const scan = useScan(api, state.drive, onScanDone);
   const [active, setActive] = useState<SegmentKey | null>(null);
   const [result, setResult] = useState<{ scanId: number; data: Result } | 'error' | null>(null);
-  const scanState = scan.state;
+  // El escaneo vive en el estado de la app: aquí solo se ve el de esta unidad. Si otra se está
+  // escaneando, esta no puede empezar (el backend hace uno a la vez).
+  const scanState = scanStateFor(scan, state.drive);
+  const otherScan =
+    scan.letter !== null && scan.letter !== state.drive && isScanActive(scan.state)
+      ? scan.letter
+      : null;
   // Al volver a la vista, el escaneo ya terminado sigue en el estado compartido.
   const doneId =
     scanState.status === 'done'
@@ -80,23 +89,20 @@ export function SummaryScreen() {
         ? state.scanId
         : null;
   const { sizeMode } = state;
-  const liveProgress = scanState.status === 'scanning' ? scanState.progress : null;
-  const scanningNow = scanState.status === 'scanning' || scanState.status === 'starting';
-  const driveLetter = drive?.letter;
+  const startScan = () => {
+    if (drive !== undefined) scan.start(drive.letter);
+  };
 
-  // El riel enseña el avance del disco que se escanea, aunque se mire otra pantalla.
+  // Un escaneo que acabó mientras se miraba otra unidad se recoge al abrir la suya.
   useEffect(() => {
-    if (drive === undefined || !scanningNow) {
-      setScanLive(null);
-      return;
-    }
-    setScanLive(
-      liveProgress === null
-        ? { letter: drive.letter, percent: 0, elapsedMs: 0 }
-        : scanLiveOf(drive.letter, drive, liveProgress),
-    );
-  }, [drive, scanningNow, liveProgress, setScanLive]);
-  useEffect(() => () => setScanLive(null), [driveLetter, setScanLive]);
+    if (scanState.status !== 'done' || state.scanId === scanState.scanId) return;
+    setScanId(scanState.scanId, {
+      scanId: scanState.scanId,
+      files: scanState.event.files,
+      elapsedMs: scanState.event.elapsed_ms,
+      finishedAtMs: scanState.event.finished_at_ms,
+    });
+  }, [scanState, state.scanId, setScanId]);
 
   useEffect(() => {
     if (doneId === null || drive === undefined) return;
@@ -139,7 +145,7 @@ export function SummaryScreen() {
   };
 
   if (state.drives.status !== 'ready') return null;
-  const scanning = scanState.status === 'starting' || scanState.status === 'scanning';
+  const scanning = isScanActive(scanState);
   const stats = doneId !== null && state.scanStats?.scanId === doneId ? state.scanStats : null;
   const finished = stats === null ? null : new Date(stats.finishedAtMs);
   const sameDay = finished !== null && finished.toDateString() === new Date().toDateString();
@@ -214,40 +220,44 @@ export function SummaryScreen() {
                 {scanState.cancelling ? t('summary.cancelling') : t('summary.cancel')}
               </button>
             ) : doneId !== null ? (
-              <button type="button" className="disk-scan" disabled={scanning} onClick={scan.start}>
+              <button
+                type="button"
+                className="disk-scan"
+                disabled={scanning || otherScan !== null}
+                onClick={startScan}
+              >
                 <RescanIcon />
                 {t('summary.rescan')}
               </button>
-            ) : (
-              <button
-                type="button"
-                className="disk-scan btn-primary"
-                disabled={scanning}
-                onClick={scan.start}
-              >
-                {t('summary.scan')}
-              </button>
-            )}
+            ) : null}
           </header>
+          {otherScan !== null && doneId !== null && (
+            <ScanElsewhere letter={otherScan} onGo={selectDrive} />
+          )}
           {scanState.status === 'scanning' && (
-            <ScanProgress drive={drive} progress={scanState.progress} />
+            <ScanProgress
+              drive={drive}
+              progress={scanState.progress}
+              elapsedMs={scanLive?.elapsedMs ?? 0}
+            />
           )}
           {scanState.status === 'starting' && (
             <StateMessage kind="loading" title={t('summary.starting')} />
           )}
           {scanState.status === 'cancelled' && (
-            <p role="status" className="summary-note">
+            <p role="status" className="summary-strip">
               {t('summary.cancelled')}
             </p>
           )}
           {scanState.status === 'failed' && (
-            <StateMessage
-              kind="error"
-              title={scanState.busy ? t('summary.busy') : t('summary.failed')}
-            />
+            <p role="alert" className="summary-strip" data-tone="error">
+              {scanState.busy ? t('summary.busy') : t('summary.failed')}
+            </p>
           )}
           {result === 'error' && doneId !== null && (
-            <StateMessage kind="error" title={t('summary.resultError')} />
+            <p role="alert" className="summary-strip" data-tone="error">
+              {t('summary.resultError')}
+            </p>
           )}
           {doneId !== null &&
             (result === null || (result !== 'error' && result.scanId !== doneId)) && (
@@ -256,7 +266,23 @@ export function SummaryScreen() {
           {showEmpty && (
             <>
               <StowEmpty capacity={drive.total_bytes} free={drive.free_bytes} />
-              <StateMessage title={t('summary.emptyTitle')} text={t('summary.emptyText')} />
+              <section className="unscanned" aria-labelledby="unscanned-title">
+                <h2 id="unscanned-title" className="unscanned-title">
+                  {t('summary.emptyTitle')}
+                </h2>
+                <p className="unscanned-text">{t('summary.emptyText')}</p>
+                <div className="unscanned-action">
+                  <button
+                    type="button"
+                    className="btn-primary"
+                    disabled={otherScan !== null}
+                    onClick={startScan}
+                  >
+                    {t('summary.scan')}
+                  </button>
+                  {otherScan !== null && <ScanElsewhere letter={otherScan} onGo={selectDrive} />}
+                </div>
+              </section>
             </>
           )}
           {resultData !== null && (

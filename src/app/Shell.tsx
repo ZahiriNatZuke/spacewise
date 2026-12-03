@@ -141,7 +141,16 @@ function ViewButton({ view, index }: { view: View; index: number }) {
 
 export function Shell() {
   const { t, bytes, number } = useI18n();
-  const { api, state, setView, selectDrive, queueCandidate, focusHandled, reviewHandled } =
+  const {
+    api,
+    state,
+    scanLive,
+    setView,
+    selectDrive,
+    queueCandidate,
+    focusHandled,
+    reviewHandled,
+  } =
     useApp();
   const subtitleKey = SUBTITLE[state.view];
   const scheme = useColorScheme(state.theme);
@@ -248,14 +257,21 @@ export function Shell() {
                   />
                 </span>
                 <span className="rail-item-size num">
-                  {state.scanLive?.letter === drive.letter
-                    ? formatElapsed(state.scanLive.elapsedMs)
+                  {scanLive?.letter === drive.letter
+                    ? formatElapsed(scanLive.elapsedMs)
                     : bytes(drive.total_bytes)}
                 </span>
-                <span className="rail-mini" aria-hidden="true">
-                  {miniSegments !== null &&
-                  state.drive === drive.letter &&
-                  state.scanLive?.letter !== drive.letter ? (
+                <span
+                  className="rail-mini"
+                  aria-hidden="true"
+                  data-scan={scanLive?.letter === drive.letter ? 'true' : undefined}
+                  data-indeterminate={
+                    scanLive?.letter === drive.letter && scanLive.indeterminate ? 'true' : undefined
+                  }
+                >
+                  {scanLive?.letter === drive.letter ? (
+                    <i style={scanLive.indeterminate ? undefined : { inlineSize: `${scanLive.percent}%` }} />
+                  ) : miniSegments !== null && state.drive === drive.letter ? (
                     miniSegments.map((seg) => (
                       <i
                         key={seg.key}
@@ -264,16 +280,14 @@ export function Shell() {
                       />
                     ))
                   ) : (
-                    <i
-                      style={{
-                        inlineSize: `${state.scanLive?.letter === drive.letter ? state.scanLive.percent : usedPercent(drive)}%`,
-                      }}
-                    />
+                    <i style={{ inlineSize: `${usedPercent(drive)}%` }} />
                   )}
                 </span>
                 <span className="rail-item-detail">
-                  {state.scanLive?.letter === drive.letter
-                    ? t('drives.scanning', { percent: number(state.scanLive.percent, 0) })
+                  {scanLive?.letter === drive.letter
+                    ? scanLive.indeterminate
+                      ? t('drives.scanningIndeterminate')
+                      : t('drives.scanning', { percent: number(scanLive.percent, 0) })
                     : t('drives.free', { size: bytes(drive.free_bytes) })}
                 </span>
               </button>

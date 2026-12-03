@@ -47,6 +47,10 @@ textarea {
   color: var(--color-ink);
   font-size: var(--font-size-sm);
   font-weight: var(--font-weight-medium);
+  /* Interlineado fijo: con `normal` el texto de un botón depende de las métricas de la fuente y
+     puede quedar pegado arriba. */
+  line-height: 1.25;
+  text-align: center;
   cursor: pointer;
   transition:
     background var(--duration-hover) var(--ease-out),
@@ -68,6 +72,14 @@ textarea {
   opacity: var(--dim-opacity);
   cursor: not-allowed;
   pointer-events: none;
+}
+
+/* Centra el texto por la altura de las mayúsculas, no por la caja de la fuente (donde el motor lo
+   admite). El tamaño del botón no cambia: lo da `min-height`. */
+@supports (text-box: trim-both cap alphabetic) {
+  :where(button, .btn) {
+    text-box: trim-both cap alphabetic;
+  }
 }
 
 /* Variantes. Selectores de clase: ganan al botón base. */
@@ -410,6 +422,62 @@ input[type='checkbox']:disabled {
   display: block;
   height: 100%;
   background: var(--color-rail-ink-2);
+}
+
+/* Mientras se escanea la barra no es la ocupación: otro color (el verde de «en vivo», no el amarillo, que es solo de acciones) y un barrido suave.
+   Con porcentaje fiable llena hasta él; sin él (`data-indeterminate`) es un tramo que va y viene. */
+.rail-mini[data-scan] {
+  position: relative;
+}
+
+.rail-mini[data-scan] i {
+  position: relative;
+  overflow: hidden;
+  background: var(--color-ok);
+  transition: inline-size var(--duration-hover) var(--ease-out);
+}
+
+.rail-mini[data-scan] i::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(90deg, transparent, rgb(255 255 255 / 0.55), transparent);
+  transform: translateX(-100%);
+  animation: rail-sweep 1.6s ease-in-out infinite;
+}
+
+.rail-mini[data-scan][data-indeterminate] i {
+  position: absolute;
+  inset-block: 0;
+  inset-inline-start: 0;
+  inline-size: 35%;
+  animation: rail-wander 1.8s ease-in-out infinite alternate;
+}
+
+.rail-mini[data-scan][data-indeterminate] i::after {
+  display: none;
+}
+
+@keyframes rail-sweep {
+  to {
+    transform: translateX(100%);
+  }
+}
+
+@keyframes rail-wander {
+  from {
+    inset-inline-start: 0;
+  }
+  to {
+    inset-inline-start: 65%;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .rail-mini[data-scan] i,
+  .rail-mini[data-scan] i::after {
+    animation: none !important;
+  }
 }
 
 /* Tras escanear, la minibarra va por categorías (maqueta shell.js:48). */

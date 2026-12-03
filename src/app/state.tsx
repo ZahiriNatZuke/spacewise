@@ -1,7 +1,17 @@
-import { createContext, useCallback, useContext, useEffect, useMemo, useReducer } from 'react';
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useReducer,
+  useRef,
+  useState,
+} from 'react';
 import type { ReactNode } from 'react';
 
-import type { ScanLive } from '../features/summary/scan-model';
+import { scanLiveOf, type ScanLive } from '../features/summary/scan-model';
+import { isScanActive, useScan, type ScanControls } from '../features/summary/useScan';
 import type { DriveDto, IpcApi, Settings } from '../ipc/types';
 
 export type View = 'summary' | 'explorer' | 'cleanup' | 'history' | 'settings';
@@ -36,8 +46,6 @@ export interface AppState {
   scanId: number | null;
   /** Archivos, duración y hora del último análisis, para la cabecera del Resumen. */
   scanStats: ScanStats | null;
-  /** Escaneo en curso (unidad, porcentaje y tiempo) para el riel, o `null` si no hay. */
-  scanLive: ScanLive | null;
   /** Candidatos que el usuario añadió a la limpieza desde Explorar (se suman a la selección). */
   queued: readonly number[];
   /** Candidato que Limpieza debe mostrar desplegado al entrar; `null` si ninguno. */
@@ -54,7 +62,6 @@ type Action =
   | { type: 'drives-loaded'; drives: DriveDto[] }
   | { type: 'drives-failed' }
   | { type: 'scan-done'; scanId: number; stats?: ScanStats }
-  | { type: 'scan-live'; live: ScanLive | null }
   | { type: 'size-mode'; mode: SizeMode }
   | { type: 'theme'; theme: ThemeChoice }
   | { type: 'queue-candidate'; id: number }
@@ -121,8 +128,6 @@ export function reducer(state: AppState, action: Action): AppState {
       return { ...state, view: 'cleanup', picked: action.ids, reviewIds: action.ids };
     case 'review-handled':
       return state.reviewIds === null ? state : { ...state, reviewIds: null };
-    case 'scan-live':
-      return { ...state, scanLive: action.live };
     case 'queue-candidate':
       return {
         ...state,
@@ -147,7 +152,6 @@ export const INITIAL_STATE: AppState = {
   theme: 'system',
   scanId: null,
   scanStats: null,
-  scanLive: null,
   queued: [],
   focusCandidate: null,
   picked: null,
@@ -174,8 +178,10 @@ interface AppContextValue {
   setTheme: (theme: ThemeChoice) => void;
   /** Un escaneo de la unidad elegida terminó bien: lo usan explorador, limpieza y programación. */
   setScanId: (scanId: number, stats?: ScanStats) => void;
-  /** El resumen publica el avance del escaneo en curso (o `null` al terminar) para el riel. */
-  setScanLive: (live: ScanLive | null) => void;
+  /** Escaneo de la sesión (una unidad a la vez); sigue aunque se cambie de unidad o de vista. */
+  scan: ScanControls;
+  /** Unidad, porcentaje y tiempo del escaneo en curso para el riel, o `null` si no hay. */
+  scanLive: ScanLive | null;
   /** Explorar añade un candidato a la limpieza: queda marcado y se abre Limpieza con su fila visible. */
   queueCandidate: (id: number) => void;
   /** Limpieza ya mostró la fila pedida. */
@@ -192,6 +198,61 @@ const AppContext = createContext<AppContextValue | null>(null);
 
 export function AppProvider({ api, children }: { api: IpcApi; children: ReactNode }) {
   const [state, dispatch] = useReducer(reducer, INITIAL_STATE, withSavedSizeMode);
+  const driveRef = useRef<string | null>(null);
+  useEffect(() => {
+    driveRef.current = state.drive;
+  });
+  // Un escaneo que acaba cuando se mira otra unidad no toca el resultado de esa otra: el Resumen
+  // de la unidad escaneada lo recoge al abrirse.
+  const scan = useScan(
+    api,
+    useCallback((letter, event) => {
+      if (letter !== driveRef.current) return;
+      dispatch({
+        type: 'scan-done',
+        scanId: event.scan_id,
+        stats: {
+          scanId: event.scan_id,
+          files: event.files,
+          elapsedMs: event.elapsed_ms,
+          finishedAtMs: event.finished_at_ms,
+        },
+      });
+    }, []),
+  );
+  const active = isScanActive(scan.state);
+  // Reloj propio del frontend: avanza cada segundo aunque el backend no mande progreso.
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    if (!active) return undefined;
+    // `now` viejo da un tiempo negativo (se recorta a 0) hasta el primer pulso.
+    const first = setTimeout(() => setNow(Date.now()), 0);
+    const timer = setInterval(() => setNow(Date.now()), 1000);
+    return () => {
+      clearTimeout(first);
+      clearInterval(timer);
+    };
+  }, [active]);
+  const scanDrive =
+    state.drives.status === 'ready'
+      ? state.drives.drives.find((d) => d.letter === scan.letter)
+      : undefined;
+  const scanLive = useMemo<ScanLive | null>(() => {
+    const st = scan.state;
+    if (scan.letter === null || scanDrive === undefined) return null;
+    if (st.status === 'starting')
+      return {
+        letter: scan.letter,
+        percent: 0,
+        indeterminate: true,
+        elapsedMs: Math.max(0, now - st.startedAt),
+      };
+    if (st.status !== 'scanning') return null;
+    const elapsedMs = Math.max(0, now - st.startedAt);
+    return st.progress === null
+      ? { letter: scan.letter, percent: 0, indeterminate: true, elapsedMs }
+      : { ...scanLiveOf(scan.letter, scanDrive, st.progress), elapsedMs };
+  }, [scan.state, scan.letter, scanDrive, now]);
 
   useEffect(() => {
     let cancelled = false;
@@ -239,10 +300,6 @@ export function AppProvider({ api, children }: { api: IpcApi; children: ReactNod
     [],
   );
   const reviewHandled = useCallback(() => dispatch({ type: 'review-handled' }), []);
-  const setScanLive = useCallback(
-    (live: ScanLive | null) => dispatch({ type: 'scan-live', live }),
-    [],
-  );
   const queueCandidate = useCallback((id: number) => dispatch({ type: 'queue-candidate', id }), []);
   const focusHandled = useCallback(() => dispatch({ type: 'focus-handled' }), []);
   const setSizeMode = useCallback((mode: SizeMode) => {
@@ -262,7 +319,8 @@ export function AppProvider({ api, children }: { api: IpcApi; children: ReactNod
       setSizeMode,
       setTheme,
       setScanId,
-      setScanLive,
+      scan,
+      scanLive,
       queueCandidate,
       focusHandled,
       setPicked,
@@ -272,12 +330,13 @@ export function AppProvider({ api, children }: { api: IpcApi; children: ReactNod
     [
       api,
       state,
+      scan,
+      scanLive,
       setView,
       selectDrive,
       setSizeMode,
       setTheme,
       setScanId,
-      setScanLive,
       queueCandidate,
       focusHandled,
       setPicked,

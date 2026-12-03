@@ -55,6 +55,8 @@ export interface MockControls {
   setBusy(busy: boolean): void;
   /** What the native confirmation dialogs answer; `cancel` gives `Cancelled`. */
   setDialogAnswer(answer: DialogAnswer): void;
+  /** The folder the next `pickMarkerFolder` returns (`null`: the user cancels). */
+  setPickedFolder(folder: string | null): void;
   /** Emits `scan://progress` for the current scan. */
   emitProgress(partial?: Partial<ProgressEvent>): void;
   /** Emits `scan://finished` and, when completed, makes the scan readable. */
@@ -344,7 +346,14 @@ export function createMockIpc(options: MockOptions = {}): MockIpc {
   let currentScan = 0;
   let readableScan = 0;
   let planCounter = 0;
-  let settings: Settings = { version: 3, markers: {}, updates_enabled: true, language: 'es' };
+  let settings: Settings = {
+    version: 4,
+    markers: {},
+    updates_enabled: true,
+    language: 'es',
+    theme: 'system',
+  };
+  let nextPickedFolder: string | null = null;
   let availableUpdate: string | null = null;
 
   const enter = (command: CommandName, args: Record<string, unknown> = {}): void => {
@@ -531,7 +540,13 @@ export function createMockIpc(options: MockOptions = {}): MockIpc {
         offset,
         total_freeable_bytes: CANDIDATES.reduce((s, c) => s + c.freeable_bytes, 0),
         items: CANDIDATES.slice(offset, offset + limit).map((c) => ({ ...c })),
-        disabled: [{ id: 'regla-sin-marcador', reason: 'falta el marcador DriveD' }],
+        disabled: [
+          {
+            id: 'regla-sin-marcador',
+            reason: 'El marcador {SteamLibrary} no tiene valor.',
+            marker: 'SteamLibrary',
+          },
+        ],
       });
     },
     getSettings() {
@@ -558,6 +573,7 @@ export function createMockIpc(options: MockOptions = {}): MockIpc {
         markers: { ...next.markers },
         updates_enabled: next.updates_enabled,
         language: next.language,
+        theme: next.theme,
       };
       return Promise.resolve({
         settings,
@@ -565,6 +581,26 @@ export function createMockIpc(options: MockOptions = {}): MockIpc {
         rejected: null,
         portable,
         keeps_scheduled: portable,
+      });
+    },
+    pickMarkerFolder(marker) {
+      enter('pick_marker_folder', { marker });
+      if (marker !== 'Projects' && marker !== 'SteamLibrary') {
+        throw new IpcError('InvalidArgument', `el marcador ${marker} no existe`);
+      }
+      const folder = nextPickedFolder;
+      nextPickedFolder = null;
+      if (folder !== null)
+        settings = { ...settings, markers: { ...settings.markers, [marker]: folder } };
+      return Promise.resolve({
+        picked: folder !== null,
+        settings: {
+          settings,
+          read_only: false,
+          rejected: null,
+          portable,
+          keeps_scheduled: portable,
+        },
       });
     },
     deleteLocalData() {
@@ -869,6 +905,9 @@ export function createMockIpc(options: MockOptions = {}): MockIpc {
     },
     setDialogAnswer(answer) {
       dialog = answer;
+    },
+    setPickedFolder(folder) {
+      nextPickedFolder = folder;
     },
     setPortable(value) {
       portable = value;

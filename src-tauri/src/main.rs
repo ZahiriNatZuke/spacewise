@@ -77,6 +77,7 @@ fn main() {
             ipc::commands::empty_recycle_bin,
             ipc::commands::get_oplog,
             ipc::commands::export_oplog,
+            ipc::commands::pick_marker_folder,
             ipc::commands::get_cleanup_busy,
             ipc::commands::open_settings,
             ipc::commands::open_releases_page,

@@ -56,6 +56,15 @@ pub trait SaveDialog: Send + Sync {
     /// # Errors
     /// The dialog could not be shown.
     fn choose(&self, suggested_name: &str) -> io::Result<Option<PathBuf>>;
+
+    /// The native folder picker (REQ-020): the folder the user picked, or `None` when they
+    /// cancelled. Doubles that do not care answer «cancelled».
+    ///
+    /// # Errors
+    /// The dialog could not be shown.
+    fn choose_folder(&self, _title: &str) -> io::Result<Option<PathBuf>> {
+        Ok(None)
+    }
 }
 
 /// The real dialogs.
@@ -91,6 +100,10 @@ impl NativeDialog for SystemDialogs {
 impl SaveDialog for SystemDialogs {
     fn choose(&self, suggested_name: &str) -> io::Result<Option<PathBuf>> {
         crate::ffi::dialogs::save_file_dialog(suggested_name)
+    }
+
+    fn choose_folder(&self, title: &str) -> io::Result<Option<PathBuf>> {
+        crate::ffi::dialogs::pick_folder_dialog(title)
     }
 }
 

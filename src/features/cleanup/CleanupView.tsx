@@ -1,12 +1,19 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import { useI18n } from '../../i18n';
-import type { CleanReportDto, DriveDto, IpcApi, PreviewDto } from '../../ipc/types';
+import type {
+  CleanReportDto,
+  DisabledRuleDto,
+  DriveDto,
+  IpcApi,
+  PreviewDto,
+} from '../../ipc/types';
 import { StateMessage } from '../../components/StateMessage';
 import { UntrustedText } from '../../lib/UntrustedText';
 import { untrustedLabel } from '../../lib/untrusted-text';
 import { CandidateTable } from './CandidateTable';
 import { copyText, defaultSelection, isExecutable, type CleanupCandidate } from './cleanup-model';
+import { MissingFolders } from './MissingFolders';
 import { OplogPanel } from './OplogPanel';
 import { ResultsPanel } from './ResultsPanel';
 import { ReviewScreen } from './ReviewScreen';
@@ -85,6 +92,7 @@ export function CleanupView({
   const { t, bytes } = useI18n();
   const [items, setItems] = useState<CleanupCandidate[] | null>(null);
   const [failed, setFailed] = useState(false);
+  const [disabled, setDisabled] = useState<readonly DisabledRuleDto[]>([]);
   const [selected, setSelected] = useState<ReadonlySet<number>>(new Set());
   const [preview, setPreview] = useState<PreviewDto | null>(null);
   const [report, setReport] = useState<CleanReportDto | null>(null);
@@ -114,17 +122,20 @@ export function CleanupView({
     let alive = true;
     const load = async () => {
       const all: CleanupCandidate[] = [];
+      let off: readonly DisabledRuleDto[] = [];
       for (;;) {
         const page = await api.getRecommendations(scanId, all.length, PAGE);
+        if (all.length === 0) off = page.disabled;
         all.push(...page.items);
         if (page.items.length === 0 || all.length >= page.total) break;
       }
-      return all;
+      return { all, off };
     };
     load().then(
-      (all) => {
+      ({ all, off }) => {
         if (!alive) return;
         setItems(all);
+        setDisabled(off);
         const start = defaultSelection(all);
         for (const c of all) if (queued.includes(c.id) && isExecutable(c)) start.add(c.id);
         setSelected(start);
@@ -277,6 +288,7 @@ export function CleanupView({
           }}
         />
       )}
+      <MissingFolders api={api} disabled={disabled} />
       {items === null && !failed && <StateMessage kind="loading" title={t('cleanup.loading')} />}
       {items !== null && items.length === 0 && <StateMessage title={t('cleanup.empty')} />}
       {items !== null && items.length > 0 && (

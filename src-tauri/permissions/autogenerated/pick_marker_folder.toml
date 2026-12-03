@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-pick-marker-folder"
+description = "Enables the pick_marker_folder command without any pre-configured scope."
+commands.allow = ["pick_marker_folder"]
+
+[[permission]]
+identifier = "deny-pick-marker-folder"
+description = "Denies the pick_marker_folder command without any pre-configured scope."
+commands.deny = ["pick_marker_folder"]

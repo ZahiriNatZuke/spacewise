@@ -151,6 +151,8 @@ export interface CandidateDto {
 export interface DisabledRuleDto {
   id: string;
   reason: string;
+  /** Marker whose missing folder disabled the rule: the screen offers «Elegir carpeta» (REQ-020). */
+  marker?: string;
 }
 
 export interface RecommendationsPage {
@@ -171,6 +173,14 @@ export interface Settings {
   updates_enabled: boolean;
   /** Interface language, kept in the backend and shared with the CLI (its toasts use it). */
   language: 'es' | 'en';
+  /** Colour scheme: follow Windows or force one (REQ-017). */
+  theme: 'system' | 'light' | 'dark';
+}
+
+/** Result of `pickMarkerFolder`: the folder picked in the native dialog was saved, or not. */
+export interface PickedFolderDto {
+  picked: boolean;
+  settings: SettingsDto;
 }
 
 export interface SettingsDto {
@@ -381,6 +391,8 @@ export interface IpcApi {
   getRecommendations(scanId: number, offset: number, limit: number): Promise<RecommendationsPage>;
   getSettings(): Promise<SettingsDto>;
   setSettings(settings: Settings): Promise<SettingsDto>;
+  /** Rust opens the native folder picker and saves the folder as the marker's value (REQ-020). */
+  pickMarkerFolder(marker: string): Promise<PickedFolderDto>;
   deleteLocalData(): Promise<DeleteLocalDataDto>;
   buildPreview(scanId: number, candidateIds: number[]): Promise<PreviewDto>;
   dryRun(planId: string): Promise<CleanReportDto>;

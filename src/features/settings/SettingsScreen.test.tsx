@@ -14,7 +14,12 @@ function withOverrides(api: IpcApi, overrides: Partial<IpcApi>): IpcApi {
 
 function SizeProbe() {
   const { state } = useApp();
-  return <output aria-label="modo">{state.sizeMode}</output>;
+  return (
+    <>
+      <output aria-label="modo">{state.sizeMode}</output>
+      <output aria-label="tema">{state.theme}</output>
+    </>
+  );
 }
 
 function setup(api: IpcApi) {
@@ -60,61 +65,65 @@ describe('Ajustes: idioma', () => {
   });
 });
 
-describe('Ajustes: marcadores', () => {
-  it('editar {SteamLibrary} llama a set_settings con el valor', async () => {
+describe('Ajustes: tema', () => {
+  it('ofrece Sistema, Claro y Oscuro, con Sistema por defecto', async () => {
+    const { api } = createMockIpc();
+    setup(api);
+    await screen.findByRole('heading', { name: 'Tema' });
+    for (const [name, pressed] of [
+      ['Sistema', 'true'],
+      ['Claro', 'false'],
+      ['Oscuro', 'false'],
+    ] as const) {
+      expect(screen.getByRole('button', { name }).getAttribute('aria-pressed')).toBe(pressed);
+    }
+  });
+
+  it('elegir Oscuro se aplica al momento y se guarda en los ajustes', async () => {
     const { api, controls } = createMockIpc();
     const user = userEvent.setup();
     setup(api);
-    const input = await screen.findByLabelText('Ruta de Biblioteca de Steam');
-    await user.type(input, 'D:\\Juegos\\Steam');
-    await user.click(screen.getByRole('button', { name: 'Guardar rutas' }));
+    await user.click(await screen.findByRole('button', { name: 'Oscuro' }));
 
-    expect(await screen.findByText('Rutas guardadas.')).toBeTruthy();
-    const call = controls.calls().find((c) => c.command === 'set_settings');
-    expect(call?.args).toEqual({
-      settings: {
-        version: 3,
-        markers: { SteamLibrary: 'D:\\Juegos\\Steam' },
-        updates_enabled: true,
-        language: 'es',
-      },
+    expect(screen.getByLabelText('tema').textContent).toBe('dark');
+    expect(screen.getByRole('button', { name: 'Oscuro' }).getAttribute('aria-pressed')).toBe(
+      'true',
+    );
+    await waitFor(async () => expect((await api.getSettings()).settings.theme).toBe('dark'));
+    const sets = controls.calls().filter((c) => c.command === 'set_settings');
+    expect(sets.at(-1)?.args).toEqual({
+      settings: { version: 4, markers: {}, updates_enabled: true, language: 'es', theme: 'dark' },
     });
   });
 
-  it('vaciar un marcador lo quita de los ajustes', async () => {
+  it('si el backend no guarda el tema, vuelve al anterior y se explica', async () => {
     const { api, controls } = createMockIpc();
     const user = userEvent.setup();
-    await api.setSettings({
-      version: 3,
-      markers: { Projects: 'D:\\Proyectos' },
-      updates_enabled: true,
-      language: 'es',
-    });
     setup(api);
-    const input = await screen.findByLabelText('Ruta de Carpeta de proyectos');
-    await user.clear(input);
-    await user.click(screen.getByRole('button', { name: 'Guardar rutas' }));
-    await screen.findByText('Rutas guardadas.');
-    const calls = controls.calls().filter((c) => c.command === 'set_settings');
-    expect(calls.at(-1)?.args).toEqual({
-      settings: { version: 3, markers: {}, updates_enabled: true, language: 'es' },
-    });
+    const claro = await screen.findByRole('button', { name: 'Claro' });
+    controls.failNext('set_settings', 'ReadOnly', 'ajustes en solo lectura');
+    await user.click(claro);
+    expect((await screen.findByRole('alert')).textContent).toContain('ajustes en solo lectura');
+    expect(screen.getByLabelText('tema').textContent).toBe('system');
   });
 
-  it('un valor rechazado muestra su motivo y no dice que se guardó', async () => {
-    const { api, controls } = createMockIpc();
-    const user = userEvent.setup();
+  it('un tema guardado se aplica al abrir la app', async () => {
+    const { api } = createMockIpc();
+    await api.setSettings({ ...(await api.getSettings()).settings, theme: 'light' });
     setup(api);
-    const input = await screen.findByLabelText('Ruta de Carpeta de proyectos');
-    controls.failNext('set_settings', 'InvalidArgument', 'la ruta no existe');
-    await user.type(input, 'D:\\NoExiste');
-    await user.click(screen.getByRole('button', { name: 'Guardar rutas' }));
+    await waitFor(() => expect(screen.getByLabelText('tema').textContent).toBe('light'));
+  });
+});
 
-    const alert = await screen.findByRole('alert');
-    expect(alert.textContent).toContain('la ruta no existe');
-    expect(screen.queryByText('Rutas guardadas.')).toBeNull();
-    // Lo escrito se conserva para corregirlo.
-    expect((input as HTMLInputElement).value).toBe('D:\\NoExiste');
+describe('Ajustes: ya no hay rutas de marcadores', () => {
+  it('no muestra campos para carpeta de proyectos, unidad D ni biblioteca de Steam', async () => {
+    const { api } = createMockIpc();
+    setup(api);
+    await screen.findByRole('heading', { name: 'Tema' });
+    expect(screen.queryByText('Rutas de los marcadores')).toBeNull();
+    expect(screen.queryByLabelText(/Ruta de/)).toBeNull();
+    expect(screen.queryByText(/Unidad de datos/)).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Guardar rutas' })).toBeNull();
   });
 });
 
@@ -135,7 +144,13 @@ describe('Ajustes: actualizaciones', () => {
     expect((toggle as HTMLInputElement).checked).toBe(false);
     const sets = controls.calls().filter((c) => c.command === 'set_settings');
     expect(sets.at(-1)?.args).toEqual({
-      settings: { version: 3, markers: {}, updates_enabled: false, language: 'es' },
+      settings: {
+        version: 4,
+        markers: {},
+        updates_enabled: false,
+        language: 'es',
+        theme: 'system',
+      },
     });
 
     await user.click(screen.getByRole('button', { name: 'Buscar ahora' }));

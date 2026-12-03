@@ -19,8 +19,8 @@ use windows::Win32::UI::Controls::{
 };
 use windows::Win32::UI::Shell::Common::COMDLG_FILTERSPEC;
 use windows::Win32::UI::Shell::{
-    FOS_FORCEFILESYSTEM, FOS_OVERWRITEPROMPT, FOS_PATHMUSTEXIST, FileSaveDialog, IFileSaveDialog,
-    SIGDN_FILESYSPATH,
+    FOS_FORCEFILESYSTEM, FOS_OVERWRITEPROMPT, FOS_PATHMUSTEXIST, FOS_PICKFOLDERS, FileOpenDialog,
+    FileSaveDialog, IFileOpenDialog, IFileSaveDialog, SIGDN_FILESYSPATH,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     EnumWindows, GW_OWNER, GetWindow, GetWindowThreadProcessId, IsWindowVisible,
@@ -242,6 +242,51 @@ pub fn save_file_dialog(suggested_name: &str) -> io::Result<Option<PathBuf>> {
     }
     // SAFETY: `GetResult` returns a shell item we own; the display name is a COM-allocated
     // NUL-terminated UTF-16 string that is copied and then freed with `CoTaskMemFree`.
+    let chosen = unsafe {
+        let item = dialog.GetResult().map_err(|e| fail("GetResult", e))?;
+        let raw = item
+            .GetDisplayName(SIGDN_FILESYSPATH)
+            .map_err(|e| fail("GetDisplayName", e))?;
+        let text = raw.to_string();
+        CoTaskMemFree(Some(raw.0.cast_const().cast()));
+        text.map_err(|e| io::Error::other(format!("path is not valid UTF-16: {e}")))?
+    };
+    Ok(Some(PathBuf::from(chosen)))
+}
+
+/// Shows the native folder picker (REQ-020: the user points the app at a folder it could not
+/// find) and returns the chosen folder, or `None` when the user cancelled.
+///
+/// # Errors
+/// The dialog could not be created or read.
+pub fn pick_folder_dialog(title: &str) -> io::Result<Option<PathBuf>> {
+    let fail = |what: &str, e: windows::core::Error| io::Error::other(format!("{what}: {e}"));
+    // SAFETY: plain COM initialization of this thread; see `save_file_dialog`.
+    let init = unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED) };
+    let _com = ComGuard(init.is_ok());
+    // SAFETY: `FileOpenDialog` is the documented class id of `IFileOpenDialog`.
+    let dialog: IFileOpenDialog =
+        unsafe { CoCreateInstance(&FileOpenDialog, None, CLSCTX_INPROC_SERVER) }
+            .map_err(|e| fail("IFileOpenDialog", e))?;
+    let title = wide(title);
+    // SAFETY: the dialog is a valid COM object of this thread; the title outlives the call.
+    unsafe {
+        dialog
+            .SetTitle(PCWSTR(title.as_ptr()))
+            .map_err(|e| fail("SetTitle", e))?;
+        dialog
+            .SetOptions(FOS_PICKFOLDERS | FOS_FORCEFILESYSTEM | FOS_PATHMUSTEXIST)
+            .map_err(|e| fail("SetOptions", e))?;
+    }
+    // SAFETY: modal call on the owning thread; the owner is the app window, or none.
+    if let Err(e) = unsafe { dialog.Show(Some(owner_window())) } {
+        if e.code() == CANCELLED {
+            return Ok(None);
+        }
+        return Err(fail("Show", e));
+    }
+    // SAFETY: as in `save_file_dialog`: a shell item we own and a COM-allocated string that is
+    // copied and then freed with `CoTaskMemFree`.
     let chosen = unsafe {
         let item = dialog.GetResult().map_err(|e| fail("GetResult", e))?;
         let raw = item

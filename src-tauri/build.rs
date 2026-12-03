@@ -18,6 +18,7 @@ const COMMANDS: &[&str] = &[
     "empty_recycle_bin",
     "get_oplog",
     "export_oplog",
+    "pick_marker_folder",
     "get_cleanup_busy",
     "open_settings",
     "open_releases_page",

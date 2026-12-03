@@ -119,10 +119,12 @@ Explorador de Windows.
   - Request: "con gráficos de en qué se usa exactamente cada cosa"
   - Verify: test end-to-end (WebDriver de Tauri o Playwright contra la UI con datos simulados): entrar tres niveles, volver por migas y por `Backspace`
 
-- **REQ-017** — La UI cumple contraste WCAG 2.2 AA en ambos temas, sigue el tema claro/oscuro de Windows, se
-  maneja entera con teclado y respeta «reducir animaciones».
-  - Request: "una muy buena UI"
-  - Verify: cmd auditoría `axe-core` sin violaciones de contraste en las vistas principales + manual de navegación solo con teclado
+- **REQ-017** — La UI cumple contraste WCAG 2.2 AA en ambos temas, sigue el tema claro/oscuro de Windows por
+  defecto, se maneja entera con teclado y respeta «reducir animaciones». El usuario puede forzar el tema en
+  Ajustes (Sistema, Claro u Oscuro): se aplica al momento, sin reiniciar, y se guarda en los ajustes del backend
+  (campo `theme`, formato de ajustes versión 4; un fichero anterior se lee como Sistema).
+  - Request: "una muy buena UI"; decisión del 2026-12-03: tema forzable desde Ajustes
+  - Verify: cmd auditoría `axe-core` sin violaciones de contraste en las vistas principales + manual de navegación solo con teclado + tests de componente del selector (aplica al momento, se guarda, vuelve atrás si el backend lo rechaza, un tema guardado se aplica al abrir) + test de migración de ajustes (versión 3 → 4: `theme` = `system`)
 
 - **REQ-018** — Las zonas protegidas (REQ-030) se escanean y se miden como el resto, se ven en las gráficas con su
   tamaño y un candado, y no ofrecen ninguna acción: ni limpieza, ni borrado, ni inclusión en una vista previa.
@@ -150,19 +152,28 @@ Explorador de Windows.
   - Verify: test que carga el seed real (47 válidas: 7 con `program`/`argv` y 14 `guide_only`) y un seed con una regla rota (46 activas + 1 con error) + test de `build.rs` con un seed cuya regla `command` no tiene `program`/`argv` ni `guide_only`, y con otra que lleva `cwd_levels_up`: el build falla con el id de la regla
 
 - **REQ-020** — Los patrones de ruta se resuelven con las variables de entorno del usuario y los marcadores
-  `{Projects}`, `{DriveD}` y `{SteamLibrary}`: la app los detecta sola (por ejemplo, `libraryfolders.vdf` de Steam)
-  y el usuario puede verlos, corregirlos o añadirlos en Ajustes, donde un valor configurado manda sobre el
-  detectado; una regla con un marcador sin resolver queda desactivada y se explica cómo activarla. Semántica de
-  los patrones: `%VAR%` es una variable de entorno; `{Nombre}` es un marcador solo si `Nombre` es uno de los tres
+  `{Projects}` y `{SteamLibrary}`: la app los detecta sola (Steam por su clave de registro `SteamPath` o
+  `libraryfolders.vdf`; los proyectos por las carpetas habituales y, si no están, por carpetas que contienen
+  `.git`, `package.json`, `Cargo.toml`, `pyproject.toml` o `go.mod`, mirando solo un nivel y como mucho 60 carpetas
+  por sitio). Los marcadores ya no se editan en Ajustes: una regla con un marcador sin resolver queda desactivada
+  y la pantalla de Limpieza lo dice en ella, con un botón «Elegir carpeta» (diálogo nativo de carpeta abierto por
+  Rust; la ruta no pasa por la interfaz, REQ-057) que guarda la ruta en los ajustes, donde un valor configurado
+  manda sobre el detectado. Solo se avisa si la herramienta está instalada (Steam: clave de registro, `steam.exe`
+  o `libraryfolders.vdf`; proyectos: señales de herramientas de desarrollo como `.cargo`, `.gitconfig`, `.npmrc`,
+  `nodejs` o `Git`, o una carpeta de proyectos hallada); si no lo está, sus reglas no aparecen y no hay aviso. No
+  existe un marcador de unidad: `{DriveD}` se eliminó (decisión del 2026-12-03, no valía para otros equipos) y un
+  valor guardado para él se ignora al leer los ajustes (versión 4). Las reglas por unidad llevan el prefijo
+  `{Drive}\`, que se expande a una ruta por cada unidad fija y nunca vale como raíz de una unidad. Semántica de
+  los patrones: `%VAR%` es una variable de entorno; `{Nombre}` es un marcador solo si `Nombre` es uno de los dos
   de la lista cerrada, y cualquier otra llave es literal (por ejemplo `{*}` en la ruta de WSL); `*` casa cero o
   más caracteres dentro de un solo componente, nunca un separador `\`; no hay `**`, `?` ni alternativas `{a,b}`.
   La raíz fija de cada patrón (lo que queda antes del primer comodín), ya resuelta, debe ser una ruta absoluta
   local con al menos dos componentes bajo la unidad, que no sea la raíz de una unidad, ni un perfil de usuario
   (`%USERPROFILE%` o su padre), ni antecesora de una ruta protegida (REQ-030); si una variable está vacía o un
-  valor (detectado o de Ajustes) no cumple estas condiciones, la regla queda desactivada con su motivo. Los
-  valores de Ajustes se validan igual al guardarlos.
-  - Request: derived: el seed usa variables y marcadores propios (research.md, «Hechos medidos»); decisión D5 del 2026-12-02; derived: una variable vacía o un marcador `C:\` ensancharía la raíz de la regla (plan-review-1, B2)
-  - Verify: test unitario del resolvedor con entorno simulado, con y sin `{SteamLibrary}`, y con un valor configurado que sustituye al detectado + test con `%LOCALAPPDATA%` vacío, con `{Projects}` = `C:\`, con `{DriveD}` = `%USERPROFILE%` y con un valor que es antecesor de una ruta protegida: las cuatro reglas quedan desactivadas con motivo + test del matcher de `*` (no cruza `\`) y de `{*}` literal
+  valor (detectado o elegido) no cumple estas condiciones, la regla queda desactivada con su motivo. Los
+  valores elegidos se validan igual al guardarlos.
+  - Request: derived: el seed usa variables y marcadores propios (research.md, «Hechos medidos»); decisión D5 del 2026-12-02; derived: una variable vacía o un marcador `C:\` ensancharía la raíz de la regla (plan-review-1, B2); decisiones del 2026-12-03: marcadores fuera de Ajustes, aviso solo si la herramienta está instalada, `{DriveD}` eliminado
+  - Verify: test unitario del resolvedor con entorno simulado, con y sin `{SteamLibrary}`, y con un valor configurado que sustituye al detectado + test con `%LOCALAPPDATA%` vacío, con `{Projects}` = `C:\` y con un valor que es antecesor de una ruta protegida: las reglas quedan desactivadas con motivo + test del matcher de `*` (no cruza `\`) y de `{*}` literal + tests por marcador de los tres casos (herramienta no instalada: sin aviso; instalada sin carpeta: aviso con el marcador; resuelta) + tests de `{Drive}` (se expande a cada unidad fija, `{Drive}`, `{Drive}\` y `{Drive}\*` nunca llegan a ser raíz de unidad, una raíz protegida sigue protegida, `{DriveD}` ya no resuelve) + test de migración de ajustes que ignora un `DriveD` guardado + tests de componente de Limpieza (aviso por marcador, «Elegir carpeta», cancelar, error)
 
 - **REQ-021** — Cada candidato muestra el espacio que se liberaría de verdad: solo suman los archivos cuyos
   hardlinks quedan todos dentro de la selección; el resto cuenta 0 y se indica. Como la enumeración del

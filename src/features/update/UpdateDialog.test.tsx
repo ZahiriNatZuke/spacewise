@@ -172,6 +172,7 @@ describe('Comprobación al abrir', () => {
       markers: {},
       updates_enabled: false,
       language: 'es',
+      theme: 'system',
     });
     renderWith(withOverrides(api, {}), <UpdateGate />);
     await waitFor(() =>

@@ -233,8 +233,10 @@ app aparece el aviso «Última ejecución programada:», que puedes quitar con *
 - **Accesibilidad:** «Usar patrones además del color» añade rayas y puntos a las barras, al mapa de Explorar y a los
   distintivos de riesgo, para distinguirlos sin depender del color (útil con daltonismo).
 - **Tamaño que se muestra:** «En disco» (lo que ocupa de verdad) o «Lógico» (la suma de los bytes de cada archivo).
-- **Rutas de los marcadores:** carpetas como `{Projects}`, `{DriveD}` y `{SteamLibrary}` se detectan solas; si pones
-  una ruta aquí, manda sobre la detectada, y vacío vuelve a la detección. Pulsa **Guardar rutas**.
+- **Tema:** Sistema (por defecto, sigue el modo claro u oscuro de Windows), Claro u Oscuro. Se aplica al momento.
+- **Carpetas de proyectos y de Steam:** se detectan solas y ya no se editan aquí. Si una herramienta instalada
+  (Steam, o las de desarrollo) no se encuentra, **Limpieza** lo avisa en su pantalla con el botón **Elegir carpeta**;
+  si la herramienta no está instalada, sus reglas simplemente no aparecen.
 - **Actualizaciones:** ver [Actualizaciones](#8-actualizaciones).
 - **Datos locales → Borrar datos locales…:** borra las preferencias, el último escaneo y el registro de
   operaciones, y los ajustes vuelven a los de fábrica. En la versión instalada también quita las tareas programadas

@@ -37,7 +37,7 @@ describe('command names', () => {
       .map((m) => m[1])
       .filter((n) => n !== 'splash_painted');
     expect(commandsRs).toContain('"splash_painted"');
-    expect(names).toHaveLength(28);
+    expect(names).toHaveLength(29);
     expect([...COMMANDS]).toEqual(names);
   });
 });
@@ -56,6 +56,12 @@ describe('client calls invoke with the exact name and arguments', () => {
     ],
     ['getSettings', (c) => c.getSettings(), 'get_settings', undefined],
     [
+      'pickMarkerFolder',
+      (c) => c.pickMarkerFolder('Projects'),
+      'pick_marker_folder',
+      { marker: 'Projects' },
+    ],
+    [
       'setSettings',
       (c) =>
         c.setSettings({
@@ -63,6 +69,7 @@ describe('client calls invoke with the exact name and arguments', () => {
           markers: { Projects: 'D:\\Dev' },
           updates_enabled: true,
           language: 'es',
+          theme: 'system',
         }),
       'set_settings',
       {
@@ -71,6 +78,7 @@ describe('client calls invoke with the exact name and arguments', () => {
           markers: { Projects: 'D:\\Dev' },
           updates_enabled: true,
           language: 'es',
+          theme: 'system',
         },
       },
     ],

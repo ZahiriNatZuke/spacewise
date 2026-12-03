@@ -9,7 +9,7 @@ use spacewise_scanner::tree::NodeId;
 use spacewise_scanner::view::ExplorerView;
 use tauri::{AppHandle, Emitter, Runtime, State};
 
-use super::app::{self, DeleteLocalDataDto, SettingsDto};
+use super::app::{self, DeleteLocalDataDto, PickedFolderDto, SettingsDto};
 use super::clean::{self, CleanReportDto, EmptiedBinDto, ExportDto, OplogPage, PreviewDto};
 use super::error::IpcResult;
 use super::guard;
@@ -78,6 +78,15 @@ pub fn get_recommendations(
 #[tauri::command]
 pub fn get_settings(state: State<'_, AppState>) -> IpcResult<SettingsDto> {
     guard::run(|| Ok(app::get_settings(&state)))
+}
+
+/// Opens the native folder picker for a marker and saves the folder (blocks: async pool).
+#[tauri::command(async)]
+pub fn pick_marker_folder(
+    state: State<'_, AppState>,
+    marker: String,
+) -> IpcResult<PickedFolderDto> {
+    guard::run(|| app::pick_marker_folder(&state, &marker))
 }
 
 #[tauri::command]
@@ -183,6 +192,7 @@ pub const COMMAND_NAMES: &[&str] = &[
     "get_recommendations",
     "get_settings",
     "set_settings",
+    "pick_marker_folder",
     "delete_local_data",
     "build_preview",
     "dry_run",

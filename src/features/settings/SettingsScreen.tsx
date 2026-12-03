@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 
-import { useApp, type SizeMode } from '../../app/state';
+import { useApp, type SizeMode, type ThemeChoice } from '../../app/state';
 import { StateMessage } from '../../components/StateMessage';
 import { useI18n, type Language, type MessageKey } from '../../i18n';
 import type { DeleteLocalDataDto, Settings, SettingsDto, UpdateInfoDto } from '../../ipc/types';
@@ -12,11 +12,11 @@ import { reasonOf } from './errors';
 import { ModalDialog } from './ModalDialog';
 import './settings.css';
 
-const MARKERS = ['Projects', 'DriveD', 'SteamLibrary'] as const;
-const MARKER_LABEL: Record<(typeof MARKERS)[number], MessageKey> = {
-  Projects: 'settings.markers.Projects',
-  DriveD: 'settings.markers.DriveD',
-  SteamLibrary: 'settings.markers.SteamLibrary',
+const THEMES: readonly ThemeChoice[] = ['system', 'light', 'dark'];
+const THEME_LABEL: Record<ThemeChoice, MessageKey> = {
+  system: 'settings.theme.system',
+  light: 'settings.theme.light',
+  dark: 'settings.theme.dark',
 };
 const LANGUAGES: readonly Language[] = ['es', 'en'];
 const SIZE_MODES: readonly SizeMode[] = ['disk', 'logical'];
@@ -25,14 +25,12 @@ type Load = { status: 'loading' } | { status: 'error' } | { status: 'ready'; dto
 type CheckResult = 'idle' | 'checking' | 'upToDate' | 'disabled' | 'failed';
 
 export function SettingsScreen() {
-  const { api, state, setSizeMode } = useApp();
+  const { api, state, setSizeMode, setTheme } = useApp();
   const { t, lang, setLang } = useI18n();
   const [patterns, setPatterns] = useColorPatterns();
   const [load, setLoad] = useState<Load>({ status: 'loading' });
   const [attempt, setAttempt] = useState(0);
   const [saveError, setSaveError] = useState<string | null>(null);
-  const [markerDraft, setMarkerDraft] = useState<Record<string, string>>({});
-  const [markersSaved, setMarkersSaved] = useState(false);
   const [check, setCheck] = useState<CheckResult>('idle');
   const [update, setUpdate] = useState<UpdateInfoDto | null>(null);
   const [confirming, setConfirming] = useState(false);
@@ -42,7 +40,6 @@ export function SettingsScreen() {
 
   const adopt = useCallback((dto: SettingsDto) => {
     setLoad({ status: 'ready', dto });
-    setMarkerDraft(dto.settings.markers);
   }, []);
 
   useEffect(() => {
@@ -136,15 +133,11 @@ export function SettingsScreen() {
     failed: 'settings.updates.failed',
   };
 
-  const saveMarkers = async () => {
-    const markers: Record<string, string> = { ...settings.markers };
-    for (const name of MARKERS) {
-      const value = (markerDraft[name] ?? '').trim();
-      if (value === '') delete markers[name];
-      else markers[name] = value;
-    }
-    setMarkersSaved(false);
-    if (await save({ ...settings, markers })) setMarkersSaved(true);
+  /** El tema se aplica al momento; si el backend no lo guarda, vuelve al anterior. */
+  const chooseTheme = async (theme: ThemeChoice) => {
+    const previous = settings.theme;
+    setTheme(theme);
+    if (!(await save({ ...settings, theme }))) setTheme(previous);
   };
 
   return (
@@ -179,6 +172,25 @@ export function SettingsScreen() {
         </div>
       </section>
 
+      <section className="settings-section" aria-labelledby="settings-theme">
+        <h2 id="settings-theme">{t('settings.theme.heading')}</h2>
+        <p className="settings-hint">{t('settings.theme.hint')}</p>
+        <div className="settings-row" role="group" aria-labelledby="settings-theme">
+          {THEMES.map((choice) => (
+            <button
+              key={choice}
+              type="button"
+              className="settings-button"
+              aria-pressed={state.theme === choice}
+              disabled={read_only}
+              onClick={() => void chooseTheme(choice)}
+            >
+              {t(THEME_LABEL[choice])}
+            </button>
+          ))}
+        </div>
+      </section>
+
       <section className="settings-section" aria-labelledby="settings-size">
         <h2 id="settings-size">{t('settings.size.heading')}</h2>
         <p className="settings-hint">{t('settings.size.hint')}</p>
@@ -208,37 +220,6 @@ export function SettingsScreen() {
           {t('settings.patterns.label')}
         </label>
         <p className="settings-hint">{t('settings.patterns.hint')}</p>
-      </section>
-
-      <section className="settings-section" aria-labelledby="settings-markers">
-        <h2 id="settings-markers">{t('settings.markers.heading')}</h2>
-        <p className="settings-hint">{t('settings.markers.hint')}</p>
-        {MARKERS.map((name) => (
-          <label key={name} className="settings-field">
-            {t('settings.markers.inputLabel', { name: t(MARKER_LABEL[name]) })}
-            <input
-              type="text"
-              value={markerDraft[name] ?? ''}
-              placeholder={t('settings.markers.placeholder')}
-              disabled={read_only}
-              onChange={(event) => {
-                setMarkersSaved(false);
-                setMarkerDraft({ ...markerDraft, [name]: event.target.value });
-              }}
-            />
-          </label>
-        ))}
-        <div className="settings-row">
-          <button
-            type="button"
-            className="settings-button"
-            disabled={read_only}
-            onClick={() => void saveMarkers()}
-          >
-            {t('settings.markers.save')}
-          </button>
-          {markersSaved && <span role="status">{t('settings.markers.saved')}</span>}
-        </div>
       </section>
 
       <section className="settings-section" aria-labelledby="settings-updates">

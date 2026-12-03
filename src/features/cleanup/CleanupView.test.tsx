@@ -606,3 +606,85 @@ describe('candidato añadido desde Explorar', () => {
     await waitFor(() => expect(handled).toHaveBeenCalled());
   });
 });
+
+describe('carpetas que faltan (REQ-020)', () => {
+  const page = (disabled: { id: string; reason: string; marker?: string }[]) => () =>
+    Promise.resolve({
+      scan_id: 1,
+      total: 0,
+      offset: 0,
+      total_freeable_bytes: 0,
+      items: [],
+      disabled,
+    });
+
+  it('si Steam está instalado y falta su biblioteca, lo dice y ofrece «Elegir carpeta»', async () => {
+    const { user, controls } = await setup();
+    expect(screen.getByText(/No encontré tu biblioteca de Steam/)).toBeTruthy();
+    controls.setPickedFolder('D:/Juegos/Steam');
+    await user.click(screen.getByRole('button', { name: 'Elegir carpeta' }));
+
+    expect(await screen.findByText(/Carpeta guardada/)).toBeTruthy();
+    const call = controls.calls().find((c) => c.command === 'pick_marker_folder');
+    // Solo viaja el nombre del marcador: la ruta la elige y guarda Rust (REQ-057).
+    expect(call?.args).toEqual({ marker: 'SteamLibrary' });
+    expect(screen.queryByRole('button', { name: 'Elegir carpeta' })).toBeNull();
+  });
+
+  it('cancelar el diálogo no guarda nada y lo dice', async () => {
+    const { user, controls } = await setup();
+    controls.setPickedFolder(null);
+    await user.click(screen.getByRole('button', { name: 'Elegir carpeta' }));
+    expect(await screen.findByText('No se eligió ninguna carpeta.')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Elegir carpeta' })).toBeTruthy();
+  });
+
+  it('una carpeta que el backend rechaza muestra el motivo y deja reintentar', async () => {
+    const { user, controls } = await setup();
+    controls.failNext('pick_marker_folder', 'InvalidArgument', 'la carpeta no es segura');
+    await user.click(screen.getByRole('button', { name: 'Elegir carpeta' }));
+    expect((await screen.findByRole('alert')).textContent).toContain('la carpeta no es segura');
+    expect(screen.getByRole('button', { name: 'Elegir carpeta' })).toBeTruthy();
+  });
+
+  it('una herramienta que no está instalada no genera aviso ni botón', async () => {
+    // El backend ni la nombra: solo llegan las reglas desactivadas por otra causa, sin marcador.
+    const mock = createMockIpc();
+    const { scan_id } = await mock.api.startScan('C');
+    await Promise.resolve();
+    const api: IpcApi = {
+      ...mock.api,
+      getRecommendations: page([{ id: 'c', reason: 'La ruta de la regla no es segura.' }]),
+    };
+    render(
+      <I18nProvider initial="es">
+        <CleanupView api={api} scanId={scan_id} />
+      </I18nProvider>,
+    );
+    await screen.findByText('No hay nada que limpiar en este disco.');
+    expect(screen.queryByText(/No encontré/)).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Elegir carpeta' })).toBeNull();
+  });
+
+  it('avisa de cada marcador por separado y no de las reglas sin marcador', async () => {
+    const mock = createMockIpc();
+    const { scan_id } = await mock.api.startScan('C');
+    await Promise.resolve();
+    const api: IpcApi = {
+      ...mock.api,
+      getRecommendations: page([
+        { id: 'a', reason: 'x', marker: 'Projects' },
+        { id: 'b', reason: 'y', marker: 'SteamLibrary' },
+        { id: 'c', reason: 'z' },
+      ]),
+    };
+    render(
+      <I18nProvider initial="es">
+        <CleanupView api={api} scanId={scan_id} />
+      </I18nProvider>,
+    );
+    expect(await screen.findByText(/No encontré tu carpeta de proyectos/)).toBeTruthy();
+    expect(screen.getByText(/No encontré tu biblioteca de Steam/)).toBeTruthy();
+    expect(screen.getAllByRole('button', { name: 'Elegir carpeta' })).toHaveLength(2);
+  });
+});

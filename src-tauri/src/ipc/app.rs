@@ -22,6 +22,14 @@ pub struct SettingsDto {
     pub keeps_scheduled: bool,
 }
 
+/// Result of `pick_marker_folder`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct PickedFolderDto {
+    /// A folder was chosen and saved; `false` when the user cancelled.
+    pub picked: bool,
+    pub settings: SettingsDto,
+}
+
 /// What "Borrar datos locales" did.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct DeleteLocalDataDto {
@@ -90,6 +98,42 @@ pub fn set_settings(state: &AppState, new: &Settings) -> IpcResult<SettingsDto> 
         rejected: None,
         portable: state.data_dir.mode() == DataMode::Portable,
         keeps_scheduled: state.data_dir.keeps_scheduled(),
+    })
+}
+
+/// `pick_marker_folder(marker)`: Rust opens the native folder picker and saves the folder the
+/// user chooses as the value of `marker` (`Projects` or `SteamLibrary`), validated like any
+/// setting. The path never travels over the IPC (REQ-057): the UI only names the marker.
+///
+/// # Errors
+/// `InvalidArgument` (unknown marker, or a folder that is not safe for it), `ReadOnly`, `Failed`
+/// (the picker could not be shown).
+pub fn pick_marker_folder(state: &AppState, marker: &str) -> IpcResult<PickedFolderDto> {
+    let marker = spacewise_rules::pattern::Marker::from_name(marker)
+        .ok_or_else(|| IpcError::invalid(format!("el marcador «{marker}» no existe")))?;
+    let title = match marker {
+        spacewise_rules::pattern::Marker::Projects => "Elige tu carpeta de proyectos",
+        spacewise_rules::pattern::Marker::SteamLibrary => "Elige tu biblioteca de Steam",
+    };
+    let chosen = state
+        .save
+        .choose_folder(title)
+        .map_err(|e| IpcError::failed(format!("no se pudo abrir el selector de carpeta: {e}")))?;
+    let Some(folder) = chosen else {
+        return Ok(PickedFolderDto {
+            picked: false,
+            settings: get_settings(state),
+        });
+    };
+    let mut new = get_settings(state).settings;
+    new.markers.insert(
+        marker.name().to_owned(),
+        folder.to_string_lossy().into_owned(),
+    );
+    let settings = set_settings(state, &new)?;
+    Ok(PickedFolderDto {
+        picked: true,
+        settings,
     })
 }
 

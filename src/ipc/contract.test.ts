@@ -207,6 +207,7 @@ const settings = obj<Settings>({
   markers: record(str),
   updates_enabled: bool,
   language: en(['es', 'en']),
+  theme: en(['system', 'light', 'dark']),
 });
 
 const cleanItem = obj<CleanItemDto>({
@@ -260,7 +261,7 @@ const SHAPES: Record<string, Req> = {
     offset: num,
     total_freeable_bytes: num,
     items: arr(candidate),
-    disabled: arr(obj<DisabledRuleDto>({ id: str, reason: str })),
+    disabled: arr(obj<DisabledRuleDto>({ id: str, reason: str, marker: opt(str) })),
     rules_note: opt(str),
   }),
   settings_dto: obj<SettingsDto>({

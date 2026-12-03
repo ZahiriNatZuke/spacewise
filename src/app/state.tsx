@@ -2,13 +2,16 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useReducer 
 import type { ReactNode } from 'react';
 
 import type { ScanLive } from '../features/summary/scan-model';
-import type { DriveDto, IpcApi } from '../ipc/types';
+import type { DriveDto, IpcApi, Settings } from '../ipc/types';
 
 export type View = 'summary' | 'explorer' | 'cleanup' | 'settings';
 export const VIEWS: readonly View[] = ['summary', 'explorer', 'cleanup', 'settings'];
 
 /** Tamaño que usan totales y barras: en disco (por defecto) o lógico (REQ-007). */
 export type SizeMode = 'disk' | 'logical';
+
+/** Tema elegido: seguir a Windows (por defecto) o forzar claro u oscuro (REQ-017). */
+export type ThemeChoice = Settings['theme'];
 export const SIZE_MODE_KEY = 'spacewise.sizeMode';
 
 export type DrivesState =
@@ -20,6 +23,7 @@ export interface AppState {
   drive: string | null;
   drives: DrivesState;
   sizeMode: SizeMode;
+  theme: ThemeChoice;
   /** Id del último escaneo completado de la unidad elegida, o `null` si no hay. */
   scanId: number | null;
   /** Escaneo en curso (unidad, porcentaje y tiempo) para el riel, o `null` si no hay. */
@@ -38,6 +42,7 @@ type Action =
   | { type: 'scan-done'; scanId: number }
   | { type: 'scan-live'; live: ScanLive | null }
   | { type: 'size-mode'; mode: SizeMode }
+  | { type: 'theme'; theme: ThemeChoice }
   | { type: 'queue-candidate'; id: number }
   | { type: 'focus-handled' };
 
@@ -46,9 +51,19 @@ export function reducer(state: AppState, action: Action): AppState {
     case 'view':
       return { ...state, view: action.view };
     case 'drive':
+      // Pulsar un disco del riel lleva siempre a su Resumen, también desde Ajustes y aunque sea el ya elegido.
       return action.letter === state.drive
-        ? state
-        : { ...state, drive: action.letter, scanId: null, queued: [], focusCandidate: null };
+        ? state.view === 'summary'
+          ? state
+          : { ...state, view: 'summary' }
+        : {
+            ...state,
+            view: 'summary',
+            drive: action.letter,
+            scanId: null,
+            queued: [],
+            focusCandidate: null,
+          };
     case 'drives-loaded': {
       const keep = action.drives.some((d) => d.letter === state.drive);
       const first = action.drives[0]?.letter ?? null;
@@ -80,6 +95,8 @@ export function reducer(state: AppState, action: Action): AppState {
       return state.focusCandidate === null ? state : { ...state, focusCandidate: null };
     case 'size-mode':
       return { ...state, sizeMode: action.mode };
+    case 'theme':
+      return state.theme === action.theme ? state : { ...state, theme: action.theme };
   }
 }
 
@@ -88,6 +105,7 @@ export const INITIAL_STATE: AppState = {
   drive: null,
   drives: { status: 'loading' },
   sizeMode: 'disk',
+  theme: 'system',
   scanId: null,
   scanLive: null,
   queued: [],
@@ -110,6 +128,8 @@ interface AppContextValue {
   setView: (view: View) => void;
   selectDrive: (letter: string) => void;
   setSizeMode: (mode: SizeMode) => void;
+  /** Cambia el tema al momento; Ajustes lo guarda en el backend. */
+  setTheme: (theme: ThemeChoice) => void;
   /** Un escaneo de la unidad elegida terminó bien: lo usan explorador, limpieza y programación. */
   setScanId: (scanId: number) => void;
   /** El resumen publica el avance del escaneo en curso (o `null` al terminar) para el riel. */
@@ -140,6 +160,25 @@ export function AppProvider({ api, children }: { api: IpcApi; children: ReactNod
     };
   }, [api]);
 
+  // El tema vive en los ajustes del backend: se lee al arrancar y se aplica sin esperar a Ajustes.
+  useEffect(() => {
+    let cancelled = false;
+    try {
+      void api.getSettings().then(
+        (dto) => {
+          if (!cancelled) dispatch({ type: 'theme', theme: dto.settings.theme });
+        },
+        () => undefined,
+      );
+    } catch {
+      // Sin ajustes legibles se queda el tema de Windows.
+    }
+    return () => {
+      cancelled = true;
+    };
+  }, [api]);
+
+  const setTheme = useCallback((theme: ThemeChoice) => dispatch({ type: 'theme', theme }), []);
   const setView = useCallback((view: View) => dispatch({ type: 'view', view }), []);
   const selectDrive = useCallback((letter: string) => dispatch({ type: 'drive', letter }), []);
   const setScanId = useCallback((scanId: number) => dispatch({ type: 'scan-done', scanId }), []);
@@ -164,6 +203,7 @@ export function AppProvider({ api, children }: { api: IpcApi; children: ReactNod
       setView,
       selectDrive,
       setSizeMode,
+      setTheme,
       setScanId,
       setScanLive,
       queueCandidate,
@@ -175,6 +215,7 @@ export function AppProvider({ api, children }: { api: IpcApi; children: ReactNod
       setView,
       selectDrive,
       setSizeMode,
+      setTheme,
       setScanId,
       setScanLive,
       queueCandidate,

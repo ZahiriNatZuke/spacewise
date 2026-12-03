@@ -203,6 +203,7 @@ describe('mock settings', () => {
       markers: { Projects: 'D:\\Dev' },
       updates_enabled: true,
       language: 'en',
+      theme: 'system',
     });
     expect(dto.settings.markers).toEqual({ Projects: 'D:\\Dev' });
     expect((await api.getSettings()).settings).toEqual(dto.settings);
@@ -216,7 +217,13 @@ describe('mock settings', () => {
 
 describe('mock updates', () => {
   const off = (api: ReturnType<typeof createMockIpc>['api']) =>
-    api.setSettings({ version: 3, markers: {}, updates_enabled: false, language: 'es' });
+    api.setSettings({
+      version: 3,
+      markers: {},
+      updates_enabled: false,
+      language: 'es',
+      theme: 'system',
+    });
 
   it('reports a new version and installs only after the dialog says yes', async () => {
     const { api, controls } = createMockIpc();

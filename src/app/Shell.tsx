@@ -124,7 +124,7 @@ export function Shell() {
   const { t, bytes, number } = useI18n();
   const { api, state, setView, selectDrive, queueCandidate, focusHandled } = useApp();
   const subtitleKey = SUBTITLE[state.view];
-  const scheme = useColorScheme();
+  const scheme = useColorScheme(state.theme);
   const reduced = useReducedMotion();
   const mainRef = useRef<HTMLElement>(null);
   // «Revisar limpieza» trae su propio título y sus migas: el del shell se quita mientras dura.
@@ -134,6 +134,14 @@ export function Shell() {
     state.drives.status === 'ready'
       ? (state.drives.drives.find((d) => d.letter === state.drive) ?? null)
       : null;
+
+  // `tokens.css` pinta según `data-tema` en <html> cuando se fuerza; sin él sigue a Windows.
+  useEffect(() => {
+    const root = document.documentElement;
+    if (state.theme === 'system') root.removeAttribute('data-tema');
+    else root.setAttribute('data-tema', state.theme === 'light' ? 'claro' : 'oscuro');
+    return () => root.removeAttribute('data-tema');
+  }, [state.theme]);
 
   useEffect(() => {
     const onKeyDown = (event: globalThis.KeyboardEvent) => {

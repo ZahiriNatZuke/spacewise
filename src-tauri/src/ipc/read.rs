@@ -175,6 +175,10 @@ impl CandidateDto {
 pub struct DisabledRuleDto {
     pub id: String,
     pub reason: String,
+    /// Marker (`Projects`, `SteamLibrary`) whose missing folder disabled the rule: the UI offers
+    /// «Elegir carpeta» for it (REQ-020).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub marker: Option<String>,
 }
 
 /// One page of the recommendations.
@@ -339,6 +343,7 @@ pub fn get_recommendations(
             .map(|d| DisabledRuleDto {
                 id: d.id.clone(),
                 reason: d.reason.clone(),
+                marker: d.marker.clone(),
             })
             .collect(),
         rules_note: loaded.rules_note.clone(),

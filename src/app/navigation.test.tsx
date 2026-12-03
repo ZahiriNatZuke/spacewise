@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react';
+import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -19,6 +19,7 @@ afterEach(() => {
   window.localStorage.clear();
 });
 
+const rail = () => within(screen.getByRole('navigation', { name: 'Drives and sections' }));
 const heading = (name: string) => screen.findByRole('heading', { level: 1, name });
 
 describe('recorrido por las cuatro vistas con el simulador', () => {
@@ -59,4 +60,43 @@ describe('recorrido por las cuatro vistas con el simulador', () => {
     await heading('Summary');
     expect(await screen.findByRole('group', { name: 'What the drive is used for' })).toBeTruthy();
   });
+});
+
+describe('pulsar un disco del riel lleva a su Resumen desde cualquier pantalla', () => {
+  const VIEW_KEYS = [
+    ['Explore', '2'],
+    ['Cleanup', '3'],
+    ['Settings', '4'],
+  ] as const;
+
+  for (const [name, key] of VIEW_KEYS) {
+    it(`desde ${name}, el disco ya elegido abre su Resumen`, async () => {
+      const user = userEvent.setup();
+      render(<App api={createMockIpc().api} language="en" />);
+      await heading('Summary');
+      await user.click(await screen.findByRole('button', { name: /Scan this drive/ }));
+      await screen.findByRole('group', { name: 'What the drive is used for' });
+
+      await user.keyboard(`{Alt>}${key}{/Alt}`);
+      await heading(name);
+      await user.click(rail().getByRole('button', { name: /^C:/ }));
+
+      await heading('Summary');
+      expect(rail().getByRole('button', { name: /^C:/ }).getAttribute('aria-pressed')).toBe('true');
+    });
+
+    it(`desde ${name}, otro disco cambia la unidad y abre su Resumen`, async () => {
+      const user = userEvent.setup();
+      render(<App api={createMockIpc().api} language="en" />);
+      await heading('Summary');
+      await user.keyboard(`{Alt>}${key}{/Alt}`);
+      await heading(name);
+      const others = rail().getAllByRole('button', { name: /^[A-Z]:/ });
+      expect(others.length).toBeGreaterThan(1);
+      await user.click(others[1] as HTMLElement);
+
+      await heading('Summary');
+      expect(others[1]?.getAttribute('aria-pressed')).toBe('true');
+    });
+  }
 });

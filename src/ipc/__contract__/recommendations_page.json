@@ -3,6 +3,7 @@
     "disabled": [
       {
         "id": "old-rule",
+        "marker": "SteamLibrary",
         "reason": "reason"
       }
     ],

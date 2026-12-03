@@ -233,8 +233,10 @@ braked rules and the warnings. A result you have not seen is marked **Unseen**, 
 - **Accessibility:** "Use patterns as well as color" adds stripes and dots to the bars, the Explore map and the risk
   badges, so you can tell them apart without relying on color (useful with color blindness).
 - **Size shown:** "On disk" (what it really takes) or "Logical" (the sum of each file's bytes).
-- **Marker paths:** folders such as `{Projects}`, `{DriveD}` and `{SteamLibrary}` are detected on their own; a path
-  you enter here overrides the detected one, and empty goes back to detection. Click **Save paths**.
+- **Theme:** System (the default, follows Windows light or dark mode), Light or Dark. It applies right away.
+- **Projects and Steam folders:** detected on their own and no longer edited here. If an installed tool (Steam, or
+  development tools) cannot be found, **Cleanup** says so on its screen with a **Choose folder** button; if the tool
+  is not installed, its rules simply do not appear.
 - **Updates:** see [Updates](#8-updates).
 - **Local data → Delete local data…:** deletes the preferences, the last scan and the operations log, and the
   settings go back to the defaults. In the installed version it also removes Spacewise's scheduled tasks in Windows;

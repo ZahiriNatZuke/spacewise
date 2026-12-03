@@ -23,7 +23,7 @@ use spacewise_rules::resolve::{MarkerSettings, Resolver};
 /// Largest settings file that is parsed (REQ-062).
 pub const MAX_SETTINGS_BYTES: u64 = 256 * 1024;
 /// Format version this build reads and writes.
-pub const CURRENT_VERSION: u32 = 3;
+pub const CURRENT_VERSION: u32 = 4;
 /// Longest accepted marker value, in characters.
 const MAX_MARKER_CHARS: usize = 1024;
 
@@ -32,7 +32,7 @@ const MAX_MARKER_CHARS: usize = 1024;
 #[serde(deny_unknown_fields, default)]
 pub struct Settings {
     pub version: u32,
-    /// Marker name (`Projects`, `DriveD`, `SteamLibrary`) to the path the user configured.
+    /// Marker name (`Projects`, `SteamLibrary`) to the path the user configured.
     pub markers: BTreeMap<String, String>,
     /// Check for updates at start and offer them (REQ-052). Added in format version 2: a version 1
     /// file has no such field and is read as `true`. Off means no network request (REQ-048).
@@ -40,6 +40,20 @@ pub struct Settings {
     /// Interface language, shared with the CLI (its toasts read this same file). Added in format
     /// version 3: an older file has none and is read with the language of the system.
     pub language: Language,
+    /// Colour scheme: follow Windows (the default) or force light or dark. Added in format
+    /// version 4: an older file has none and is read as `system` (REQ-017).
+    pub theme: Theme,
+}
+
+/// Colour scheme the user chose.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Theme {
+    /// Follows the Windows light/dark setting.
+    #[default]
+    System,
+    Light,
+    Dark,
 }
 
 impl Default for Settings {
@@ -49,6 +63,7 @@ impl Default for Settings {
             markers: BTreeMap::new(),
             updates_enabled: true,
             language: Language::system(),
+            theme: Theme::System,
         }
     }
 }
@@ -202,8 +217,15 @@ fn try_load(path: &Path, ctx: &ValidationContext) -> Result<Option<LoadOutcome>,
             max: MAX_SETTINGS_BYTES,
         });
     }
-    let value: serde_json::Value =
+    let mut value: serde_json::Value =
         serde_json::from_slice(&bytes).map_err(|e| SettingsError::Malformed(e.to_string()))?;
+    // `{DriveD}` no longer exists (version 4): a value saved for it is dropped, not an error.
+    if let Some(markers) = value
+        .get_mut("markers")
+        .and_then(serde_json::Value::as_object_mut)
+    {
+        markers.remove("DriveD");
+    }
     let version = value
         .get("version")
         .and_then(serde_json::Value::as_u64)
@@ -454,11 +476,68 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("settings.json");
         let mut s = Settings::default();
-        s.markers.insert("DriveD".into(), "D:\\Projects".into());
+        s.markers.insert("Projects".into(), "C:\\".into());
         assert!(matches!(
             save(&path, &s, &ctx(), false),
             Err(SettingsError::MarkerRejected { .. })
         ));
         assert!(!path.exists());
+    }
+
+    // `{DriveD}` was removed (version 4): saving it is an unknown marker.
+    #[test]
+    fn save_rejects_the_removed_drive_d_marker() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("settings.json");
+        let mut s = Settings::default();
+        s.markers.insert("DriveD".into(), "D:\\".into());
+        assert!(matches!(
+            save(&path, &s, &ctx(), false),
+            Err(SettingsError::UnknownMarker(_))
+        ));
+        assert!(!path.exists());
+    }
+
+    // Migration 3 -> 4: a file saved with `DriveD` loads (the value is ignored and dropped), the
+    // other markers survive, and the theme is `system`.
+    #[test]
+    fn version_three_file_drops_drive_d_and_gets_the_system_theme() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = write(
+            dir.path(),
+            br#"{"version":3,"markers":{"DriveD":"D:\\","Projects":"D:\\Projects"},"updates_enabled":true,"language":"es"}"#,
+        );
+        let out = load(&path, &ctx());
+        assert_eq!(out.rejected, None);
+        assert!(!out.settings.markers.contains_key("DriveD"));
+        assert_eq!(
+            out.settings.markers.get("Projects").map(String::as_str),
+            Some("D:\\Projects")
+        );
+        assert_eq!(out.settings.theme, Theme::System);
+        assert_eq!(out.settings.version, CURRENT_VERSION);
+    }
+
+    #[test]
+    fn a_chosen_theme_survives_a_save_and_reload() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("settings.json");
+        for theme in [Theme::Light, Theme::Dark, Theme::System] {
+            let s = Settings {
+                theme,
+                ..Settings::default()
+            };
+            save(&path, &s, &ctx(), false).unwrap();
+            assert_eq!(load(&path, &ctx()).settings.theme, theme);
+        }
+    }
+
+    #[test]
+    fn an_unknown_theme_is_rejected_with_the_defaults() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = write(dir.path(), br#"{"version":4,"theme":"sepia"}"#);
+        let out = load(&path, &ctx());
+        assert!(out.rejected.is_some());
+        assert_eq!(out.settings, Settings::default());
     }
 }

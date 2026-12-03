@@ -9,8 +9,9 @@
       "markers": {
         "Projects": "D:\\Projects"
       },
+      "theme": "dark",
       "updates_enabled": true,
-      "version": 3
+      "version": 4
     }
   }
 }

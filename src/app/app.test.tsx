@@ -56,6 +56,38 @@ describe('tema de Windows y reducir animaciones', () => {
     expect(shell().dataset.scheme).toBe('light');
   });
 
+  it('un tema forzado manda sobre Windows y se pinta en <html>', async () => {
+    const { api } = createMockIpc();
+    await api.setSettings({ ...(await api.getSettings()).settings, theme: 'dark' });
+    setMedia('(prefers-color-scheme: dark)', false);
+    render(<App api={api} language="en" />);
+    await screen.findByRole('heading', { level: 1 });
+    await waitFor(() => expect(shell().dataset.scheme).toBe('dark'));
+    expect(document.documentElement.getAttribute('data-tema')).toBe('oscuro');
+    // Windows pasa a oscuro y luego a claro: el tema forzado no se mueve.
+    act(() => setMedia('(prefers-color-scheme: dark)', true));
+    act(() => setMedia('(prefers-color-scheme: dark)', false));
+    expect(shell().dataset.scheme).toBe('dark');
+  });
+
+  it('Claro forzado con Windows en oscuro; Sistema deja sin <html data-tema>', async () => {
+    const { api } = createMockIpc();
+    await api.setSettings({ ...(await api.getSettings()).settings, theme: 'light' });
+    setMedia('(prefers-color-scheme: dark)', true);
+    render(<App api={api} language="en" />);
+    await screen.findByRole('heading', { level: 1 });
+    await waitFor(() => expect(shell().dataset.scheme).toBe('light'));
+    expect(document.documentElement.getAttribute('data-tema')).toBe('claro');
+  });
+
+  it('con el tema Sistema no hay data-tema y se sigue a Windows', async () => {
+    setMedia('(prefers-color-scheme: dark)', true);
+    render(<App api={createMockIpc().api} language="en" />);
+    await screen.findByRole('heading', { level: 1 });
+    expect(shell().dataset.scheme).toBe('dark');
+    expect(document.documentElement.hasAttribute('data-tema')).toBe(false);
+  });
+
   it('sigue prefers-reduced-motion en vivo', async () => {
     setMedia('(prefers-reduced-motion: reduce)', true);
     render(<App api={createMockIpc().api} language="en" />);

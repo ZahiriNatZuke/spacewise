@@ -87,16 +87,12 @@
       "disk": "On disk",
       "logical": "Logical"
     },
-    "markers": {
-      "heading": "Marker paths",
-      "hint": "Markers are detected automatically. A value you set here wins over the detected one; empty goes back to detection.",
-      "Projects": "Projects folder",
-      "DriveD": "Data drive (D:)",
-      "SteamLibrary": "Steam library",
-      "inputLabel": "Path of {name}",
-      "placeholder": "Detected automatically",
-      "save": "Save paths",
-      "saved": "Paths saved."
+    "theme": {
+      "heading": "Theme",
+      "hint": "System follows Windows light or dark mode; Light and Dark force it. It applies right away.",
+      "system": "System",
+      "light": "Light",
+      "dark": "Dark"
     },
     "updates": {
       "heading": "Updates",
@@ -290,6 +286,15 @@
       "range": "{from} to {to} of {total}",
       "previous": "Previous",
       "next": "Next"
+    },
+    "missing": {
+      "Projects": "I could not find your projects folder. The rules that clean projects (for example, node_modules) stay off.",
+      "SteamLibrary": "I could not find your Steam library. Steam is installed, but the rules for its games stay off.",
+      "choose": "Choose folder",
+      "saved": "Folder saved. Scan the disk again for it to count.",
+      "cancelled": "No folder was chosen.",
+      "error": "The folder could not be saved: {reason}",
+      "region": "Missing folders"
     }
   },
   "schedule": {

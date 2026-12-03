@@ -208,6 +208,7 @@ fn cases() -> Vec<Case> {
     let settings = Settings {
         markers: BTreeMap::from([("Projects".to_owned(), r"D:\Projects".to_owned())]),
         language: spacewise_cleaner::language::Language::En,
+        theme: crate::settings::Theme::Dark,
         ..Settings::default()
     };
     let delete_local = DeleteLocalDataDto {
@@ -338,6 +339,7 @@ fn cases() -> Vec<Case> {
                 disabled: vec![DisabledRuleDto {
                     id: "old-rule".to_owned(),
                     reason: "reason".to_owned(),
+                    marker: Some("SteamLibrary".to_owned()),
                 }],
                 rules_note: Some("note".to_owned()),
             },

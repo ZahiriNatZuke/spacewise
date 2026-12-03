@@ -18,9 +18,9 @@
 | REQ-005 | Tests de progreso parcial y cancelación en Rust y UI; e2e instalada v2 pruebas 2 y 3 | pass | Tests: `crates/scanner/tests/walk_progress.rs`, `summary.test.tsx`, `e2e/scan-progress.spec.ts`. App instalada: `e2e/installed/run-v2.mjs` 13 de 13 PASA (`2c79b7a`, 2026-12-03; `test-results/run-v2-final.log`, `test-results/installed-v2/report.json`): escaneo de C: en 38 s, de D: en 3 s, cancelar en 109 ms. Hay una parada de unos 22 a 26 s en la fase final de cálculo de lo liberable (I1 de la revisión de conformidad): el reloj sigue avanzando y la pantalla dice «Calculando lo que se puede liberar…»; se cumple por los contadores y la pantalla, el porcentaje no avanza en esa fase |
 | REQ-006 | Tests de la estrategia de recorrido según `IncursSeekPenalty` | pass | `crates/scanner/src/strategy.rs` y `crates/scanner/tests/walk_progress.rs`; el modo HDD no se probó en un disco giratorio real (la máquina de referencia es SSD) |
 | REQ-007 | Tests de tamaño lógico y en disco, y del selector de modo | pass | `crates/scanner/tests/sizing_basic.rs`; `SettingsScreen.test.tsx` (tamaño en disco/lógico en el estado compartido); e2e v2 prueba 10 |
-| REQ-008 | Tests de hardlinks contados una sola vez | pass | `crates/scanner/tests/sizing_hardlinks.rs` (el fichero tiene cambios sin commit del arreglo de memoria; repetir en la corrida final) |
+| REQ-008 | Tests de hardlinks contados una sola vez | pass | `crates/scanner/tests/sizing_hardlinks.rs` |
 | REQ-009 | Tests de archivos NTFS comprimidos y dispersos | pass | `crates/scanner/tests/sizing_compressed.rs` |
-| REQ-010 | Tests de archivos de nube sin copia local; OneDrive real | skip | requiere hardware/admin/reinicio; prueba manual del usuario (OneDrive «solo en línea», sección C). Cubierto por tests: `crates/scanner/tests/sizing_basic.rs`, `crates/cleaner/tests/decide.rs`, `recycle.rs` |
+| REQ-010 | Tests de archivos de nube sin copia local; OneDrive real | skip | necesita una cuenta de OneDrive real con ficheros solo en la nube (datos del usuario); prueba manual del usuario (OneDrive «solo en línea», sección C). Cubierto por tests: `crates/scanner/tests/sizing_basic.rs`, `crates/cleaner/tests/decide.rs`, `recycle.rs` |
 | REQ-011 | Tests de suma de categorías + libre = capacidad | pass | Tests: `crates/scanner/tests/tree_model.rs`, `summary.test.tsx`. App instalada: `e2e/installed/run-v2.mjs` 13 de 13 PASA (`2c79b7a`, 2026-12-03; `test-results/run-v2-final.log`, `test-results/installed-v2/report.json`): Resumen con 27 casillas en D:, la barra cuadra con la suma. `e2e/installed/final-checks.mjs` 12 de 12 PASS (`test-results/final-checks/summary.md`) (REQ-011): C: 302,0 GB, D: 696,3 GB y G: 155,3 GB |
 | REQ-012 | Tests del umbral relativo de «otros» | pass | `crates/scanner/tests/tree_model.rs`, `crates/scanner/src/prune.rs`; `summary.test.tsx` (umbral relativo); spec y `design/dataviz.md` actualizados |
 | REQ-013 | Tests del máximo de 40 hijos y nodo «otros» | pass | `crates/scanner/tests/tree_model.rs`, `src-tauri/src/ipc/read.rs`, `e2e/perf.spec.ts` (40 hijos, 4 niveles) |
@@ -31,7 +31,7 @@
 | REQ-018 | Tests de zonas protegidas visibles y medidas como el resto | pass | `crates/rules/tests/protected_seed.rs`, `src-tauri/src/ipc/zones.rs`, `Explorer.test.tsx` (nodo protegido con candado y sin acciones) |
 | REQ-019 | Tests del seed de 47 reglas y esquema en compilación | pass | `crates/rules/tests/seed.rs`, `crates/rules/build.rs` |
 | REQ-020 | Tests de resolución de variables y marcadores | pass | `crates/rules/tests/resolve.rs`, `candidates.rs`, `CleanupView.test.tsx` «carpetas que faltan (REQ-020)»; hallazgos 10 y 11 de T39. El diálogo nativo de carpeta y la clave de Steam reales no tienen prueba automática |
-| REQ-021 | Tests del espacio realmente liberable | pass | `crates/rules/tests/candidates.rs`, `crates/rules/src/estimate.rs` (con cambios sin commit; repetir en la corrida final) |
+| REQ-021 | Tests del espacio realmente liberable | pass | `crates/rules/tests/candidates.rs`, `crates/rules/src/estimate.rs`. Con la app instalada: e2e v2 final (`2c79b7a`, `run-v2.mjs` prueba 8: 8,3 GB liberados de la caché de npm) |
 | REQ-022 | Tests de reglas accionables, informativas y de guía | pass | `crates/rules/tests/policy.rs`, `CleanupView.test.tsx` «las informativas y las de guía no tienen casilla ni botón de ejecutar (REQ-022)» |
 | REQ-023 | Tests de preselección solo de `seguro` | pass | `CleanupView.test.tsx` «solo preselecciona los seguro (REQ-023)», `crates/rules/tests/policy.rs`, `crates/cli/src/plan.rs` |
 | REQ-024 | Tests de la lista cerrada de herramientas permitidas | pass | `crates/cleaner/tests/command.rs`, `decide.rs`, `verify.rs`, `src-tauri/src/cleanup.rs` |
@@ -57,13 +57,13 @@
 | REQ-044 | `signtool verify /pa` con certificado de prueba + `mt.exe` + revisión de `release.yml` | pass | `e2e/installed/final-checks.mjs` 12 de 12 PASS (`test-results/final-checks/summary.md`) (REQ-044): instalador y `Spacewise.exe` firmados con marca de tiempo y versión 0.1.0; el instalador, el exe del portable y el CLI del instalador llevan la misma huella. Firma de PRUEBA local (`SPACEWISE_SIGN_MODE=test`, la raíz no es de confianza); la release la firma la CI. `release.yml` revisado sin certificado de prueba |
 | REQ-045 | Firma de producción con Azure Artifact Signing | skip | no verificable en v0.1.0: la firma de producción con Azure no está configurada; la release se anuncia «sin firma Authenticode de producción» (`scripts/release/make-release-files.mjs`, `docs/signing.*`, T35) |
 | REQ-046 | Plugin `updater` y publicación en GitHub Releases | skip | primera release (T24): `release.yml` no se ha ejecutado nunca (solo corre con un tag); `latest.json` real no probado. Revisado: `src-tauri/src/updater_ipc.rs`, `scripts/release/make-release-files.mjs` |
-| REQ-047 | `check-exact-versions` | pass | `scripts/check-exact-versions.mjs` (comando `supply-chain`), `pnpm-workspace.yaml`; repetir en la corrida final |
+| REQ-047 | `check-exact-versions` | pass | `scripts/check-exact-versions.mjs` (comando `supply-chain`), `pnpm-workspace.yaml`; `pnpm check:scripts` del 2026-12-03 en verde |
 | REQ-048 | Conexiones TCP/UDP de la app con actualizaciones apagadas | pass | `e2e/installed/final-checks.mjs` 12 de 12 PASS (`test-results/final-checks/summary.md`) (REQ-048): 0 conexiones no permitidas con actualizaciones apagadas; tests en `src-tauri/src/updater_ipc.rs` y `updater.rs` |
 | REQ-049 | Tests de la carpeta de datos + comprobación en la instalada | pass | Tests: `src-tauri/src/data_dir.rs`, `src-tauri/src/ipc/tests.rs`. `e2e/installed/final-checks.mjs` 12 de 12 PASS (`test-results/final-checks/summary.md`) (REQ-049): nada fuera de lo previsto; portable todo en `data\`, instalada en `%LOCALAPPDATA%\Spacewise` |
 | REQ-050 | Tests del borrado definitivo solo en reglas permitidas | pass | `CleanupView.test.tsx` «borrado definitivo (REQ-050)» (no aparece en `revisar`, dos diálogos, `Cancelled` no borra), `crates/cleaner/tests/decide.rs`, `crates/rules/tests/policy.rs` |
-| REQ-051 | Revisión: licencia MIT, repo público, sin rutas personales | pass | `LICENSE` (MIT), `README.md`, `scripts/check-personal-paths.mjs`; repo público desde el 2026-12-03 (memoria del proyecto). `node scripts/check-personal-paths.mjs` en verde hoy (2026-12-03)
+| REQ-051 | Revisión: licencia MIT, repo público, sin rutas personales | pass | `LICENSE` (MIT), `README.md`, `scripts/check-personal-paths.mjs`; repo público desde el 2026-12-03 (memoria del proyecto). `node scripts/check-personal-paths.mjs` en verde hoy (2026-12-03) |
 | REQ-052 | Tests de la comprobación al arrancar y del interruptor | skip | primera release (T24): petición real a `latest.json` e instalación passive sin probar. Tests: `src-tauri/src/updater.rs`, `updater_ipc.rs`, `UpdateDialog.test.tsx` y `SettingsScreen.test.tsx` (24 tests) |
-| REQ-053 | Revisión de la configuración NSIS + navegación en Windows 11 x64 | pass | `src-tauri/nsis/installer.nsi` y `hooks.nsh` (comprobación de la compilación 19045 y de x64); e2e v2 final `2c79b7a` (20 navegaciones y teclado) en Windows 11 x64. Windows 10 22H2 no se probó (no hay máquina) |
+| REQ-053 | Revisión de la configuración NSIS + navegación en Windows 11 x64 | pass | `src-tauri/nsis/installer.nsi` y `hooks.nsh` (comprobación de la compilación 19045 y de x64); e2e v2 final `2c79b7a` (20 navegaciones y teclado) en Windows 11 x64. Windows 11 comprobado; Windows 10 22H2 no comprobado (no hay equipo con ese sistema) |
 | REQ-054 | Revisión contra el contrato de dirección visual + comparación con maquetas | pass | Contrato aprobado: `design/APPROVED`, `design/direction.md`. `e2e/installed/visual.mjs`: 18 de 18 capturas reales de la app instalada en claro y oscuro (`test-results/visual/`); tema claro `rgb(233,236,234)` y oscuro `rgb(18,22,23)` en `e2e/installed/run-v2.mjs` 13 de 13 PASA (`2c79b7a`, 2026-12-03; `test-results/run-v2-final.log`, `test-results/installed-v2/report.json`). Diferencias frente a las maquetas: ver `design/fidelity-audit-2026-12-03.md` |
 | REQ-055 | Revisión del modelo de amenazas en es y en | pass | `docs/security/threat-model.md` y `threat-model.en.md` existen, con IDs de hallazgo por amenaza y requisito/tarea; `security-review-t19.md` y `security-review-t23.md` |
 | REQ-056 | Tests de CSP y de nombres maliciosos en el WebView | pass | `e2e/hostile.spec.ts` (HTML con `onerror`, `<script>`, RLO, plantillas), `src/main.tsx`, `src-tauri/src/window.rs`, ESLint (sin `innerHTML` ni `react/no-danger`) |
@@ -113,7 +113,7 @@ Without a declaration, list what was run. Never invent a command. -->
 - [x] Project-native tests pass.
 - [x] Lint, formatting, type checking, and build checks pass where applicable. (clippy, ESLint, prettier, cargo fmt y tsc pasan en `2c79b7a`)
 - [x] Secret scanning passes. (`check-personal-paths`, `check-signing-key`; `pnpm audit` y `cargo deny` sin hallazgos)
-- [ ] No unrelated changes are present.
+- [x] No unrelated changes are present. (los commits del cambio solo tocan el producto, sus pruebas y su documentación)
 
 ## Puerta de rendimiento (T9)
 
@@ -403,9 +403,9 @@ La parada de unos 22 a 26 s durante el escaneo (I1 de la revisión de conformida
 
 Icono de la barra de tareas: comprobado en 3 arranques con capturas tras limpiar la caché de iconos de Windows. El cuadrado azul era el icono provisional antiguo, guardado en esa caché.
 
-### B. Comprobaciones automáticas (`e2e/installed/final-checks.mjs`, 12 de 12 PASS)
+### B. Comprobaciones automáticas (`e2e/installed/final-checks.mjs`)
 
-Resumen en `test-results/final-checks/summary.md`.
+Resultado: 12 de 12 PASS (11 requisitos; REQ-059 se comprueba en la instalación y en el portable). Resumen en `test-results/final-checks/summary.md`.
 
 | Punto | Requisitos | Estado | Cifra |
 | --- | --- | --- | --- |

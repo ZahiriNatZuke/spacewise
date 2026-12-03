@@ -13,7 +13,10 @@
           "kind": "informative",
           "reason": "requires_admin"
         },
+        "category": "dev",
         "cloud_files": 2,
+        "desc_en": "Node packages downloaded by npm",
+        "desc_es": "Paquetes de Node descargados por npm",
         "files": 12,
         "freeable_bytes": 4096,
         "from_tree_only": false,
@@ -41,6 +44,18 @@
       }
     ],
     "offset": 0,
+    "protected_zones": [
+      {
+        "is_dir": true,
+        "logical": 23000000000,
+        "name": "Windows",
+        "name_en": "Windows folder",
+        "name_es": "Carpeta de Windows",
+        "node_id": 2,
+        "on_disk": 24000000000,
+        "path": "C:\\Windows"
+      }
+    ],
     "rules_note": "note",
     "scan_id": 1,
     "total": 1,
@@ -53,6 +68,7 @@
         "actionability": {
           "kind": "executable"
         },
+        "category": "dev",
         "cloud_files": 2,
         "files": 12,
         "freeable_bytes": 4096,
@@ -74,6 +90,7 @@
       }
     ],
     "offset": 0,
+    "protected_zones": [],
     "scan_id": 1,
     "total": 1,
     "total_freeable_bytes": 4096

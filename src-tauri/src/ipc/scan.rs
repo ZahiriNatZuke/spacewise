@@ -23,6 +23,7 @@ use spacewise_scanner::volumes::VolumeClass;
 use spacewise_scanner::walk::{self, ScanConfig};
 
 use super::error::{IpcError, IpcResult};
+use super::zones::{self, ProtectedZoneDto};
 use crate::platform::{Platform, RuleEnv};
 use crate::settings::Settings;
 
@@ -56,6 +57,10 @@ pub struct ProgressEvent {
     pub top: Vec<TopDto>,
     pub done: bool,
     pub cancelled: bool,
+    /// Folder being read («Leyendo D:\Juegos\...»), sampled at most once per progress interval.
+    /// Omitted in the first and the final events.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub current_path: Option<String>,
 }
 
 impl ProgressEvent {
@@ -80,6 +85,7 @@ impl ProgressEvent {
                 .collect(),
             done: p.done,
             cancelled: p.cancelled,
+            current_path: p.current_path.clone(),
         }
     }
 }
@@ -102,6 +108,29 @@ pub struct FinishedEvent {
     pub message: Option<String>,
     /// Entries of the finished tree (0 unless completed).
     pub entries: u64,
+    /// Files among those entries (0 unless completed).
+    pub files: u64,
+    /// How long the scan took, rules included, in milliseconds.
+    pub elapsed_ms: u64,
+    /// When the scan ended, in milliseconds since the Unix epoch (the UI shows it in local time).
+    pub finished_at_ms: u64,
+}
+
+impl FinishedEvent {
+    fn new(scan_id: u64, outcome: Outcome, message: Option<String>) -> Self {
+        let finished_at_ms = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |d| u64::try_from(d.as_millis()).unwrap_or(u64::MAX));
+        Self {
+            scan_id,
+            outcome,
+            message,
+            entries: 0,
+            files: 0,
+            elapsed_ms: 0,
+            finished_at_ms,
+        }
+    }
 }
 
 /// Where the events go: Tauri in the app, a recorder in the tests.
@@ -119,6 +148,8 @@ pub struct Loaded {
     /// Protected zones (REQ-030), to mark nodes and candidates (REQ-018).
     pub protected: ProtectedSet,
     pub report: CandidateReport,
+    /// Protected folders measured in the tree (the «Protegida» rows of the Summary).
+    pub zones: Vec<ProtectedZoneDto>,
     /// Why the rules could not run, when they could not.
     pub rules_note: Option<String>,
     /// Settings the scan ran with: the markers that resolved the rule roots.
@@ -223,12 +254,7 @@ impl ScanHub {
                 let (event, loaded) = match result {
                     Ok(done) => done,
                     Err(_) => (
-                        FinishedEvent {
-                            scan_id: id,
-                            outcome: Outcome::Failed,
-                            message: Some(IpcError::internal().message),
-                            entries: 0,
-                        },
+                        FinishedEvent::new(id, Outcome::Failed, Some(IpcError::internal().message)),
                         None,
                     ),
                 };
@@ -294,13 +320,22 @@ fn run_scan(
     sink: &dyn EventSink,
     request: ScanRequest,
 ) -> (FinishedEvent, Option<Loaded>) {
-    let failed = |message: String| FinishedEvent {
-        scan_id: id,
-        outcome: Outcome::Failed,
-        message: Some(message),
-        entries: 0,
+    let started = std::time::Instant::now();
+    let elapsed_ms = || u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX);
+    let ended = |outcome: Outcome, message: Option<String>| {
+        let mut event = FinishedEvent::new(id, outcome, message);
+        event.elapsed_ms = elapsed_ms();
+        event
     };
-    let progress = |p: &Progress| sink.progress(&ProgressEvent::from_progress(id, p));
+    let failed = |message: String| ended(Outcome::Failed, Some(message));
+    // Files listed, from the final progress event (entries minus folders).
+    let files = AtomicU64::new(0);
+    let progress = |p: &Progress| {
+        if p.done {
+            files.store(p.entries.saturating_sub(p.directories), Ordering::Relaxed);
+        }
+        sink.progress(&ProgressEvent::from_progress(id, p));
+    };
     let result = walk::scan(
         &request.root,
         &request.config,
@@ -313,31 +348,24 @@ fn run_scan(
         Err(error) => return (failed(error.to_string()), None),
     };
     if scan.cancelled {
-        let event = FinishedEvent {
-            scan_id: id,
-            outcome: Outcome::Cancelled,
-            message: None,
-            entries: 0,
-        };
-        return (event, None);
+        return (ended(Outcome::Cancelled, None), None);
     }
     let tree = Tree::from_scan(scan);
     // One environment per scan: the `ProtectedSet` is built (and its cloud-root warnings logged)
     // once and shared by the report and by `Loaded`.
     let rule_env = platform.rule_env();
     let (report, rules_note) = build_report(&rule_env, &tree, request.volume, &request.settings);
-    let event = FinishedEvent {
-        scan_id: id,
-        outcome: Outcome::Completed,
-        message: rules_note.clone(),
-        entries: tree.len() as u64,
-    };
+    let mut event = ended(Outcome::Completed, rules_note.clone());
+    event.entries = tree.len() as u64;
+    event.files = files.load(Ordering::Relaxed);
+    let zones = zones::measure(&tree, &rule_env.protected);
     let loaded = Loaded {
         scan_id: id,
         tree,
         capacity: request.capacity,
         protected: rule_env.protected,
         report,
+        zones,
         rules_note,
         settings: request.settings,
     };

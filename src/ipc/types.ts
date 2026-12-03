@@ -53,7 +53,18 @@ export interface DriveDto {
   class: 'fixed' | 'removable';
   total_bytes: number;
   free_bytes: number;
+  /** Volume label («Windows», «Datos»). Omitted when the volume has none. */
+  label?: string;
+  /** File system (`NTFS`, `exFAT`...). Omitted when it cannot be read. */
+  filesystem?: string;
+  /**
+   * Kind of storage, for display only. The backend always sends it; optional in the type only so
+   * hand-made fixtures keep compiling: read it with `?? 'unknown'`.
+   */
+  media?: DriveMedia;
 }
+
+export type DriveMedia = 'nvme' | 'ssd' | 'hdd' | 'removable' | 'unknown';
 
 export interface ScanStarted {
   scan_id: number;
@@ -122,6 +133,15 @@ export interface CandidateDto {
   /** What the user loses by cleaning this up, from the rule (use `pickLocalized`). */
   loss_es?: string;
   loss_en?: string;
+  /** One short sentence about what the rule is (use `pickLocalized`); omitted if the rule has none. */
+  desc_es?: string;
+  desc_en?: string;
+  /**
+   * Category of the folder in the scanned tree: the colour of the bar segment it belongs to. The
+   * backend always sends it; optional in the type only so hand-made fixtures keep compiling: read
+   * it with `?? 'other'`.
+   */
+  category?: Category;
   /** The rule has a Windows Settings page: show the button and call `openSettings(id)`. */
   has_settings_action: boolean;
   /** Only `guide` candidates: the rule's command text to copy, never run (REQ-022). */
@@ -155,12 +175,31 @@ export interface DisabledRuleDto {
   marker?: string;
 }
 
+/** A protected folder or file of the scanned tree, measured but never actionable (REQ-018). */
+export interface ProtectedZoneDto {
+  node_id: NodeId;
+  /** Last component of the path, as found on disk. */
+  name: string;
+  path: string;
+  /** Friendly name of the well-known zones («Carpeta de Windows»); use `name` when absent. */
+  name_es?: string;
+  name_en?: string;
+  on_disk: number;
+  logical: number;
+  is_dir: boolean;
+}
+
 export interface RecommendationsPage {
   scan_id: number;
   total: number;
   offset: number;
   total_freeable_bytes: number;
   items: CandidateDto[];
+  /**
+   * Protected folders of the tree with their size, largest first (rows with a lock). The backend
+   * always sends it; optional in the type only so hand-made fixtures keep compiling.
+   */
+  protected_zones?: ProtectedZoneDto[];
   disabled: DisabledRuleDto[];
   rules_note?: string;
 }
@@ -299,6 +338,11 @@ export interface ProgressEvent {
   top: TopDto[];
   done: boolean;
   cancelled: boolean;
+  /**
+   * Folder being read («Leyendo D:\Juegos\...»), sampled about every 500 ms. Omitted in the
+   * first and the final events.
+   */
+  current_path?: string;
 }
 
 export type ScanOutcome = 'completed' | 'cancelled' | 'failed';
@@ -309,6 +353,12 @@ export interface FinishedEvent {
   outcome: ScanOutcome;
   message?: string;
   entries: number;
+  /** Files among the entries (0 unless completed). */
+  files: number;
+  /** How long the scan took, rules included, in milliseconds. */
+  elapsed_ms: number;
+  /** When the scan ended, in milliseconds since the Unix epoch: format it in local time. */
+  finished_at_ms: number;
 }
 
 export const PROGRESS_EVENT = 'scan://progress';
@@ -411,6 +461,11 @@ export interface IpcApi {
   openSettings(candidateId: number): Promise<void>;
   /** Portable only: opens the releases page in the browser (fixed URL, no argument). */
   openReleasesPage(): Promise<void>;
+  /**
+   * Shows a folder or file of the scan in Windows Explorer, selected. Sends ids, never a path: the
+   * backend resolves it from the tree of that scan.
+   */
+  openInExplorer(scanId: number, nodeId: NodeId): Promise<void>;
   /** The first frame with content is painted: the backend shows the window (no argument). */
   appReady(): Promise<void>;
   listScheduled(): Promise<ScheduledDto[]>;
@@ -441,8 +496,3 @@ export interface UpdateInfoDto {
   releases_url: string | null;
   message: string | null;
 }
-  /**
-   * Shows a folder or file of the scan in Windows Explorer, selected. Sends ids, never a path: the
-   * backend resolves it from the tree of that scan.
-   */
-  openInExplorer(scanId: number, nodeId: NodeId): Promise<void>;

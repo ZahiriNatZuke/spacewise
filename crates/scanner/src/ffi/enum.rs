@@ -50,6 +50,16 @@ unsafe extern "system" {
         overlapped: *mut c_void,
     ) -> i32;
     fn CloseHandle(h: isize) -> i32;
+    fn GetVolumeInformationW(
+        root: *const u16,
+        label: *mut u16,
+        label_len: u32,
+        serial: *mut u32,
+        max_component: *mut u32,
+        flags: *mut u32,
+        fs_name: *mut u16,
+        fs_name_len: u32,
+    ) -> i32;
 }
 
 fn wide(s: &str) -> Vec<u16> {
@@ -156,5 +166,39 @@ pub fn incurs_seek_penalty(letter: char) -> Option<bool> {
             return None;
         }
         buf.get(8).map(|b| *b != 0)
+    })
+}
+
+/// Length (in `u16` units) of a NUL-terminated UTF-16 buffer, or the whole buffer without a NUL.
+fn utf16_len(buf: &[u16]) -> usize {
+    buf.iter().position(|&u| u == 0).unwrap_or(buf.len())
+}
+
+/// `(label, file_system)` of the volume at `root` (`C:\`), or `None` if the call fails (empty
+/// card reader, unformatted drive). The label is empty when the volume has none.
+pub fn volume_information(root: &str) -> Option<(String, String)> {
+    let w = wide(root);
+    let mut label = [0u16; 261];
+    let mut fs = [0u16; 261];
+    // SAFETY: `w` is NUL-terminated; `label` and `fs` are live writable buffers whose lengths
+    // are passed (261 units, the documented MAX_PATH + 1 maximum); the three optional out
+    // pointers are null, which the API allows.
+    let ok = unsafe {
+        GetVolumeInformationW(
+            w.as_ptr(),
+            label.as_mut_ptr(),
+            label.len() as u32,
+            std::ptr::null_mut(),
+            std::ptr::null_mut(),
+            std::ptr::null_mut(),
+            fs.as_mut_ptr(),
+            fs.len() as u32,
+        )
+    };
+    (ok != 0).then(|| {
+        (
+            String::from_utf16_lossy(&label[..utf16_len(&label)]),
+            String::from_utf16_lossy(&fs[..utf16_len(&fs)]),
+        )
     })
 }

@@ -5,6 +5,8 @@
     "name_en": "uv package cache",
     "loss_es": "Hay que volver a descargar los paquetes de Python la próxima vez que uv los necesite.",
     "loss_en": "Python packages have to be downloaded again the next time uv needs them.",
+    "desc_es": "Paquetes de Python descargados por uv",
+    "desc_en": "Python packages downloaded by uv",
     "category": "dev-cache",
     "path_patterns": [
       "%LOCALAPPDATA%\\uv\\cache"
@@ -27,6 +29,8 @@
     "name_en": "Angular build cache",
     "loss_es": "La próxima compilación de Angular tardará más mientras reconstruye su caché.",
     "loss_en": "The next Angular build will take longer while it rebuilds its cache.",
+    "desc_es": "Caché de compilación de proyectos Angular",
+    "desc_en": "Build cache of Angular projects",
     "category": "dev-cache",
     "path_patterns": [
       "{Projects}\\*\\.angular\\cache",
@@ -45,6 +49,8 @@
     "name_en": "D3D shader cache",
     "loss_es": "Los juegos recompilan los shaders al abrirse y pueden dar tirones la primera vez.",
     "loss_en": "Games recompile shaders when they start and may stutter the first time.",
+    "desc_es": "Shaders de DirectX compilados por Windows",
+    "desc_en": "DirectX shaders compiled by Windows",
     "category": "gpu-cache",
     "path_patterns": [
       "%LOCALAPPDATA%\\D3DSCache"
@@ -62,6 +68,8 @@
     "name_en": "NVIDIA shader caches",
     "loss_es": "Los juegos recompilan los shaders de la tarjeta gráfica (NVIDIA o AMD) y pueden tardar más en abrirse la primera vez.",
     "loss_en": "Games recompile graphics card shaders (NVIDIA or AMD) and may take longer to start the first time.",
+    "desc_es": "Shaders compilados por el controlador de NVIDIA",
+    "desc_en": "Shaders compiled by the NVIDIA driver",
     "category": "gpu-cache",
     "path_patterns": [
       "%LOCALAPPDATA%\\NVIDIA\\DXCache",
@@ -81,6 +89,8 @@
     "name_en": "npm cache",
     "loss_es": "Hay que volver a descargar los paquetes de npm, incluidos los de npx, la próxima vez que se usen.",
     "loss_en": "npm packages, including those used by npx, have to be downloaded again the next time they are used.",
+    "desc_es": "Paquetes de Node descargados por npm",
+    "desc_en": "Node packages downloaded by npm",
     "category": "dev-cache",
     "path_patterns": [
       "%LOCALAPPDATA%\\npm-cache"
@@ -104,6 +114,8 @@
     "name_en": "pnpm store (unreferenced packages)",
     "loss_es": "Se quitan los paquetes del almacén que ningún proyecto usa; si hacen falta después, pnpm los descarga de nuevo.",
     "loss_en": "Packages in the store that no project uses are removed; if they are needed later, pnpm downloads them again.",
+    "desc_es": "Paquetes de pnpm que ningún proyecto usa ya",
+    "desc_en": "pnpm packages no project uses any more",
     "category": "dev-cache",
     "path_patterns": [
       "%LOCALAPPDATA%\\pnpm\\store",
@@ -128,6 +140,8 @@
     "name_en": "Yarn cache",
     "loss_es": "Hay que volver a descargar los paquetes de Yarn la próxima vez que se usen.",
     "loss_en": "Yarn packages have to be downloaded again the next time they are used.",
+    "desc_es": "Paquetes de Node descargados por Yarn",
+    "desc_en": "Node packages downloaded by Yarn",
     "category": "dev-cache",
     "path_patterns": [
       "%LOCALAPPDATA%\\Yarn\\Cache"
@@ -150,6 +164,8 @@
     "name_en": "pip cache",
     "loss_es": "Hay que volver a descargar los paquetes de Python la próxima vez que pip los necesite.",
     "loss_en": "Python packages have to be downloaded again the next time pip needs them.",
+    "desc_es": "Paquetes de Python descargados por pip",
+    "desc_en": "Python packages downloaded by pip",
     "category": "dev-cache",
     "path_patterns": [
       "%LOCALAPPDATA%\\pip\\cache"
@@ -172,6 +188,8 @@
     "name_en": "NuGet packages cache",
     "loss_es": "Hay que volver a descargar los paquetes de NuGet la próxima vez que se necesiten.",
     "loss_en": "NuGet packages have to be downloaded again the next time they are needed.",
+    "desc_es": "Paquetes de .NET descargados por NuGet",
+    "desc_en": ".NET packages downloaded by NuGet",
     "category": "dev-cache",
     "path_patterns": [
       "%USERPROFILE%\\.nuget\\packages"
@@ -196,6 +214,8 @@
     "name_en": "Cargo registry / rustup",
     "loss_es": "Cargo tendrá que volver a descargar los paquetes del registro, y las versiones de Rust que se quiten hay que reinstalarlas con rustup.",
     "loss_en": "Cargo will have to download the registry packages again, and removed Rust toolchains have to be reinstalled with rustup.",
+    "desc_es": "Código fuente y herramientas de Rust descargados",
+    "desc_en": "Downloaded Rust sources and toolchains",
     "category": "dev-cache",
     "path_patterns": [
       "%USERPROFILE%\\.cargo\\registry",
@@ -219,6 +239,8 @@
     "name_en": "Docker Desktop virtual disk",
     "loss_es": "Spacewise no borra nada aquí: solo muestra la acción oficial.",
     "loss_en": "Spacewise deletes nothing here: it only shows the official action.",
+    "desc_es": "Imágenes y contenedores de Docker Desktop",
+    "desc_en": "Docker Desktop images and containers",
     "category": "vm-disk",
     "path_patterns": [
       "%LOCALAPPDATA%\\Docker\\wsl\\disk\\docker_data.vhdx"
@@ -237,6 +259,8 @@
     "name_en": "WSL distro virtual disk",
     "loss_es": "Spacewise no borra nada aquí: solo muestra la acción oficial.",
     "loss_en": "Spacewise deletes nothing here: it only shows the official action.",
+    "desc_es": "Disco virtual de una distribución de WSL",
+    "desc_en": "Virtual disk of a WSL distribution",
     "category": "vm-disk",
     "path_patterns": [
       "%LOCALAPPDATA%\\wsl\\{*}\\ext4.vhdx",
@@ -256,6 +280,8 @@
     "name_en": "WSL crash dumps",
     "loss_es": "Se pierden los volcados de fallos de WSL, que solo sirven para diagnosticar un fallo.",
     "loss_en": "WSL crash dumps are lost; they are only useful to diagnose a failure.",
+    "desc_es": "Informes de cierres inesperados de WSL",
+    "desc_en": "WSL crash reports",
     "category": "crash-dumps",
     "path_patterns": [
       "%TEMP%\\wsl-crashes"
@@ -273,6 +299,8 @@
     "name_en": "User temp folder",
     "loss_es": "Se pierden archivos temporales sin usar; los programas los vuelven a crear cuando los necesitan.",
     "loss_en": "Unused temporary files are lost; programs recreate them when they need them.",
+    "desc_es": "Archivos temporales de tus programas",
+    "desc_en": "Temporary files of your programs",
     "category": "temp",
     "path_patterns": [
       "%TEMP%"
@@ -290,6 +318,8 @@
     "name_en": "Windows temp",
     "loss_es": "Spacewise no borra nada aquí: solo muestra la acción oficial.",
     "loss_en": "Spacewise deletes nothing here: it only shows the official action.",
+    "desc_es": "Archivos temporales del sistema",
+    "desc_en": "System temporary files",
     "category": "temp",
     "path_patterns": [
       "%SystemRoot%\\Temp"
@@ -307,6 +337,8 @@
     "name_en": "Windows Update download cache",
     "loss_es": "Spacewise no borra nada aquí: solo muestra la acción oficial.",
     "loss_en": "Spacewise deletes nothing here: it only shows the official action.",
+    "desc_es": "Actualizaciones de Windows ya descargadas",
+    "desc_en": "Windows updates already downloaded",
     "category": "windows-update",
     "path_patterns": [
       "%SystemRoot%\\SoftwareDistribution\\Download"
@@ -325,6 +357,8 @@
     "name_en": "Delivery Optimization cache",
     "loss_es": "Spacewise no borra nada aquí: solo muestra la acción oficial.",
     "loss_en": "Spacewise deletes nothing here: it only shows the official action.",
+    "desc_es": "Actualizaciones compartidas con otros equipos",
+    "desc_en": "Updates shared with other computers",
     "category": "windows-update",
     "path_patterns": [
       "%SystemRoot%\\ServiceProfiles\\NetworkService\\AppData\\Local\\Microsoft\\Windows\\DeliveryOptimization"
@@ -343,6 +377,8 @@
     "name_en": "Windows Error Reporting",
     "loss_es": "Spacewise no borra nada aquí: solo muestra la acción oficial.",
     "loss_en": "Spacewise deletes nothing here: it only shows the official action.",
+    "desc_es": "Informes de errores que Windows guarda",
+    "desc_en": "Error reports kept by Windows",
     "category": "crash-dumps",
     "path_patterns": [
       "%ProgramData%\\Microsoft\\Windows\\WER",
@@ -361,6 +397,8 @@
     "name_en": "Application crash dumps",
     "loss_es": "Se pierden los volcados de fallos de aplicaciones, que solo sirven para diagnosticar un fallo.",
     "loss_en": "Application crash dumps are lost; they are only useful to diagnose a failure.",
+    "desc_es": "Copias de memoria de programas que fallaron",
+    "desc_en": "Memory copies of programs that crashed",
     "category": "crash-dumps",
     "path_patterns": [
       "%LOCALAPPDATA%\\CrashDumps"
@@ -378,6 +416,8 @@
     "name_en": "Kernel dumps",
     "loss_es": "Spacewise no borra nada aquí: solo muestra la acción oficial.",
     "loss_en": "Spacewise deletes nothing here: it only shows the official action.",
+    "desc_es": "Copias de memoria de pantallazos azules",
+    "desc_en": "Memory copies of blue screens",
     "category": "crash-dumps",
     "path_patterns": [
       "%SystemRoot%\\MEMORY.DMP",
@@ -397,6 +437,8 @@
     "name_en": "Windows logs",
     "loss_es": "Spacewise no borra nada aquí: solo muestra la acción oficial.",
     "loss_en": "Spacewise deletes nothing here: it only shows the official action.",
+    "desc_es": "Registros de instalación y servicio de Windows",
+    "desc_en": "Windows setup and servicing logs",
     "category": "logs",
     "path_patterns": [
       "%SystemRoot%\\Logs"
@@ -414,6 +456,8 @@
     "name_en": "Prefetch",
     "loss_es": "Spacewise no borra nada aquí: solo muestra la acción oficial.",
     "loss_en": "Spacewise deletes nothing here: it only shows the official action.",
+    "desc_es": "Datos que Windows usa para abrir programas más rápido",
+    "desc_en": "Data Windows uses to start programs faster",
     "category": "info-only",
     "path_patterns": [
       "%SystemRoot%\\Prefetch"
@@ -431,6 +475,8 @@
     "name_en": "Thumbnail cache",
     "loss_es": "El Explorador vuelve a crear las miniaturas y las carpetas con imágenes tardan más la primera vez.",
     "loss_en": "File Explorer recreates the thumbnails, so folders with images load more slowly the first time.",
+    "desc_es": "Miniaturas de imágenes y vídeos del Explorador",
+    "desc_en": "Image and video thumbnails of File Explorer",
     "category": "shell-cache",
     "path_patterns": [
       "%LOCALAPPDATA%\\Microsoft\\Windows\\Explorer\\thumbcache_*.db"
@@ -448,6 +494,8 @@
     "name_en": "Chrome cache",
     "loss_es": "Chrome carga más lento las páginas ya visitadas hasta que vuelve a llenar su caché; no se tocan contraseñas ni historial.",
     "loss_en": "Chrome loads pages you already visited more slowly until it refills its cache; passwords and history are not touched.",
+    "desc_es": "Páginas y recursos que Chrome guardó para ir más rápido",
+    "desc_en": "Pages and resources Chrome kept to load faster",
     "category": "browser-cache",
     "path_patterns": [
       "%LOCALAPPDATA%\\Google\\Chrome\\User Data\\*\\Cache",
@@ -468,6 +516,8 @@
     "name_en": "Edge cache",
     "loss_es": "Edge carga más lento las páginas ya visitadas hasta que vuelve a llenar su caché; no se tocan contraseñas ni historial.",
     "loss_en": "Edge loads pages you already visited more slowly until it refills its cache; passwords and history are not touched.",
+    "desc_es": "Páginas y recursos que Edge guardó para ir más rápido",
+    "desc_en": "Pages and resources Edge kept to load faster",
     "category": "browser-cache",
     "path_patterns": [
       "%LOCALAPPDATA%\\Microsoft\\Edge\\User Data\\*\\Cache",
@@ -486,6 +536,8 @@
     "name_en": "Playwright browsers",
     "loss_es": "Hay que volver a descargar los navegadores de Playwright la próxima vez que se usen.",
     "loss_en": "Playwright browsers have to be downloaded again the next time they are used.",
+    "desc_es": "Navegadores que Playwright descarga para las pruebas",
+    "desc_en": "Browsers Playwright downloads for testing",
     "category": "dev-cache",
     "path_patterns": [
       "%LOCALAPPDATA%\\ms-playwright",
@@ -505,6 +557,8 @@
     "name_en": "HuggingFace hub cache",
     "loss_es": "Los modelos se descargan de nuevo la próxima vez que un programa los use.",
     "loss_en": "Models are downloaded again the next time a program uses them.",
+    "desc_es": "Modelos de IA descargados desde HuggingFace",
+    "desc_en": "AI models downloaded from HuggingFace",
     "category": "ai-models",
     "path_patterns": [
       "%USERPROFILE%\\.cache\\huggingface\\hub"
@@ -523,6 +577,8 @@
     "name_en": "Local GGUF models",
     "loss_es": "Los modelos van a la Papelera y no se regeneran: si se vacía, hay que volver a descargarlos.",
     "loss_en": "Models go to the Recycle Bin and are not regenerated: if it is emptied, they have to be downloaded again.",
+    "desc_es": "Modelos de lenguaje en formato GGUF guardados aquí",
+    "desc_en": "Language models in GGUF format stored here",
     "category": "ai-models",
     "path_patterns": [
       "{Projects}\\llms\\models"
@@ -540,6 +596,8 @@
     "name_en": "JetBrains Toolbox / old IDEs",
     "loss_es": "Se quitan versiones antiguas de los IDE; para volver a usarlas hay que reinstalarlas desde Toolbox.",
     "loss_en": "Old IDE versions are removed; to use them again they have to be reinstalled from Toolbox.",
+    "desc_es": "Versiones antiguas de los IDE de JetBrains",
+    "desc_en": "Old versions of the JetBrains IDEs",
     "category": "ide",
     "path_patterns": [
       "%LOCALAPPDATA%\\JetBrains\\Toolbox",
@@ -560,6 +618,8 @@
     "name_en": "JetBrains IDE caches",
     "loss_es": "El IDE vuelve a indexar los proyectos al abrirse y tarda más la primera vez.",
     "loss_en": "The IDE re-indexes projects when it opens and takes longer the first time.",
+    "desc_es": "Índices y cachés de los IDE de JetBrains",
+    "desc_en": "Indexes and caches of the JetBrains IDEs",
     "category": "ide",
     "path_patterns": [
       "%LOCALAPPDATA%\\JetBrains\\*20*"
@@ -578,6 +638,8 @@
     "name_en": "VS Code caches",
     "loss_es": "VS Code reconstruye sus cachés y olvida el estado guardado de cada carpeta (pestañas abiertas y datos de extensiones, como historiales de chat).",
     "loss_en": "VS Code rebuilds its caches and forgets the saved state of each folder (open tabs and extension data, such as chat histories).",
+    "desc_es": "Cachés y datos temporales de VS Code",
+    "desc_en": "VS Code caches and temporary data",
     "category": "ide",
     "path_patterns": [
       "%APPDATA%\\Code\\Cache",
@@ -597,6 +659,8 @@
     "name_en": "Discord / Slack / Teams caches",
     "loss_es": "Discord, Slack y Teams vuelven a descargar imágenes y archivos temporales y pueden abrir más lento al principio.",
     "loss_en": "Discord, Slack and Teams download images and temporary files again and may open more slowly at first.",
+    "desc_es": "Imágenes y archivos temporales de Discord, Slack y Teams",
+    "desc_en": "Temporary images and files of Discord, Slack and Teams",
     "category": "app-cache",
     "path_patterns": [
       "%APPDATA%\\discord\\Cache",
@@ -617,6 +681,8 @@
     "name_en": "Spotify cache",
     "loss_es": "Se pierde la música guardada para escuchar sin conexión; hay que volver a descargarla.",
     "loss_en": "Music saved for offline listening is lost and has to be downloaded again.",
+    "desc_es": "Canciones guardadas para que suenen sin esperar",
+    "desc_en": "Songs kept so they play without waiting",
     "category": "app-cache",
     "path_patterns": [
       "%LOCALAPPDATA%\\Spotify\\Storage"
@@ -634,6 +700,8 @@
     "name_en": "WhatsApp / Telegram media",
     "loss_es": "Spacewise no borra nada aquí: solo muestra la acción oficial.",
     "loss_en": "Spacewise deletes nothing here: it only shows the official action.",
+    "desc_es": "Fotos, vídeos y notas de voz de WhatsApp y Telegram",
+    "desc_en": "WhatsApp and Telegram photos, videos and voice notes",
     "category": "app-data",
     "path_patterns": [
       "%LOCALAPPDATA%\\Packages\\5319275A.WhatsAppDesktop_*",
@@ -652,6 +720,8 @@
     "name_en": "NVIDIA App OTA artifacts",
     "loss_es": "Spacewise no borra nada aquí: solo muestra la acción oficial.",
     "loss_en": "Spacewise deletes nothing here: it only shows the official action.",
+    "desc_es": "Restos de actualizaciones de la aplicación de NVIDIA",
+    "desc_en": "Leftovers of NVIDIA app updates",
     "category": "vendor-cache",
     "path_patterns": [
       "%ProgramData%\\NVIDIA Corporation\\NVIDIA App\\UpdateFramework\\ota-artifacts"
@@ -669,6 +739,8 @@
     "name_en": "Game PSO shader libraries",
     "loss_es": "Spacewise no borra nada aquí: solo muestra la acción oficial.",
     "loss_en": "Spacewise deletes nothing here: it only shows the official action.",
+    "desc_es": "Shaders de juegos precompilados",
+    "desc_en": "Precompiled game shaders",
     "category": "gpu-cache",
     "path_patterns": [
       "%ProgramData%\\Naughty Dog\\*\\psolibs",
@@ -687,6 +759,8 @@
     "name_en": "Installer package cache",
     "loss_es": "Spacewise no borra nada aquí: solo muestra la acción oficial.",
     "loss_en": "Spacewise deletes nothing here: it only shows the official action.",
+    "desc_es": "Instaladores que Windows guarda para reparar programas",
+    "desc_en": "Installers Windows keeps to repair programs",
     "category": "installers",
     "path_patterns": [
       "%ProgramData%\\Package Cache"
@@ -706,6 +780,8 @@
     "name_en": "Steam orphan staging",
     "loss_es": "Se borran descargas de Steam a medias que ya no tienen un juego asociado.",
     "loss_en": "Unfinished Steam downloads that no longer belong to any game are deleted.",
+    "desc_es": "Descargas de Steam a medias que quedaron sueltas",
+    "desc_en": "Half-finished Steam downloads left behind",
     "category": "game-launcher",
     "path_patterns": [
       "{SteamLibrary}\\steamapps\\downloading",
@@ -724,6 +800,8 @@
     "name_en": "Steam shader cache",
     "loss_es": "Steam recompila los shaders de los juegos y pueden dar tirones la primera vez.",
     "loss_en": "Steam recompiles game shaders and games may stutter the first time.",
+    "desc_es": "Shaders de juegos compilados por Steam",
+    "desc_en": "Game shaders compiled by Steam",
     "category": "game-launcher",
     "path_patterns": [
       "{SteamLibrary}\\steamapps\\shadercache"
@@ -741,6 +819,8 @@
     "name_en": "Steam game recordings and clips",
     "loss_es": "Los clips y grabaciones van a la Papelera y no se regeneran: si se vacía, se pierden.",
     "loss_en": "Clips and recordings go to the Recycle Bin and are not regenerated: if it is emptied, they are lost.",
+    "desc_es": "Grabaciones y clips de juego de Steam",
+    "desc_en": "Steam game recordings and clips",
     "category": "game-launcher",
     "path_patterns": [
       "{SteamLibrary}\\clips",
@@ -759,6 +839,8 @@
     "name_en": "Recycle Bin",
     "loss_es": "Se vacía la Papelera y lo que hay dentro ya no se puede recuperar.",
     "loss_en": "The Recycle Bin is emptied and what is inside can no longer be recovered.",
+    "desc_es": "Archivos que borraste y siguen en la Papelera",
+    "desc_en": "Files you deleted that are still in the Recycle Bin",
     "category": "trash",
     "path_patterns": [
       "C:\\$Recycle.Bin",
@@ -778,6 +860,8 @@
     "name_en": "Page file",
     "loss_es": "Spacewise no borra nada aquí: solo muestra la acción oficial.",
     "loss_en": "Spacewise deletes nothing here: it only shows the official action.",
+    "desc_es": "Memoria virtual que Windows usa como apoyo de la RAM",
+    "desc_en": "Virtual memory Windows uses as RAM backup",
     "category": "info-only",
     "path_patterns": [
       "C:\\pagefile.sys"
@@ -796,6 +880,8 @@
     "name_en": "Hibernation file",
     "loss_es": "Spacewise no borra nada aquí: solo muestra la acción oficial.",
     "loss_en": "Spacewise deletes nothing here: it only shows the official action.",
+    "desc_es": "Copia de la memoria para hibernar el equipo",
+    "desc_en": "Memory copy used to hibernate the computer",
     "category": "info-only",
     "path_patterns": [
       "C:\\hiberfil.sys"
@@ -814,6 +900,8 @@
     "name_en": "Component store",
     "loss_es": "Spacewise no borra nada aquí: solo muestra la acción oficial.",
     "loss_en": "Spacewise deletes nothing here: it only shows the official action.",
+    "desc_es": "Componentes y versiones anteriores de Windows",
+    "desc_en": "Windows components and previous versions",
     "category": "info-only",
     "path_patterns": [
       "%SystemRoot%\\WinSxS"
@@ -832,6 +920,8 @@
     "name_en": "Previous Windows install",
     "loss_es": "Spacewise no borra nada aquí: solo muestra la acción oficial.",
     "loss_en": "Spacewise deletes nothing here: it only shows the official action.",
+    "desc_es": "Copia de la versión anterior de Windows",
+    "desc_en": "Copy of the previous Windows version",
     "category": "windows-update",
     "path_patterns": [
       "C:\\Windows.old",
@@ -853,6 +943,8 @@
     "name_en": "Old installers in Downloads",
     "loss_es": "Los instaladores viejos van a la Papelera; si hacen falta, hay que volver a descargarlos.",
     "loss_en": "Old installers go to the Recycle Bin; if they are needed, they have to be downloaded again.",
+    "desc_es": "Instaladores que descargaste hace tiempo",
+    "desc_en": "Installers you downloaded a while ago",
     "category": "user-files",
     "path_patterns": [
       "%USERPROFILE%\\Downloads"
@@ -870,6 +962,8 @@
     "name_en": "Project dependency folders",
     "loss_es": "Hay que reinstalar las dependencias y volver a compilar (pnpm install, uv sync, cargo build) la próxima vez que se trabaje en ese proyecto.",
     "loss_en": "Dependencies have to be reinstalled and the project rebuilt (pnpm install, uv sync, cargo build) the next time you work on it.",
+    "desc_es": "Dependencias y carpetas generadas dentro de tus proyectos",
+    "desc_en": "Dependencies and generated folders inside your projects",
     "category": "dev-project",
     "path_patterns": [
       "{Projects}\\*\\node_modules",

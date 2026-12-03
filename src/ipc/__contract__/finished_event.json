@@ -1,12 +1,18 @@
 {
   "full": {
+    "elapsed_ms": 1200,
     "entries": 0,
+    "files": 0,
+    "finished_at_ms": 1764750000000,
     "message": "reason",
     "outcome": "failed",
     "scan_id": 1
   },
   "minimal": {
+    "elapsed_ms": 38000,
     "entries": 10,
+    "files": 8,
+    "finished_at_ms": 1764750038000,
     "outcome": "completed",
     "scan_id": 1
   }

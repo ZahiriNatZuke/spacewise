@@ -11,6 +11,7 @@ import {
   type CleanReportDto,
   type ErrorCode,
   type ExplorerView,
+  type DriveDto,
   type FinishedEvent,
   type IpcApi,
   type NodeView,
@@ -18,6 +19,7 @@ import {
   type PreviewDto,
   type PreviewItemDto,
   type ProgressEvent,
+  type ProtectedZoneDto,
   type ScanOutcome,
   type ScheduleDto,
   type Weekday,
@@ -74,6 +76,8 @@ export interface MockControls {
 export interface MockOptions {
   /** Finish the scan right after `startScan` (default true). */
   autoFinishScan?: boolean;
+  /** Add a candidate that admits permanent delete, to see its option and dialog (default false). */
+  permanentDeleteCandidate?: boolean;
 }
 
 export interface MockIpc {
@@ -94,12 +98,13 @@ interface TreeNode {
   protected: boolean;
 }
 
-const TOP_LEVEL: readonly { name: string; category: Category }[] = [
-  { name: 'Users', category: 'personal' },
-  { name: 'Windows', category: 'system' },
-  { name: 'Program Files', category: 'apps' },
-  { name: 'Juegos', category: 'games' },
-  { name: 'ProgramData', category: 'other' },
+/** `scale` makes the categories weigh differently, so the bar and the manifest look like a disk. */
+const TOP_LEVEL: readonly { name: string; category: Category; scale: number }[] = [
+  { name: 'Users', category: 'personal', scale: 1 },
+  { name: 'Windows', category: 'system', scale: 0.55 },
+  { name: 'Program Files', category: 'apps', scale: 0.45 },
+  { name: 'Juegos', category: 'games', scale: 1.8 },
+  { name: 'ProgramData', category: 'other', scale: 0.2 },
 ];
 
 /**
@@ -122,11 +127,11 @@ function buildTree(): { byId: Map<number, TreeNode> } {
     byId.set(node.id, node);
     return node;
   };
-  const fill = (parent: TreeNode, level: number, seed: number): void => {
+  const fill = (parent: TreeNode, level: number, seed: number, scale: number): void => {
     const withChildren = level === 2 ? 3 : level === 3 ? 1 : 0;
     for (let i = 0; i < MAX_CHILDREN; i += 1) {
       const isFile = level === 4;
-      const size = Math.max(1, Math.floor((40 * GIB) / (level * level) / (i + 1)) + seed);
+      const size = Math.max(1, Math.floor((scale * 40 * GIB) / (level * level) / (i + 1)) + seed);
       const name =
         level === 2 && parent.name === 'Users' && i === 0
           ? 'usuario'
@@ -134,7 +139,7 @@ function buildTree(): { byId: Map<number, TreeNode> } {
       const child = make(name, isFile ? 'file' : 'dir', parent.category, size);
       child.protected = parent.protected;
       parent.children.push(child);
-      if (i < withChildren) fill(child, level + 1, seed);
+      if (i < withChildren) fill(child, level + 1, seed, scale);
     }
     parent.size = parent.children.reduce((sum, c) => sum + c.size, 0);
   };
@@ -143,7 +148,7 @@ function buildTree(): { byId: Map<number, TreeNode> } {
     const node = make(top.name, 'dir', top.category, 0);
     node.protected = top.name === 'Windows';
     root.children.push(node);
-    fill(node, 2, index);
+    fill(node, 2, index, top.scale);
   });
   root.size = root.children.reduce((sum, c) => sum + c.size, 0);
   return { byId };
@@ -172,11 +177,37 @@ function toView(node: TreeNode, depth: number): NodeView {
   return view;
 }
 
-const DRIVES = [
-  { letter: 'C', root: 'C:\\', class: 'fixed', total_bytes: 476 * GIB, free_bytes: 120 * GIB },
-  { letter: 'D', root: 'D:\\', class: 'fixed', total_bytes: 931 * GIB, free_bytes: 500 * GIB },
-  { letter: 'E', root: 'E:\\', class: 'removable', total_bytes: 64 * GIB, free_bytes: 30 * GIB },
-] as const;
+const DRIVES: readonly DriveDto[] = [
+  {
+    letter: 'C',
+    root: 'C:\\',
+    class: 'fixed',
+    total_bytes: 476 * GIB,
+    free_bytes: 120 * GIB,
+    label: 'Windows',
+    filesystem: 'NTFS',
+    media: 'nvme',
+  },
+  {
+    letter: 'D',
+    root: 'D:\\',
+    class: 'fixed',
+    total_bytes: 931 * GIB,
+    free_bytes: 500 * GIB,
+    label: 'Datos',
+    filesystem: 'NTFS',
+    media: 'hdd',
+  },
+  {
+    letter: 'E',
+    root: 'E:\\',
+    class: 'removable',
+    total_bytes: 64 * GIB,
+    free_bytes: 30 * GIB,
+    filesystem: 'exFAT',
+    media: 'removable',
+  },
+];
 
 const USER_DIR = 'C:\\Users\\usuario';
 
@@ -204,9 +235,12 @@ function candidate(
   };
 }
 
-const CANDIDATES: readonly CandidateDto[] = [
+const BASE_CANDIDATES: readonly CandidateDto[] = [
   candidate(0, {
     rule_id: 'temp-usuario',
+    category: 'cache',
+    desc_es: 'Archivos temporales de tus programas',
+    desc_en: 'Temporary files of your programs',
     name_es: 'Archivos temporales del usuario',
     name_en: 'User temporary files',
     loss_es: 'Se pierden archivos temporales sin usar; los programas los vuelven a crear.',
@@ -220,6 +254,9 @@ const CANDIDATES: readonly CandidateDto[] = [
   }),
   candidate(1, {
     rule_id: 'cache-npm',
+    category: 'dev',
+    desc_es: 'Paquetes de Node descargados por npm',
+    desc_en: 'Node packages downloaded by npm',
     name_es: 'Caché de npm',
     name_en: 'npm cache',
     loss_es: 'Hay que volver a descargar los paquetes de npm la próxima vez que se usen.',
@@ -233,6 +270,9 @@ const CANDIDATES: readonly CandidateDto[] = [
   }),
   candidate(2, {
     rule_id: 'windows-update',
+    category: 'system',
+    desc_es: 'Actualizaciones de Windows ya descargadas',
+    desc_en: 'Windows updates already downloaded',
     name_es: 'Caché de Windows Update',
     name_en: 'Windows Update cache',
     loss_es: 'Windows vuelve a descargar las actualizaciones que necesite.',
@@ -244,6 +284,9 @@ const CANDIDATES: readonly CandidateDto[] = [
   }),
   candidate(3, {
     rule_id: 'descargas-antiguas',
+    category: 'personal',
+    desc_es: 'Instaladores que descargaste hace tiempo',
+    desc_en: 'Installers you downloaded a while ago',
     name_es: 'Descargas antiguas',
     name_en: 'Old downloads',
     loss_es:
@@ -257,6 +300,9 @@ const CANDIDATES: readonly CandidateDto[] = [
   }),
   candidate(4, {
     rule_id: 'hibernacion',
+    category: 'system',
+    desc_es: 'Copia de la memoria para hibernar el equipo',
+    desc_en: 'Memory copy used to hibernate the computer',
     name_es: 'Archivo de hibernación',
     name_en: 'Hibernation file',
     loss_es: 'Spacewise no borra nada aquí: solo muestra la acción oficial.',
@@ -271,6 +317,9 @@ const CANDIDATES: readonly CandidateDto[] = [
   }),
   candidate(5, {
     rule_id: 'docker-prune',
+    category: 'dev',
+    desc_es: 'Imágenes y contenedores de Docker Desktop',
+    desc_en: 'Docker Desktop images and containers',
     name_es: 'Imágenes y contenedores de Docker',
     name_en: 'Docker images and containers',
     loss_es: 'Se pierden las imágenes y contenedores que Docker ya no usa.',
@@ -283,6 +332,30 @@ const CANDIDATES: readonly CandidateDto[] = [
     actionability: { kind: 'guide' },
   }),
 ];
+
+/**
+ * Offered only with `permanentDeleteCandidate`: the tests count the base candidates.
+ */
+const PERMANENT_CANDIDATE: CandidateDto =
+  // Safe, regenerates, goes to the bin and may be deleted for good (REQ-050): the only one that
+  // offers «Para siempre» and the permanent-delete dialog.
+  candidate(6, {
+    rule_id: 'chrome-cache',
+    category: 'cache',
+    name_es: 'Caché de Chrome',
+    name_en: 'Chrome cache',
+    desc_es: 'Páginas y recursos que Chrome guardó para ir más rápido',
+    desc_en: 'Pages and resources Chrome kept to load faster',
+    loss_es: 'Las páginas tardan un poco más en abrir la primera vez.',
+    loss_en: 'Pages take a little longer to open the first time.',
+    path: `${USER_DIR}\\AppData\\Local\\Google\\Chrome\\User Data\\Default\\Cache`,
+    risk: 'seguro',
+    method: 'recycle',
+    freeable_bytes: 2560 * MIB,
+    regenerates: true,
+    preselected: true,
+    permanent_delete_allowed: true,
+  });
 
 const UNKNOWN_TOOL_ID = 2;
 
@@ -327,7 +400,24 @@ interface Plan {
 
 export function createMockIpc(options: MockOptions = {}): MockIpc {
   const autoFinish = options.autoFinishScan ?? true;
+  const CANDIDATES: readonly CandidateDto[] = options.permanentDeleteCandidate
+    ? [...BASE_CANDIDATES, PERMANENT_CANDIDATE]
+    : BASE_CANDIDATES;
   const { byId } = buildTree();
+  const fileCount = [...byId.values()].filter((n) => n.kind === 'file').length;
+  const protectedZones = (): ProtectedZoneDto[] =>
+    (byId.get(0)?.children ?? [])
+      .filter((n) => n.protected)
+      .map((n) => ({
+        node_id: n.id,
+        name: n.name,
+        path: `C:\\${n.name}`,
+        name_es: 'Carpeta de Windows',
+        name_en: 'Windows folder',
+        on_disk: n.size,
+        logical: n.size,
+        is_dir: true,
+      }));
   const calls: MockCall[] = [];
   const failOnce = new Map<CommandName, IpcError>();
   const failEvery = new Map<CommandName, IpcError>();
@@ -455,6 +545,7 @@ export function createMockIpc(options: MockOptions = {}): MockIpc {
       ],
       done: false,
       cancelled: false,
+      current_path: 'D:\\Juegos\\Steam\\steamapps\\common',
       ...partial,
     };
     progressListeners.forEach((handler) => {
@@ -463,11 +554,14 @@ export function createMockIpc(options: MockOptions = {}): MockIpc {
   };
   const finishScan = (outcome: ScanOutcome = 'completed', message?: string): void => {
     if (outcome === 'completed') readableScan = currentScan;
-    emitProgress({ done: true, cancelled: outcome === 'cancelled' });
+    emitProgress({ done: true, cancelled: outcome === 'cancelled', current_path: undefined });
     const event: FinishedEvent = {
       scan_id: currentScan,
       outcome,
       entries: outcome === 'completed' ? byId.size : 0,
+      files: outcome === 'completed' ? fileCount : 0,
+      elapsed_ms: 38_000,
+      finished_at_ms: Date.now(),
       ...(message === undefined ? {} : { message }),
     };
     finishedListeners.forEach((handler) => {
@@ -540,6 +634,7 @@ export function createMockIpc(options: MockOptions = {}): MockIpc {
         offset,
         total_freeable_bytes: CANDIDATES.reduce((s, c) => s + c.freeable_bytes, 0),
         items: CANDIDATES.slice(offset, offset + limit).map((c) => ({ ...c })),
+        protected_zones: protectedZones(),
         disabled: [
           {
             id: 'regla-sin-marcador',
@@ -727,11 +822,15 @@ export function createMockIpc(options: MockOptions = {}): MockIpc {
       range('limit', limit, 1, MAX_PAGE_LIMIT);
       range('offset', offset, 0, 1_000_000);
       guardBusy();
+      // Mismos campos que escribe el registro real (`crates/cleaner/src/oplog.rs`), el más nuevo primero.
       const all: OplogRecord[] = Array.from({ length: OPLOG_TOTAL }, (_, n) => ({
-        ts: `2026-11-${String(28 - (n % 28)).padStart(2, '0')}T10:00:00Z`,
-        op: 'recycle',
-        rule_id: CANDIDATES[n % CANDIDATES.length]?.rule_id ?? 'desconocida',
-        result: n % 7 === 0 ? 'skipped:in_use' : 'recycled',
+        time: `2026-11-${String(28 - Math.floor(n / 3)).padStart(2, '0')}T1${n % 3}:00:00Z`,
+        rule: CANDIDATES[Math.floor(n / 3) % CANDIDATES.length]?.rule_id ?? 'desconocida',
+        path: `${USER_DIR}\\AppData\\Local\\Temp\\item-${n}`,
+        size: (n + 1) * 37 * 1024 * 1024,
+        action: 'recycle',
+        result: n % 7 === 0 ? 'skipped:in_use' : 'moved_to_recycle_bin',
+        dry_run: false,
       }));
       return Promise.resolve({
         total: OPLOG_TOTAL,
@@ -759,6 +858,12 @@ export function createMockIpc(options: MockOptions = {}): MockIpc {
           'este candidato no tiene una página de Configuración asociada',
         );
       }
+      return Promise.resolve();
+    },
+    openInExplorer(scanId, nodeId) {
+      enter('open_in_explorer', { scanId, nodeId });
+      requireScan(scanId);
+      if (!byId.has(nodeId)) throw new IpcError('NotFound', 'el nodo no existe en este análisis');
       return Promise.resolve();
     },
     appReady() {
@@ -860,12 +965,6 @@ export function createMockIpc(options: MockOptions = {}): MockIpc {
           'la versión portable no instala actualizaciones: descarga la nueva desde la página de versiones',
         );
       }
-    openInExplorer(scanId, nodeId) {
-      enter('open_in_explorer', { scanId, nodeId });
-      requireScan(scanId);
-      if (!byId.has(nodeId)) throw new IpcError('NotFound', 'el nodo no existe en este análisis');
-      return Promise.resolve();
-    },
       if (availableUpdate === null) {
         throw new IpcError('Rejected', 'no hay una versión nueva para instalar');
       }

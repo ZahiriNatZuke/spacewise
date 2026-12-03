@@ -13,8 +13,37 @@
       3072,
       0
     ],
+    "current_path": "D:\\Juegos\\Steam",
     "directories": 2,
     "done": false,
+    "elapsed_ms": 250,
+    "entries": 10,
+    "logical_bytes": 1000,
+    "scan_id": 1,
+    "top": [
+      {
+        "allocated_bytes": 4096,
+        "category": "other",
+        "name": "Users"
+      }
+    ]
+  },
+  "minimal": {
+    "access_denied": 1,
+    "allocated_bytes": 4096,
+    "cancelled": false,
+    "categories": [
+      0,
+      0,
+      0,
+      0,
+      1024,
+      0,
+      3072,
+      0
+    ],
+    "directories": 2,
+    "done": true,
     "elapsed_ms": 250,
     "entries": 10,
     "logical_bytes": 1000,

@@ -15,7 +15,7 @@ use spacewise_rules::estimate::SystemLinks;
 use spacewise_rules::normalize::NoShortNames;
 use spacewise_rules::normalize::{ShortNames, UnicodeUpCase, UpCase, normalize_basic};
 use spacewise_rules::protected::{FixedSyncRoots, MapEnv, ProtectedSet};
-use spacewise_scanner::volumes::{Volume, VolumeClass};
+use spacewise_scanner::volumes::{Volume, VolumeClass, VolumeMedia};
 use spacewise_scanner::walk::ScanConfig;
 use spacewise_testkit::tree::SyntheticTree;
 
@@ -146,6 +146,9 @@ impl Platform for TestPlatform {
                 class: VolumeClass::Fixed,
                 total_bytes: 1000,
                 free_bytes: 400,
+                label: "Windows".to_owned(),
+                filesystem: "NTFS".to_owned(),
+                media: VolumeMedia::Nvme,
             },
             Volume {
                 letter: 'R',
@@ -153,6 +156,9 @@ impl Platform for TestPlatform {
                 class: VolumeClass::Removable,
                 total_bytes: 500,
                 free_bytes: 100,
+                label: String::new(),
+                filesystem: "exFAT".to_owned(),
+                media: VolumeMedia::Removable,
             },
         ]
     }
@@ -389,6 +395,20 @@ fn recommendations_come_from_the_rules_with_ids_and_pages() {
     assert!(crash.name_en.as_deref().is_some_and(|n| !n.is_empty()));
     assert!(!crash.protected);
     assert!(crash.guide_text.is_none() && crash.official_action.is_none());
+    // Short description from the rule, and the category of the folder in the tree (S3, S4).
+    assert!(crash.desc_es.as_deref().is_some_and(|d| !d.is_empty()));
+    assert!(crash.desc_en.as_deref().is_some_and(|d| !d.is_empty()));
+    assert_eq!(
+        crash.category,
+        spacewise_scanner::categorize::Category::Cache
+    );
+    // The protected folder of the tree is measured, with a friendly name (S5).
+    assert_eq!(page.protected_zones.len(), 1);
+    assert_eq!(
+        page.protected_zones[0].name_es.as_deref(),
+        Some("Documentos")
+    );
+    assert!(page.protected_zones[0].on_disk > 0);
     assert!(crash.freeable_bytes >= 150_000);
     assert!(crash.logical_bytes == 150_000);
     assert_eq!(
@@ -813,4 +833,18 @@ fn req056_the_csp_is_strict_and_the_window_is_built_in_code() {
     let dev = conf["app"]["security"]["devCsp"].as_str().expect("devCsp");
     assert!(!dev.contains("unsafe-eval"));
     assert!(dev.contains("script-src 'self';"));
+}
+
+#[test]
+fn drives_carry_label_file_system_and_media() {
+    let f = fixture();
+    let drives = read::list_drives(&f.state);
+    let c = drives.iter().find(|d| d.letter == "C").expect("C");
+    assert_eq!(
+        (c.label.as_str(), c.filesystem.as_str(), c.media),
+        ("Windows", "NTFS", "nvme")
+    );
+    let r = drives.iter().find(|d| d.letter == "R").expect("R");
+    assert!(r.label.is_empty());
+    assert_eq!(r.media, "removable");
 }

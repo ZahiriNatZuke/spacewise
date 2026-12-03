@@ -16,7 +16,10 @@ async function pickApi(): Promise<IpcApi> {
     const params = new URLSearchParams(window.location.search);
     // Solo para las pruebas de navegador: `?holdscan=1` deja el escaneo en curso hasta que la prueba
     // lo mueva con `window.__mockProgress(...)` (no hay escaneo que acabe solo).
-    const { api, controls } = createMockIpc({ autoFinishScan: !params.has('holdscan') });
+    const { api, controls } = createMockIpc({
+      autoFinishScan: !params.has('holdscan'),
+      permanentDeleteCandidate: true,
+    });
     // Solo en `pnpm dev`: las pruebas de navegador (T34) leen qué comandos llegaron al simulador.
     Object.assign(window, {
       __mockCalls: () => controls.calls().map((c) => c.command),

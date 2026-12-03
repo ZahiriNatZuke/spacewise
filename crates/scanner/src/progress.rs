@@ -76,6 +76,24 @@ pub struct Progress {
     pub done: bool,
     /// The scan was cancelled.
     pub cancelled: bool,
+    /// Folder one worker was reading when the event was emitted («Leyendo D:\...»), without the
+    /// extended-length prefix. Only the interval ticks sample it: `None` in the first and the
+    /// final events.
+    pub current_path: Option<String>,
+}
+
+/// Display form of an extended-length path: drops the `\\?\` prefix (and turns `\\?\UNC\` back
+/// into `\\`).
+#[must_use]
+pub fn display_path(wide: &[u16]) -> String {
+    let text = String::from_utf16_lossy(wide);
+    if let Some(rest) = text.strip_prefix(r"\\?\UNC\") {
+        format!(r"\\{rest}")
+    } else if let Some(rest) = text.strip_prefix(r"\\?\") {
+        rest.to_owned()
+    } else {
+        text
+    }
 }
 
 /// How many top nodes an event carries.
@@ -179,8 +197,9 @@ impl<'a> Reporter<'a> {
         self.clock.now().saturating_sub(self.start)
     }
 
-    /// Emits if the interval has elapsed since the last event.
-    pub(crate) fn tick(&self) {
+    /// Emits if the interval has elapsed since the last event. `current` builds the folder being
+    /// read and runs only when an event is emitted, so the other calls cost nothing extra.
+    pub(crate) fn tick(&self, current: impl FnOnce() -> String) {
         let now = u64::try_from(self.elapsed().as_millis()).unwrap_or(u64::MAX);
         let last = self.last_emit_ms.load(Ordering::Relaxed);
         if now.saturating_sub(last) >= self.interval_ms
@@ -189,12 +208,16 @@ impl<'a> Reporter<'a> {
                 .compare_exchange(last, now, Ordering::Relaxed, Ordering::Relaxed)
                 .is_ok()
         {
-            self.emit(false, false);
+            self.emit_with(false, false, Some(current()));
         }
     }
 
     /// Emits unconditionally (first event and the final one).
     pub(crate) fn emit(&self, done: bool, cancelled: bool) {
+        self.emit_with(done, cancelled, None);
+    }
+
+    fn emit_with(&self, done: bool, cancelled: bool, current_path: Option<String>) {
         let elapsed = self.elapsed();
         let now = u64::try_from(elapsed.as_millis()).unwrap_or(u64::MAX);
         self.last_emit_ms.fetch_max(now, Ordering::Relaxed);
@@ -222,6 +245,7 @@ impl<'a> Reporter<'a> {
             top,
             done,
             cancelled,
+            current_path,
         });
     }
 }
@@ -249,7 +273,7 @@ mod tests {
         for _ in 0..20 {
             r.add(1, 0, 10, 4096);
             r.add_categories(&[0, 0, 0, 0, 100, 0, 0, 0]);
-            r.tick();
+            r.tick(|| r"\\?\D:\Juegos".to_owned());
         }
         r.emit(true, false);
         let ev = events.lock().unwrap();
@@ -263,8 +287,19 @@ mod tests {
         assert_eq!(last.top[0].category, Category::Games);
         assert_eq!(last.categories[Category::Other.bar_index()], 2000);
         assert_eq!(last.categories[Category::Games.bar_index()], 0);
+        // The final event carries no path; the interval ticks do.
+        assert_eq!(last.current_path, None);
+        assert!(ev.iter().any(|e| e.current_path.is_some()));
         for w in ev.windows(2) {
             assert!(w[1].elapsed - w[0].elapsed <= Duration::from_secs(1));
         }
+    }
+
+    #[test]
+    fn display_path_drops_the_extended_prefix() {
+        let w = |s: &str| s.encode_utf16().collect::<Vec<u16>>();
+        assert_eq!(display_path(&w(r"\\?\D:\Juegos\Steam")), r"D:\Juegos\Steam");
+        assert_eq!(display_path(&w(r"\\?\UNC\srv\share\x")), r"\\srv\share\x");
+        assert_eq!(display_path(&w(r"D:\plain")), r"D:\plain");
     }
 }

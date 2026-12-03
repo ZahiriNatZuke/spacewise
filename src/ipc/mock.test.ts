@@ -91,7 +91,36 @@ describe('mock scan flow and events', () => {
       scan_id,
       outcome: 'completed',
       entries: expect.any(Number),
+      files: expect.any(Number),
+      elapsed_ms: expect.any(Number),
+      finished_at_ms: expect.any(Number),
     });
+  });
+
+  it('offers a permanent-delete candidate only when asked, with the new backend data', async () => {
+    const plain = createMockIpc();
+    const withPerm = createMockIpc({ permanentDeleteCandidate: true });
+    const pageOf = async (m: typeof plain) => {
+      const { scan_id } = await m.api.startScan('C');
+      await Promise.resolve();
+      await Promise.resolve();
+      return m.api.getRecommendations(scan_id, 0, 50);
+    };
+    const base = await pageOf(plain);
+    const extra = await pageOf(withPerm);
+    expect(extra.items).toHaveLength(base.items.length + 1);
+    const perm = extra.items.find(
+      (c) =>
+        c.risk === 'seguro' &&
+        c.regenerates &&
+        c.method === 'recycle' &&
+        c.permanent_delete_allowed,
+    );
+    expect(perm?.category).toBe('cache');
+    expect(base.items.every((c) => c.category !== undefined && c.desc_es !== undefined)).toBe(true);
+    expect(base.protected_zones?.[0]?.name_es).toBe('Carpeta de Windows');
+    const drives = await plain.api.listDrives();
+    expect(drives[0]).toMatchObject({ label: 'Windows', filesystem: 'NTFS', media: 'nvme' });
   });
 
   it('with autoFinishScan off the scan is not readable until finishScan', async () => {
@@ -363,6 +392,12 @@ describe('mock scheduled tasks', () => {
     expect(page.items.every((c) => c.loss_es !== undefined && c.loss_en !== undefined)).toBe(true);
   });
 
+  it('shows a node of the scan in Explorer and refuses an unknown one', async () => {
+    const { api, scanId } = await scanned();
+    await expect(api.openInExplorer(scanId, 0)).resolves.toBeUndefined();
+    expect(await codeOf(api.openInExplorer(scanId, 987654))).toBe('NotFound');
+  });
+
   it('opens the releases page only in portable mode and exposes the mode in settings', async () => {
     const { api, controls } = createMockIpc();
     expect(await codeOf(api.openReleasesPage())).toBe('Rejected');
@@ -392,12 +427,6 @@ describe('mock scheduled tasks', () => {
       warnings: [],
       log_ref: null,
       lock_was_abandoned: false,
-  it('shows a node of the scan in Explorer and refuses an unknown one', async () => {
-    const { api, scanId } = await scanned();
-    await expect(api.openInExplorer(scanId, 0)).resolves.toBeUndefined();
-    expect(await codeOf(api.openInExplorer(scanId, 987654))).toBe('NotFound');
-  });
-
     });
     controls.setScheduledResult(id, run('2026-12-02T10:00:00Z') as never);
     expect((await api.getScheduledResult(id))?.seen).toBe(false);

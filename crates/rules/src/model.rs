@@ -17,6 +17,8 @@ pub const MAX_ID_LEN: usize = 64;
 pub const MAX_NAME_LEN: usize = 160;
 /// Maximum length of the "what is lost" text (`loss_es` / `loss_en`).
 pub const MAX_LOSS_LEN: usize = 240;
+/// Maximum length of the short description (`desc_es` / `desc_en`).
+pub const MAX_DESC_LEN: usize = 120;
 /// Maximum length of `settings_uri`.
 pub const MAX_SETTINGS_URI_LEN: usize = 64;
 /// Only scheme a rule may open in the Windows Settings app.
@@ -90,6 +92,12 @@ pub struct Rule {
     pub loss_es: String,
     /// Same sentence in English.
     pub loss_en: String,
+    /// One short sentence about what the rule is, in Spanish (second line of its row).
+    #[serde(default)]
+    pub desc_es: Option<String>,
+    /// Same sentence in English.
+    #[serde(default)]
+    pub desc_en: Option<String>,
     pub category: String,
     pub path_patterns: Vec<String>,
     pub risk: Risk,
@@ -166,6 +174,11 @@ pub fn validate_rule(rule: &Rule) -> Result<(), String> {
     check_len("name_en", &rule.name_en, MAX_NAME_LEN)?;
     check_len("loss_es", &rule.loss_es, MAX_LOSS_LEN)?;
     check_len("loss_en", &rule.loss_en, MAX_LOSS_LEN)?;
+    for (field, value) in [("desc_es", &rule.desc_es), ("desc_en", &rule.desc_en)] {
+        if let Some(value) = value {
+            check_len(field, value, MAX_DESC_LEN)?;
+        }
+    }
     check_len("category", &rule.category, MAX_CATEGORY_LEN)?;
     if rule.path_patterns.is_empty() || rule.path_patterns.len() > MAX_PATH_PATTERNS {
         return Err(format!(

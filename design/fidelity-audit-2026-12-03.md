@@ -178,3 +178,24 @@ Decisiones que quedan para el dueño:
 
 Al terminar los lotes, conviene repetir esta comparación con capturas. El revisor de T37 dio por buena la
 interfaz sin comparar estado por estado.
+
+## Datos del backend ya disponibles (lote D, 2026-12-03)
+
+Campos nuevos del contrato IPC para los lotes de UI. Todos salen en `src/ipc/types.ts` y en los fixtures de
+`src/ipc/__contract__/`. Los marcados «opcional en el tipo» los manda siempre el backend; solo son opcionales
+para que los fixtures hechos a mano sigan compilando (leerlos con `?? 'unknown'` / `?? 'other'`).
+
+| Punto | Dónde | Campo | Tipo |
+|---|---|---|---|
+| R2, S6 | `DriveDto` | `label` (se omite si el volumen no tiene) | `string?` |
+| S6 | `DriveDto` | `filesystem` (`NTFS`, `exFAT`...; se omite si no se lee) | `string?` |
+| S6 | `DriveDto` | `media`: `nvme`, `ssd`, `hdd`, `removable`, `unknown` | `DriveMedia?` (opcional en el tipo) |
+| S6 | `FinishedEvent` | `files`, `elapsed_ms` (todo el análisis, con reglas), `finished_at_ms` (epoch en ms; formatear en hora local) | `number` |
+| S3 | `CandidateDto` | `category`: categoría del nodo en el árbol, la del color de la barra | `Category?` (opcional en el tipo) |
+| S4 | `CandidateDto` | `desc_es`, `desc_en`: frase corta de la regla (47 reglas del seed, `pickLocalized`) | `string?` |
+| S5 | `RecommendationsPage` | `protected_zones`: carpetas protegidas más externas (hasta 3 niveles, máx. 12, de mayor a menor) con `node_id`, `name`, `path`, `name_es?`, `name_en?`, `on_disk`, `logical`, `is_dir` | `ProtectedZoneDto[]?` (opcional en el tipo) |
+| Escaneo | `ProgressEvent` | `current_path`: carpeta que se lee, muestreada cada ~500 ms; no viene en el primer ni el último evento | `string?` |
+| V2 | simulador | `createMockIpc({ permanentDeleteCandidate: true })` añade la regla `chrome-cache` (seguro, se regenera, papelera, borrado definitivo); `src/main.tsx` lo activa en el modo simulado. Las categorías del simulador ya pesan distinto | — |
+
+Sigue pendiente de UI: usar todo esto (R2, S3, S4, S5, S6, ruta en lectura). El número de archivos de S6 es
+`FinishedEvent.files`; la hora, `finished_at_ms`.

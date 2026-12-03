@@ -30,6 +30,7 @@ use crate::ipc::read::{
     ActionabilityDto, CandidateDto, DisabledRuleDto, DriveDto, RecommendationsPage, ScanStarted,
 };
 use crate::ipc::scan::{FinishedEvent, Outcome, ProgressEvent, TopDto};
+use crate::ipc::zones::ProtectedZoneDto;
 use crate::scheduled_ipc::{ScheduleDto, ScheduledDto, ScheduledInput, WeekdayDto};
 use crate::settings::Settings;
 use crate::updater_ipc::{UpdateInfoDto, UpdateStatus};
@@ -106,6 +107,9 @@ fn candidate(full: bool) -> CandidateDto {
         name_en: full.then(|| "npm cache".to_owned()),
         loss_es: full.then(|| "Hay que volver a descargar los paquetes".to_owned()),
         loss_en: full.then(|| "Packages have to be downloaded again".to_owned()),
+        desc_es: full.then(|| "Paquetes de Node descargados por npm".to_owned()),
+        desc_en: full.then(|| "Node packages downloaded by npm".to_owned()),
+        category: Category::Dev,
         has_settings_action: full,
         guide_text: full.then(|| "npm cache clean --force".to_owned()),
         official_action: full.then(|| "Disk Cleanup".to_owned()),
@@ -303,6 +307,12 @@ fn cases() -> Vec<Case> {
         }],
         done: false,
         cancelled: false,
+        current_path: Some(r"D:\Juegos\Steam".to_owned()),
+    };
+    let progress_final = ProgressEvent {
+        current_path: None,
+        done: true,
+        ..progress.clone()
     };
 
     vec![
@@ -317,7 +327,7 @@ fn cases() -> Vec<Case> {
                 root: minimal_node,
             }),
         ),
-        plain(
+        case(
             "drive",
             &DriveDto {
                 letter: "C".to_owned(),
@@ -325,7 +335,20 @@ fn cases() -> Vec<Case> {
                 class: "fixed",
                 total_bytes: 1000,
                 free_bytes: 400,
+                label: "Windows".to_owned(),
+                filesystem: "NTFS".to_owned(),
+                media: "nvme",
             },
+            Some(&DriveDto {
+                letter: "E".to_owned(),
+                root: r"E:\".to_owned(),
+                class: "removable",
+                total_bytes: 500,
+                free_bytes: 100,
+                label: String::new(),
+                filesystem: String::new(),
+                media: "unknown",
+            }),
         ),
         plain("scan_started", &ScanStarted { scan_id: 1 }),
         case(
@@ -336,6 +359,16 @@ fn cases() -> Vec<Case> {
                 offset: 0,
                 total_freeable_bytes: 4096,
                 items: vec![candidate(true)],
+                protected_zones: vec![ProtectedZoneDto {
+                    node_id: 2,
+                    name: "Windows".to_owned(),
+                    path: r"C:\Windows".to_owned(),
+                    name_es: Some("Carpeta de Windows".to_owned()),
+                    name_en: Some("Windows folder".to_owned()),
+                    on_disk: 24_000_000_000,
+                    logical: 23_000_000_000,
+                    is_dir: true,
+                }],
                 disabled: vec![DisabledRuleDto {
                     id: "old-rule".to_owned(),
                     reason: "reason".to_owned(),
@@ -349,6 +382,7 @@ fn cases() -> Vec<Case> {
                 offset: 0,
                 total_freeable_bytes: 4096,
                 items: vec![candidate(false)],
+                protected_zones: Vec::new(),
                 disabled: Vec::new(),
                 rules_note: None,
             }),
@@ -422,7 +456,7 @@ fn cases() -> Vec<Case> {
                 lines: 3,
             },
         ),
-        case("progress_event", &progress, None::<&ProgressEvent>),
+        case("progress_event", &progress, Some(&progress_final)),
         case(
             "finished_event",
             &FinishedEvent {
@@ -430,12 +464,18 @@ fn cases() -> Vec<Case> {
                 outcome: Outcome::Failed,
                 message: Some("reason".to_owned()),
                 entries: 0,
+                files: 0,
+                elapsed_ms: 1200,
+                finished_at_ms: 1_764_750_000_000,
             },
             Some(&FinishedEvent {
                 scan_id: 1,
                 outcome: Outcome::Completed,
                 message: None,
                 entries: 10,
+                files: 8,
+                elapsed_ms: 38_000,
+                finished_at_ms: 1_764_750_038_000,
             }),
         ),
         plain(

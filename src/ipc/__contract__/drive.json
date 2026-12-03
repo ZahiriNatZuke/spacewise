@@ -1,9 +1,20 @@
 {
   "full": {
     "class": "fixed",
+    "filesystem": "NTFS",
     "free_bytes": 400,
+    "label": "Windows",
     "letter": "C",
+    "media": "nvme",
     "root": "C:\\",
     "total_bytes": 1000
+  },
+  "minimal": {
+    "class": "removable",
+    "free_bytes": 100,
+    "letter": "E",
+    "media": "unknown",
+    "root": "E:\\",
+    "total_bytes": 500
   }
 }

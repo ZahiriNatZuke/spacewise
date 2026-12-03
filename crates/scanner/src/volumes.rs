@@ -21,6 +21,39 @@ pub enum VolumeClass {
     Removable,
 }
 
+/// Kind of storage behind a drive, for display only (nothing acts on it).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum VolumeMedia {
+    /// NVMe solid-state drive.
+    Nvme,
+    /// Other solid-state drive (no seek penalty).
+    Ssd,
+    /// Spinning disk (seek penalty).
+    Hdd,
+    /// USB stick or card.
+    Removable,
+    /// The device could not be queried.
+    #[default]
+    Unknown,
+}
+
+/// Kind of storage from the drive class, the bus type and the seek-penalty flag.
+pub fn media_of(
+    class: VolumeClass,
+    bus_type: Option<u32>,
+    seek_penalty: Option<bool>,
+) -> VolumeMedia {
+    if class == VolumeClass::Removable {
+        return VolumeMedia::Removable;
+    }
+    match (bus_type, seek_penalty) {
+        (Some(BUS_NVME), _) => VolumeMedia::Nvme,
+        (_, Some(false)) => VolumeMedia::Ssd,
+        (_, Some(true)) => VolumeMedia::Hdd,
+        _ => VolumeMedia::Unknown,
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Volume {
     pub letter: char,
@@ -29,6 +62,11 @@ pub struct Volume {
     pub class: VolumeClass,
     pub total_bytes: u64,
     pub free_bytes: u64,
+    /// Volume label («Windows», «Datos»); empty when the volume has none.
+    pub label: String,
+    /// File system name (`NTFS`, `exFAT`...); empty when it cannot be read.
+    pub filesystem: String,
+    pub media: VolumeMedia,
 }
 
 /// Classifies a drive from `GetDriveTypeW` and the bus type (when known).
@@ -74,12 +112,17 @@ pub fn enumerate() -> Vec<Volume> {
         let Some((total_bytes, free_bytes)) = sys::disk_space(&root) else {
             continue;
         };
+        let (label, filesystem) = sys::volume_information(&root).unwrap_or_default();
+        let media = media_of(class, bus, sys::incurs_seek_penalty(letter));
         out.push(Volume {
             letter,
             root,
             class,
             total_bytes,
             free_bytes,
+            label,
+            filesystem,
+            media,
         });
     }
     sort_c_first(&mut out);
@@ -97,7 +140,27 @@ mod tests {
             class: VolumeClass::Fixed,
             total_bytes: 1,
             free_bytes: 1,
+            label: String::new(),
+            filesystem: String::new(),
+            media: VolumeMedia::Unknown,
         }
+    }
+
+    #[test]
+    fn media_from_bus_and_seek_penalty() {
+        let fixed = VolumeClass::Fixed;
+        assert_eq!(
+            media_of(fixed, Some(BUS_NVME), Some(false)),
+            VolumeMedia::Nvme
+        );
+        assert_eq!(media_of(fixed, Some(BUS_NVME), None), VolumeMedia::Nvme);
+        assert_eq!(media_of(fixed, Some(11), Some(false)), VolumeMedia::Ssd);
+        assert_eq!(media_of(fixed, None, Some(true)), VolumeMedia::Hdd);
+        assert_eq!(media_of(fixed, None, None), VolumeMedia::Unknown);
+        assert_eq!(
+            media_of(VolumeClass::Removable, Some(BUS_NVME), Some(false)),
+            VolumeMedia::Removable
+        );
     }
 
     #[test]

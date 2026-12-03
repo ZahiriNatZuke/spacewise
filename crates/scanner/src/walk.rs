@@ -455,7 +455,8 @@ fn enumerate(
         if let Some(slot) = &task.slot {
             slot.fetch_add(allocated, Ordering::Relaxed);
         }
-        sh.reporter.tick();
+        sh.reporter
+            .tick(|| crate::progress::display_path(&task.path));
     }
 }
 

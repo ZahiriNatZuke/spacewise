@@ -10,6 +10,7 @@ pub mod open;
 pub mod read;
 pub mod scan;
 pub mod validate;
+pub mod zones;
 
 #[cfg(test)]
 mod tests;

@@ -11,15 +11,17 @@ use spacewise_rules::load::{RuleSet, load_embedded};
 use spacewise_rules::model::{Method, Risk, Rule};
 use spacewise_rules::policy::{Actionability, InformativeReason};
 use spacewise_rules::protected::ProtectedSet;
+use spacewise_scanner::categorize::Category;
 use spacewise_scanner::prune::PruneConfig;
 use spacewise_scanner::tree::NodeId;
 use spacewise_scanner::view::{self, ExplorerView};
-use spacewise_scanner::volumes::{Volume, VolumeClass};
+use spacewise_scanner::volumes::{Volume, VolumeClass, VolumeMedia};
 use spacewise_scanner::walk::ScanConfig;
 
 use super::error::{IpcError, IpcResult};
 use super::scan::{EventSink, ScanRequest};
 use super::validate;
+use super::zones::ProtectedZoneDto;
 use crate::state::AppState;
 
 /// A drive the user can scan.
@@ -31,6 +33,14 @@ pub struct DriveDto {
     pub class: &'static str,
     pub total_bytes: u64,
     pub free_bytes: u64,
+    /// Volume label («Windows», «Datos»); omitted when the volume has none.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub label: String,
+    /// File system (`NTFS`, `exFAT`...); omitted when it cannot be read.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub filesystem: String,
+    /// `nvme`, `ssd`, `hdd`, `removable` or `unknown`.
+    pub media: &'static str,
 }
 
 impl From<&Volume> for DriveDto {
@@ -44,6 +54,15 @@ impl From<&Volume> for DriveDto {
             },
             total_bytes: v.total_bytes,
             free_bytes: v.free_bytes,
+            label: v.label.clone(),
+            filesystem: v.filesystem.clone(),
+            media: match v.media {
+                VolumeMedia::Nvme => "nvme",
+                VolumeMedia::Ssd => "ssd",
+                VolumeMedia::Hdd => "hdd",
+                VolumeMedia::Removable => "removable",
+                VolumeMedia::Unknown => "unknown",
+            },
         }
     }
 }
@@ -103,6 +122,14 @@ pub struct CandidateDto {
     pub loss_es: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub loss_en: Option<String>,
+    /// One short sentence about what the rule is («Paquetes de Python descargados por uv»), from
+    /// the rule definition; omitted when the rule has none or is unknown.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub desc_es: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub desc_en: Option<String>,
+    /// Category of the folder in the scanned tree, the colour of the bar segment it belongs to.
+    pub category: Category,
     /// The rule has a Windows Settings page: the UI may show «Abrir Configuración» and call
     /// `open_settings(id)`. The page itself never leaves the backend.
     pub has_settings_action: bool,
@@ -134,7 +161,13 @@ pub struct CandidateDto {
 }
 
 impl CandidateDto {
-    fn new(index: usize, c: &Candidate, protected: &ProtectedSet, rule: Option<&Rule>) -> Self {
+    fn new(
+        index: usize,
+        c: &Candidate,
+        protected: &ProtectedSet,
+        rule: Option<&Rule>,
+        category: Category,
+    ) -> Self {
         let command = rule.and_then(|r| r.command.clone());
         Self {
             id: u32::try_from(index).unwrap_or(u32::MAX),
@@ -143,6 +176,9 @@ impl CandidateDto {
             name_en: rule.map(|r| r.name_en.clone()),
             loss_es: rule.map(|r| r.loss_es.clone()),
             loss_en: rule.map(|r| r.loss_en.clone()),
+            desc_es: rule.and_then(|r| r.desc_es.clone()),
+            desc_en: rule.and_then(|r| r.desc_en.clone()),
+            category,
             has_settings_action: rule.is_some_and(|r| r.settings_uri.is_some()),
             guide_text: command
                 .clone()
@@ -189,6 +225,8 @@ pub struct RecommendationsPage {
     pub offset: u32,
     pub total_freeable_bytes: u64,
     pub items: Vec<CandidateDto>,
+    /// Protected folders of the tree with their size, largest first (measured, never actionable).
+    pub protected_zones: Vec<ProtectedZoneDto>,
     /// Rules that were skipped (capped at 100).
     pub disabled: Vec<DisabledRuleDto>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -326,6 +364,7 @@ pub fn get_recommendations(
                 c,
                 &loaded.protected,
                 by_id.get(c.rule_id.as_str()).copied(),
+                loaded.tree.category(c.node),
             )
         })
         .collect();
@@ -335,6 +374,7 @@ pub fn get_recommendations(
         offset,
         total_freeable_bytes: loaded.report.total_freeable_bytes(),
         items,
+        protected_zones: loaded.zones.clone(),
         disabled: loaded
             .report
             .disabled

@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <title>Spacewise</title>
+  <!-- Approved mark: three stacked bars (100% / 70% / 45%) on rail green. Colors from design/tokens.json (light): rail, action, rail-ink-2. -->
+  <rect width="1024" height="1024" rx="200" fill="#173A33"/>
+  <rect x="212" y="242" width="600" height="140" fill="#F2B200"/>
+  <rect x="212" y="442" width="420" height="140" fill="#A9C3BA"/>
+  <rect x="212" y="642" width="270" height="140" fill="#A9C3BA"/>
+</svg>

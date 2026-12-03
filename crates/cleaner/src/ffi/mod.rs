@@ -4,6 +4,7 @@
 
 pub mod acl;
 pub mod cng;
+pub mod data_dir;
 pub mod dispose;
 pub mod file_info;
 pub mod final_path;

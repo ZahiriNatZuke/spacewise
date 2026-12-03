@@ -14,6 +14,7 @@ mod ffi;
 mod idle;
 mod notify;
 mod plan;
+mod portable;
 mod scan;
 mod scheduled;
 mod services;
@@ -53,8 +54,16 @@ enum Command {
 }
 
 fn main() -> ExitCode {
-    // Before anything else loads a DLL, and before `AttachConsole` (REQ-070).
-    let hardening = ffi::harden_dll_search();
+    // Before anything else loads a DLL, and before `AttachConsole` (REQ-070). System32 only at
+    // first; the folder of the .exe joins the search only for the registered installation,
+    // because a portable copy can sit in any folder (REQ-079).
+    let hardening = ffi::harden_dll_search(false).and_then(|()| {
+        if services::is_installed() {
+            ffi::harden_dll_search(true)
+        } else {
+            Ok(())
+        }
+    });
     ffi::attach_parent_console();
     if let Err(e) = hardening {
         return fail(&format!("cannot restrict the DLL search path: {e}"));
@@ -71,12 +80,23 @@ fn main() -> ExitCode {
     if let Command::WaitIdle(args) = &cli.command {
         return wait_idle(args);
     }
+    let installed = services::is_installed();
+    // REQ-079: the portable build never touches the Task Scheduler; refused before anything
+    // else (no log, no data folder, no marker).
+    if let Some(message) = portable::refusal(&cli.command, installed) {
+        return usage(message);
+    }
     // Best effort: a log that cannot open never stops a command.
     let _log = diag::init();
-    // REQ-072: every run but `wait-idle` keeps `cli-running` for its whole life.
-    let _running = match idle::RunningMarker::for_current_user() {
-        Ok(marker) => marker,
-        Err(e) => return fail(&e),
+    // REQ-072: every run but `wait-idle` keeps `cli-running` for its whole life, but only the
+    // installed CLI: the installer waits for that one alone (REQ-079).
+    let _running = if portable::holds_cli_running(installed) {
+        match idle::RunningMarker::for_current_user() {
+            Ok(marker) => Some(marker),
+            Err(e) => return fail(&e),
+        }
+    } else {
+        None
     };
     match cli.command {
         Command::Bench(args) => json_result(bench::run(&args)),
@@ -86,9 +106,10 @@ fn main() -> ExitCode {
         Command::WaitIdle(_) => ExitCode::FAILURE,
         Command::Tasks { command } => {
             let scheduler = spacewise_scheduler::ComTaskScheduler::new();
-            match tasks::run(&command, &scheduler, &mut std::io::stdout()) {
+            match portable::run_tasks(installed, &command, &scheduler, &mut std::io::stdout()) {
                 Ok(()) => ExitCode::SUCCESS,
-                Err(e) => fail(&e),
+                Err(portable::TasksFail::Usage(m)) => usage(&m),
+                Err(portable::TasksFail::Failed(e)) => fail(&e),
             }
         }
     }
@@ -97,6 +118,10 @@ fn main() -> ExitCode {
 /// A scheduled run (`--task <id>` on the command line) that clap refused leaves an `Invalid`
 /// result for that task: with no console, the usage error on stderr would be lost (T23 B1).
 fn record_usage_failure(message: &str) {
+    // The portable build has no scheduled tasks, so there is no result to leave (REQ-079).
+    if !services::is_installed() {
+        return;
+    }
     let args: Vec<String> = std::env::args_os()
         .map(|a| a.to_string_lossy().into_owned())
         .collect();

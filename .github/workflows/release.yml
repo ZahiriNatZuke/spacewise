@@ -67,6 +67,37 @@ jobs:
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         run: pnpm tauri build --ci -- --locked
 
+      - name: Empaquetar el zip portable y firmarlo con la clave del updater (REQ-079)
+        shell: pwsh
+        env:
+          TAG: ${{ github.ref_name }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $version = $env:TAG -replace '^v', ''
+          $out = Join-Path $env:RUNNER_TEMP 'release-out'
+          New-Item -ItemType Directory -Force -Path $out | Out-Null
+          # Los mismos Spacewise.exe y spacewise-cli.exe que lleva el instalador, sin el fichero
+          # `portable` (lo crea el usuario).
+          $stage = Join-Path $env:RUNNER_TEMP 'portable-stage'
+          New-Item -ItemType Directory -Path $stage | Out-Null
+          Copy-Item target/release/Spacewise.exe, target/release/spacewise-cli.exe, LICENSE $stage
+          Copy-Item scripts/release/portable/LEEME.txt, scripts/release/portable/README.txt $stage
+          $zip = Join-Path $out "Spacewise-$version-portable-x64.zip"
+          Compress-Archive -Path (Join-Path $stage '*') -DestinationPath $zip
+          Add-Type -AssemblyName System.IO.Compression.FileSystem
+          $archive = [System.IO.Compression.ZipFile]::OpenRead($zip)
+          $names = @($archive.Entries | ForEach-Object { $_.FullName } | Sort-Object)
+          $archive.Dispose()
+          $expected = @('LEEME.txt', 'LICENSE', 'README.txt', 'Spacewise.exe', 'spacewise-cli.exe') | Sort-Object
+          if (($names -join '|') -ne ($expected -join '|')) {
+            throw "El zip portable debe llevar exactamente $($expected -join ', ') y lleva $($names -join ', ')"
+          }
+          pnpm tauri signer sign $zip
+          if ($LASTEXITCODE -ne 0) { throw 'tauri signer sign falló con el zip portable' }
+          if (-not (Test-Path "$zip.sig")) { throw 'Falta el .sig del zip portable' }
+
       - name: Reunir artefactos, SHA256SUMS, SBOM y latest.json
         shell: pwsh
         env:
@@ -75,7 +106,7 @@ jobs:
         run: |
           $ErrorActionPreference = 'Stop'
           $out = Join-Path $env:RUNNER_TEMP 'release-out'
-          New-Item -ItemType Directory -Path $out | Out-Null
+          New-Item -ItemType Directory -Force -Path $out | Out-Null
           $setup = @(Get-ChildItem target/release/bundle/nsis -Filter '*-setup.exe')
           if ($setup.Count -ne 1) { throw "Se esperaba un instalador y hay $($setup.Count)" }
           $sig = "$($setup[0].FullName).sig"

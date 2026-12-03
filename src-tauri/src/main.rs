@@ -36,7 +36,16 @@ fn fail_to_start(text: &str) -> ! {
 
 fn main() {
     // First instruction (REQ-059): nothing may load a DLL from the current directory.
-    if let Err(error) = ffi::harden_dll_search() {
+    // Only System32 first: the folder of the .exe joins the search only if this is the registered
+    // installation, because a portable copy can sit in any folder, e.g. Downloads (REQ-079).
+    let hardening = ffi::harden_dll_search(false).and_then(|()| {
+        if data_dir::process_is_installed() {
+            ffi::harden_dll_search(true)
+        } else {
+            Ok(())
+        }
+    });
+    if let Err(error) = hardening {
         fail_to_start(&format!(
             "No se pudo proteger la carga de bibliotecas: {error}"
         ));
@@ -85,8 +94,9 @@ fn main() {
             std::thread::spawn(move || {
                 scheduled_ipc::correct_at_startup(scheduler.as_ref(), cli.as_deref());
             });
+            let webview_data = state.data_dir.webview_data_dir();
             app.manage(state);
-            window::create_main_window(app)?;
+            window::create_main_window(app, webview_data)?;
             Ok(())
         })
         .run(tauri::generate_context!());

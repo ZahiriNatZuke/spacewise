@@ -65,7 +65,7 @@ impl AppState {
     /// # Errors
     /// The data folder is not usable (REQ-079 `DataDirUnavailable`).
     pub fn init(platform: Arc<dyn Platform>) -> Result<Self, StartupError> {
-        let data_dir = DataDir::from_env()?;
+        let data_dir = DataDir::resolve()?;
         data_dir.ensure()?;
         // A log that cannot open is not worth stopping the app for.
         let log = logging::init(&data_dir.logs_dir()).ok();

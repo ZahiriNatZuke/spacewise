@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Genera los ficheros de la release que no produce `tauri build` (T35):
 // latest.json (REQ-046/REQ-058), SHA256SUMS, sbom.cdx.json (CycloneDX de Cargo y npm) y las notas.
-// Entorno: OUT_DIR (ya contiene el instalador y su .sig), RUNNER_TEMP (sbom-npm.json y
+// Entorno: OUT_DIR (ya contiene el instalador y su .sig, y el zip portable y su .sig, REQ-079), RUNNER_TEMP (sbom-npm.json y
 // cargo-metadata.json), TAG, REPO. Sin dependencias.
 // Salida: 0 si va bien, 1 si falta algo.
 
@@ -33,6 +33,22 @@ if (setup.length !== 1) {
 const setupName = setup[0];
 // El updater de la app solo acepta https en dominios de GitHub (updater.rs, validate_url).
 const url = `https://github.com/${repo}/releases/download/${tag}/${encodeURIComponent(setupName)}`;
+
+// Zip portable (REQ-079): con su firma .sig de la clave del updater. Entra en SHA256SUMS con el resto.
+// No va en latest.json: la portable no se actualiza sola.
+const portableName = `Spacewise-${version}-portable-x64.zip`;
+if (!files.includes(portableName)) {
+  console.error(`Falta el zip portable ${portableName}`);
+  process.exit(1);
+}
+if (files.filter((f) => f.endsWith('-portable-x64.zip')).length !== 1) {
+  console.error('Debe haber exactamente un zip portable');
+  process.exit(1);
+}
+if (!readFileSync(join(outDir, `${portableName}.sig`), 'utf8').trim()) {
+  console.error('El .sig del zip portable falta o está vacío');
+  process.exit(1);
+}
 const signature = readFileSync(join(outDir, `${setupName}.sig`), 'utf8').trim();
 if (!signature) {
   console.error('El .sig del updater está vacío');
@@ -109,6 +125,9 @@ writeFileSync(
     '(REQ-045 sigue pendiente de la firma de producción con Azure Artifact Signing), así que',
     'Windows SmartScreen puede avisar al ejecutarlo. Solo lleva la firma del updater (`.sig`),',
     'que la propia app comprueba antes de instalar una actualización.',
+    '',
+    `La versión portable (\`${portableName}\`) lleva los mismos programas y su propia firma (\`.sig\`),`,
+    'pero no programa tareas ni se actualiza sola: descomprímela en una carpeta propia y vacía y lee el `LEEME.txt`.',
     '',
     'Comprueba la descarga con `SHA256SUMS`. `sbom.cdx.json` es el inventario de dependencias',
     '(CycloneDX, Cargo y npm).',

@@ -21,7 +21,10 @@ pub fn navigation_allowed(url: &Url, dev: bool) -> bool {
 ///
 /// # Errors
 /// The window cannot be built.
-pub fn create_main_window(app: &App) -> tauri::Result<()> {
+pub fn create_main_window(
+    app: &App,
+    webview_data: Option<std::path::PathBuf>,
+) -> tauri::Result<()> {
     let Some(config) = app
         .config()
         .app
@@ -32,7 +35,13 @@ pub fn create_main_window(app: &App) -> tauri::Result<()> {
         return Err(tauri::Error::WindowNotFound);
     };
     let dev = cfg!(debug_assertions);
-    WebviewWindowBuilder::from_config(app.handle(), config)?
+    let mut builder = WebviewWindowBuilder::from_config(app.handle(), config)?;
+    // Portable (REQ-079): WebView2 keeps its profile in data\EBWebView, never under the default
+    // per-identifier folders.
+    if let Some(dir) = webview_data {
+        builder = builder.data_directory(dir);
+    }
+    builder
         .on_navigation(move |url| {
             let allowed = navigation_allowed(url, dev);
             if !allowed {

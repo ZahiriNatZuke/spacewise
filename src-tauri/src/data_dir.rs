@@ -1,10 +1,11 @@
 //! Local data folder (REQ-049, REQ-060, REQ-079).
 //!
-//! Installed mode keeps everything in `%LOCALAPPDATA%\Spacewise\`, which inherits the ACL of
-//! the user profile (the folder is created with plain `create_dir`, never with an explicit
-//! security descriptor, so no ACE for other users is added). The portable mode (T42, REQ-079)
-//! builds a [`DataDir`] from its own root with [`DataDir::at_root`] and a different
-//! [`DataMode`]; nothing here assumes the root is under `%LOCALAPPDATA%`.
+//! Two independent facts are kept apart. The *layout* (where the data lives) is decided by
+//! `spacewise_cleaner::data_dir::resolve`, the same function the CLI uses: `%LOCALAPPDATA%\Spacewise\`
+//! (which inherits the ACL of the user profile) or, with a `portable` file next to the `.exe`,
+//! `data\` with its own protected DACL. The *mode* ([`DataMode`]) says whether this build counts
+//! as installed (exact match with the `InstallLocation` of the uninstall key) or portable; it
+//! fails to the safe side and drives scheduling, updates and what "Borrar datos locales" keeps.
 //!
 //! "Borrar datos locales" removes the contents without following reparse points: a junction or
 //! symlink inside the folder is removed as a link and its target is never entered.
@@ -12,8 +13,12 @@
 use std::fs;
 use std::io::Write;
 use std::path::{Path, PathBuf};
+use std::sync::OnceLock;
+
+use spacewise_cleaner::data_dir as shared;
 
 /// Name of the folder under `%LOCALAPPDATA%`.
+#[cfg(test)]
 pub const APP_FOLDER: &str = "Spacewise";
 
 /// Which layout the data folder follows.
@@ -21,8 +26,7 @@ pub const APP_FOLDER: &str = "Spacewise";
 pub enum DataMode {
     /// `%LOCALAPPDATA%\Spacewise\`.
     Installed,
-    /// `data\` next to the executable (T42).
-    #[allow(dead_code, reason = "T42 (portable mode) uses it")]
+    /// Not the registered installation: no scheduled tasks, updates as a notice only (T42).
     Portable,
 }
 
@@ -38,6 +42,8 @@ pub enum DataDirError {
 pub struct DataDir {
     root: PathBuf,
     mode: DataMode,
+    /// Where the data lives: `data\` next to the `.exe` or `%LOCALAPPDATA%\Spacewise\`.
+    layout: shared::DataDirMode,
 }
 
 /// What "Borrar datos locales" did.
@@ -51,41 +57,66 @@ pub struct DeleteReport {
 
 impl DataDir {
     /// Data folder rooted at `root` (the single entry point T42 uses for `data\`).
+    #[cfg(test)]
     #[must_use]
     pub fn at_root(root: PathBuf, mode: DataMode) -> Self {
-        Self { root, mode }
+        Self {
+            root,
+            mode,
+            layout: shared::DataDirMode::Installed,
+        }
+    }
+
+    /// Start-up decision (REQ-079): the layout from the shared `resolve` (the portable `data\`
+    /// is created and protected there) and the mode from [`process_is_installed`].
+    ///
+    /// # Errors
+    /// [`DataDirError::Unavailable`] when `LOCALAPPDATA` is missing or the portable `data\`
+    /// cannot be trusted; there is never a silent fallback to `%LOCALAPPDATA%`.
+    pub fn resolve() -> Result<Self, DataDirError> {
+        let local = local_app_data()?;
+        let exe = std::env::current_exe().map_err(|e| {
+            DataDirError::Unavailable(format!("no se encuentra el ejecutable: {e}"))
+        })?;
+        let exe_dir = exe.parent().ok_or_else(|| {
+            DataDirError::Unavailable("el ejecutable no tiene carpeta".to_owned())
+        })?;
+        let resolved = shared::resolve(exe_dir, &local).map_err(|e| {
+            let shared::DataDirError::Unavailable { reason } = e;
+            DataDirError::Unavailable(reason)
+        })?;
+        let mode = if process_is_installed() {
+            DataMode::Installed
+        } else {
+            DataMode::Portable
+        };
+        Ok(Self {
+            root: resolved.root,
+            mode,
+            layout: resolved.mode,
+        })
+    }
+
+    /// WebView2 user data folder for the window: `data\EBWebView` in the portable layout, so
+    /// Tauri creates nothing under `%LOCALAPPDATA%\<identifier>` or `%APPDATA%\<identifier>`.
+    /// `None` keeps the default (installed layout).
+    #[must_use]
+    pub fn webview_data_dir(&self) -> Option<PathBuf> {
+        (self.layout == shared::DataDirMode::Portable).then(|| self.root.join("EBWebView"))
     }
 
     /// Installed layout under an explicit `%LOCALAPPDATA%` value.
+    #[cfg(test)]
     #[must_use]
     pub fn installed(local_app_data: &Path) -> Self {
         Self::at_root(local_app_data.join(APP_FOLDER), DataMode::Installed)
     }
 
-    /// Installed layout from the `LOCALAPPDATA` environment variable.
-    ///
-    /// # Errors
-    /// [`DataDirError::Unavailable`] when the variable is missing, empty or not absolute.
-    pub fn from_env() -> Result<Self, DataDirError> {
-        let value = std::env::var_os("LOCALAPPDATA")
-            .filter(|v| !v.is_empty())
-            .ok_or_else(|| DataDirError::Unavailable("falta LOCALAPPDATA".to_owned()))?;
-        let base = PathBuf::from(value);
-        if !base.is_absolute() {
-            return Err(DataDirError::Unavailable(
-                "LOCALAPPDATA no es una ruta absoluta".to_owned(),
-            ));
-        }
-        Ok(Self::installed(&base))
-    }
-
-    #[allow(dead_code, reason = "T42 (portable mode) uses it")]
     #[must_use]
     pub fn root(&self) -> &Path {
         &self.root
     }
 
-    #[allow(dead_code, reason = "T42 (portable mode) uses it")]
     #[must_use]
     pub fn mode(&self) -> DataMode {
         self.mode
@@ -101,11 +132,18 @@ impl DataDir {
         self.root.join("logs")
     }
 
-    #[allow(dead_code, reason = "T42 (portable mode) uses it")]
     /// Definitions and history of scheduled tasks (T22); kept by the portable delete.
+    #[cfg(test)]
     #[must_use]
     pub fn scheduled_dir(&self) -> PathBuf {
         self.root.join("scheduled")
+    }
+
+    /// Whether "Borrar datos locales" leaves `scheduled\` alone: a portable build that shares
+    /// `%LOCALAPPDATA%\Spacewise\` with an installed one must not touch its tasks.
+    #[must_use]
+    pub fn keeps_scheduled(&self) -> bool {
+        self.mode == DataMode::Portable && self.layout == shared::DataDirMode::Installed
     }
 
     /// Creates the folder if needed and checks it is usable: a real directory (not a reparse
@@ -139,13 +177,19 @@ impl DataDir {
     }
 
     /// Removes everything inside the folder except the top-level names in `keep`
-    /// (case-insensitive), without following reparse points. The root itself stays.
+    /// (case-insensitive), without following reparse points. The root itself stays. A portable
+    /// build whose data is in `%LOCALAPPDATA%` also keeps `scheduled\` (definitions and history
+    /// of the installed build, REQ-079); [`DataDir::keeps_scheduled`] tells the dialog.
     ///
     /// # Errors
     /// [`DataDirError::Unavailable`] when the root is missing is not an error (nothing to do);
     /// it fails only when the root is a reparse point, which is never entered.
     pub fn delete_local_data(&self, keep: &[&str]) -> Result<DeleteReport, DataDirError> {
         let mut report = DeleteReport::default();
+        let mut keep = keep.to_vec();
+        if self.keeps_scheduled() {
+            keep.push("scheduled");
+        }
         let meta = match fs::symlink_metadata(&self.root) {
             Ok(m) => m,
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(report),
@@ -172,6 +216,29 @@ impl DataDir {
         }
         Ok(report)
     }
+}
+
+/// `%LOCALAPPDATA%` as an absolute path.
+fn local_app_data() -> Result<PathBuf, DataDirError> {
+    let value = std::env::var_os("LOCALAPPDATA")
+        .filter(|v| !v.is_empty())
+        .ok_or_else(|| DataDirError::Unavailable("falta LOCALAPPDATA".to_owned()))?;
+    let base = PathBuf::from(value);
+    if base.is_absolute() {
+        Ok(base)
+    } else {
+        Err(DataDirError::Unavailable(
+            "LOCALAPPDATA no es una ruta absoluta".to_owned(),
+        ))
+    }
+}
+
+/// Whether this process runs from the registered installation, decided once (REQ-079): the
+/// answer is cached so the DLL search, the data folder and the rest of start-up agree.
+#[must_use]
+pub fn process_is_installed() -> bool {
+    static INSTALLED: OnceLock<bool> = OnceLock::new();
+    *INSTALLED.get_or_init(|| std::env::current_exe().is_ok_and(|exe| shared::is_installed(&exe)))
 }
 
 /// A symlink, junction or any other reparse point.
@@ -293,6 +360,42 @@ mod tests {
         dir.delete_local_data(&["Scheduled"]).unwrap();
         assert!(dir.scheduled_dir().join("tasks.json").is_file());
         assert!(!dir.settings_file().exists());
+    }
+
+    // REQ-079: a portable build with its data in %LOCALAPPDATA% leaves `scheduled\` to the
+    // installed build, with no help from the caller; an installed build does not keep it.
+    #[test]
+    fn a_portable_build_on_shared_data_keeps_scheduled_by_itself() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path().join(APP_FOLDER);
+        let dir = DataDir::at_root(root, DataMode::Portable);
+        assert!(dir.keeps_scheduled());
+        fs::create_dir_all(dir.scheduled_dir()).unwrap();
+        fs::write(dir.scheduled_dir().join("tasks.json"), b"{}").unwrap();
+        fs::write(dir.settings_file(), b"{}").unwrap();
+        dir.delete_local_data(&[]).unwrap();
+        assert!(dir.scheduled_dir().join("tasks.json").is_file());
+        assert!(!dir.settings_file().exists());
+        let installed = DataDir::at_root(tmp.path().join(APP_FOLDER), DataMode::Installed);
+        assert!(!installed.keeps_scheduled());
+    }
+
+    // REQ-079: the portable layout (`data\`) owns its folder, so nothing is kept, and WebView2
+    // gets `data\EBWebView`; the installed layout keeps the default profile folder.
+    #[test]
+    fn the_portable_layout_deletes_everything_and_names_the_webview_folder() {
+        let tmp = tempfile::tempdir().unwrap();
+        let mut dir = DataDir::at_root(tmp.path().join("data"), DataMode::Portable);
+        assert_eq!(dir.webview_data_dir(), None);
+        dir.layout = shared::DataDirMode::Portable;
+        assert_eq!(
+            dir.webview_data_dir(),
+            Some(tmp.path().join("data").join("EBWebView"))
+        );
+        assert!(!dir.keeps_scheduled());
+        fs::create_dir_all(dir.scheduled_dir()).unwrap();
+        dir.delete_local_data(&[]).unwrap();
+        assert!(!dir.scheduled_dir().exists());
     }
 
     #[test]

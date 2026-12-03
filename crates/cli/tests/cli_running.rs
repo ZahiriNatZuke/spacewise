@@ -44,14 +44,10 @@ impl Drop for Kids {
     }
 }
 
+/// Runs `exe` as the registered installation unless the test says otherwise (debug-only stand-in
+/// for `InstallLocation`, REQ-079).
 fn spawn(exe: &Path, args: &[&str]) -> Child {
-    Command::new(exe)
-        .args(args)
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .expect("spawn")
+    spawn_installed(exe, args)
 }
 
 /// Waits for `child` at most `limit`; `None` when it is still alive.
@@ -219,4 +215,49 @@ fn kill_on_timeout_ends_only_the_cli_with_the_same_image() {
     );
     let (code, _, _) = run_wait_idle(&copy, &["--timeout", "0"]);
     assert_eq!(code, Some(0));
+}
+
+/// Starts a CLI as the registered installation (debug-only stand-in for `InstallLocation`).
+fn spawn_installed(exe: &Path, args: &[&str]) -> Child {
+    Command::new(exe)
+        .args(args)
+        .env(
+            spacewise_cleaner::data_dir::TEST_INSTALL_LOCATION_VAR,
+            exe.parent().unwrap(),
+        )
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .expect("spawn")
+}
+
+/// REQ-079: a portable CLI (not the registered installation) holds no `cli-running`, so a long
+/// run of it does not make the installer's `wait-idle` wait: it answers 0 while the run is alive.
+#[test]
+fn a_running_portable_cli_does_not_block_wait_idle() {
+    let _serial = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+    let tree = big_tree();
+    let mut kids = Kids(Vec::new());
+    let exe = bin();
+    let target = tree.root().to_str().unwrap().to_owned();
+    // No debug stand-in variable: this copy is not the registered installation.
+    let portable = Command::new(&exe)
+        .args(["scan", &target, "--top", "400"])
+        .env_remove(spacewise_cleaner::data_dir::TEST_INSTALL_LOCATION_VAR)
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .expect("spawn");
+    let idx = kids.add(portable);
+    // Give it time to be well into its run (its report is bigger than a pipe, so it stays alive).
+    thread::sleep(Duration::from_secs(2));
+    assert!(
+        kids.0[idx].try_wait().unwrap().is_none(),
+        "the portable run must still be alive for the check to mean anything"
+    );
+    // The installer's wait-idle runs as the installed CLI; the portable run is invisible to it.
+    let (code, out, _) = run_wait_idle(&exe, &["--timeout", "0"]);
+    assert_eq!(code, Some(0), "{out}");
 }

@@ -2,6 +2,7 @@
 
 pub mod child_env;
 pub mod command;
+pub mod data_dir;
 pub mod decide;
 pub mod delete;
 pub mod dry_run;

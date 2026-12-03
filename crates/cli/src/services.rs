@@ -3,6 +3,7 @@
 //! build it on a `TempDir` with doubles.
 
 use std::path::PathBuf;
+use std::sync::OnceLock;
 
 use spacewise_cleaner::child_env::HostEnv;
 use spacewise_cleaner::command::{RunConfig, Runner};
@@ -38,16 +39,39 @@ pub struct Services<'a> {
     pub notifier: &'a dyn Notifier,
 }
 
-/// `%LOCALAPPDATA%\Spacewise` of the running user.
+/// Whether this CLI runs from the registered installation (REQ-079), decided once. Everything
+/// that depends on it (the DLL search, `cli-running`, the refusal of `tasks`) reads this one
+/// answer. It fails to the safe side: anything that is not an exact match is portable.
+pub fn is_installed() -> bool {
+    static INSTALLED: OnceLock<bool> = OnceLock::new();
+    *INSTALLED.get_or_init(|| {
+        std::env::current_exe().is_ok_and(|exe| spacewise_cleaner::data_dir::is_installed(&exe))
+    })
+}
+
+/// The data folder of the running user, decided once with the same function as the app:
+/// `%LOCALAPPDATA%\Spacewise` or, with a `portable` file next to the .exe, `data\` there.
 ///
 /// # Errors
-/// `LOCALAPPDATA` is not set.
+/// `LOCALAPPDATA` is not set, or the portable `data\` cannot be trusted (`DataDirUnavailable`;
+/// there is no fallback to `%LOCALAPPDATA%`).
 pub fn system_data_env() -> Result<CleanEnv, String> {
+    static DATA: OnceLock<Result<CleanEnv, String>> = OnceLock::new();
+    DATA.get_or_init(resolve_data_env).clone()
+}
+
+fn resolve_data_env() -> Result<CleanEnv, String> {
     let local = std::env::var_os("LOCALAPPDATA")
         .map(PathBuf::from)
         .filter(|p| p.is_absolute())
         .ok_or_else(|| "LOCALAPPDATA is not set".to_owned())?;
-    Ok(CleanEnv::in_local_app_data(&local))
+    let exe = std::env::current_exe().map_err(|e| format!("cannot find this executable: {e}"))?;
+    let exe_dir = exe
+        .parent()
+        .ok_or_else(|| "the executable has no folder".to_owned())?;
+    let resolved =
+        spacewise_cleaner::data_dir::resolve(exe_dir, &local).map_err(|e| e.to_string())?;
+    Ok(CleanEnv::new(resolved.root))
 }
 
 /// Builds the production services and runs `f` with them.

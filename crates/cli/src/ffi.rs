@@ -67,14 +67,21 @@ unsafe extern "system" {
     fn SetDllDirectoryW(path: *const u16) -> i32;
 }
 
-/// Limits the DLL search to `System32` and the application folder and removes the current
-/// directory from it. Must run before anything else loads a DLL (before `AttachConsole`).
+/// Limits the DLL search to `System32` (plus the application folder when `include_app_dir`) and
+/// removes the current directory from it. Must run before anything else loads a DLL (before
+/// `AttachConsole`). The portable build leaves the application folder out (REQ-079): it can be any
+/// folder, for example Downloads.
 ///
 /// # Errors
 /// The OS error of the call that failed.
-pub fn harden_dll_search() -> std::io::Result<()> {
+pub fn harden_dll_search(include_app_dir: bool) -> std::io::Result<()> {
+    let flags = if include_app_dir {
+        SEARCH_SYSTEM32 | SEARCH_APPLICATION_DIR
+    } else {
+        SEARCH_SYSTEM32
+    };
     // SAFETY: plain Win32 call with an integer argument; it reads no memory of ours.
-    if unsafe { SetDefaultDllDirectories(SEARCH_SYSTEM32 | SEARCH_APPLICATION_DIR) } == 0 {
+    if unsafe { SetDefaultDllDirectories(flags) } == 0 {
         return Err(std::io::Error::last_os_error());
     }
     let empty = [0u16];

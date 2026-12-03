@@ -66,9 +66,14 @@ fn wide(text: &str) -> Vec<u16> {
 ///
 /// # Errors
 /// The OS error of the call that failed. The app must not start without the hardening.
-pub fn harden_dll_search() -> io::Result<()> {
+pub fn harden_dll_search(include_app_dir: bool) -> io::Result<()> {
+    let flags = if include_app_dir {
+        SEARCH_SYSTEM32 | SEARCH_APPLICATION_DIR
+    } else {
+        SEARCH_SYSTEM32
+    };
     // SAFETY: plain Win32 call with an integer argument; it reads no memory of ours.
-    let ok = unsafe { SetDefaultDllDirectories(SEARCH_SYSTEM32 | SEARCH_APPLICATION_DIR) };
+    let ok = unsafe { SetDefaultDllDirectories(flags) };
     if ok == 0 {
         return Err(io::Error::last_os_error());
     }
@@ -161,10 +166,10 @@ mod tests {
     fn hardening_clears_the_extra_dll_directory() {
         set_extra_dll_directory(r"C:\Windows").expect("set");
         assert!(extra_dll_directory_len() > 0);
-        harden_dll_search().expect("harden");
+        harden_dll_search(true).expect("harden");
         assert_eq!(extra_dll_directory_len(), 0);
         // Idempotent.
-        harden_dll_search().expect("harden twice");
+        harden_dll_search(true).expect("harden twice");
     }
 
     #[test]

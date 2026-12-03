@@ -55,7 +55,10 @@ described in [SECURITY.md](../SECURITY.md).
 To see whether the installer has an Authenticode signature, open the file's properties and check the **Digital
 Signatures** tab. While the mode is `none`, that tab will not exist.
 
-<!-- TODO(T36): pendiente de la UI: confirmar el aviso exacto de SmartScreen y el texto de las notas de versión cuando haya una release -->
+If Windows shows a SmartScreen warning when you open the installer (with text like "Windows protected your PC"), click
+**More info** and then **Run anyway**. The release notes for each version are on the releases page of the project's
+GitHub repository, and the `RELEASE_NOTES.md` file of each release says that the installer has no production
+Authenticode signature.
 
 ## For project maintainers
 

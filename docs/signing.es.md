@@ -55,7 +55,10 @@ como se explica en [SECURITY.es.md](../SECURITY.es.md).
 Para ver si el instalador tiene firma Authenticode, en las propiedades del fichero, pestaña **Firmas digitales**.
 Mientras la firma esté en `none`, esa pestaña no existirá.
 
-<!-- TODO(T36): pendiente de la UI: confirmar el aviso exacto de SmartScreen y el texto de las notas de versión cuando haya una release -->
+Si Windows muestra un aviso de SmartScreen al abrir el instalador (con un texto como «Windows protegió tu PC»), pulsa
+«Más información» y después «Ejecutar de todas formas». Las notas de cada versión están en la página de releases del
+repositorio de GitHub, y el fichero `RELEASE_NOTES.md` de cada release indica que el instalador no lleva firma
+Authenticode de producción.
 
 ## Para quien mantiene el proyecto
 

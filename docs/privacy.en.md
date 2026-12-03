@@ -65,13 +65,12 @@ in that case the app shows them as information and does not try to get around th
 
 ## How to delete your data
 
-1. Open **Settings** and choose **Delete local data**.
-2. Confirm the dialog. If you have active Spacewise scheduled tasks, the same dialog tells you they will be deleted
-   too: those are the tasks in the Task Scheduler of your user account (folder `\Spacewise\<SID>\`).
+1. Open **Settings**, scroll down to the **Local data** section and click **Delete local data…**.
+2. Confirm in the **Delete local data?** dialog with the **Delete** button. If you installed Spacewise with the
+   installer, the same dialog says that the Spacewise scheduled tasks in Windows are removed as well. The portable
+   build creates no scheduled task, and the dialog says so.
 3. To remove the app completely, uninstall it from Windows «Apps». Uninstalling also removes your user's scheduled
    tasks.
-
-<!-- TODO(T36): pendiente de la UI: confirmar el texto exacto del diálogo y la ruta de Ajustes cuando T28-T33 estén hechas -->
 
 ## What we do not do
 

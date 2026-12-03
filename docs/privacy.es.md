@@ -66,13 +66,12 @@ en ese caso la app lo indica como información y no intenta saltarse el permiso.
 
 ## Cómo borrar tus datos
 
-1. Abre **Ajustes** y elige **Borrar datos locales**.
-2. Confirma el diálogo. Si tienes tareas programadas activas de Spacewise, el mismo diálogo te avisa de que
-   también se borran: esas tareas son las del Programador de tareas de tu usuario (carpeta `\Spacewise\<SID>\`).
+1. Abre **Ajustes**, baja hasta la sección **Datos locales** y pulsa **Borrar datos locales…**.
+2. Confirma en el diálogo **¿Borrar los datos locales?** con el botón **Borrar**. Si instalaste Spacewise con el
+   instalador, el mismo diálogo indica que también se quitan las tareas programadas de Spacewise en Windows. En la
+   versión portable no se crea ninguna tarea programada, y el diálogo lo indica.
 3. Para quitar la app del todo, desinstálala desde «Aplicaciones» de Windows. La desinstalación también quita
    sus tareas programadas del usuario.
-
-<!-- TODO(T36): pendiente de la UI: confirmar el texto exacto del diálogo y la ruta de Ajustes cuando T28-T33 estén hechas -->
 
 ## Lo que no hacemos
 

@@ -517,6 +517,7 @@
     "exportCancelled": "No se exportó nada.",
     "range": "{from} a {to} de {total}",
     "previous": "Anterior",
-    "next": "Siguiente"
+    "next": "Siguiente",
+    "partial": "Parcial: algunos elementos no se limpiaron"
   }
 }

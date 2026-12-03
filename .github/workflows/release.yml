@@ -60,19 +60,24 @@ jobs:
       - name: Compilar el CLI en release (se empaqueta como recurso del instalador)
         run: cargo build --release --locked -p spacewise-cli
 
-      - name: Construir el instalador y firmar el paquete del updater
+      # La clave del updater NO esta en el entorno de este paso: `tauri build` ejecuta codigo de
+      # terceros (vite, sus plugins, los build.rs de los crates) y podria robarla. Se desactiva la
+      # generacion de artefactos firmados y la firma se hace despues, en un paso que solo firma.
+      - name: Construir el instalador (sin la clave del updater)
+        shell: pwsh
         env:
           SPACEWISE_SIGN_MODE: none
-          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
-          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
-        run: pnpm tauri build --ci -- --locked
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $conf = Join-Path $env:RUNNER_TEMP 'tauri-no-updater-artifacts.json'
+          Set-Content -Path $conf -Value '{"bundle":{"createUpdaterArtifacts":false}}' -Encoding utf8
+          pnpm tauri build --ci --config $conf -- --locked
+          if ($LASTEXITCODE -ne 0) { throw 'tauri build falló' }
 
-      - name: Empaquetar el zip portable y firmarlo con la clave del updater (REQ-079)
+      - name: Empaquetar el zip portable (REQ-079, se firma en el paso siguiente)
         shell: pwsh
         env:
           TAG: ${{ github.ref_name }}
-          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
-          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         run: |
           $ErrorActionPreference = 'Stop'
           $version = $env:TAG -replace '^v', ''
@@ -94,9 +99,27 @@ jobs:
           if (($names -join '|') -ne ($expected -join '|')) {
             throw "El zip portable debe llevar exactamente $($expected -join ', ') y lleva $($names -join ', ')"
           }
-          pnpm tauri signer sign $zip
-          if ($LASTEXITCODE -ne 0) { throw 'tauri signer sign falló con el zip portable' }
-          if (-not (Test-Path "$zip.sig")) { throw 'Falta el .sig del zip portable' }
+
+      # Unico paso con la clave del updater: no instala, no compila y no corre scripts del proyecto
+      # (lo comprueba scripts/check-signing-key.mjs). Firma los artefactos ya construidos.
+      - name: Firmar el instalador y el zip portable con la clave del updater
+        shell: pwsh
+        env:
+          TAG: ${{ github.ref_name }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $version = $env:TAG -replace '^v', ''
+          $out = Join-Path $env:RUNNER_TEMP 'release-out'
+          $zip = Join-Path $out "Spacewise-$version-portable-x64.zip"
+          $setup = @(Get-ChildItem target/release/bundle/nsis -Filter '*-setup.exe')
+          if ($setup.Count -ne 1) { throw "Se esperaba un instalador y hay $($setup.Count)" }
+          foreach ($file in @($setup[0].FullName, $zip)) {
+            pnpm tauri signer sign $file
+            if ($LASTEXITCODE -ne 0) { throw "tauri signer sign falló con $file" }
+            if (-not (Test-Path "$file.sig")) { throw "Falta el .sig de $file" }
+          }
 
       - name: Reunir artefactos, SHA256SUMS, SBOM y latest.json
         shell: pwsh

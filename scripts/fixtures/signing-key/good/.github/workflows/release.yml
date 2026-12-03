@@ -1,0 +1,19 @@
+name: release
+on: [push]
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: windows-latest
+    env:
+      CI: true
+    steps:
+      - name: Compilar sin clave
+        env:
+          SPACEWISE_SIGN_MODE: none
+        run: pnpm tauri build --ci
+      - name: Firmar
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        run: pnpm tauri signer sign app.zip

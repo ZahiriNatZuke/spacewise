@@ -1,0 +1,12 @@
+name: release
+on: [push]
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: windows-latest
+    env:
+      TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+    steps:
+      - name: Firmar
+        run: pnpm tauri signer sign app.zip

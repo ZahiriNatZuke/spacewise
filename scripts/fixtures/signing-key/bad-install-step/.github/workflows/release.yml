@@ -1,0 +1,14 @@
+name: release
+on: [push]
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - name: Instalar y firmar
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm tauri signer sign app.zip

@@ -94,6 +94,65 @@ impl SaveDialog for SystemDialogs {
     }
 }
 
+/// Code points neutralized in untrusted text, the same ranges as `untrustedText` in
+/// `src/lib/untrusted-text.ts` plus the soft hyphen, the zero width (non) joiners and the tag
+/// characters: controls, bidi marks and invisible format characters that reorder or hide text.
+const NEUTRALIZED: &[std::ops::RangeInclusive<u32>] = &[
+    0x0000..=0x001F,
+    0x007F..=0x009F,
+    0x00AD..=0x00AD,
+    0x061C..=0x061C,
+    0x180E..=0x180E,
+    0x200B..=0x200D,
+    0x200E..=0x200F,
+    0x2028..=0x2029,
+    0x202A..=0x202E,
+    0x2060..=0x2069,
+    0xFEFF..=0xFEFF,
+    0xE0000..=0xE007F,
+];
+
+/// Visible mark around the code point of a neutralized character, as in the UI.
+const MARK_OPEN: u32 = 0x27E8;
+const MARK_CLOSE: u32 = 0x27E9;
+
+fn is_neutralized(code: u32) -> bool {
+    NEUTRALIZED.iter().any(|range| range.contains(&code))
+}
+
+fn neutralize(value: &str, keep_line_breaks: bool) -> String {
+    let open = char::from_u32(MARK_OPEN).unwrap_or('<');
+    let close = char::from_u32(MARK_CLOSE).unwrap_or('>');
+    let mut out = String::with_capacity(value.len());
+    for ch in value.chars() {
+        let code = u32::from(ch);
+        if keep_line_breaks && matches!(ch, '\n' | '\r' | '\t') {
+            out.push(ch);
+        } else if is_neutralized(code) {
+            out.push(open);
+            out.push_str(&format!("U+{code:04X}"));
+            out.push(close);
+        } else {
+            out.push(ch);
+        }
+    }
+    out
+}
+
+/// Text that comes from disk or from the network (paths, reasons, versions) and goes into a
+/// native dialog: every control, bidi or invisible character becomes a visible `U+XXXX` mark, so
+/// a name cannot reorder or hide what the user reads before approving (REQ-056).
+#[must_use]
+pub fn untrusted_text(value: &str) -> String {
+    neutralize(value, false)
+}
+
+/// Like [`untrusted_text`] for multi-line text (release notes): keeps line breaks and tabs.
+#[must_use]
+pub fn untrusted_multiline(value: &str) -> String {
+    neutralize(value, true)
+}
+
 const TITLE: &str = "Spacewise";
 const CANCEL: &str = "Cancelar";
 
@@ -126,6 +185,11 @@ pub fn confirm_unknown_tool(
     sha256: &str,
     reason: &str,
 ) -> bool {
+    let (exe, sha256, reason) = (
+        untrusted_text(exe),
+        untrusted_text(sha256),
+        untrusted_text(reason),
+    );
     let answer = dialog.show(&DialogSpec {
         title: TITLE.to_owned(),
         instruction: "Herramienta de versión desconocida".to_owned(),
@@ -169,7 +233,8 @@ pub fn confirm_empty_bin(
 /// from the checked offer, never from the UI. Only the primary button counts.
 #[must_use]
 pub fn confirm_update(dialog: &dyn NativeDialog, version: &str, notes: &str) -> bool {
-    let notes: String = notes.chars().take(2000).collect();
+    let notes: String = untrusted_multiline(&notes.chars().take(2000).collect::<String>());
+    let version = untrusted_text(version);
     let answer = dialog.show(&DialogSpec {
         title: TITLE.to_owned(),
         instruction: format!("Hay una versión nueva: {version}"),
@@ -315,5 +380,62 @@ mod tests {
         let yes = ScriptedDialog::new(vec![BUTTON_ONLY]);
         assert!(confirm_empty_bin(&yes, Some(3), Some(2048)));
         assert!(!confirm_empty_bin(&ScriptedDialog::new(vec![]), None, None));
+    }
+
+    // H2: bidi, controls and invisible characters in untrusted text become a visible mark.
+    #[test]
+    fn untrusted_text_replaces_bidi_and_invisible_characters_with_a_mark() {
+        let cp = |c: u32| char::from_u32(c).unwrap();
+        let input = format!(
+            "a{}b{}c{}d{}e{}",
+            cp(0x202E),
+            cp(0xAD),
+            cp(0x200C),
+            cp(0xE0041),
+            cp(0x07)
+        );
+        let out = untrusted_text(&input);
+        for bad in [0x202E_u32, 0xAD, 0x200C, 0xE0041, 0x07] {
+            assert!(!out.contains(cp(bad)), "{bad:X}");
+        }
+        for mark in ["U+202E", "U+00AD", "U+200C", "U+E0041", "U+0007"] {
+            assert!(out.contains(mark), "{mark}");
+        }
+        assert_eq!(untrusted_text("C:/data/x.exe"), "C:/data/x.exe");
+        assert_eq!(untrusted_multiline("a\nb\tc"), "a\nb\tc");
+        assert_eq!(
+            untrusted_text("a\nb"),
+            format!("a{}U+000A{}b", cp(0x27E8), cp(0x27E9))
+        );
+    }
+
+    // H2: the tool and update dialogs never show the raw bidi character.
+    #[test]
+    fn the_native_dialogs_neutralize_untrusted_text() {
+        let rlo = char::from_u32(0x202E).unwrap();
+        let dialog = ScriptedDialog::new(vec![BUTTON_ONLY, BUTTON_ONLY]);
+        assert!(confirm_unknown_tool(
+            &dialog,
+            &format!("C:/t/uv{rlo}exe.txt"),
+            "ab12",
+            &format!("raz{rlo}on"),
+        ));
+        assert!(confirm_update(
+            &dialog,
+            &format!("1.0{rlo}"),
+            &format!("notas{rlo}\nlinea 2")
+        ));
+        let shown = dialog.shown.lock().unwrap();
+        for spec in shown.iter() {
+            let all = format!(
+                "{}{}{}",
+                spec.instruction,
+                spec.content,
+                spec.details.clone().unwrap_or_default()
+            );
+            assert!(!all.contains(rlo));
+            assert!(all.contains("U+202E"));
+        }
+        assert!(shown[1].details.as_deref().unwrap().contains("\nlinea 2"));
     }
 }

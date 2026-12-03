@@ -1,0 +1,194 @@
+.explorer {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+.explorer-bar {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--space-4);
+  align-items: center;
+  flex-wrap: wrap;
+}
+.explorer-crumbs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.explorer-crumbs li + li::before {
+  content: '/';
+  color: var(--color-ink-2);
+  margin-inline-end: var(--space-1);
+}
+.explorer-crumbs button,
+.explorer-modes button {
+  font: inherit;
+  color: var(--color-ink);
+  background: none;
+  border: var(--stroke-rule) solid transparent;
+  border-radius: var(--radius-control);
+  padding: var(--space-1) var(--space-2);
+  min-height: var(--size-hit-min);
+  cursor: pointer;
+}
+.explorer-crumbs button:disabled {
+  cursor: default;
+  font-weight: var(--font-weight-semibold);
+}
+.explorer-modes {
+  display: flex;
+  gap: var(--space-1);
+}
+.explorer-modes button[aria-pressed='true'] {
+  border-color: var(--color-ink-2);
+  font-weight: var(--font-weight-semibold);
+}
+.explorer-frame {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+.explorer-svg {
+  width: 100%;
+  max-height: 70vh;
+  background: var(--color-surface);
+}
+.explorer-block {
+  stroke: var(--color-surface);
+  stroke-width: var(--stroke-gap);
+  cursor: pointer;
+}
+.explorer-block[aria-disabled='true'] {
+  cursor: default;
+}
+.explorer-block:focus-visible {
+  outline: var(--stroke-focus) solid var(--color-focus);
+  outline-offset: var(--stroke-focus-offset);
+}
+.explorer-svg:has(.explorer-block:focus-visible) .explorer-block:not(:focus-visible) {
+  opacity: 0.35;
+}
+.explorer-svg .explorer-block[data-others='true'] {
+  fill: var(--color-ink-3);
+  fill-opacity: 0.5;
+}
+.explorer-overlay {
+  pointer-events: none;
+}
+.explorer-hatch {
+  stroke: var(--color-ink-2);
+  stroke-width: var(--stroke-rule);
+}
+.explorer-lock rect {
+  fill: var(--color-ink);
+}
+.explorer-lock path {
+  stroke: var(--color-ink);
+  stroke-width: var(--stroke-icon);
+}
+.explorer-label {
+  fill: currentColor;
+  font-size: var(--font-size-xs);
+  font-weight: var(--font-weight-semibold);
+  pointer-events: none;
+}
+.explorer-center-size {
+  fill: var(--color-ink);
+  font-size: var(--font-size-md);
+  font-weight: var(--font-weight-semibold);
+}
+.explorer-center-name {
+  fill: var(--color-ink-2);
+  font-size: var(--font-size-xs);
+}
+.explorer-tooltip {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  align-items: center;
+  color: var(--color-ink);
+  background: var(--color-surface-2);
+  padding: var(--space-2) var(--space-3);
+}
+.explorer-swatch {
+  width: var(--size-swatch);
+  height: var(--size-swatch);
+  background: var(--color-ink-3);
+}
+
+/* Color por categoría (design/dataviz.md §1); el texto va en la tinta de su categoría. */
+.explorer-block[data-category='games'],
+.explorer-swatch[data-category='games'] {
+  fill: var(--color-cat-games);
+  background: var(--color-cat-games);
+}
+.explorer-block[data-category='apps'],
+.explorer-swatch[data-category='apps'] {
+  fill: var(--color-cat-apps);
+  background: var(--color-cat-apps);
+}
+.explorer-block[data-category='system'],
+.explorer-swatch[data-category='system'] {
+  fill: var(--color-cat-system);
+  background: var(--color-cat-system);
+}
+.explorer-block[data-category='dev'],
+.explorer-swatch[data-category='dev'] {
+  fill: var(--color-cat-dev);
+  background: var(--color-cat-dev);
+}
+.explorer-block[data-category='other'],
+.explorer-swatch[data-category='other'] {
+  fill: var(--color-cat-other);
+  background: var(--color-cat-other);
+}
+.explorer-block[data-category='cache'],
+.explorer-swatch[data-category='cache'] {
+  fill: var(--color-cat-cache);
+  background: var(--color-cat-cache);
+}
+.explorer-block[data-category='personal'],
+.explorer-swatch[data-category='personal'] {
+  fill: var(--color-cat-personal);
+  background: var(--color-cat-personal);
+}
+.explorer-block[data-category='cloud'],
+.explorer-swatch[data-category='cloud'] {
+  fill: var(--color-cat-cloud);
+  background: var(--color-cat-cloud);
+}
+.explorer-block[data-category='unaccounted'],
+.explorer-block[data-category='free'] {
+  fill: var(--color-surface-2);
+}
+.explorer-label[data-category='games'] {
+  color: var(--color-cat-games-ink);
+}
+.explorer-label[data-category='apps'] {
+  color: var(--color-cat-apps-ink);
+}
+.explorer-label[data-category='system'] {
+  color: var(--color-cat-system-ink);
+}
+.explorer-label[data-category='dev'] {
+  color: var(--color-cat-dev-ink);
+}
+.explorer-label[data-category='other'] {
+  color: var(--color-cat-other-ink);
+}
+.explorer-label[data-category='cache'] {
+  color: var(--color-cat-cache-ink);
+}
+.explorer-label[data-category='personal'] {
+  color: var(--color-cat-personal-ink);
+}
+.explorer-label[data-category='cloud'] {
+  color: var(--color-cat-cloud-ink);
+}
+.explorer-label[data-category='unaccounted'],
+.explorer-label[data-category='free'] {
+  color: var(--color-ink);
+}

@@ -1,0 +1,565 @@
+import { useCallback, useEffect, useRef, useState } from 'react';
+import type { FormEvent } from 'react';
+
+import { useI18n, type MessageKey } from '../../i18n';
+import {
+  IpcError,
+  type CandidateDto,
+  type IpcApi,
+  type PreviewItemDto,
+  type ScheduledDto,
+  type TaskResultDto,
+  type Verification,
+  type Weekday,
+} from '../../ipc/types';
+import { UntrustedText } from '../../lib/UntrustedText';
+import { LastResult, useResultSummary } from './LastResult';
+import {
+  buildInput,
+  DEFAULT_FORM,
+  formFromTask,
+  nextRun,
+  WEEKDAYS,
+  type FormProblem,
+  type FormValues,
+} from './model';
+import './schedule.css';
+
+const DAY_LABEL: Record<Weekday, MessageKey> = {
+  monday: 'schedule.day.monday',
+  tuesday: 'schedule.day.tuesday',
+  wednesday: 'schedule.day.wednesday',
+  thursday: 'schedule.day.thursday',
+  friday: 'schedule.day.friday',
+  saturday: 'schedule.day.saturday',
+  sunday: 'schedule.day.sunday',
+};
+const PROBLEM_LABEL: Record<FormProblem, MessageKey> = {
+  time: 'schedule.problem.time',
+  days: 'schedule.problem.days',
+  factor: 'schedule.problem.factor',
+  minGib: 'schedule.problem.minGib',
+  runs: 'schedule.problem.runs',
+  rules: 'schedule.problem.rules',
+};
+const VERIFICATION_LABEL: Record<Verification, MessageKey> = {
+  verified: 'schedule.verification.verified',
+  unknown: 'schedule.verification.unknown',
+  untrusted: 'schedule.verification.untrusted',
+  not_verified: 'schedule.verification.not_verified',
+};
+const PAGE = 200;
+
+/** Regla `seguro` que la tarea puede ejecutar, con lo que la vista previa dijo de ella. */
+interface RuleOption {
+  id: string;
+  method: CandidateDto['method'];
+  verification: Verification | null;
+  previewBytes: number | null;
+}
+
+type Load =
+  | { status: 'loading' }
+  | { status: 'error'; detail: string }
+  | { status: 'portable' }
+  | { status: 'ready'; tasks: ScheduledDto[]; results: Record<string, TaskResultDto | null> };
+
+function errorDetail(error: unknown): string {
+  return error instanceof IpcError ? error.message : '';
+}
+
+/** El peor estado de verificación de una regla: lo que decide si corre desatendida (REQ-068). */
+function worst(items: PreviewItemDto[]): Verification | null {
+  const order: Verification[] = ['untrusted', 'unknown', 'not_verified', 'verified'];
+  let found: Verification | null = null;
+  for (const item of items) {
+    const v = item.command?.verification;
+    if (v === undefined) continue;
+    if (found === null || order.indexOf(v) < order.indexOf(found)) found = v;
+  }
+  return found;
+}
+
+async function loadRuleOptions(api: IpcApi, scanId: number): Promise<RuleOption[]> {
+  const page = await api.getRecommendations(scanId, 0, PAGE);
+  const safe = page.items.filter(
+    (c) => c.risk === 'seguro' && c.actionability.kind === 'executable',
+  );
+  if (safe.length === 0) return [];
+  let items: PreviewItemDto[] = [];
+  try {
+    items = (
+      await api.buildPreview(
+        scanId,
+        safe.map((c) => c.id),
+      )
+    ).items;
+  } catch {
+    // Sin vista previa las reglas se ofrecen igual, sin estado de verificación ni tamaño de referencia.
+  }
+  const byRule = new Map<string, RuleOption>();
+  for (const candidate of safe) {
+    if (byRule.has(candidate.rule_id)) continue;
+    const mine = items.filter((i) => i.rule_id === candidate.rule_id);
+    byRule.set(candidate.rule_id, {
+      id: candidate.rule_id,
+      method: candidate.method,
+      verification: candidate.method === 'command' ? worst(mine) : null,
+      previewBytes: mine.length === 0 ? null : mine.reduce((sum, i) => sum + i.size_on_disk, 0),
+    });
+  }
+  return [...byRule.values()];
+}
+
+async function loadTasks(api: IpcApi): Promise<Load> {
+  try {
+    const tasks = await api.listScheduled();
+    const results: Record<string, TaskResultDto | null> = {};
+    for (const task of tasks) {
+      try {
+        results[task.id] = await api.getScheduledResult(task.id);
+      } catch {
+        results[task.id] = null;
+      }
+    }
+    return { status: 'ready', tasks, results };
+  } catch (error) {
+    if (error instanceof IpcError && error.code === 'UnsupportedInPortable') {
+      return { status: 'portable' };
+    }
+    return { status: 'error', detail: errorDetail(error) };
+  }
+}
+
+export interface SchedulePanelProps {
+  api: IpcApi;
+  /** Letra del disco que escaneará la tarea nueva (`C`). */
+  drive: string | null;
+  /** Último análisis terminado: de él salen las reglas `seguro` y su estado de verificación. */
+  scanId: number | null;
+}
+
+export function SchedulePanel({ api, drive, scanId }: SchedulePanelProps) {
+  const { t, dateTime, bytes } = useI18n();
+  const summarize = useResultSummary();
+  const [load, setLoad] = useState<Load>({ status: 'loading' });
+  const [loaded, setLoaded] = useState<{ scanId: number; options: RuleOption[] } | null>(null);
+  const options = loaded !== null && loaded.scanId === scanId ? loaded.options : [];
+  const [editing, setEditing] = useState<'new' | string | null>(null);
+  const [form, setForm] = useState<FormValues>(DEFAULT_FORM);
+  const [problems, setProblems] = useState<FormProblem[]>([]);
+  const [failure, setFailure] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [confirmId, setConfirmId] = useState<string | null>(null);
+  const [bannerOff, setBannerOff] = useState(false);
+  const cancelRef = useRef<HTMLButtonElement>(null);
+
+  const refresh = useCallback(async () => setLoad(await loadTasks(api)), [api]);
+
+  useEffect(() => {
+    let cancelled = false;
+    loadTasks(api).then((next) => {
+      if (!cancelled) setLoad(next);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [api]);
+
+  useEffect(() => {
+    if (scanId === null) return;
+    let cancelled = false;
+    loadRuleOptions(api, scanId).then(
+      (found) => {
+        if (!cancelled) setLoaded({ scanId, options: found });
+      },
+      () => {
+        if (!cancelled) setLoaded({ scanId, options: [] });
+      },
+    );
+    return () => {
+      cancelled = true;
+    };
+  }, [api, scanId]);
+
+  useEffect(() => {
+    if (confirmId !== null) cancelRef.current?.focus();
+  }, [confirmId]);
+
+  if (load.status === 'portable') {
+    return (
+      <section className="sched" aria-labelledby="sched-title">
+        <h2 id="sched-title">{t('schedule.title')}</h2>
+        <p>{t('schedule.portable')}</p>
+      </section>
+    );
+  }
+
+  const tasks = load.status === 'ready' ? load.tasks : [];
+  const results = load.status === 'ready' ? load.results : {};
+  const latest = Object.values(results)
+    .filter((r): r is TaskResultDto => r !== null)
+    .sort((a, b) => b.started_utc.localeCompare(a.started_utc))[0];
+
+  const startNew = () => {
+    setForm(DEFAULT_FORM);
+    setProblems([]);
+    setFailure(null);
+    setEditing('new');
+  };
+  const startEdit = (task: ScheduledDto) => {
+    setForm(formFromTask(task));
+    setProblems([]);
+    setFailure(null);
+    setEditing(task.id);
+  };
+  const close = () => {
+    setEditing(null);
+    setProblems([]);
+    setFailure(null);
+  };
+
+  const submit = async (event: FormEvent) => {
+    event.preventDefault();
+    if (editing === null || busy) return;
+    const target = drive ?? tasks.find((x) => x.id === editing)?.target.charAt(0) ?? null;
+    if (target === null) {
+      setFailure(t('schedule.error.noDrive'));
+      return;
+    }
+    const previous = tasks.find((x) => x.id === editing)?.preview_bytes ?? {};
+    const reference = { ...previous };
+    for (const option of options) {
+      if (option.previewBytes !== null) reference[option.id] = option.previewBytes;
+    }
+    const built = buildInput(form, target, reference);
+    if ('problems' in built) {
+      setProblems(built.problems);
+      return;
+    }
+    setProblems([]);
+    setBusy(true);
+    setFailure(null);
+    try {
+      if (editing === 'new') await api.createScheduled(built.input);
+      else await api.updateScheduled(editing, built.input);
+      setEditing(null);
+      await refresh();
+    } catch (error) {
+      setFailure(errorDetail(error) || t('schedule.error.save'));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const confirmDelete = async (taskId: string) => {
+    setBusy(true);
+    setFailure(null);
+    try {
+      await api.deleteScheduled(taskId);
+      setConfirmId(null);
+      await refresh();
+    } catch (error) {
+      setFailure(errorDetail(error) || t('schedule.error.delete'));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const toggle = <K extends 'days' | 'rules'>(key: K, value: FormValues[K][number]) => {
+    setForm((f) => {
+      const list = f[key] as string[];
+      const next = list.includes(value) ? list.filter((x) => x !== value) : [...list, value];
+      return { ...f, [key]: next } as FormValues;
+    });
+  };
+
+  const ruleIds = [...new Set([...options.map((o) => o.id), ...form.rules])];
+  const hasProblem = (p: FormProblem) => problems.includes(p);
+
+  return (
+    <section className="sched" aria-labelledby="sched-title">
+      <h2 id="sched-title">{t('schedule.title')}</h2>
+      <p className="sched-note">{t('schedule.intro')}</p>
+
+      {latest !== undefined && !bannerOff && (
+        <div className="sched-banner" role="status">
+          <p>
+            <strong>{t('schedule.banner.title')}</strong> {summarize(latest)}
+          </p>
+          <button type="button" onClick={() => setBannerOff(true)}>
+            {t('schedule.banner.dismiss')}
+          </button>
+        </div>
+      )}
+
+      {failure !== null && (
+        <p className="sched-problem" role="alert">
+          <UntrustedText value={failure} />
+        </p>
+      )}
+      {load.status === 'loading' && <p>{t('schedule.loading')}</p>}
+      {load.status === 'error' && (
+        <p className="sched-problem" role="alert">
+          {t('schedule.loadError')} <UntrustedText value={load.detail} />
+        </p>
+      )}
+      {load.status === 'ready' && tasks.length === 0 && editing === null && (
+        <p>{t('schedule.empty')}</p>
+      )}
+
+      {tasks.length > 0 && (
+        <ul className="sched-list">
+          {tasks.map((task) => (
+            <li key={task.id} className="sched-task">
+              <h3>
+                <UntrustedText value={task.target} />{' '}
+                {task.mode === 'clean' ? t('schedule.mode.clean') : t('schedule.mode.scanOnly')}
+              </h3>
+              <p>
+                {task.schedule === null
+                  ? t('schedule.missingTask')
+                  : t('schedule.when', {
+                      frequency: describe(task, t),
+                      next: dateTime(nextRun(task.schedule, new Date())),
+                    })}
+              </p>
+              {task.rules.length > 0 && (
+                <p>
+                  {t('schedule.rules')}{' '}
+                  {task.rules.map((rule, i) => (
+                    <span key={rule}>
+                      {i > 0 && ', '}
+                      <UntrustedText value={rule} />
+                    </span>
+                  ))}
+                </p>
+              )}
+              <p>
+                {task.brake.enabled
+                  ? t('schedule.brake.summary', {
+                      factor: task.brake.factor,
+                      size: bytes(task.brake.min_bytes),
+                      runs: task.brake.runs,
+                    })
+                  : t('schedule.brake.off')}
+              </p>
+              <h4>{t('schedule.result.title')}</h4>
+              <LastResult result={results[task.id] ?? null} />
+              <div className="sched-actions">
+                <button type="button" disabled={busy} onClick={() => startEdit(task)}>
+                  {t('schedule.edit')}
+                </button>
+                <button type="button" disabled={busy} onClick={() => setConfirmId(task.id)}>
+                  {t('schedule.delete')}
+                </button>
+              </div>
+              {confirmId === task.id && (
+                <div
+                  className="sched-confirm"
+                  role="alertdialog"
+                  aria-label={t('schedule.confirmTitle')}
+                >
+                  <p>{t('schedule.confirmText')}</p>
+                  <button type="button" ref={cancelRef} onClick={() => setConfirmId(null)}>
+                    {t('schedule.cancel')}
+                  </button>
+                  <button type="button" disabled={busy} onClick={() => void confirmDelete(task.id)}>
+                    {t('schedule.confirmDelete')}
+                  </button>
+                </div>
+              )}
+            </li>
+          ))}
+        </ul>
+      )}
+
+      {editing === null && load.status === 'ready' && (
+        <button type="button" className="sched-primary" disabled={busy} onClick={startNew}>
+          {t('schedule.new')}
+        </button>
+      )}
+
+      {editing !== null && (
+        <form className="sched-form" onSubmit={(e) => void submit(e)} noValidate>
+          <h3>{editing === 'new' ? t('schedule.formNew') : t('schedule.formEdit')}</h3>
+          {drive !== null && editing === 'new' && (
+            <p>
+              {t('schedule.drive')} <UntrustedText value={`${drive}:`} />
+            </p>
+          )}
+
+          <fieldset>
+            <legend>{t('schedule.frequency')}</legend>
+            <label>
+              <input
+                type="radio"
+                name="frequency"
+                checked={form.frequency === 'daily'}
+                onChange={() => setForm({ ...form, frequency: 'daily' })}
+              />
+              {t('schedule.daily')}
+            </label>
+            <label>
+              <input
+                type="radio"
+                name="frequency"
+                checked={form.frequency === 'weekly'}
+                onChange={() => setForm({ ...form, frequency: 'weekly' })}
+              />
+              {t('schedule.weekly')}
+            </label>
+          </fieldset>
+
+          {form.frequency === 'weekly' && (
+            <fieldset aria-invalid={hasProblem('days')}>
+              <legend>{t('schedule.days')}</legend>
+              {WEEKDAYS.map((day) => (
+                <label key={day}>
+                  <input
+                    type="checkbox"
+                    checked={form.days.includes(day)}
+                    onChange={() => toggle('days', day)}
+                  />
+                  {t(DAY_LABEL[day])}
+                </label>
+              ))}
+            </fieldset>
+          )}
+
+          <label>
+            {t('schedule.time')}
+            <input
+              type="time"
+              value={form.time}
+              aria-invalid={hasProblem('time')}
+              onChange={(e) => setForm({ ...form, time: e.target.value })}
+            />
+          </label>
+
+          <fieldset>
+            <legend>{t('schedule.mode.label')}</legend>
+            <label>
+              <input
+                type="radio"
+                name="mode"
+                checked={form.mode === 'scan_only'}
+                onChange={() => setForm({ ...form, mode: 'scan_only' })}
+              />
+              {t('schedule.mode.scanOnly')}
+            </label>
+            <label>
+              <input
+                type="radio"
+                name="mode"
+                checked={form.mode === 'clean'}
+                onChange={() => setForm({ ...form, mode: 'clean' })}
+              />
+              {t('schedule.mode.clean')}
+            </label>
+            <p className="sched-note">{t('schedule.mode.help')}</p>
+          </fieldset>
+
+          <fieldset aria-invalid={hasProblem('rules')}>
+            <legend>{t('schedule.rulesLegend')}</legend>
+            {ruleIds.length === 0 && <p className="sched-note">{t('schedule.rulesNone')}</p>}
+            {ruleIds.map((id) => {
+              const option = options.find((o) => o.id === id);
+              return (
+                <label key={id}>
+                  <input
+                    type="checkbox"
+                    checked={form.rules.includes(id)}
+                    onChange={() => toggle('rules', id)}
+                  />
+                  <UntrustedText value={id} />
+                  {option?.method === 'command' && (
+                    <span className="sched-note">
+                      {' '}
+                      {option.verification === null
+                        ? t('schedule.verification.none')
+                        : t(VERIFICATION_LABEL[option.verification])}
+                    </span>
+                  )}
+                </label>
+              );
+            })}
+            <p className="sched-note">{t('schedule.rulesHelp')}</p>
+          </fieldset>
+
+          <fieldset>
+            <legend>{t('schedule.brake.legend')}</legend>
+            <label>
+              <input
+                type="checkbox"
+                checked={form.brakeEnabled}
+                onChange={(e) => setForm({ ...form, brakeEnabled: e.target.checked })}
+              />
+              {t('schedule.brake.enabled')}
+            </label>
+            {form.brakeEnabled && (
+              <>
+                <label>
+                  {t('schedule.brake.factor')}
+                  <input
+                    type="text"
+                    inputMode="numeric"
+                    value={form.factor}
+                    aria-invalid={hasProblem('factor')}
+                    onChange={(e) => setForm({ ...form, factor: e.target.value })}
+                  />
+                </label>
+                <label>
+                  {t('schedule.brake.minGib')}
+                  <input
+                    type="text"
+                    inputMode="decimal"
+                    value={form.minGib}
+                    aria-invalid={hasProblem('minGib')}
+                    onChange={(e) => setForm({ ...form, minGib: e.target.value })}
+                  />
+                </label>
+                <label>
+                  {t('schedule.brake.runs')}
+                  <input
+                    type="text"
+                    inputMode="numeric"
+                    value={form.runs}
+                    aria-invalid={hasProblem('runs')}
+                    onChange={(e) => setForm({ ...form, runs: e.target.value })}
+                  />
+                </label>
+              </>
+            )}
+            <p className="sched-note">{t('schedule.brake.help')}</p>
+          </fieldset>
+
+          {problems.length > 0 && (
+            <ul className="sched-problem" role="alert">
+              {problems.map((p) => (
+                <li key={p}>{t(PROBLEM_LABEL[p])}</li>
+              ))}
+            </ul>
+          )}
+
+          <div className="sched-actions">
+            <button type="submit" className="sched-primary" disabled={busy}>
+              {t('schedule.save')}
+            </button>
+            <button type="button" disabled={busy} onClick={close}>
+              {t('schedule.cancel')}
+            </button>
+          </div>
+        </form>
+      )}
+    </section>
+  );
+}
+
+function describe(task: ScheduledDto, t: (key: MessageKey) => string): string {
+  const s = task.schedule;
+  if (s === null) return '';
+  const time = `${String(s.hour).padStart(2, '0')}:${String(s.minute).padStart(2, '0')}`;
+  if (s.kind === 'daily') return `${t('schedule.daily')} ${time}`;
+  return `${s.days.map((d) => t(DAY_LABEL[d])).join(', ')} ${time}`;
+}

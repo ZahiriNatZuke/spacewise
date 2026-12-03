@@ -3,8 +3,12 @@ import type { ReactNode } from 'react';
 
 import type { DriveDto, IpcApi } from '../ipc/types';
 
-export type View = 'summary' | 'explorer' | 'cleanup';
-export const VIEWS: readonly View[] = ['summary', 'explorer', 'cleanup'];
+export type View = 'summary' | 'explorer' | 'cleanup' | 'settings';
+export const VIEWS: readonly View[] = ['summary', 'explorer', 'cleanup', 'settings'];
+
+/** Tamaño que usan totales y barras: en disco (por defecto) o lógico (REQ-007). */
+export type SizeMode = 'disk' | 'logical';
+export const SIZE_MODE_KEY = 'spacewise.sizeMode';
 
 export type DrivesState =
   { status: 'loading' } | { status: 'ready'; drives: DriveDto[] } | { status: 'error' };
@@ -14,20 +18,27 @@ export interface AppState {
   /** Letra del disco elegido (`C`), o `null` si no hay ninguno. */
   drive: string | null;
   drives: DrivesState;
+  sizeMode: SizeMode;
+  /** Id del último escaneo completado de la unidad elegida, o `null` si no hay. */
+  scanId: number | null;
 }
 
 type Action =
   | { type: 'view'; view: View }
   | { type: 'drive'; letter: string }
   | { type: 'drives-loaded'; drives: DriveDto[] }
-  | { type: 'drives-failed' };
+  | { type: 'drives-failed' }
+  | { type: 'scan-done'; scanId: number }
+  | { type: 'size-mode'; mode: SizeMode };
 
 export function reducer(state: AppState, action: Action): AppState {
   switch (action.type) {
     case 'view':
       return { ...state, view: action.view };
     case 'drive':
-      return { ...state, drive: action.letter };
+      return action.letter === state.drive
+        ? state
+        : { ...state, drive: action.letter, scanId: null };
     case 'drives-loaded': {
       const keep = action.drives.some((d) => d.letter === state.drive);
       const first = action.drives[0]?.letter ?? null;
@@ -35,10 +46,15 @@ export function reducer(state: AppState, action: Action): AppState {
         ...state,
         drives: { status: 'ready', drives: action.drives },
         drive: keep ? state.drive : first,
+        scanId: keep ? state.scanId : null,
       };
     }
     case 'drives-failed':
       return { ...state, drives: { status: 'error' } };
+    case 'scan-done':
+      return { ...state, scanId: action.scanId };
+    case 'size-mode':
+      return { ...state, sizeMode: action.mode };
   }
 }
 
@@ -46,19 +62,34 @@ export const INITIAL_STATE: AppState = {
   view: 'summary',
   drive: null,
   drives: { status: 'loading' },
+  sizeMode: 'disk',
+  scanId: null,
 };
+
+function withSavedSizeMode(initial: AppState): AppState {
+  try {
+    const saved = window.localStorage.getItem(SIZE_MODE_KEY);
+    if (saved === 'disk' || saved === 'logical') return { ...initial, sizeMode: saved };
+  } catch {
+    // Sin almacenamiento: se queda el tamaño en disco.
+  }
+  return initial;
+}
 
 interface AppContextValue {
   api: IpcApi;
   state: AppState;
   setView: (view: View) => void;
   selectDrive: (letter: string) => void;
+  setSizeMode: (mode: SizeMode) => void;
+  /** Un escaneo de la unidad elegida terminó bien: lo usan explorador, limpieza y programación. */
+  setScanId: (scanId: number) => void;
 }
 
 const AppContext = createContext<AppContextValue | null>(null);
 
 export function AppProvider({ api, children }: { api: IpcApi; children: ReactNode }) {
-  const [state, dispatch] = useReducer(reducer, INITIAL_STATE);
+  const [state, dispatch] = useReducer(reducer, INITIAL_STATE, withSavedSizeMode);
 
   useEffect(() => {
     let cancelled = false;
@@ -77,9 +108,18 @@ export function AppProvider({ api, children }: { api: IpcApi; children: ReactNod
 
   const setView = useCallback((view: View) => dispatch({ type: 'view', view }), []);
   const selectDrive = useCallback((letter: string) => dispatch({ type: 'drive', letter }), []);
+  const setScanId = useCallback((scanId: number) => dispatch({ type: 'scan-done', scanId }), []);
+  const setSizeMode = useCallback((mode: SizeMode) => {
+    dispatch({ type: 'size-mode', mode });
+    try {
+      window.localStorage.setItem(SIZE_MODE_KEY, mode);
+    } catch {
+      // Se aplica igual en esta sesión.
+    }
+  }, []);
   const value = useMemo<AppContextValue>(
-    () => ({ api, state, setView, selectDrive }),
-    [api, state, setView, selectDrive],
+    () => ({ api, state, setView, selectDrive, setSizeMode, setScanId }),
+    [api, state, setView, selectDrive, setSizeMode, setScanId],
   );
   return <AppContext.Provider value={value}>{children}</AppContext.Provider>;
 }

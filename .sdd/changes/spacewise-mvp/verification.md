@@ -115,3 +115,55 @@ El updater (T24) no se puede probar del todo hasta que exista una release public
 - Las reglas de ESLint nuevas (cadenas literales en JSX, colores literales, `innerHTML`/`insertAdjacentHTML`, `react/no-danger`) se comprobaron con un fichero de prueba que las dispara todas.
 - Fuera de T28 y sin tocar: `pnpm lint` falla en `scripts/known-tools/verify-shasums.mjs` (`preserve-caught-error`) y `prettier --check` marca `src/ipc/mock.ts` y `src/ipc/types.ts`.
 - Pendiente: el criterio de «arranca en el mock con los dos temas» se cubre con tests de jsdom; no se miró en un navegador real. El umbral relativo de «otros» no es de T28 (queda para T29).
+
+
+## T30 - Explorador sunburst/treemap (2026-12-02)
+
+- `src/features/explorer/`: `Explorer.tsx`, `layout.ts` (d3-hierarchy), `explorer.css`, `Explorer.test.tsx` (7 tests).
+- Verificado: `vitest run src/features/explorer` 7/7 (otros no se expande, nodo protegido con candado y sin acciones, entrar/migas/Backspace/Escape, flechas y Enter, nombre con RLO neutralizado en etiqueta, migas y tooltip, mosaico); `pnpm typecheck` y `pnpm lint` sin errores en el area; `prettier --check` limpio.
+- Pendiente: montar `Explorer` en `Shell.tsx` (falta `scanId` en el estado, de T29); la medida de 200 ms es de T34.
+
+## T33 - Ajustes de programación y resultado de la última ejecución (2026-12-02)
+
+- `src/features/schedule/`: `SchedulePanel.tsx`, `LastResult.tsx`, `model.ts`, `schedule.css`, `index.ts`, `schedule.test.tsx` (18 tests).
+- Verificado: `vitest run src/features/schedule` 18/18 con el cliente simulado: crear con valores por defecto envía `scan_only` y freno activo 3x, 1 GiB, N = 5; la lista de reglas solo ofrece `seguro` ejecutables (con su estado de verificación en las `command`); el freno se cambia o se desactiva y los valores fuera de rango no se envían; editar llama a `update_scheduled`; borrar pide confirmación y solo entonces llama a `delete_scheduled`; el resumen de la última ejecución sale al abrir (aviso, reglas, reglas frenadas, avisos, fallos) con texto no confiable literal; versión portable sin ofrecer crear.
+- `eslint`, `prettier --check` sobre mis ficheros y los JSON de i18n, y `tsc` sin errores en `src/features/schedule`.
+- Pendiente: montar `SchedulePanel` desde Ajustes (`api`, `drive`, `scanId`); la sección debe ocultarse en portable (T42, ya cubierto aquí con el aviso). La próxima ejecución se calcula en la UI con frecuencia y hora porque el IPC no la da; la última ejecución usa `get_scheduled_result`. No hay seguimiento de «resultado ya visto»: el aviso sale en cada apertura hasta cerrarlo.
+
+## T29 - Lista de discos y resumen (2026-12-02)
+
+- `src/features/summary/`: lista de discos, escaneo con progreso y Cancelar (`cancel_scan`), barra por categorías con leyenda y vista de tabla, recomendaciones. 9 tests en verde (progreso con eventos simulados, cancelación, un segmento y una entrada de leyenda por categoría no vacía, 6 recomendaciones del mock en orden y con sus campos, candado sin botones, umbral relativo). Eslint y prettier limpios; `pnpm typecheck` solo falla en `CleanupView.test.tsx` (otra tarea).
+- Umbral de «Otros» relativo: `max(1 % de la capacidad, 64 MiB)`; spec.md (REQ-012) y design/dataviz.md actualizados. El backend (`PruneConfig`) no se tocó aquí.
+- Pendiente: `protected` no existe en `NodeView` ni en `CandidateDto`; el candado se pinta si el campo llega (tipo local). El DTO no trae nombre ni «qué se pierde»: hay textos por regla en i18n para las 6 reglas del mock. Faltan costillas cada 10 GB y el tooltip de la barra. `scanId` vive en el hook local, no en `state.tsx` (T30 lo necesita). No se miró en un navegador real.
+
+## T35 - Instalador NSIS, release y enlazado endurecido (2026-12-02)
+
+- Binario: `mainBinaryName: "Spacewise"` en `tauri.conf.json`; el instalador instala `Spacewise.exe` (sin `spacewise-app.exe`) y el acceso directo lo abre. Nada más dependía del nombre (el CLI y la app resuelven rutas en tiempo de ejecución).
+- CLI en el instalador: `spacewise-cli.exe` ya no es `bundle.resources` (tauri-build exige que exista al compilar y rompía clippy y test en un checkout limpio); lo copia `installer.nsi` con `File` desde `target\release` y lo borra el desinstalador. El CLI release debe compilarse antes de `tauri build` (lo hace `release.yml`).
+- Enlazado: `/DELAYLOAD` por binario desde `build.rs` (`src-tauri` y `crates/cli`); `.cargo/config.toml` conserva CFG, ASLR, High Entropy VA y `/DEPENDENTLOADFLAG:0x800`. Sin LNK4199. `dumpbin /imports` y `/loadconfig`: la app carga en diferido msimg32, crypt32, bcrypt, dwmapi y wintrust; el CLI bcrypt, wintrust, crypt32 y psapi (la app no importa psapi). Ambos con `Dependent Load Flag 0800` y CFG.
+- `scripts/installer/test-update-hook.ps1` (con `pesado.sh`): instala, registra una tarea en `\Spacewise\<SID>\` (con `Register-ScheduledTask` porque `spacewise-cli` no tiene comando para crear tareas), `/S /UPDATE` la conserva, `uninstall.exe /S` la quita (vía `spacewise-cli tasks remove-all`), y no queda carpeta, clave `Uninstall`, acceso directo ni tareas. Superada; PC limpia.
+- `.github/workflows/release.yml` (por tag `v*`; job `build` con `contents: read` y job `release` con `contents: write`; `update.mjs --check`, `cargo build --locked`, firma del updater con los secretos, `latest.json`, `SHA256SUMS`, `sbom.cdx.json`, notas «sin firma Authenticode de producción») y `scripts/release/make-release-files.mjs`. `check-workflows` en verde. **No ejecutado** (solo corre con un tag real).
+- `cargo clippy --workspace --all-targets` con los lints de CI en un árbol sin CLI release: verde. `cargo test -p spacewise-cli -p spacewise-app`, `cargo fmt --check`, `pnpm check:scripts` y `check-personal-paths`: verdes. `pnpm tauri build` con `beforeBuildCommand` vacío sobre el `dist/` existente (el frontend estaba a medias).
+- Pendiente de T35: firma de prueba real con `signtool` y `signtool verify`; `mt.exe` (`asInvoker`) y `icacls` sobre el instalado; paquete portable (T42); prueba de espera/terminación del CLI retenido (código 4); antivirus (Kaspersky) sobre el instalador; DLL canario `version.dll` junto a los `.exe`; firma Authenticode de producción con Azure (REQ-045 sigue sin verificar); primera ejecución real de `release.yml` (SBOM de npm con `pnpm sbom` y de Cargo desde `cargo metadata`, sin `cargo-cyclonedx`, a revisar).
+
+## T32 — Ajustes y diálogo de actualización
+
+- Tests: `src/features/settings/SettingsScreen.test.tsx` y `src/features/update/UpdateDialog.test.tsx` (24 tests, vitest, cliente simulado): tamaño en disco/lógico en el estado compartido, idioma, marcadores (`{SteamLibrary}` llama a `set_settings`, valor rechazado muestra su motivo), apagar actualizaciones persiste, borrar datos pide confirmación y avisa de las tareas programadas, resultado con `tasks_removed` y `tasks_failed`, notas de versión con HTML pintadas como texto literal.
+- `eslint` y `prettier --check` sobre los ficheros de T32 limpios; `tsc` sin errores en ellos.
+- Pendiente fuera de T32: los totales reales leen `state.sizeMode` cuando T29/T30 los pinten.
+
+## T31 — Vista previa, confirmación y resultados (`src/features/cleanup/`)
+
+Estado: implementada y probada con el mock; **sin marcar `[x]`** porque faltan cuatro datos del IPC (ver abajo).
+
+- Vitest `src/features/cleanup`: 18 tests verdes. Cubren REQ-023 (solo `seguro` preseleccionado), REQ-022 (guía con «Copiar»,
+  sin botón de ejecutar), REQ-001 (extraíble sin casilla ni botón), REQ-050 (no aparece en `revisar`; primer diálogo con lista y
+  tamaño; `run_cleanup` no se llama hasta continuar; `Cancelled` del diálogo nativo no borra nada), REQ-076 (aprobación con
+  `plan_id` y `tool_id`; `untrusted` no se ejecuta), REQ-078 (confirmar desactivado con otra limpieza en curso), cerrar sin
+  confirmar no llama a `run_cleanup`, dry-run, `contents_moved_to_recycle_bin`, vaciar la Papelera con confirmación propia,
+  `export_oplog()` sin argumentos y la ruta original en el registro.
+- `pnpm typecheck` verde. `pnpm lint` sin errores en `src/features/cleanup/` (otros ficheros ajenos fallan). Prettier verde.
+- Huecos del IPC (no inventados en el frontend): (1) `CandidateDto` no trae el texto `command` de las reglas `guide_only` ni la
+  acción oficial de las informativas; (2) no existe un comando de lista cerrada para abrir `ms-settings:`; (3) `CleanItemDto` no
+  trae `untrusted_after`, solo aparece en el `detail` del registro (la UI lo lee de ahí y también del informe si el backend lo añade);
+  (4) la pantalla no está montada en `Shell.tsx` porque el estado de la app aún no guarda el `scanId` (lo aporta T29).

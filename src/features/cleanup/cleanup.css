@@ -1,0 +1,84 @@
+.cleanup,
+.cleanup section {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.plain-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.candidate,
+.preview-item,
+.result-list li,
+.oplog-list li {
+  padding: var(--space-2) var(--space-3);
+  border: var(--stroke-rule) solid var(--color-rule);
+  background: var(--color-surface);
+  border-radius: var(--radius-control);
+}
+
+.candidate[data-actionability='informative'] {
+  color: var(--color-ink-2);
+}
+
+.check-row {
+  display: flex;
+  gap: var(--space-2);
+  align-items: center;
+}
+
+.modal-scrim {
+  position: fixed;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  background: var(--color-scrim);
+}
+
+.modal {
+  width: min(var(--size-dialog), 100%);
+  max-height: 90vh;
+  overflow: auto;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  padding: var(--space-4);
+  background: var(--color-surface);
+  color: var(--color-ink);
+  border-radius: var(--radius-dialog);
+}
+
+.modal-actions {
+  display: flex;
+  gap: var(--space-2);
+  justify-content: flex-end;
+}
+
+.cleanup button,
+.modal button {
+  min-height: var(--size-btn);
+}
+
+.cleanup button.primary,
+.modal button.primary {
+  background: var(--color-action);
+  color: var(--color-action-ink);
+  min-height: var(--size-btn-primary);
+}
+
+.modal button.danger {
+  background: var(--color-danger);
+  color: var(--color-danger-ink);
+}
+
+.cleanup button:disabled,
+.modal button:disabled {
+  opacity: var(--dim-opacity);
+}

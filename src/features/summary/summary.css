@@ -1,0 +1,294 @@
+/* Resumen de la unidad (T29). Solo variables de tokens.css. */
+.drive-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+  margin: 0 0 var(--space-4);
+  padding: 0;
+  list-style: none;
+}
+
+.drive-card {
+  display: grid;
+  gap: var(--space-2);
+  min-width: var(--size-dialog);
+  padding: var(--space-3);
+  border: var(--stroke-rule) solid var(--color-rule-strong);
+  border-radius: var(--radius-control);
+  background: var(--color-surface-2);
+  color: var(--color-ink);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.drive-card[aria-pressed='true'] {
+  border-color: var(--color-ink);
+  background: var(--color-surface);
+}
+
+.drive-name {
+  display: flex;
+  gap: var(--space-2);
+  align-items: center;
+  font-size: var(--font-size-lg);
+  font-weight: var(--font-weight-semibold);
+}
+
+.tag {
+  font-size: var(--font-size-xs);
+  color: var(--color-ink-2);
+}
+
+.mini-bar {
+  display: block;
+  height: var(--size-mini-bar);
+  background: var(--color-track);
+}
+
+.mini-bar-fill {
+  display: block;
+  height: 100%;
+  background: var(--color-ink-2);
+}
+
+.figure {
+  font-variant-numeric: tabular-nums;
+}
+
+.btn {
+  min-height: var(--size-btn);
+  padding: 0 var(--space-4);
+  border: var(--stroke-rule) solid var(--color-rule-strong);
+  border-radius: var(--radius-control);
+  background: var(--color-surface-2);
+  color: var(--color-ink);
+  font: inherit;
+  cursor: pointer;
+}
+
+.btn:disabled {
+  cursor: default;
+  opacity: var(--dim-opacity);
+}
+
+.btn-primary {
+  min-height: var(--size-btn-primary);
+  border-color: var(--color-action);
+  background: var(--color-action);
+  color: var(--color-action-ink);
+  font-weight: var(--font-weight-semibold);
+}
+
+.btn-quiet {
+  min-height: var(--size-btn-sm);
+  margin: var(--space-2) 0;
+}
+
+.section-title {
+  margin: var(--space-6) 0 var(--space-3);
+  font-size: var(--font-size-lg);
+}
+
+.section-subtitle {
+  margin: var(--space-3) 0 var(--space-2);
+  font-size: var(--font-size-md);
+}
+
+.scan-top {
+  margin: 0 0 var(--space-3);
+  padding: 0 0 0 var(--space-6);
+}
+
+.scan-top li {
+  display: flex;
+  gap: var(--space-4);
+  justify-content: space-between;
+}
+
+/* Barra por categorías */
+.stow-bar {
+  display: flex;
+  gap: var(--stroke-gap);
+  height: var(--size-stow-bar);
+  background: var(--color-surface);
+}
+
+.stow-seg {
+  flex-basis: 0;
+  min-width: calc(var(--stroke-gap) * 2);
+  transition: opacity var(--duration-hover) var(--ease-out);
+}
+
+.stow-seg[data-dim='true'] {
+  opacity: var(--dim-opacity);
+}
+
+.stow-seg[data-category='games'],
+.swatch[data-category='games'] {
+  background: var(--color-cat-games);
+}
+.stow-seg[data-category='apps'],
+.swatch[data-category='apps'] {
+  background: var(--color-cat-apps);
+}
+.stow-seg[data-category='system'],
+.swatch[data-category='system'] {
+  background: var(--color-cat-system);
+}
+.stow-seg[data-category='dev'],
+.swatch[data-category='dev'] {
+  background: var(--color-cat-dev);
+}
+.stow-seg[data-category='other'],
+.swatch[data-category='other'] {
+  background: var(--color-cat-other);
+}
+.stow-seg[data-category='cache'],
+.swatch[data-category='cache'] {
+  background: var(--color-cat-cache);
+}
+.stow-seg[data-category='personal'],
+.swatch[data-category='personal'] {
+  background: var(--color-cat-personal);
+}
+.stow-seg[data-category='cloud'],
+.swatch[data-category='cloud'] {
+  background: var(--color-cat-cloud);
+}
+.stow-seg[data-category='unaccounted'],
+.swatch[data-category='unaccounted'] {
+  background: repeating-linear-gradient(
+    45deg,
+    var(--color-unaccounted),
+    var(--color-unaccounted) var(--stroke-gap),
+    var(--color-surface) var(--stroke-gap),
+    var(--color-surface) calc(var(--stroke-gap) * 2)
+  );
+}
+.stow-seg[data-category='free'],
+.swatch[data-category='free'] {
+  box-shadow: inset 0 0 0 var(--stroke-rule) var(--color-free-stroke);
+}
+
+.swatch {
+  display: inline-block;
+  flex: none;
+  width: var(--size-swatch);
+  height: var(--size-swatch);
+}
+
+.stow-legend {
+  display: grid;
+  gap: var(--space-1);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.stow-legend-item {
+  display: grid;
+  grid-template-columns: var(--size-swatch) 1fr auto auto;
+  gap: var(--space-3);
+  align-items: center;
+  width: 100%;
+  min-height: var(--size-hit-min);
+  padding: 0 var(--space-2);
+  border: 0;
+  background: none;
+  color: var(--color-ink);
+  font: inherit;
+  text-align: left;
+  cursor: default;
+}
+
+.stow-legend-item[data-empty='true'] .swatch {
+  background: none;
+  box-shadow: inset 0 0 0 var(--stroke-rule) var(--color-free-stroke);
+}
+
+.stow-table {
+  border-collapse: collapse;
+}
+
+.stow-table th,
+.stow-table td {
+  padding: var(--space-1) var(--space-3);
+  border-bottom: var(--stroke-rule) solid var(--color-rule);
+  text-align: left;
+}
+
+/* Recomendaciones */
+.recs-list {
+  display: grid;
+  gap: var(--space-3);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.rec {
+  padding: var(--space-3);
+  border: var(--stroke-rule) solid var(--color-rule);
+  background: var(--color-surface-2);
+}
+
+.rec-head {
+  display: flex;
+  gap: var(--space-4);
+  align-items: baseline;
+  justify-content: space-between;
+}
+
+.rec-name {
+  margin: 0;
+  font-size: var(--font-size-md);
+}
+
+.rec-size {
+  font-weight: var(--font-weight-semibold);
+}
+
+.rec-path,
+.rec-meta,
+.rec-loses {
+  margin: var(--space-1) 0 0;
+  font-size: var(--font-size-sm);
+  color: var(--color-ink-2);
+}
+
+.rec-meta {
+  display: flex;
+  gap: var(--space-4);
+}
+
+/* Estado como marca fija más texto, nunca solo color. */
+.risk::before {
+  margin-right: var(--space-1);
+  content: '\25CF';
+}
+.risk[data-risk='seguro'] {
+  color: var(--color-ok);
+}
+.risk[data-risk='seguro']::before {
+  content: '\2713';
+}
+.risk[data-risk='revisar'] {
+  color: var(--color-warn);
+}
+.risk[data-risk='revisar']::before {
+  content: '\25B2';
+}
+.risk[data-risk='peligroso'] {
+  color: var(--color-danger);
+}
+.risk[data-risk='peligroso']::before {
+  content: '\2B22';
+}
+
+.lock {
+  margin-left: var(--space-2);
+}
+.lock::before {
+  content: '\1F512';
+}

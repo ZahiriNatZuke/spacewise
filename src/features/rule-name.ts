@@ -1,0 +1,34 @@
+import type { Language, MessageKey } from '../i18n';
+import { pickLocalized } from '../i18n/format';
+import type { CandidateDto } from '../ipc/types';
+
+interface RuleText {
+  name: MessageKey;
+  loses: MessageKey;
+}
+
+// TODO: «qué se pierde» sigue saliendo del i18n por rule_id (el backend no lo trae todavía).
+export const RULES: Record<string, RuleText> = {
+  'temp-usuario': { name: 'summary.rule.tempUser', loses: 'summary.loses.tempUser' },
+  'cache-npm': { name: 'summary.rule.cacheNpm', loses: 'summary.loses.cacheNpm' },
+  'windows-update': { name: 'summary.rule.windowsUpdate', loses: 'summary.loses.windowsUpdate' },
+  'descargas-antiguas': { name: 'summary.rule.oldDownloads', loses: 'summary.loses.oldDownloads' },
+  hibernacion: { name: 'summary.rule.hibernation', loses: 'summary.loses.hibernation' },
+  'docker-prune': { name: 'summary.rule.dockerPrune', loses: 'summary.loses.dockerPrune' },
+};
+
+/**
+ * Nombre de la regla: el del contrato si viene en los dos idiomas; si no, el i18n por `rule_id`;
+ * y si tampoco hay, el propio `rule_id` (texto no confiable: se pinta con `UntrustedText`).
+ */
+export function ruleName(
+  c: Pick<CandidateDto, 'rule_id' | 'name_es' | 'name_en'>,
+  lang: Language,
+  t: (key: MessageKey) => string,
+): string {
+  if (c.name_es !== undefined && c.name_en !== undefined) {
+    return pickLocalized({ es: c.name_es, en: c.name_en }, lang);
+  }
+  const text = RULES[c.rule_id];
+  return text === undefined ? c.rule_id : t(text.name);
+}

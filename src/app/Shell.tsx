@@ -2,6 +2,11 @@ import { useEffect, useRef } from 'react';
 import type { ReactNode } from 'react';
 
 import { useI18n, type Language, type MessageKey } from '../i18n';
+import { SettingsScreen } from '../features/settings/SettingsScreen';
+import { UpdateGate } from '../features/update/UpdateGate';
+import { CleanupView } from '../features/cleanup/CleanupView';
+import { Explorer } from '../features/explorer/Explorer';
+import { SummaryScreen } from '../features/summary/SummaryScreen';
 import { UntrustedText } from '../lib/UntrustedText';
 import { useColorScheme, useReducedMotion } from './media';
 import { useApp, VIEWS, type View } from './state';
@@ -10,12 +15,16 @@ const VIEW_LABEL: Record<View, MessageKey> = {
   summary: 'nav.summary',
   explorer: 'nav.explorer',
   cleanup: 'nav.cleanup',
+  settings: 'nav.settings',
 };
 const VIEW_TITLE: Record<View, MessageKey> = {
   summary: 'view.summaryTitle',
   explorer: 'view.explorerTitle',
   cleanup: 'view.cleanupTitle',
+  settings: 'view.settingsTitle',
 };
+/** Nodo raíz del árbol de un escaneo. */
+const ROOT_ID = 0;
 const LANGUAGES: readonly Language[] = ['es', 'en'];
 
 /** Alt+1, Alt+2, Alt+3 cambian de sección; las flechas se mueven dentro de un grupo de botones. */
@@ -57,7 +66,7 @@ function ButtonGroup({ children, label }: { children: ReactNode; label?: string 
 
 export function Shell() {
   const { t, lang, setLang, bytes } = useI18n();
-  const { state, setView, selectDrive } = useApp();
+  const { api, state, setView, selectDrive } = useApp();
   const scheme = useColorScheme();
   const reduced = useReducedMotion();
   const mainRef = useRef<HTMLElement>(null);
@@ -153,7 +162,20 @@ export function Shell() {
       </nav>
       <main id="contenido" className="content" ref={mainRef} tabIndex={-1}>
         <h1>{t(VIEW_TITLE[state.view])}</h1>
-        <p>{state.drive === null ? t('view.selectDrive') : t('view.comingSoon')}</p>
+        {state.view === 'settings' ? (
+          <SettingsScreen />
+        ) : state.view === 'summary' ? (
+          <SummaryScreen />
+        ) : state.view === 'cleanup' ? (
+          <CleanupView api={api} scanId={state.scanId} />
+        ) : state.drive === null ? (
+          <p>{t('view.selectDrive')}</p>
+        ) : state.scanId === null ? (
+          <p>{t('view.noScan')}</p>
+        ) : (
+          <Explorer api={api} scanId={state.scanId} rootId={ROOT_ID} sizeMode={state.sizeMode} />
+        )}
+        <UpdateGate />
       </main>
     </div>
   );

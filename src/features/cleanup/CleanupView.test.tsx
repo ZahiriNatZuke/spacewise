@@ -1,0 +1,443 @@
+import { render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { describe, expect, it, vi } from 'vitest';
+
+import { I18nProvider } from '../../i18n';
+import { createMockIpc } from '../../ipc/mock';
+import { IpcError } from '../../ipc/types';
+import type { CandidateDto, CleanReportDto, IpcApi, PreviewDto } from '../../ipc/types';
+import { CleanupView } from './CleanupView';
+import type { CleanupCandidate } from './cleanup-model';
+
+const GIB = 1024 ** 3;
+
+async function setup(overrides: Partial<IpcApi> = {}) {
+  const mock = createMockIpc();
+  const { scan_id } = await mock.api.startScan('C');
+  await Promise.resolve();
+  const api: IpcApi = { ...mock.api, ...overrides };
+  const user = userEvent.setup();
+  render(
+    <I18nProvider initial="es">
+      <CleanupView api={api} scanId={scan_id} />
+    </I18nProvider>,
+  );
+  await screen.findByRole('button', { name: 'Ver vista previa' });
+  return { ...mock, api, user, scanId: scan_id };
+}
+
+function names(controls: { calls(): readonly { command: string }[] }) {
+  return controls.calls().map((c) => c.command);
+}
+
+function candidate(id: number, fields: Partial<CleanupCandidate>): CleanupCandidate {
+  return {
+    id,
+    rule_id: `regla-${id}`,
+    node_id: id + 1,
+    path: `C:\\Users\\user\\dato-${id}`,
+    risk: 'seguro',
+    method: 'recycle',
+    regenerates: true,
+    actionability: { kind: 'executable' },
+    preselected: true,
+    permanent_delete_allowed: false,
+    freeable_bytes: GIB,
+    logical_bytes: GIB,
+    files: 1,
+    shared_files: 0,
+    cloud_files: 0,
+    unreadable_files: 0,
+    from_tree_only: false,
+    protected: false,
+    ...fields,
+  };
+}
+
+function pageOf(items: CandidateDto[]) {
+  return () =>
+    Promise.resolve({
+      scan_id: 1,
+      total: items.length,
+      offset: 0,
+      total_freeable_bytes: 0,
+      items,
+      disabled: [],
+    });
+}
+
+const checkbox = (name: RegExp) => screen.getByRole('checkbox', { name });
+
+describe('lista de recomendaciones', () => {
+  it('solo preselecciona los seguro; los revisar se marcan uno a uno (REQ-023)', async () => {
+    await setup();
+    expect((checkbox(/Temp/) as HTMLInputElement).checked).toBe(true);
+    expect((checkbox(/npm-cache/) as HTMLInputElement).checked).toBe(true);
+    expect((checkbox(/SoftwareDistribution/) as HTMLInputElement).checked).toBe(false);
+    expect((checkbox(/Downloads/) as HTMLInputElement).checked).toBe(false);
+  });
+
+  it('las informativas y las de guía no tienen casilla ni botón de ejecutar (REQ-022)', async () => {
+    await setup();
+    expect(screen.getAllByRole('checkbox')).toHaveLength(4);
+    expect(screen.getByText(/solo informativo/i)).toBeTruthy();
+    expect(screen.getByText(/Spacewise no lo ejecuta/)).toBeTruthy();
+    expect(screen.queryByRole('button', { name: /ejecutar/i })).toBeNull();
+  });
+
+  it('la guía con texto lleva «Copiar» y copia el comando', async () => {
+    const guide = candidate(7, {
+      method: 'command',
+      actionability: { kind: 'guide' },
+      guide_text: 'docker system prune',
+    });
+    const writeText = vi.fn(() => Promise.resolve());
+    const { user } = await setup({ getRecommendations: pageOf([guide]) });
+    Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true });
+    await user.click(screen.getByRole('button', { name: 'Copiar' }));
+    expect(writeText).toHaveBeenCalledWith('docker system prune');
+    expect(screen.queryByRole('button', { name: /ejecutar/i })).toBeNull();
+    expect(screen.queryByRole('checkbox')).toBeNull();
+  });
+
+  it('en una unidad extraíble no hay casilla ni botón de limpiar (REQ-001)', async () => {
+    const removable = [0, 1].map((id) =>
+      candidate(id, { actionability: { kind: 'informative', reason: 'removable_volume' } }),
+    );
+    const mock = createMockIpc();
+    const { scan_id } = await mock.api.startScan('E');
+    await Promise.resolve();
+    render(
+      <I18nProvider initial="es">
+        <CleanupView
+          api={{ ...mock.api, getRecommendations: pageOf(removable) }}
+          scanId={scan_id}
+        />
+      </I18nProvider>,
+    );
+    await screen.findAllByText(/Unidad extraíble/);
+    expect(screen.queryByRole('checkbox')).toBeNull();
+    expect(
+      (screen.getByRole('button', { name: 'Ver vista previa' }) as HTMLButtonElement).disabled,
+    ).toBe(true);
+  });
+});
+
+describe('vista previa y confirmación', () => {
+  it('cerrar la vista previa sin confirmar no llama a run_cleanup', async () => {
+    const { user, controls } = await setup();
+    await user.click(screen.getByRole('button', { name: 'Ver vista previa' }));
+    const dialog = await screen.findByRole('dialog');
+    expect(within(dialog).getByText(/Nada se toca hasta que confirmes/)).toBeTruthy();
+    await user.click(within(dialog).getByRole('button', { name: 'Cancelar' }));
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(names(controls)).toContain('build_preview');
+    expect(names(controls)).not.toContain('run_cleanup');
+    expect(names(controls)).not.toContain('dry_run');
+  });
+
+  it('Escape también cierra sin ejecutar nada', async () => {
+    const { user, controls } = await setup();
+    await user.click(screen.getByRole('button', { name: 'Ver vista previa' }));
+    await screen.findByRole('dialog');
+    await user.keyboard('{Escape}');
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(names(controls)).not.toContain('run_cleanup');
+  });
+
+  it('build_preview recibe solo ids y run_cleanup solo plan_id e ids', async () => {
+    const { user, controls } = await setup();
+    await user.click(screen.getByRole('button', { name: 'Ver vista previa' }));
+    const dialog = await screen.findByRole('dialog');
+    await user.click(within(dialog).getByRole('button', { name: 'Limpiar' }));
+    await screen.findByText(/Movido a la Papelera:/);
+    const calls = controls.calls();
+    expect(calls.find((c) => c.command === 'build_preview')?.args).toEqual({
+      scanId: 1,
+      candidateIds: [0, 1],
+    });
+    expect(calls.find((c) => c.command === 'run_cleanup')?.args).toEqual({
+      planId: 'plan-1',
+      candidateIds: [0, 1],
+      permanentIds: [],
+    });
+  });
+
+  it('con otra limpieza en curso el botón de confirmar queda desactivado con aviso (REQ-078)', async () => {
+    const { user, controls } = await setup();
+    controls.setBusy(true);
+    await user.click(screen.getByRole('button', { name: 'Ver vista previa' }));
+    const dialog = await screen.findByRole('dialog');
+    expect(await within(dialog).findByText(/Hay otra limpieza en curso/)).toBeTruthy();
+    expect(
+      (within(dialog).getByRole('button', { name: 'Limpiar' }) as HTMLButtonElement).disabled,
+    ).toBe(true);
+    expect(names(controls)).not.toContain('run_cleanup');
+  });
+
+  it('la simulación llama a dry_run y no a run_cleanup', async () => {
+    const { user, controls } = await setup();
+    await user.click(screen.getByRole('button', { name: 'Ver vista previa' }));
+    await user.click(
+      within(await screen.findByRole('dialog')).getByRole('button', { name: /Simular/ }),
+    );
+    expect(await screen.findByText(/Simulación: no se tocó nada/)).toBeTruthy();
+    expect(names(controls)).toContain('dry_run');
+    expect(names(controls)).not.toContain('run_cleanup');
+    expect(screen.queryByRole('button', { name: /Vaciar la Papelera/ })).toBeNull();
+  });
+});
+
+describe('herramientas de versión desconocida (REQ-076)', () => {
+  it('pide aprobar con motivo y confirma solo con plan_id y tool_id', async () => {
+    const { user, controls } = await setup();
+    await user.click(checkbox(/SoftwareDistribution/));
+    await user.click(screen.getByRole('button', { name: 'Ver vista previa' }));
+    const dialog = await screen.findByRole('dialog');
+    expect(within(dialog).getByText(/firma no reconocida/)).toBeTruthy();
+    const confirm = within(dialog).getByRole('button', { name: 'Limpiar' });
+    expect((confirm as HTMLButtonElement).disabled).toBe(true);
+    await user.click(within(dialog).getByRole('button', { name: 'Aprobar esta herramienta' }));
+    await waitFor(() => expect((confirm as HTMLButtonElement).disabled).toBe(false));
+    const call = controls.calls().find((c) => c.command === 'confirm_unknown_tool');
+    expect(call?.args).toEqual({ planId: 'plan-1', toolId: 2 });
+  });
+
+  it('si el usuario cancela la aprobación, la herramienta sigue sin aprobar', async () => {
+    const { user, controls } = await setup();
+    controls.setDialogAnswer('cancel');
+    await user.click(checkbox(/SoftwareDistribution/));
+    await user.click(screen.getByRole('button', { name: 'Ver vista previa' }));
+    const dialog = await screen.findByRole('dialog');
+    await user.click(within(dialog).getByRole('button', { name: 'Aprobar esta herramienta' }));
+    expect(await within(dialog).findByText(/No se aprobó la herramienta/)).toBeTruthy();
+    expect(
+      (within(dialog).getByRole('button', { name: 'Limpiar' }) as HTMLButtonElement).disabled,
+    ).toBe(true);
+  });
+
+  it('una herramienta no confiable no se ejecuta ni se envía a run_cleanup', async () => {
+    const run = vi.fn((): Promise<CleanReportDto> => Promise.reject(new Error('no debe llamarse')));
+    const preview: PreviewDto = {
+      plan_id: 'p',
+      total_bytes: GIB,
+      items: [
+        {
+          id: 0,
+          candidate_id: 0,
+          rule_id: 'regla-0',
+          path: 'C:\\Users\\user\\a',
+          size_on_disk: GIB,
+          action: 'command',
+          permanent_allowed: false,
+          command: { command_line: 'x.exe --limpiar', verification: 'untrusted', reason: 'cambió' },
+        },
+      ],
+    };
+    const { user } = await setup({
+      getRecommendations: pageOf([candidate(0, { method: 'command' })]),
+      buildPreview: () => Promise.resolve(preview),
+      runCleanup: run,
+    });
+    await user.click(screen.getByRole('button', { name: 'Ver vista previa' }));
+    const dialog = await screen.findByRole('dialog');
+    expect(within(dialog).getByText(/No confiable/)).toBeTruthy();
+    expect(
+      (within(dialog).getByRole('button', { name: 'Limpiar' }) as HTMLButtonElement).disabled,
+    ).toBe(true);
+    expect(run).not.toHaveBeenCalled();
+  });
+});
+
+describe('borrado definitivo (REQ-050)', () => {
+  it('la opción no aparece en un candidato revisar', async () => {
+    const { user } = await setup();
+    await user.click(checkbox(/Downloads/));
+    await user.click(screen.getByRole('button', { name: 'Ver vista previa' }));
+    const dialog = await screen.findByRole('dialog');
+    expect(within(dialog).queryByRole('checkbox')).toBeNull();
+  });
+
+  function permanentApi(run: IpcApi['runCleanup']): Partial<IpcApi> {
+    const preview: PreviewDto = {
+      plan_id: 'p',
+      total_bytes: GIB,
+      items: [
+        {
+          id: 0,
+          candidate_id: 0,
+          rule_id: 'regla-0',
+          path: 'C:\\Users\\user\\dato-0',
+          size_on_disk: GIB,
+          action: 'recycle',
+          permanent_allowed: true,
+        },
+      ],
+    };
+    return {
+      getRecommendations: pageOf([candidate(0, { permanent_delete_allowed: true })]),
+      buildPreview: () => Promise.resolve(preview),
+      runCleanup: run,
+    };
+  }
+
+  it('exige un primer diálogo con lista y tamaño, y no llama a run_cleanup hasta continuar', async () => {
+    const run = vi.fn((): Promise<CleanReportDto> =>
+      Promise.resolve({
+        plan_id: 'p',
+        dry_run: false,
+        items: [],
+        cancelled: false,
+        lock_was_abandoned: false,
+        log_errors: 0,
+        freed_bytes: GIB,
+        moved_to_recycle_bin_bytes: 0,
+      }),
+    );
+    const { user } = await setup(permanentApi(run));
+    await user.click(screen.getByRole('button', { name: 'Ver vista previa' }));
+    const dialog = await screen.findByRole('dialog');
+    expect((within(dialog).getByRole('checkbox') as HTMLInputElement).checked).toBe(false);
+    await user.click(within(dialog).getByRole('checkbox'));
+    await user.click(within(dialog).getByRole('button', { name: 'Continuar…' }));
+    const second = await screen.findByRole('dialog', { name: 'Borrado definitivo' });
+    expect(within(second).getByText(/dato-0/)).toBeTruthy();
+    expect(within(second).getByText(/Total: 1,00 GB|Total: 1\.00 GB|Total: 1 GB/)).toBeTruthy();
+    expect(run).not.toHaveBeenCalled();
+    await user.click(within(second).getByRole('button', { name: 'Continuar' }));
+    expect(run).toHaveBeenCalledWith('p', [0], [0]);
+  });
+
+  it('si el diálogo nativo se cancela no se borra nada y la UI lo dice', async () => {
+    const run = vi.fn(() =>
+      Promise.reject(new IpcError('Cancelled', 'se canceló la confirmación')),
+    );
+    const { user } = await setup(permanentApi(run));
+    await user.click(screen.getByRole('button', { name: 'Ver vista previa' }));
+    const dialog = await screen.findByRole('dialog');
+    await user.click(within(dialog).getByRole('checkbox'));
+    await user.click(within(dialog).getByRole('button', { name: 'Continuar…' }));
+    await user.click(
+      within(await screen.findByRole('dialog', { name: 'Borrado definitivo' })).getByRole(
+        'button',
+        { name: 'Continuar' },
+      ),
+    );
+    expect(await screen.findByText(/Se canceló la confirmación. No se hizo nada/)).toBeTruthy();
+    expect(screen.queryByText('Resultado')).toBeNull();
+  });
+});
+
+describe('resultados', () => {
+  const report: CleanReportDto = {
+    plan_id: 'p',
+    dry_run: false,
+    cancelled: false,
+    lock_was_abandoned: false,
+    log_errors: 0,
+    freed_bytes: 0,
+    moved_to_recycle_bin_bytes: 2 * GIB,
+    items: [
+      {
+        id: 0,
+        rule_id: 'regla-0',
+        path: 'C:\\Users\\user\\Carpeta',
+        size_on_disk: 2 * GIB,
+        action: 'recycle',
+        result: 'contents_moved_to_recycle_bin',
+      },
+      {
+        id: 1,
+        rule_id: 'regla-1',
+        path: 'C:\\Users\\user\\cache',
+        size_on_disk: GIB,
+        action: 'command',
+        command_line: 'x.exe --limpiar',
+        result: 'command_ran',
+        untrusted_after: 'cambió el paquete',
+      } as CleanReportDto['items'][number],
+    ],
+  };
+
+  async function withReport() {
+    const preview: PreviewDto = {
+      plan_id: 'p',
+      total_bytes: 0,
+      items: [
+        {
+          id: 0,
+          candidate_id: 0,
+          rule_id: 'regla-0',
+          path: 'C:\\Users\\user\\Carpeta',
+          size_on_disk: GIB,
+          action: 'recycle',
+          permanent_allowed: false,
+        },
+      ],
+    };
+    const ctx = await setup({
+      getRecommendations: pageOf([candidate(0, {})]),
+      buildPreview: () => Promise.resolve(preview),
+      runCleanup: () => Promise.resolve(report),
+    });
+    await ctx.user.click(screen.getByRole('button', { name: 'Ver vista previa' }));
+    await ctx.user.click(
+      within(await screen.findByRole('dialog')).getByRole('button', { name: 'Limpiar' }),
+    );
+    await screen.findByText('Resultado');
+    return ctx;
+  }
+
+  it('distingue «movido a la Papelera» de «liberado» y muestra el contenido movido y untrusted_after', async () => {
+    await withReport();
+    expect(screen.getByText(/Movido a la Papelera: 2/)).toBeTruthy();
+    expect(screen.getByText(/Liberado: 0/)).toBeTruthy();
+    expect(
+      screen.getByText(/El contenido se movió a la Papelera; la carpeta se queda/),
+    ).toBeTruthy();
+    expect(screen.getByText(/La herramienta cambió después de comprobarla/)).toBeTruthy();
+    expect(screen.getByText('cambió el paquete')).toBeTruthy();
+  });
+
+  it('vaciar la Papelera pide su propia confirmación antes de llamar', async () => {
+    const { user, controls } = await withReport();
+    await user.click(screen.getByRole('button', { name: /Vaciar la Papelera/ }));
+    const dialog = await screen.findByRole('dialog', { name: 'Vaciar la Papelera' });
+    expect(names(controls)).not.toContain('empty_recycle_bin');
+    await user.click(within(dialog).getByRole('button', { name: 'Cancelar' }));
+    expect(names(controls)).not.toContain('empty_recycle_bin');
+    await user.click(screen.getByRole('button', { name: /Vaciar la Papelera/ }));
+    await user.click(
+      within(await screen.findByRole('dialog')).getByRole('button', { name: 'Vaciar' }),
+    );
+    expect(await screen.findByText(/Papelera vaciada: 340 elementos/)).toBeTruthy();
+  });
+});
+
+describe('registro', () => {
+  it('muestra la ruta original y exportar llama a export_oplog sin argumentos', async () => {
+    const getOplog: IpcApi['getOplog'] = () =>
+      Promise.resolve({
+        total: 1,
+        offset: 0,
+        items: [
+          {
+            time: '2026-12-02T10:00:00Z',
+            rule: 'regla-1',
+            path: 'C:\\Users\\user\\cache',
+            size: GIB,
+            action: 'command',
+            result: 'command_ran',
+            detail: 'exit_code=Some(0) timed_out=false untrusted_after=cambió',
+          },
+        ],
+      });
+    const { user, controls } = await setup({ getOplog });
+    await user.click(screen.getByRole('button', { name: 'Ver registro' }));
+    expect(await screen.findByText(/Ruta original, para restaurar/)).toBeTruthy();
+    expect(screen.getByText(/La herramienta cambió después de comprobarla/)).toBeTruthy();
+    await user.click(screen.getByRole('button', { name: /Exportar registro/ }));
+    expect(await screen.findByText(/Registro exportado: 25 líneas/)).toBeTruthy();
+    expect(controls.calls().find((c) => c.command === 'export_oplog')?.args).toEqual({});
+  });
+});

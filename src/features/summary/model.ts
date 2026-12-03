@@ -1,0 +1,75 @@
+// Lógica pura del resumen de una unidad: segmentos de la barra y umbral de «Otros» (REQ-011, REQ-014).
+import type { SizeMode } from '../../app/state';
+import type { Category, DriveDto, NodeView } from '../../ipc/types';
+
+const MIB = 1024 * 1024;
+export const OTHERS_FRACTION_PPM = 10_000; // 1 % de la capacidad
+export const OTHERS_MIN_BYTES = 64 * MIB;
+
+/** Categorías con color, en el orden fijo de los slots (design/dataviz.md §1). */
+export const COLOR_CATEGORIES = [
+  'games',
+  'apps',
+  'system',
+  'dev',
+  'other',
+  'cache',
+  'personal',
+  'cloud',
+] as const satisfies readonly Category[];
+
+export type SegmentKey = (typeof COLOR_CATEGORIES)[number] | 'unaccounted' | 'free';
+export const SEGMENT_ORDER: readonly SegmentKey[] = [...COLOR_CATEGORIES, 'unaccounted', 'free'];
+
+/**
+ * Umbral relativo de «Otros»: lo que pesa menos de `max(1 % de la capacidad, 64 MiB)` se suma a la
+ * categoría «Otros» en vez de salir con la suya (decisión del 2026-12-02; mismo valor que
+ * `PruneConfig` en el backend).
+ */
+export function othersThreshold(capacityBytes: number): number {
+  return Math.max(Math.floor((capacityBytes * OTHERS_FRACTION_PPM) / 1_000_000), OTHERS_MIN_BYTES);
+}
+
+export interface Segment {
+  key: SegmentKey;
+  bytes: number;
+  /** Fracción de la capacidad (0 a 1). */
+  fraction: number;
+}
+
+function sizeOf(node: { logical: number; on_disk: number }, mode: SizeMode): number {
+  return mode === 'disk' ? node.on_disk : node.logical;
+}
+
+function isColorCategory(category: Category): category is (typeof COLOR_CATEGORIES)[number] {
+  return (COLOR_CATEGORIES as readonly string[]).includes(category);
+}
+
+/**
+ * Reparte los hijos de la raíz por categoría, manda a «Otros» lo que queda bajo el umbral relativo,
+ * y cierra la cuenta con «Sistema y no contabilizado» y «Libre» para que todo sume la capacidad.
+ */
+export function buildSegments(root: NodeView, drive: DriveDto, mode: SizeMode): Segment[] {
+  const threshold = othersThreshold(drive.total_bytes);
+  const totals = new Map<SegmentKey, number>();
+  const add = (key: SegmentKey, bytes: number) => totals.set(key, (totals.get(key) ?? 0) + bytes);
+  let scanned = 0;
+  for (const child of root.children ?? []) {
+    const bytes = sizeOf(child, mode);
+    scanned += bytes;
+    add(bytes < threshold || !isColorCategory(child.category) ? 'other' : child.category, bytes);
+  }
+  if (root.others !== undefined) {
+    const bytes = sizeOf(root.others, mode);
+    scanned += bytes;
+    add('other', bytes);
+  }
+  const used = Math.max(0, drive.total_bytes - drive.free_bytes);
+  add('unaccounted', Math.max(0, used - scanned));
+  add('free', drive.free_bytes);
+  const capacity = Math.max(drive.total_bytes, 1);
+  return SEGMENT_ORDER.map((key) => {
+    const bytes = totals.get(key) ?? 0;
+    return { key, bytes, fraction: bytes / capacity };
+  });
+}

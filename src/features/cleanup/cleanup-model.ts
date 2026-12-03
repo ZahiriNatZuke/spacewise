@@ -1,0 +1,128 @@
+import type { MessageKey } from '../../i18n';
+import type {
+  CandidateDto,
+  CleanItemDto,
+  OplogRecord,
+  PreviewCommandDto,
+  PreviewItemDto,
+} from '../../ipc/types';
+
+/** El contrato ya trae `guide_text`, `official_action` y `untrusted_after`. */
+export type CleanupCandidate = CandidateDto;
+export type CleanupResultItem = CleanItemDto;
+
+export function isExecutable(candidate: CandidateDto): boolean {
+  return candidate.actionability.kind === 'executable';
+}
+
+/** REQ-023: solo se preseleccionan los `seguro` que se pueden ejecutar. */
+export function defaultSelection(items: readonly CandidateDto[]): Set<number> {
+  return new Set(
+    items.filter((c) => isExecutable(c) && c.preselected && c.risk === 'seguro').map((c) => c.id),
+  );
+}
+
+/** REQ-050: borrado definitivo solo en `seguro` que se regeneran, sin `command` y con permiso del plan. */
+export function permanentOffered(
+  item: PreviewItemDto,
+  candidate: CandidateDto | undefined,
+): boolean {
+  return (
+    item.permanent_allowed &&
+    item.action === 'recycle' &&
+    candidate !== undefined &&
+    candidate.risk === 'seguro' &&
+    candidate.regenerates &&
+    candidate.method !== 'command' &&
+    candidate.permanent_delete_allowed
+  );
+}
+
+/** REQ-076: `untrusted` y `not_verified` nunca se ejecutan. */
+export function isBlocked(command: PreviewCommandDto | undefined): boolean {
+  return command?.verification === 'untrusted' || command?.verification === 'not_verified';
+}
+
+export function needsApproval(command: PreviewCommandDto | undefined): boolean {
+  return command?.verification === 'unknown';
+}
+
+export type ResultKind =
+  | 'dryRun'
+  | 'recycled'
+  | 'contentsRecycled'
+  | 'freed'
+  | 'partiallyFreed'
+  | 'notRecycled'
+  | 'skipped'
+  | 'failed'
+  | 'commandRan'
+  | 'other';
+
+const RESULT_KINDS: Record<string, ResultKind> = {
+  dry_run: 'dryRun',
+  recycled: 'recycled',
+  moved_to_recycle_bin: 'recycled',
+  contents_moved_to_recycle_bin: 'contentsRecycled',
+  freed: 'freed',
+  partially_freed: 'partiallyFreed',
+  not_recycled: 'notRecycled',
+  unverified: 'failed',
+  skipped: 'skipped',
+  rejected: 'failed',
+  failed: 'failed',
+  command_ran: 'commandRan',
+};
+
+/** El token estable puede llevar un motivo tras `:` (`skipped:in_use`). */
+export function resultKind(token: string): ResultKind {
+  return RESULT_KINDS[token.split(':')[0] ?? ''] ?? 'other';
+}
+
+export const RESULT_LABEL: Record<ResultKind, MessageKey> = {
+  dryRun: 'cleanup.result.dryRun',
+  recycled: 'cleanup.result.recycled',
+  contentsRecycled: 'cleanup.result.contentsRecycled',
+  freed: 'cleanup.result.freed',
+  partiallyFreed: 'cleanup.result.partiallyFreed',
+  notRecycled: 'cleanup.result.notRecycled',
+  skipped: 'cleanup.result.skipped',
+  failed: 'cleanup.result.failed',
+  commandRan: 'cleanup.result.commandRan',
+  other: 'cleanup.result.other',
+};
+
+const MARKER = 'untrusted_after=';
+
+/** Motivo de `untrusted_after` en el detalle de un registro del oplog, o `null`. */
+export function untrustedAfterOf(detail: string | null | undefined): string | null {
+  if (!detail) return null;
+  const at = detail.indexOf(MARKER);
+  if (at < 0) return null;
+  const why = detail.slice(at + MARKER.length).trim();
+  return why === '' || why === 'None' ? null : why;
+}
+
+/** Motivo de `untrusted_after` de un elemento del informe, si lo trae. */
+export function untrustedAfterOfItem(item: CleanupResultItem): string | null {
+  return item.untrusted_after && item.untrusted_after !== '' ? item.untrusted_after : null;
+}
+
+export function recordText(record: OplogRecord, ...keys: string[]): string | null {
+  for (const key of keys) {
+    const value = record[key];
+    if (typeof value === 'string' && value !== '') return value;
+    if (typeof value === 'number') return String(value);
+  }
+  return null;
+}
+
+/** Solo se pueden copiar si el texto existe. */
+export async function copyText(text: string): Promise<boolean> {
+  try {
+    await navigator.clipboard.writeText(text);
+    return true;
+  } catch {
+    return false;
+  }
+}

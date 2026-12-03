@@ -1,0 +1,302 @@
+import { render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { afterEach, describe, expect, it } from 'vitest';
+
+import { I18nProvider } from '../../i18n';
+import { createMockIpc, type MockIpc } from '../../ipc/mock';
+import type { ScheduledInput, TaskResultDto } from '../../ipc/types';
+import { SchedulePanel } from './SchedulePanel';
+import { GIB, nextRun } from './model';
+
+afterEach(() => window.localStorage.clear());
+
+async function setup(options: { scan?: boolean } = {}) {
+  const mock = createMockIpc();
+  let scanId: number | null = null;
+  if (options.scan !== false) scanId = (await mock.api.startScan('C')).scan_id;
+  render(
+    <I18nProvider initial="es">
+      <SchedulePanel api={mock.api} drive="C" scanId={scanId} />
+    </I18nProvider>,
+  );
+  return { mock, user: userEvent.setup() };
+}
+
+const calls = (mock: MockIpc, command: string) =>
+  mock.controls.calls().filter((c) => c.command === command);
+
+const RESULT: TaskResultDto = {
+  task_id: 'tarea-1',
+  started_utc: '2026-12-01T15:00:00Z',
+  mode: 'clean',
+  outcome: 'cleaned',
+  reason: null,
+  found_bytes: 5 * GIB,
+  moved_to_recycle_bin_bytes: 3 * GIB,
+  items_total: 4,
+  items_done: 3,
+  items_skipped: 1,
+  rules: [{ rule_id: 'temp-usuario', bytes: 3 * GIB }],
+  braked: [{ rule_id: 'cache-npm', planned_bytes: 2 * GIB, reference_bytes: 100 * 1024 ** 2 }],
+  warnings: ['<b>aviso</b> \u202Eoculto'],
+  log_ref: null,
+  lock_was_abandoned: false,
+};
+
+async function openNew(user: ReturnType<typeof userEvent.setup>) {
+  await user.click(await screen.findByRole('button', { name: 'Nueva tarea' }));
+}
+
+describe('crear la tarea', () => {
+  it('con valores por defecto deja «solo escanear y avisar» y el freno activo 3x y 1 GB', async () => {
+    const { mock, user } = await setup();
+    await openNew(user);
+    expect(
+      (screen.getByRole('radio', { name: 'Solo escanear y avisar' }) as HTMLInputElement).checked,
+    ).toBe(true);
+    await user.click(screen.getByRole('button', { name: 'Guardar' }));
+    await waitFor(() => expect(calls(mock, 'create_scheduled')).toHaveLength(1));
+    const input = calls(mock, 'create_scheduled')[0]?.args.input as ScheduledInput;
+    expect(input.mode).toBe('scan_only');
+    expect(input.drive).toBe('C');
+    expect(input.rules).toEqual([]);
+    expect(input.brake).toEqual({ enabled: true, factor: 3, min_bytes: GIB, runs: 5 });
+    expect(input.schedule).toEqual({ kind: 'daily', hour: 12, minute: 0 });
+    expect(
+      await screen.findByText(/Solo escanear y avisar/, { selector: 'h3 *, h3' }),
+    ).toBeTruthy();
+  });
+
+  it('la lista de reglas solo ofrece reglas seguras y muestra la verificación de las command', async () => {
+    const { user } = await setup();
+    await openNew(user);
+    const group = screen.getByRole('group', { name: /Reglas que puede limpiar/ });
+    expect(await within(group).findByRole('checkbox', { name: /temp-usuario/ })).toBeTruthy();
+    const npm = within(group).getByRole('checkbox', { name: /cache-npm/ });
+    expect(npm.closest('label')?.textContent).toContain('herramienta verificada');
+    expect(within(group).getAllByRole('checkbox')).toHaveLength(2);
+    expect(within(group).queryByRole('checkbox', { name: /windows-update/ })).toBeNull();
+    expect(within(group).queryByRole('checkbox', { name: /hibernacion/ })).toBeNull();
+  });
+
+  it('en modo limpiar envía las reglas elegidas con su tamaño de la vista previa', async () => {
+    const { mock, user } = await setup();
+    await openNew(user);
+    await user.click(screen.getByRole('radio', { name: 'Limpiar' }));
+    await user.click(await screen.findByRole('checkbox', { name: /temp-usuario/ }));
+    await user.click(screen.getByRole('button', { name: 'Guardar' }));
+    await waitFor(() => expect(calls(mock, 'create_scheduled')).toHaveLength(1));
+    const input = calls(mock, 'create_scheduled')[0]?.args.input as ScheduledInput;
+    expect(input.mode).toBe('clean');
+    expect(input.rules).toEqual(['temp-usuario']);
+    expect(input.preview_bytes).toEqual({ 'temp-usuario': 3 * GIB });
+  });
+
+  it('limpiar sin reglas no envía nada y lo explica', async () => {
+    const { mock, user } = await setup();
+    await openNew(user);
+    await user.click(screen.getByRole('radio', { name: 'Limpiar' }));
+    await user.click(screen.getByRole('button', { name: 'Guardar' }));
+    expect(await screen.findByText('Para limpiar elige al menos una regla.')).toBeTruthy();
+    expect(calls(mock, 'create_scheduled')).toHaveLength(0);
+  });
+
+  it('el freno se puede cambiar y desactivar', async () => {
+    const { mock, user } = await setup({ scan: false });
+    await openNew(user);
+    const factor = screen.getByLabelText('Veces la mediana');
+    await user.clear(factor);
+    await user.type(factor, '5');
+    const min = screen.getByLabelText('Mínimo en GB');
+    await user.clear(min);
+    await user.type(min, '0,5');
+    await user.click(screen.getByRole('button', { name: 'Guardar' }));
+    await waitFor(() => expect(calls(mock, 'create_scheduled')).toHaveLength(1));
+    expect((calls(mock, 'create_scheduled')[0]?.args.input as ScheduledInput).brake).toEqual({
+      enabled: true,
+      factor: 5,
+      min_bytes: GIB / 2,
+      runs: 5,
+    });
+
+    await openNew(user);
+    await user.click(screen.getByRole('checkbox', { name: /Saltar una regla/ }));
+    expect(screen.queryByLabelText('Veces la mediana')).toBeNull();
+    await user.click(screen.getByRole('button', { name: 'Guardar' }));
+    await waitFor(() => expect(calls(mock, 'create_scheduled')).toHaveLength(2));
+    expect((calls(mock, 'create_scheduled')[1]?.args.input as ScheduledInput).brake?.enabled).toBe(
+      false,
+    );
+  });
+
+  it('valores del freno fuera de rango no se envían', async () => {
+    const { mock, user } = await setup({ scan: false });
+    await openNew(user);
+    const factor = screen.getByLabelText('Veces la mediana');
+    await user.clear(factor);
+    await user.type(factor, '0');
+    await user.click(screen.getByRole('button', { name: 'Guardar' }));
+    expect(await screen.findByText(/entero de 1 a 1000/)).toBeTruthy();
+    expect(calls(mock, 'create_scheduled')).toHaveLength(0);
+  });
+
+  it('semanal sin días no se envía; con días lo hace en orden de semana', async () => {
+    const { mock, user } = await setup({ scan: false });
+    await openNew(user);
+    await user.click(screen.getByRole('radio', { name: 'Días elegidos' }));
+    await user.click(screen.getByRole('checkbox', { name: 'lunes' }));
+    await user.click(screen.getByRole('button', { name: 'Guardar' }));
+    expect(await screen.findByText('Elige al menos un día.')).toBeTruthy();
+    await user.click(screen.getByRole('checkbox', { name: 'viernes' }));
+    await user.click(screen.getByRole('checkbox', { name: 'martes' }));
+    await user.click(screen.getByRole('button', { name: 'Guardar' }));
+    await waitFor(() => expect(calls(mock, 'create_scheduled')).toHaveLength(1));
+    expect((calls(mock, 'create_scheduled')[0]?.args.input as ScheduledInput).schedule).toEqual({
+      kind: 'weekly',
+      days: ['tuesday', 'friday'],
+      hour: 12,
+      minute: 0,
+    });
+  });
+
+  it('muestra el error del backend al guardar', async () => {
+    const { mock, user } = await setup({ scan: false });
+    mock.controls.failNext('create_scheduled', 'Failed', 'el Programador no respondió');
+    await openNew(user);
+    await user.click(screen.getByRole('button', { name: 'Guardar' }));
+    expect((await screen.findByRole('alert')).textContent).toContain('el Programador no respondió');
+  });
+});
+
+describe('cambiar y borrar', () => {
+  it('editar llama a update_scheduled con la tarea y los valores nuevos', async () => {
+    const { mock, user } = await setup({ scan: false });
+    await openNew(user);
+    await user.click(screen.getByRole('button', { name: 'Guardar' }));
+    await user.click(await screen.findByRole('button', { name: 'Editar' }));
+    await user.click(screen.getByRole('radio', { name: 'Días elegidos' }));
+    await user.click(screen.getByRole('button', { name: 'Guardar' }));
+    await waitFor(() => expect(calls(mock, 'update_scheduled')).toHaveLength(1));
+    const call = calls(mock, 'update_scheduled')[0];
+    expect(call?.args.taskId).toBe('tarea-1');
+    expect((call?.args.input as ScheduledInput).schedule.kind).toBe('weekly');
+    expect(await screen.findByText(/lunes 12:00/)).toBeTruthy();
+  });
+
+  it('borrar pide confirmación y solo entonces llama a delete_scheduled', async () => {
+    const { mock, user } = await setup({ scan: false });
+    await openNew(user);
+    await user.click(screen.getByRole('button', { name: 'Guardar' }));
+    await user.click(await screen.findByRole('button', { name: 'Borrar' }));
+    expect(screen.getByRole('alertdialog')).toBeTruthy();
+    expect(calls(mock, 'delete_scheduled')).toHaveLength(0);
+    await user.click(screen.getByRole('button', { name: 'Cancelar' }));
+    expect(calls(mock, 'delete_scheduled')).toHaveLength(0);
+    await user.click(screen.getByRole('button', { name: 'Borrar' }));
+    await user.click(screen.getByRole('button', { name: 'Sí, borrar' }));
+    await waitFor(() => expect(calls(mock, 'delete_scheduled')).toHaveLength(1));
+    expect(calls(mock, 'delete_scheduled')[0]?.args.taskId).toBe('tarea-1');
+    expect(await screen.findByText('Todavía no hay ninguna tarea programada.')).toBeTruthy();
+  });
+});
+
+describe('versión portable', () => {
+  it('explica que la programación no está disponible y no ofrece crear', async () => {
+    const mock = createMockIpc();
+    mock.controls.setPortable(true);
+    render(
+      <I18nProvider initial="es">
+        <SchedulePanel api={mock.api} drive="C" scanId={null} />
+      </I18nProvider>,
+    );
+    expect(await screen.findByText(/solo está disponible en la versión instalada/)).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Nueva tarea' })).toBeNull();
+  });
+});
+
+describe('resultado de la última ejecución', () => {
+  async function withResult(result: TaskResultDto | null) {
+    const mock = createMockIpc();
+    await mock.api.createScheduled({
+      drive: 'C',
+      schedule: { kind: 'daily', hour: 9, minute: 30 },
+    });
+    if (result !== null) mock.controls.setScheduledResult('tarea-1', result);
+    render(
+      <I18nProvider initial="es">
+        <SchedulePanel api={mock.api} drive="C" scanId={null} />
+      </I18nProvider>,
+    );
+    return { mock, user: userEvent.setup() };
+  }
+
+  it('al abrir muestra el aviso con el resumen y se puede cerrar', async () => {
+    const { user } = await withResult(RESULT);
+    const banner = await screen.findByRole('status');
+    expect(banner.textContent).toContain('Última ejecución programada:');
+    expect(banner.textContent).toContain('Limpieza hecha');
+    expect(banner.textContent).toContain('3 de 4 elementos');
+    await user.click(within(banner).getByRole('button', { name: 'Cerrar aviso' }));
+    expect(screen.queryByRole('status')).toBeNull();
+  });
+
+  it('detalla reglas, reglas frenadas y avisos, y pinta el texto no confiable literal', async () => {
+    await withResult(RESULT);
+    expect(await screen.findByRole('heading', { name: 'Reglas frenadas' })).toBeTruthy();
+    expect(screen.getByText(/iba a mover 2 GB, referencia 100 MB/)).toBeTruthy();
+    const warning = screen.getByRole('heading', { name: 'Avisos' }).nextElementSibling;
+    expect(warning?.textContent).toContain('<b>aviso</b>');
+    expect(warning?.querySelector('b')).toBeNull();
+  });
+
+  it('un fallo se anuncia como alerta con su motivo', async () => {
+    await withResult({
+      ...RESULT,
+      outcome: 'failed',
+      reason: 'el Programador devolvió 0x80070005',
+      moved_to_recycle_bin_bytes: 0,
+      braked: [],
+      warnings: [],
+      rules: [],
+    });
+    const alert = await screen.findByRole('alert');
+    expect(alert.textContent).toContain('Falló');
+    expect(screen.getByText(/0x80070005/)).toBeTruthy();
+  });
+
+  it('un escaneo muestra lo que se podría liberar', async () => {
+    await withResult({
+      ...RESULT,
+      mode: 'scan_only',
+      outcome: 'scanned',
+      braked: [],
+      warnings: [],
+    });
+    expect((await screen.findAllByText(/5 GB se podrían liberar/)).length).toBeGreaterThan(0);
+  });
+
+  it('sin ejecuciones lo dice y no hay aviso', async () => {
+    await withResult(null);
+    expect(await screen.findByText('Todavía no se ha ejecutado.')).toBeTruthy();
+    expect(screen.queryByRole('status')).toBeNull();
+  });
+});
+
+describe('próxima ejecución', () => {
+  it('diaria: hoy si falta la hora, mañana si ya pasó', () => {
+    const now = new Date(2026, 11, 2, 10, 0);
+    expect(nextRun({ kind: 'daily', hour: 12, minute: 0 }, now)).toEqual(
+      new Date(2026, 11, 2, 12, 0),
+    );
+    expect(nextRun({ kind: 'daily', hour: 8, minute: 0 }, now)).toEqual(
+      new Date(2026, 11, 3, 8, 0),
+    );
+  });
+
+  it('semanal: el primer día elegido que viene', () => {
+    const now = new Date(2026, 11, 2, 10, 0); // miércoles
+    expect(
+      nextRun({ kind: 'weekly', days: ['friday', 'monday'], hour: 8, minute: 0 }, now),
+    ).toEqual(new Date(2026, 11, 4, 8, 0));
+  });
+});

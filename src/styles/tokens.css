@@ -148,7 +148,7 @@
 @media (prefers-color-scheme: dark) {
   :root:not([data-tema='claro']) {
     --color-bg: #121617;
-    --color-content-bg: #1a1f20;
+    --color-content-bg: #121617;
     --color-surface: #1a1f20;
     --color-surface-2: #202627;
     --color-track: #252c2e;
@@ -202,7 +202,7 @@
 :root[data-tema='oscuro'] {
   color-scheme: dark;
   --color-bg: #121617;
-  --color-content-bg: #1a1f20;
+  --color-content-bg: #121617;
   --color-surface: #1a1f20;
   --color-surface-2: #202627;
   --color-track: #252c2e;

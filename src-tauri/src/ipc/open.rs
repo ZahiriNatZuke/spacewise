@@ -1,9 +1,11 @@
 //! Commands that open something with the shell (REQ-057, REQ-079). Neither takes a string from
 //! the UI: `open_settings` takes the id of a candidate of the loaded scan and the backend reads
 //! the `ms-settings:` page from the seed rule of that candidate; `open_releases_page` takes
-//! nothing and opens the compiled URL.
+//! nothing and opens the compiled URL; `open_in_explorer` takes a scan id and a node id and the
+//! backend resolves the path from the tree of that scan.
 
 use spacewise_rules::load::load_embedded;
+use spacewise_scanner::tree::NodeId;
 
 use super::error::{IpcError, IpcResult};
 use crate::data_dir::DataMode;
@@ -51,5 +53,30 @@ pub fn open_releases_page(state: &AppState) -> IpcResult<()> {
     shell_open::open_releases_page(state.shell.as_ref()).map_err(|error| {
         tracing::warn!(%error, "no se pudo abrir la página de versiones");
         IpcError::failed("no se pudo abrir la página de versiones")
+    })
+}
+
+/// `open_in_explorer(scan_id, node_id)`: shows a folder or file of the scan in Windows Explorer,
+/// selected in its parent folder (REQ-057: a command of our own, no `opener` plugin).
+///
+/// The UI sends ids, never a path: the backend resolves the path from the tree of the scan it
+/// holds, so nothing outside that tree can be shown, and the result is checked again to be a plain
+/// drive path before the shell is reached. It only reveals; it deletes and runs nothing.
+///
+/// # Errors
+/// `NoScan` without a finished scan, `NotFound` for an old scan or a node that is not in its
+/// tree, `Rejected` for a path outside the plain drive form and `Failed` when the shell fails.
+pub fn open_in_explorer(state: &AppState, scan_id: u64, node_id: NodeId) -> IpcResult<()> {
+    let loaded = state.hub.loaded(scan_id)?;
+    if !loaded.tree.contains(node_id) {
+        return Err(IpcError::not_found("el nodo no existe en este análisis"));
+    }
+    let path = loaded.tree.path(node_id);
+    shell_open::reveal_scanned_path(state.shell.as_ref(), &path).map_err(|error| {
+        if error.kind() == std::io::ErrorKind::InvalidInput {
+            return IpcError::rejected("esa ruta no se puede mostrar en el Explorador");
+        }
+        tracing::warn!(%error, "no se pudo abrir el Explorador de Windows");
+        IpcError::failed("no se pudo abrir el Explorador de Windows")
     })
 }

@@ -13,6 +13,12 @@ pub trait ShellOpener: Send + Sync {
     /// # Errors
     /// The shell could not open it.
     fn open(&self, target: &str) -> io::Result<()>;
+
+    /// Opens Windows Explorer on the parent folder of `path` with the item selected.
+    ///
+    /// # Errors
+    /// The shell could not do it.
+    fn reveal(&self, path: &str) -> io::Result<()>;
 }
 
 /// `ShellExecuteW` through the FFI module.
@@ -21,6 +27,10 @@ pub struct SystemShell;
 impl ShellOpener for SystemShell {
     fn open(&self, target: &str) -> io::Result<()> {
         crate::ffi::shell::shell_open(target)
+    }
+
+    fn reveal(&self, path: &str) -> io::Result<()> {
+        crate::ffi::shell::reveal_in_explorer(path)
     }
 }
 
@@ -47,6 +57,38 @@ pub fn open_settings_page(shell: &dyn ShellOpener, uri: &str) -> io::Result<()> 
     shell.open(uri)
 }
 
+/// Is this a plain absolute drive path (`C:\folder\item`)? No device or UNC prefix, no control
+/// character and none of the characters Windows forbids in a name.
+#[must_use]
+pub fn is_plain_drive_path(path: &str) -> bool {
+    let mut chars = path.chars();
+    let drive = matches!(
+        (chars.next(), chars.next(), chars.next()),
+        (Some(letter), Some(':'), Some('\\')) if letter.is_ascii_alphabetic()
+    );
+    drive
+        && !path
+            .chars()
+            .any(|c| c.is_control() || matches!(c, '"' | '<' | '>' | '|' | '*' | '?'))
+        && !path[3..].contains(':')
+}
+
+/// Shows a path of the last scan in Windows Explorer, with the item selected. The path comes from
+/// the scan tree (the backend resolves it from a node id); one outside the plain drive form is
+/// refused before the shell is reached.
+///
+/// # Errors
+/// `InvalidInput` for a path outside the plain form, or the shell error.
+pub fn reveal_scanned_path(shell: &dyn ShellOpener, path: &str) -> io::Result<()> {
+    if !is_plain_drive_path(path) {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "solo se muestran rutas absolutas de un disco",
+        ));
+    }
+    shell.reveal(path)
+}
+
 #[cfg(test)]
 pub mod testing {
     use std::io;
@@ -71,6 +113,10 @@ pub mod testing {
                 .unwrap_or_else(std::sync::PoisonError::into_inner)
                 .push(target.to_owned());
             Ok(())
+        }
+
+        fn reveal(&self, path: &str) -> io::Result<()> {
+            self.open(&format!("reveal:{path}"))
         }
     }
 
@@ -106,6 +152,31 @@ mod tests {
         assert!(shell.calls().is_empty());
         open_settings_page(&shell, "ms-settings:storagesense").expect("valid page");
         assert_eq!(shell.calls(), ["ms-settings:storagesense"]);
+    }
+
+    #[test]
+    fn only_plain_drive_paths_are_revealed() {
+        let shell = RecordingShell::default();
+        for bad in [
+            "",
+            "C:",
+            "C:folder",
+            r"\\server\share\x",
+            r"\\?\C:\x",
+            r"relative\path",
+            "C:\\a\\\"b",
+            r"C:\a|b",
+            "C:\\a\nb",
+            r"C:\a:stream",
+            "http://example.com",
+            "calc.exe",
+        ] {
+            assert!(reveal_scanned_path(&shell, bad).is_err(), "{bad:?}");
+        }
+        assert!(shell.calls().is_empty());
+        reveal_scanned_path(&shell, r"C:\Users\usuario").expect("plain path");
+        reveal_scanned_path(&shell, r"C:\").expect("drive root");
+        assert_eq!(shell.calls(), [r"reveal:C:\Users\usuario", r"reveal:C:\"]);
     }
 
     #[test]

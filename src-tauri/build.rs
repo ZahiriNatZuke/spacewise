@@ -22,6 +22,7 @@ const COMMANDS: &[&str] = &[
     "get_cleanup_busy",
     "open_settings",
     "open_releases_page",
+    "open_in_explorer",
     "app_ready",
     "splash_painted",
     "list_scheduled",

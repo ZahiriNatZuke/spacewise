@@ -141,8 +141,14 @@ export function sunburstLayout(root: Datum): { root: HierarchyNode<Datum>; arcs:
   return { root: tree, arcs };
 }
 
+/** Tamaño de reserva (sin medida del escenario, p. ej. en pruebas). */
 export const TREEMAP_WIDTH = 640;
 export const TREEMAP_HEIGHT = 400;
+
+/** Franja de rótulo (nombre y tamaño) de un bloque de primer nivel con contenido. */
+export const TILE_HEADER = 26;
+/** El mosaico dibuja dos niveles (bloque y subcarpetas), como la maqueta. */
+export const TREEMAP_DEPTH = 2;
 
 export interface Tile {
   item: HierarchyNode<Datum>;
@@ -154,13 +160,20 @@ export interface Tile {
 }
 
 /** Mosaico anidado: un rectángulo por nodo bajo la raíz; los padres se dibujan antes que sus hijos. */
-export function treemapLayout(root: Datum): { root: HierarchyNode<Datum>; tiles: Tile[] } {
+export function treemapLayout(
+  root: Datum,
+  width: number = TREEMAP_WIDTH,
+  height: number = TREEMAP_HEIGHT,
+): { root: HierarchyNode<Datum>; tiles: Tile[] } {
   const tree = toHierarchy(root);
+  // Cada bloque con contenido reserva arriba su franja de rótulo, como en la maqueta.
+  const header = (node: HierarchyNode<Datum>) => (node.depth === 1 ? TILE_HEADER : 0);
   treemap<Datum>()
-    .size([TREEMAP_WIDTH, TREEMAP_HEIGHT])
+    .size([width, height])
     .tile(treemapSquarify)
-    .paddingInner(2)
-    .paddingOuter(3)(tree);
+    .paddingInner(1)
+    .paddingOuter(0)
+    .paddingTop(header)(tree);
   const tiles: Tile[] = [];
   for (const item of tree.descendants()) {
     if (item.depth === 0) continue;

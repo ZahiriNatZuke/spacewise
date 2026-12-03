@@ -167,6 +167,11 @@ pub fn open_releases_page(state: State<'_, AppState>) -> IpcResult<()> {
     guard::run(|| open::open_releases_page(&state))
 }
 
+#[tauri::command]
+pub fn open_in_explorer(state: State<'_, AppState>, scan_id: u64, node_id: u32) -> IpcResult<()> {
+    guard::run(|| open::open_in_explorer(&state, scan_id, node_id))
+}
+
 /// The UI has painted its first frame with content: shows the window created hidden. Takes no
 /// argument; the capability allows it only for the `main` window.
 #[tauri::command]
@@ -205,6 +210,7 @@ pub const COMMAND_NAMES: &[&str] = &[
     "get_cleanup_busy",
     "open_settings",
     "open_releases_page",
+    "open_in_explorer",
     "app_ready",
     "splash_painted",
     "list_scheduled",

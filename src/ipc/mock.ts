@@ -860,6 +860,12 @@ export function createMockIpc(options: MockOptions = {}): MockIpc {
           'la versión portable no instala actualizaciones: descarga la nueva desde la página de versiones',
         );
       }
+    openInExplorer(scanId, nodeId) {
+      enter('open_in_explorer', { scanId, nodeId });
+      requireScan(scanId);
+      if (!byId.has(nodeId)) throw new IpcError('NotFound', 'el nodo no existe en este análisis');
+      return Promise.resolve();
+    },
       if (availableUpdate === null) {
         throw new IpcError('Rejected', 'no hay una versión nueva para instalar');
       }

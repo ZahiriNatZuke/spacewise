@@ -441,3 +441,8 @@ export interface UpdateInfoDto {
   releases_url: string | null;
   message: string | null;
 }
+  /**
+   * Shows a folder or file of the scan in Windows Explorer, selected. Sends ids, never a path: the
+   * backend resolves it from the tree of that scan.
+   */
+  openInExplorer(scanId: number, nodeId: NodeId): Promise<void>;

@@ -24,6 +24,7 @@
     "allow-get-cleanup-busy",
     "allow-open-settings",
     "allow-open-releases-page",
+    "allow-open-in-explorer",
     "allow-app-ready",
     "allow-splash-painted",
     "allow-list-scheduled",

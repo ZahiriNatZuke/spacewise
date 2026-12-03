@@ -392,6 +392,12 @@ describe('mock scheduled tasks', () => {
       warnings: [],
       log_ref: null,
       lock_was_abandoned: false,
+  it('shows a node of the scan in Explorer and refuses an unknown one', async () => {
+    const { api, scanId } = await scanned();
+    await expect(api.openInExplorer(scanId, 0)).resolves.toBeUndefined();
+    expect(await codeOf(api.openInExplorer(scanId, 987654))).toBe('NotFound');
+  });
+
     });
     controls.setScheduledResult(id, run('2026-12-02T10:00:00Z') as never);
     expect((await api.getScheduledResult(id))?.seen).toBe(false);

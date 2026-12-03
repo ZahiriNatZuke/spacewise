@@ -117,6 +117,8 @@ Referencia: `maq: explorar.html`, `screens/explorar-*.png`, `screens/explorar-ra
 | X14 | Leyenda de categorías bajo el mapa | No está en la maqueta | Está | menor (extra útil; se puede quedar) | — |
 | X15 | Zonas protegidas | Rayado a 135° y candado en el bloque; nota en el panel | Bien: rayado, candado y «Zona protegida: solo se mide, sin acciones.» (`cap:09`) | — (conforme) | — |
 
+**Estado (2026-12-03, lote Explorar): resuelto en @@HASH@@** los puntos X1 a X13, incluido X7 (comando nativo `open_in_explorer` con `SHOpenFolderAndSelectItems`, que recibe el id del escaneo y del nodo y valida la ruta en el backend; fila F1-17 del modelo de amenazas). X14 y X15 se quedan como estaban. Capturas de comprobación a 1280x800 en claro y oscuro con el cliente simulado.
+
 ## 6. Limpieza: lista, revisión, confirmación y resultado
 
 Referencia: `maq: limpieza.html`, `limpieza.html?estado=confirmar`, `screens/limpieza-*.png`,

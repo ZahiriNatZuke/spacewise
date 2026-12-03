@@ -162,3 +162,48 @@ fn deleting_local_data_in_portable_mode_leaves_the_task_scheduler_alone() {
     assert_eq!(report.tasks_removed, 0);
     assert!(fake.has_folder(OWN_FOLDER));
 }
+
+#[test]
+fn open_in_explorer_resolves_the_path_from_the_scan_tree() {
+    let mut f = fixture();
+    let shell = with_shell(&mut f, false);
+    populate(&f.tree);
+    let (scan_id, _, _) = scan_and_wait(&f, "C");
+    open::open_in_explorer(&f.state, scan_id, 0).expect("reveal");
+    let calls = shell.calls();
+    assert_eq!(calls.len(), 1);
+    assert!(calls[0].starts_with("reveal:"), "{calls:?}");
+}
+
+#[test]
+fn open_in_explorer_refuses_what_is_not_in_the_scan() {
+    let mut f = fixture();
+    let shell = with_shell(&mut f, false);
+    assert_eq!(
+        code(open::open_in_explorer(&f.state, 1, 0)),
+        ErrorCode::NoScan
+    );
+    populate(&f.tree);
+    let (scan_id, _, _) = scan_and_wait(&f, "C");
+    assert_eq!(
+        code(open::open_in_explorer(&f.state, scan_id, u32::MAX)),
+        ErrorCode::NotFound
+    );
+    assert_eq!(
+        code(open::open_in_explorer(&f.state, scan_id + 99, 0)),
+        ErrorCode::NotFound
+    );
+    assert!(shell.calls().is_empty());
+}
+
+#[test]
+fn open_in_explorer_reports_a_shell_failure_as_failed() {
+    let mut f = fixture();
+    with_shell(&mut f, true);
+    populate(&f.tree);
+    let (scan_id, _, _) = scan_and_wait(&f, "C");
+    assert_eq!(
+        code(open::open_in_explorer(&f.state, scan_id, 0)),
+        ErrorCode::Failed
+    );
+}

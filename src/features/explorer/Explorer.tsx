@@ -1,10 +1,11 @@
-import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { KeyboardEvent, ReactNode } from 'react';
 import type { HierarchyNode } from 'd3-hierarchy';
 
 import { useI18n, type MessageKey } from '../../i18n';
 import type { CandidateDto, Category, IpcApi, NodeId, NodeView } from '../../ipc/types';
 import { defaultSelection } from '../cleanup/cleanup-model';
+import { ruleName } from '../rule-name';
 import { StateMessage } from '../../components/StateMessage';
 import { UntrustedText } from '../../lib/UntrustedText';
 import { useColorPatterns } from '../../lib/color-patterns';
@@ -13,6 +14,7 @@ import {
   SUNBURST_SIZE,
   TREEMAP_HEIGHT,
   TREEMAP_WIDTH,
+  TREEMAP_DEPTH,
   VISIBLE_DEPTH,
   buildDatum,
   canEnter,
@@ -20,6 +22,7 @@ import {
   treemapLayout,
   type Datum,
   type SizeMode,
+  type Tile,
 } from './layout';
 import './explorer.css';
 
@@ -54,7 +57,28 @@ const CATEGORY_LABEL: Record<Category, MessageKey> = {
   free: 'explorer.category.free',
 };
 
-const MIN_LABEL_RECT = { width: 72, height: 28 };
+/** Separador de rutas de Windows. */
+const SEP = String.fromCharCode(92);
+/** Margen bajo el mapa y el panel, hasta el borde de la ventana. */
+const BOTTOM_GAP = 24;
+const MIN_MAIN_HEIGHT = 360;
+
+/** Une nombres en una ruta de Windows; la raíz de un disco ya termina en barra. */
+function joinPath(parts: readonly string[]): string {
+  let out = '';
+  for (const part of parts) {
+    if (out !== '' && !out.endsWith(SEP)) out += SEP;
+    out += part;
+  }
+  return out;
+}
+
+/** Recorta un rótulo a lo que cabe en `width` px (a ojo, letra de ~6,6 px). */
+function fit(label: string, width: number): string {
+  const max = Math.floor(width / 6.6);
+  if (max <= 1) return '';
+  return label.length <= max ? label : `${label.slice(0, max - 1)}…`;
+}
 const MIN_LOCK = 18;
 /** Zonas protegidas (REQ-018): el contrato siempre trae `protected`. */
 const IS_PROTECTED = (node: NodeView) => node.protected;
@@ -82,6 +106,38 @@ function Lock({ x, y, title }: { x: number; y: number; title: string }) {
       <path d="M4.5 6.5V4.5a2.5 2.5 0 0 1 5 0v2" fill="none" />
     </g>
   );
+}
+
+interface TileLabel {
+  kind: 'head' | 'sub';
+  x: number;
+  y: number;
+  name: string;
+  size: string | null;
+}
+
+/**
+ * Rótulo de un bloque del mosaico (maqueta explorar.html): los de primer nivel llevan arriba nombre
+ * y tamaño; los de dentro, el nombre abajo a la izquierda. Los pequeños pierden el tamaño y los
+ * diminutos, el rótulo.
+ */
+function tileLabel(tile: Tile, name: string, size: string): TileLabel | null {
+  const { depth } = tile.item;
+  const { x, y, width, height } = tile;
+  if (width < 46 || height < 26) return null;
+  if (depth === 1) {
+    const withSize = width >= 90 && height >= 44;
+    const room = width - 16 - (withSize ? size.length * 6.6 + 8 : 0);
+    return {
+      kind: 'head',
+      x: x + 8,
+      y: y + 17,
+      name: fit(name, room),
+      size: withSize ? size : null,
+    };
+  }
+  if (width <= 70 || height <= 34) return null;
+  return { kind: 'sub', x: x + 6, y: y + height - 6, name: fit(name, width - 12), size: null };
 }
 
 function percentOf(part: number, whole: number): number {
@@ -116,10 +172,10 @@ function ExplorerView({
   onAddToCleanup,
   onGoToCleanup,
 }: ExplorerProps) {
-  const { t, bytes, number } = useI18n();
+  const { t, bytes, number, lang } = useI18n();
   const patternId = useId();
   const [colorPatterns] = useColorPatterns();
-  const [mode, setMode] = useState<Mode>('sunburst');
+  const [mode, setMode] = useState<Mode>('treemap');
   const [trail, setTrail] = useState<Crumb[]>([{ id: rootId, name: null }]);
   const [held, setHeld] = useState<Held | null>(null);
   const [rootName, setRootName] = useState<string | null>(null);
@@ -133,6 +189,9 @@ function ExplorerView({
   };
   useEffect(() => () => cancelHoverClear(), []);
   const frame = useRef<HTMLDivElement>(null);
+  const main = useRef<HTMLDivElement>(null);
+  const [stage, setStage] = useState({ width: TREEMAP_WIDTH, height: TREEMAP_HEIGHT });
+  const [openError, setOpenError] = useState(false);
   const pendingFocus = useRef<string | 'first' | null>(null);
   const currentId = trail[trail.length - 1]?.id ?? rootId;
 
@@ -162,16 +221,51 @@ function ExplorerView({
   );
 
   const datum = useMemo(
-    () => (loaded.status === 'ready' ? buildDatum(loaded.view, sizeMode, IS_PROTECTED) : null),
-    [loaded, sizeMode],
+    () =>
+      loaded.status === 'ready'
+        ? buildDatum(
+            loaded.view,
+            sizeMode,
+            IS_PROTECTED,
+            mode === 'treemap' ? TREEMAP_DEPTH : VISIBLE_DEPTH,
+          )
+        : null,
+    [loaded, sizeMode, mode],
   );
+  // El mapa y el panel llenan el alto que queda hasta el borde de la ventana (maqueta: 20 px).
+  const ready = datum !== null;
+  useLayoutEffect(() => {
+    const mainEl = main.current;
+    const frameEl = frame.current;
+    if (!ready || mainEl === null || frameEl === null) return;
+    const measure = () => {
+      const top = mainEl.getBoundingClientRect().top;
+      const height = Math.max(MIN_MAIN_HEIGHT, Math.floor(window.innerHeight - top - BOTTOM_GAP));
+      mainEl.style.height = `${height}px`;
+      const { clientWidth: width, clientHeight: tall } = frameEl;
+      if (width > 0 && tall > 0) {
+        setStage((prev) =>
+          prev.width === width && prev.height === tall ? prev : { width, height: tall },
+        );
+      }
+    };
+    measure();
+    window.addEventListener('resize', measure);
+    const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(measure);
+    observer?.observe(frameEl);
+    return () => {
+      window.removeEventListener('resize', measure);
+      observer?.disconnect();
+    };
+  }, [ready]);
   const sunburst = useMemo(
     () => (datum !== null && mode === 'sunburst' ? sunburstLayout(datum) : null),
     [datum, mode],
   );
   const tiles = useMemo(
-    () => (datum !== null && mode === 'treemap' ? treemapLayout(datum) : null),
-    [datum, mode],
+    () =>
+      datum !== null && mode === 'treemap' ? treemapLayout(datum, stage.width, stage.height) : null,
+    [datum, mode, stage],
   );
   const tree: HierarchyNode<Datum> | null = sunburst?.root ?? tiles?.root ?? null;
 
@@ -285,6 +379,7 @@ function ExplorerView({
       'data-category': d.category,
       'data-others': d.isOthers ? 'true' : undefined,
       'data-protected': d.protectedZone ? 'true' : undefined,
+      'data-active': (hoverKey ?? focusKey) === d.key ? 'true' : undefined,
       role: 'button',
       tabIndex: d.key === tabStop ? 0 : -1,
       'aria-label': ariaLabel(item),
@@ -328,18 +423,42 @@ function ExplorerView({
     };
   }, [api, scanId, withCleanup]);
 
+  const crumbName = (crumb: Crumb, index: number) =>
+    index === 0 ? (rootName ?? crumb.name ?? '') : (crumb.name ?? '');
+  const lastIndex = trail.length - 1;
+  const currentName = crumbName(trail[lastIndex] ?? { id: rootId, name: null }, lastIndex);
+
+  const sortedKids = [...(tree?.children ?? [])].sort((a, b) => b.data.bytes - a.data.bytes);
   const activeItem = byKey.get(hoverKey ?? focusKey ?? '');
-  const shown = activeItem ?? tree;
+  // Sin nada señalado, el panel muestra el bloque mayor de la carpeta (como la maqueta).
+  const shown = activeItem ?? sortedKids[0] ?? tree;
+
+  const openInExplorer = (nodeId: NodeId) => {
+    setOpenError(false);
+    // El backend resuelve la ruta desde el árbol del escaneo; aquí solo viajan ids.
+    void Promise.resolve()
+      .then(() => api.openInExplorer(scanId, nodeId))
+      .catch(() => setOpenError(true));
+  };
+
   let detail: ReactNode = null;
   if (shown !== undefined && shown !== null) {
     const d = shown.data;
     const share = percentOf(d.bytes, parentBytes(shown));
-    const children = [...(tree?.children ?? [])].sort((a, b) => b.data.bytes - a.data.bytes);
     const nodeId = d.isOthers || d.protectedZone ? null : (d.node?.id ?? null);
     const match =
       nodeId === null || !withCleanup
         ? undefined
         : candidates.find((c) => c.node_id === nodeId && !c.protected);
+    // Ruta del bloque: las carpetas por las que se entró y los ancestros dentro de la vista.
+    const above = trail.slice(0, -1).map((crumb, i) => crumbName(crumb, i));
+    const within = shown
+      .ancestors()
+      .reverse()
+      .filter((n) => !n.data.isOthers)
+      .map((n) => n.data.name);
+    const pathText = joinPath([...above, ...within]);
+    const parentName = shown.parent?.data.name ?? currentName;
     let cleanup: ReactNode = null;
     if (match !== undefined) {
       if (match.actionability.kind !== 'executable') {
@@ -375,6 +494,13 @@ function ExplorerView({
         );
       }
     }
+    const categoryText =
+      match === undefined
+        ? t(CATEGORY_LABEL[d.category])
+        : t('explorer.ruleSuffix', {
+            category: t(CATEGORY_LABEL[d.category]),
+            rule: untrustedLabel(ruleName(match, lang, t)),
+          });
     detail = (
       <aside
         className="explorer-detail"
@@ -385,10 +511,13 @@ function ExplorerView({
         <div className="explorer-detail-head">
           <p className="explorer-detail-cat">
             <span className="explorer-swatch" data-category={d.category} aria-hidden="true" />
-            {t(CATEGORY_LABEL[d.category])}
+            {categoryText}
           </p>
           <p className="explorer-detail-name">
             {d.isOthers ? labelOf(d) : <UntrustedText value={d.name} />}
+          </p>
+          <p className="explorer-detail-path">
+            <UntrustedText value={pathText} />
           </p>
           <dl className="explorer-detail-figures">
             <div>
@@ -397,7 +526,7 @@ function ExplorerView({
             </div>
             {shown.parent !== null && (
               <div>
-                <dt>{t('explorer.shareLabel')}</dt>
+                <dt>{t('explorer.shareOf', { name: untrustedLabel(parentName) })}</dt>
                 <dd className="num">{`${number(share, 1)} %`}</dd>
               </div>
             )}
@@ -415,35 +544,81 @@ function ExplorerView({
           {d.protectedZone && (
             <p className="explorer-detail-note explorer-detail-locked">{t('explorer.protected')}</p>
           )}
+          {(cleanup !== null || nodeId !== null) && (
+            <div className="explorer-detail-actions">
+              {cleanup}
+              {nodeId !== null && (
+                <button
+                  type="button"
+                  className={cleanup !== null ? 'btn btn-ghost' : 'btn'}
+                  onClick={() => openInExplorer(nodeId)}
+                >
+                  <svg viewBox="0 0 16 16" aria-hidden="true" className="explorer-detail-add-icon">
+                    <path d="M2 4.5h4l1.5 1.5H14v6.5H2z" />
+                  </svg>
+                  {t('explorer.openInExplorer')}
+                </button>
+              )}
+            </div>
+          )}
+          {openError && (
+            <p className="explorer-detail-note" role="alert">
+              {t('explorer.openFailed')}
+            </p>
+          )}
         </div>
-        {cleanup !== null && <div className="explorer-detail-cleanup">{cleanup}</div>}
-        {children.length > 0 && (
-          <ul className="explorer-detail-list">
-            {children.map((child) => (
-              <li
-                key={child.data.key}
-                data-on={child.data.key === activeItem?.data.key ? 'true' : 'false'}
-              >
-                <span
-                  className="explorer-swatch"
-                  data-category={child.data.category}
-                  aria-hidden="true"
-                />
-                <span className="explorer-detail-child">
-                  {child.data.isOthers ? (
-                    labelOf(child.data)
-                  ) : (
-                    <UntrustedText value={child.data.name} />
-                  )}
-                </span>
-                <span className="num">{bytes(child.data.bytes)}</span>
-                <span className="explorer-detail-pct">
-                  {`${number(percentOf(child.data.bytes, tree?.data.bytes ?? 0), 1)} %`}
-                </span>
-              </li>
-            ))}
-          </ul>
-        )}
+        <div className="explorer-detail-body">
+          {sortedKids.length > 0 && (
+            <>
+              <h3 className="explorer-detail-heading">
+                {t('explorer.contentOf', {
+                  name: untrustedLabel(currentName),
+                  size: bytes(tree?.data.bytes ?? 0),
+                })}
+              </h3>
+              <ul className="explorer-detail-list">
+                {sortedKids.map((child) => (
+                  <li
+                    key={child.data.key}
+                    data-on={child.data.key === activeItem?.data.key ? 'true' : 'false'}
+                  >
+                    <span
+                      className="explorer-swatch"
+                      data-category={child.data.category}
+                      aria-hidden="true"
+                    />
+                    <span className="explorer-detail-child">
+                      {child.data.isOthers ? (
+                        labelOf(child.data)
+                      ) : (
+                        <UntrustedText value={child.data.name} />
+                      )}
+                      {child.data.protectedZone && (
+                        <svg
+                          viewBox="0 0 14 14"
+                          className="explorer-detail-lock"
+                          aria-label={t('explorer.protected')}
+                        >
+                          <rect x="2" y="6.5" width="10" height="7" />
+                          <path d="M4.5 6.5V4.5a2.5 2.5 0 0 1 5 0v2" fill="none" />
+                        </svg>
+                      )}
+                    </span>
+                    <span className="num">{bytes(child.data.bytes)}</span>
+                    <span className="explorer-detail-pct">
+                      {`${number(percentOf(child.data.bytes, tree?.data.bytes ?? 0), 1)} %`}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            </>
+          )}
+        </div>
+        <p className="explorer-detail-hint">
+          <kbd>{t('explorer.keyEnter')}</kbd> {t('explorer.hintEnter')} ·{' '}
+          <kbd>{t('explorer.keyBack')}</kbd> {t('explorer.hintUp')} · <kbd>{'←'}</kbd>
+          <kbd>{'→'}</kbd> {t('explorer.hintMove')}
+        </p>
       </aside>
     );
   }
@@ -455,14 +630,24 @@ function ExplorerView({
   const legend = (Object.keys(CATEGORY_LABEL) as Category[]).filter((c) => present.has(c));
 
   const rootBytes = datum?.bytes ?? 0;
-  const crumbName = (crumb: Crumb, index: number) =>
-    index === 0 ? (rootName ?? crumb.name ?? '') : (crumb.name ?? '');
-
   return (
     <section className="explorer" aria-label={t('explorer.label')}>
       <div className="explorer-bar">
         <nav aria-label={t('explorer.breadcrumbs')}>
           <ol className="explorer-crumbs">
+            <li>
+              <button
+                type="button"
+                className="explorer-up"
+                aria-label={t('explorer.upLevel')}
+                disabled={trail.length < 2}
+                onClick={up}
+              >
+                <svg viewBox="0 0 12 12" aria-hidden="true">
+                  <path d="M6 10V2M2.5 5.5 6 2l3.5 3.5" />
+                </svg>
+              </button>
+            </li>
             {trail.map((crumb, index) => {
               const last = index === trail.length - 1;
               return (
@@ -481,7 +666,7 @@ function ExplorerView({
           </ol>
         </nav>
         <div role="group" aria-label={t('explorer.modeLabel')} className="explorer-modes">
-          {(['sunburst', 'treemap'] as const).map((m) => (
+          {(['treemap', 'sunburst'] as const).map((m) => (
             <button key={m} type="button" aria-pressed={mode === m} onClick={() => setMode(m)}>
               {t(m === 'sunburst' ? 'explorer.sunburst' : 'explorer.treemap')}
             </button>
@@ -493,7 +678,7 @@ function ExplorerView({
       {loaded.status === 'error' && <StateMessage kind="error" title={t('explorer.error')} />}
 
       {datum !== null && tree !== null && (
-        <div className="explorer-main">
+        <div className="explorer-main" ref={main}>
           <div className="explorer-chart">
             <div className="explorer-frame" ref={frame} role="presentation" onKeyDown={onKeyDown}>
               <svg
@@ -504,7 +689,7 @@ function ExplorerView({
                 viewBox={
                   mode === 'sunburst'
                     ? `${-SUNBURST_SIZE / 2} ${-SUNBURST_SIZE / 2} ${SUNBURST_SIZE} ${SUNBURST_SIZE}`
-                    : `0 0 ${TREEMAP_WIDTH} ${TREEMAP_HEIGHT}`
+                    : `0 0 ${stage.width} ${stage.height}`
                 }
               >
                 <defs>
@@ -583,10 +768,7 @@ function ExplorerView({
                 ))}
                 {tiles?.tiles.map((tile) => {
                   const d = tile.item.data;
-                  const showLabel =
-                    tile.item.children === undefined &&
-                    tile.width >= MIN_LABEL_RECT.width &&
-                    tile.height >= MIN_LABEL_RECT.height;
+                  const label = tileLabel(tile, labelOf(d), bytes(d.bytes));
                   return (
                     <g key={tile.key}>
                       <rect
@@ -618,24 +800,26 @@ function ExplorerView({
                           aria-hidden="true"
                         />
                       )}
-                      {showLabel && (
+                      {label !== null && (
                         <text
-                          x={tile.x + 6}
-                          y={tile.y + 16}
-                          className="explorer-label"
+                          x={label.x}
+                          y={label.y}
+                          className={`explorer-label explorer-label-${label.kind}`}
                           data-category={d.category}
                           aria-hidden="true"
                         >
-                          {labelOf(d)}
-                          <tspan x={tile.x + 6} dy="13">
-                            {bytes(d.bytes)}
-                          </tspan>
+                          {label.name}
+                          {label.size !== null && (
+                            <tspan x={tile.x + tile.width - 8} textAnchor="end">
+                              {label.size}
+                            </tspan>
+                          )}
                         </text>
                       )}
                       {d.protectedZone && tile.width >= MIN_LOCK && tile.height >= MIN_LOCK && (
                         <Lock
                           x={tile.x + tile.width - 12}
-                          y={tile.y + 12}
+                          y={tile.y + tile.height - 12}
                           title={t('explorer.protected')}
                         />
                       )}

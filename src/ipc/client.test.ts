@@ -37,7 +37,7 @@ describe('command names', () => {
       .map((m) => m[1])
       .filter((n) => n !== 'splash_painted');
     expect(commandsRs).toContain('"splash_painted"');
-    expect(names).toHaveLength(29);
+    expect(names).toHaveLength(30);
     expect([...COMMANDS]).toEqual(names);
   });
 });
@@ -111,6 +111,7 @@ describe('client calls invoke with the exact name and arguments', () => {
     ['getCleanupBusy', (c) => c.getCleanupBusy(), 'get_cleanup_busy', undefined],
     ['openSettings', (c) => c.openSettings(4), 'open_settings', { candidateId: 4 }],
     ['openReleasesPage', (c) => c.openReleasesPage(), 'open_releases_page', undefined],
+    ['openInExplorer', (c) => c.openInExplorer(3, 7), 'open_in_explorer', { scanId: 3, nodeId: 7 }],
     ['appReady', (c) => c.appReady(), 'app_ready', undefined],
     ['listScheduled', (c) => c.listScheduled(), 'list_scheduled', undefined],
     [

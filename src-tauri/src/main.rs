@@ -81,6 +81,7 @@ fn main() {
             ipc::commands::get_cleanup_busy,
             ipc::commands::open_settings,
             ipc::commands::open_releases_page,
+            ipc::commands::open_in_explorer,
             ipc::commands::app_ready,
             ipc::commands::splash_painted,
             scheduled_ipc::list_scheduled,

@@ -362,7 +362,7 @@ describe('un resultado por disco', () => {
       mock.controls.finishScan('cancelled');
     });
     await screen.findByText(/Escaneo cancelado/);
-    await userEvent.click(screen.getAllByRole('button', { name: /Windows/ })[0]);
+    await userEvent.click(screen.getAllByRole('button', { name: /Windows/ })[0]!);
     expect(await screen.findByRole('group', { name: 'En qué se usa el disco' })).toBeTruthy();
     expect(screen.queryByText('Este disco aún no se ha analizado')).toBeNull();
     // Explorar sigue usando el escaneo de C:.
@@ -396,7 +396,7 @@ describe('un resultado por disco', () => {
       mock.controls.finishScan('completed');
     });
     await screen.findByRole('group', { name: 'En qué se usa el disco' });
-    await userEvent.click(screen.getAllByRole('button', { name: /Windows/ })[0]);
+    await userEvent.click(screen.getAllByRole('button', { name: /Windows/ })[0]!);
     expect(await screen.findByText('Se descartó al analizar D:')).toBeTruthy();
     expect(screen.queryByText('Este disco aún no se ha analizado')).toBeNull();
     // Y al volver a D: su resultado sigue ahí.

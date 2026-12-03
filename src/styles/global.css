@@ -453,7 +453,7 @@ input[type='checkbox']:disabled {
 .content {
   padding: var(--space-6);
   overflow: auto;
-  background: var(--color-surface);
+  background: var(--color-content-bg);
 }
 
 .content:focus {

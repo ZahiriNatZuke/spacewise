@@ -1,3 +1,4 @@
+import { driveDisplayName } from '../../lib/drive-label';
 import { useEffect, useRef, useState } from 'react';
 
 import { useI18n } from '../../i18n';
@@ -478,7 +479,7 @@ export function ReviewScreen({
           <p className="review-crumbs">
             {drive !== null && (
               <>
-                <UntrustedText value={`${drive.letter}:`} />
+                <UntrustedText value={driveDisplayName(drive)} />
                 <span className="review-crumb-sep" aria-hidden="true">
                   {'/'}
                 </span>

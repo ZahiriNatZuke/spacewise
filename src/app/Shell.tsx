@@ -1,3 +1,4 @@
+import { driveDisplayName } from '../lib/drive-label';
 import { useEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 
@@ -243,11 +244,7 @@ export function Shell() {
               >
                 <span className="rail-item-name">
                   <UntrustedText
-                    value={
-                      drive.label === undefined || drive.label === ''
-                        ? `${drive.letter}:`
-                        : `${drive.label} (${drive.letter}:)`
-                    }
+                    value={driveDisplayName(drive)}
                   />
                 </span>
                 <span className="rail-item-size num">

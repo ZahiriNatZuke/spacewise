@@ -4,10 +4,10 @@ import { describe, expect, it } from 'vitest';
 
 import { I18nProvider } from '../../i18n';
 import { createMockIpc } from '../../ipc/mock';
-import type { CandidateDto, CleanReportDto, PreviewDto } from '../../ipc/types';
+import type { CandidateDto, CleanReportDto, DriveDto, PreviewDto } from '../../ipc/types';
 import { ReviewScreen } from './ReviewScreen';
 
-async function setup() {
+async function setup(drive: DriveDto | null = null) {
   const mock = createMockIpc();
   const { scan_id } = await mock.api.startScan('C');
   await Promise.resolve();
@@ -19,24 +19,33 @@ async function setup() {
   const preview: PreviewDto = await mock.api.buildPreview(scan_id, ids);
   const done: CleanReportDto[] = [];
   const user = userEvent.setup();
-  render(
+  const { unmount } = render(
     <I18nProvider initial="es">
       <ReviewScreen
         api={mock.api}
         preview={preview}
         scanId={scan_id}
         candidates={candidates}
-        drive={null}
+        drive={drive}
         backTo="summary"
         onBack={() => undefined}
         onDone={(report) => done.push(report)}
       />
     </I18nProvider>,
   );
-  return { ...mock, user, preview, done };
+  return { ...mock, user, preview, done, unmount };
 }
 
 describe('ReviewScreen: casillas por limpieza', () => {
+  it('el subtítulo usa el nombre del disco como el riel: «Windows (C:)» o «D:» sin etiqueta', async () => {
+    const base = { root: 'C:\\', class: 'fixed', total_bytes: 100, free_bytes: 50 } as const;
+    const { unmount } = await setup({ ...base, letter: 'C', label: 'Windows' });
+    expect(screen.getByText('Windows (C:)')).toBeTruthy();
+    unmount();
+    await setup({ ...base, letter: 'D' });
+    expect(screen.getByText('D:')).toBeTruthy();
+  });
+
   it('«Volver al resumen» cuando la revisión viene del Resumen', async () => {
     await setup();
     expect(screen.getByRole('button', { name: 'Volver al resumen' })).toBeTruthy();

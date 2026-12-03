@@ -62,7 +62,9 @@ export function verifyShasumsSignature(
     try {
       gpg(['--homedir', posix(home), '--import', posix(keysFile)]);
     } catch (e) {
-      throw new Error(`${what}: no se pudieron importar las claves fijadas (${e.message})`);
+      throw new Error(`${what}: no se pudieron importar las claves fijadas (${e.message})`, {
+        cause: e,
+      });
     }
     let status;
     try {

@@ -149,8 +149,8 @@ No hay maqueta: se compara con `DESIGN.md`.
 
 | # | Elemento | Diseño | App | Gravedad | Dónde se arregla |
 |---|---|---|---|---|---|
-| A1 | Opciones de una sola elección (idioma, tamaño en disco o lógico) | **Control segmentado**: pista `track` y la pieza activa en superficie (`DESIGN.md:273`). El amarillo solo para acción (`DESIGN.md:208,281`) | Botones rellenos de **amarillo grúa** para la opción elegida: hay dos o tres amarillos en la misma vista | difiere | `src/features/settings/SettingsScreen.tsx`, `settings.css` |
-| UD1 | Diálogo de actualización | Estructura de diálogo con pie en `surface-2` | Tiene sombra y radio, pero no pie diferenciado | menor | `src/features/update/UpdateDialog.tsx` (con el diálogo común de C1) |
+| A1 | Opciones de una sola elección (idioma, tamaño en disco o lógico) | **Control segmentado**: pista `track` y la pieza activa en superficie (`DESIGN.md:273`). El amarillo solo para acción (`DESIGN.md:208,281`) | Botones rellenos de **amarillo grúa** para la opción elegida: hay dos o tres amarillos en la misma vista | difiere | **Resuelto 2026-12-03**: `src/components/Segmented.tsx` (común con Explorar) en `SettingsScreen.tsx`, también para el tema |
+| UD1 | Diálogo de actualización | Estructura de diálogo con pie en `surface-2` | Tiene sombra y radio, pero no pie diferenciado | menor | **Resuelto 2026-12-03**: `ModalDialog` con cabecera, cuerpo y pie en `surface-2`, sombra y animación (`UpdateDialog.tsx`) |
 
 ---
 

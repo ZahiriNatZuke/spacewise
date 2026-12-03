@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 
 import { useApp, type SizeMode, type ThemeChoice } from '../../app/state';
+import { Segmented } from '../../components/Segmented';
 import { StateMessage } from '../../components/StateMessage';
 import { useI18n, type Language, type MessageKey } from '../../i18n';
 import type { DeleteLocalDataDto, Settings, SettingsDto, UpdateInfoDto } from '../../ipc/types';
@@ -156,57 +157,42 @@ export function SettingsScreen() {
 
       <section className="settings-section" aria-labelledby="settings-language">
         <h2 id="settings-language">{t('settings.language.heading')}</h2>
-        <div className="settings-row" role="group" aria-label={t('language.label')}>
-          {LANGUAGES.map((code) => (
-            <button
-              key={code}
-              type="button"
-              className="settings-button"
-              lang={code}
-              aria-pressed={lang === code}
-              onClick={() => setLang(code)}
-            >
-              {t(code === 'es' ? 'language.es' : 'language.en')}
-            </button>
-          ))}
-        </div>
+        <Segmented
+          label={t('language.label')}
+          value={lang}
+          onChange={setLang}
+          options={LANGUAGES.map((code) => ({
+            value: code,
+            lang: code,
+            label: t(code === 'es' ? 'language.es' : 'language.en'),
+          }))}
+        />
       </section>
 
       <section className="settings-section" aria-labelledby="settings-theme">
         <h2 id="settings-theme">{t('settings.theme.heading')}</h2>
         <p className="settings-hint">{t('settings.theme.hint')}</p>
-        <div className="settings-row" role="group" aria-labelledby="settings-theme">
-          {THEMES.map((choice) => (
-            <button
-              key={choice}
-              type="button"
-              className="settings-button"
-              aria-pressed={state.theme === choice}
-              disabled={read_only}
-              onClick={() => void chooseTheme(choice)}
-            >
-              {t(THEME_LABEL[choice])}
-            </button>
-          ))}
-        </div>
+        <Segmented
+          labelledBy="settings-theme"
+          value={state.theme}
+          disabled={read_only}
+          onChange={(choice) => void chooseTheme(choice)}
+          options={THEMES.map((choice) => ({ value: choice, label: t(THEME_LABEL[choice]) }))}
+        />
       </section>
 
       <section className="settings-section" aria-labelledby="settings-size">
         <h2 id="settings-size">{t('settings.size.heading')}</h2>
         <p className="settings-hint">{t('settings.size.hint')}</p>
-        <div className="settings-row" role="group" aria-labelledby="settings-size">
-          {SIZE_MODES.map((mode) => (
-            <button
-              key={mode}
-              type="button"
-              className="settings-button"
-              aria-pressed={state.sizeMode === mode}
-              onClick={() => setSizeMode(mode)}
-            >
-              {t(mode === 'disk' ? 'settings.size.disk' : 'settings.size.logical')}
-            </button>
-          ))}
-        </div>
+        <Segmented
+          labelledBy="settings-size"
+          value={state.sizeMode}
+          onChange={setSizeMode}
+          options={SIZE_MODES.map((mode) => ({
+            value: mode,
+            label: t(mode === 'disk' ? 'settings.size.disk' : 'settings.size.logical'),
+          }))}
+        />
       </section>
 
       <section className="settings-section" aria-labelledby="settings-patterns">

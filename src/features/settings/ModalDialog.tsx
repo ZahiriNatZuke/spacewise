@@ -61,7 +61,9 @@ export function ModalDialog({ title, children, actions, onDismiss }: ModalDialog
         aria-labelledby={titleId}
         ref={ref}
       >
-        <h2 id={titleId}>{title}</h2>
+        <header className="settings-dialog-head">
+          <h2 id={titleId}>{title}</h2>
+        </header>
         <div className="settings-dialog-body">{children}</div>
         <div className="settings-dialog-actions">{actions}</div>
       </div>

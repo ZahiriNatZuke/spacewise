@@ -1,0 +1,31 @@
+/* Control segmentado común (Explorar y Ajustes). Solo variables de tokens.css. */
+.segmented {
+  display: inline-flex;
+  gap: var(--stroke-gap);
+  padding: var(--stroke-gap);
+  background: var(--color-track);
+  border-radius: var(--radius-control);
+}
+.segmented button {
+  font: inherit;
+  min-height: var(--size-btn-sm);
+  padding: 0 var(--space-3);
+  font-weight: var(--font-weight-medium);
+  color: var(--color-ink-2);
+  background: none;
+  border: var(--stroke-rule) solid transparent;
+  border-radius: var(--radius-control);
+  cursor: pointer;
+}
+.segmented button:hover:not(:disabled, [aria-pressed='true']) {
+  color: var(--color-ink);
+}
+.segmented button[aria-pressed='true'] {
+  background: var(--color-surface);
+  color: var(--color-ink);
+  box-shadow: var(--shadow-pill);
+}
+.segmented button:disabled {
+  cursor: default;
+  opacity: var(--dim-opacity);
+}

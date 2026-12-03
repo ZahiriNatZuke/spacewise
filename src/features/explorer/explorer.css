@@ -42,8 +42,7 @@
   opacity: 1;
   color: var(--color-ink);
 }
-.explorer-crumbs button,
-.explorer-modes button {
+.explorer-crumbs button {
   font: inherit;
   color: var(--color-ink);
   background: none;
@@ -56,24 +55,6 @@
 .explorer-crumbs button:disabled {
   cursor: default;
   font-weight: var(--font-weight-semibold);
-}
-.explorer-modes {
-  display: inline-flex;
-  gap: var(--stroke-gap);
-  padding: var(--stroke-gap);
-  background: var(--color-track);
-  border-radius: var(--radius-control);
-}
-.explorer-modes button {
-  min-height: var(--size-btn-sm);
-  padding: 0 var(--space-3);
-  font-weight: var(--font-weight-medium);
-  color: var(--color-ink-2);
-}
-.explorer-modes button[aria-pressed='true'] {
-  background: var(--color-surface);
-  color: var(--color-ink);
-  box-shadow: var(--shadow-pill);
 }
 .explorer-frame {
   position: relative;

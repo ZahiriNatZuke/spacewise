@@ -6,6 +6,7 @@ import { useI18n, type MessageKey } from '../../i18n';
 import type { CandidateDto, Category, IpcApi, NodeId, NodeView } from '../../ipc/types';
 import { defaultSelection } from '../cleanup/cleanup-model';
 import { ruleName } from '../rule-name';
+import { Segmented } from '../../components/Segmented';
 import { StateMessage } from '../../components/StateMessage';
 import { UntrustedText } from '../../lib/UntrustedText';
 import { useColorPatterns } from '../../lib/color-patterns';
@@ -665,13 +666,16 @@ function ExplorerView({
             })}
           </ol>
         </nav>
-        <div role="group" aria-label={t('explorer.modeLabel')} className="explorer-modes">
-          {(['treemap', 'sunburst'] as const).map((m) => (
-            <button key={m} type="button" aria-pressed={mode === m} onClick={() => setMode(m)}>
-              {t(m === 'sunburst' ? 'explorer.sunburst' : 'explorer.treemap')}
-            </button>
-          ))}
-        </div>
+        <Segmented
+          className="explorer-modes"
+          label={t('explorer.modeLabel')}
+          value={mode}
+          onChange={setMode}
+          options={[
+            { value: 'treemap', label: t('explorer.treemap') },
+            { value: 'sunburst', label: t('explorer.sunburst') },
+          ]}
+        />
       </div>
 
       {loaded.status === 'loading' && <StateMessage kind="loading" title={t('explorer.loading')} />}

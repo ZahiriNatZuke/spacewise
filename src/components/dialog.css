@@ -1,0 +1,85 @@
+/* Diálogo común (DESIGN.md): cabecera, cuerpo y pie en surface-2, la única sombra de la app. */
+.dialog-scrim {
+  position: fixed;
+  inset: var(--size-titlebar) 0 0 0;
+  z-index: 20;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--color-scrim);
+}
+
+.dialog {
+  display: flex;
+  flex-direction: column;
+  width: min(var(--size-dialog), 100%);
+  max-height: 100%;
+  overflow: hidden;
+  color: var(--color-ink);
+  background: var(--color-surface);
+  border: var(--stroke-rule) solid var(--color-rule-strong);
+  border-radius: var(--radius-dialog);
+  box-shadow: var(--shadow-float);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .dialog {
+    animation: dialog-in var(--duration-dialog-in) var(--ease-out);
+  }
+}
+
+@keyframes dialog-in {
+  from {
+    opacity: 0;
+    transform: scale(0.97);
+  }
+}
+
+.dialog-head {
+  padding: var(--space-3) var(--space-4);
+  border-bottom: var(--stroke-rule) solid var(--color-rule);
+}
+
+.dialog-head h2 {
+  margin: 0;
+  font-size: var(--font-size-lg);
+}
+
+.dialog-body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding: var(--space-3) var(--space-4);
+  overflow: auto;
+}
+
+.dialog-body p,
+.dialog-body ul {
+  margin: 0;
+}
+
+.dialog-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  padding: var(--space-3) var(--space-4);
+  background: var(--color-surface-2);
+  border-top: var(--stroke-rule) solid var(--color-rule);
+}
+
+.dialog-step {
+  font-size: var(--font-size-sm);
+  color: var(--color-ink-2);
+}
+
+.dialog-actions {
+  display: flex;
+  gap: var(--space-2);
+  margin-inline-start: auto;
+}
+
+.dialog-actions button.danger {
+  background: var(--color-danger);
+  color: var(--color-danger-ink);
+}

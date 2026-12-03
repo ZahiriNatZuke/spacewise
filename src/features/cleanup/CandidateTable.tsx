@@ -1,7 +1,8 @@
 import { Fragment, useState, type ReactNode } from 'react';
 
 import { useI18n } from '../../i18n';
-import type { CandidateDto } from '../../ipc/types';
+import { pickLocalized } from '../../i18n/format';
+import type { CandidateDto, ProtectedZoneDto } from '../../ipc/types';
 import { UntrustedText } from '../../lib/UntrustedText';
 import { untrustedLabel } from '../../lib/untrusted-text';
 import { ruleLoses, ruleName } from '../rule-name';
@@ -13,10 +14,16 @@ interface CandidateTableProps {
   renderSelect?: (candidate: CandidateDto) => ReactNode;
   /** Más contenido para el detalle desplegado (guía, acción oficial, «Abrir Configuración»). */
   renderDetail?: (candidate: CandidateDto) => ReactNode;
+  /** Zonas protegidas: filas con candado y rayado, sin casilla ni acciones. */
+  zones?: readonly ProtectedZoneDto[];
   /** Id del encabezado que nombra la tabla. */
   labelledBy?: string;
   /** Filas que arrancan desplegadas. */
   initialOpen?: readonly number[];
+  /** El puntero o el foco entran (candidato) o salen (`null`) de una fila: el Resumen atenúa la barra. */
+  onRowActive?: (candidate: CandidateDto | null) => void;
+  /** Filas que se ven atenuadas (el resto está señalado en la barra o la leyenda). */
+  isDimmed?: (candidate: CandidateDto) => boolean;
 }
 
 function Chevron() {
@@ -46,6 +53,9 @@ export function CandidateTable({
   renderDetail,
   labelledBy,
   initialOpen,
+  zones = [],
+  onRowActive,
+  isDimmed,
 }: CandidateTableProps) {
   const { t, lang, bytes } = useI18n();
   const [open, setOpen] = useState<ReadonlySet<number>>(() => new Set(initialOpen));
@@ -62,6 +72,16 @@ export function CandidateTable({
     c.actionability.kind === 'informative'
       ? t(`cleanup.informative.${c.actionability.reason ?? 'dangerous'}`)
       : t(`cleanup.method.${c.method}`);
+
+  const describe = (c: CandidateDto) =>
+    c.desc_es !== undefined && c.desc_en !== undefined
+      ? pickLocalized({ es: c.desc_es, en: c.desc_en }, lang)
+      : c.path;
+
+  const zoneName = (z: ProtectedZoneDto) =>
+    z.name_es !== undefined && z.name_en !== undefined
+      ? pickLocalized({ es: z.name_es, en: z.name_en }, lang)
+      : z.name;
 
   return (
     <table className="cand-table" aria-labelledby={labelledBy}>
@@ -91,17 +111,26 @@ export function CandidateTable({
                 data-open={isOpen ? 'true' : 'false'}
                 data-protected={c.protected ? 'true' : 'false'}
                 data-actionability={c.actionability.kind}
+                data-dim={isDimmed?.(c) === true ? 'true' : undefined}
+                onMouseEnter={onRowActive === undefined ? undefined : () => onRowActive(c)}
+                onMouseLeave={onRowActive === undefined ? undefined : () => onRowActive(null)}
+                onFocus={onRowActive === undefined ? undefined : () => onRowActive(c)}
+                onBlur={onRowActive === undefined ? undefined : () => onRowActive(null)}
               >
                 {renderSelect !== undefined && <td className="cand-cb">{renderSelect(c)}</td>}
                 <td className="cand-what-cell">
                   <div className="cand-what">
-                    <i className="cand-sw" aria-hidden="true" />
+                    <i
+                      className="cand-sw"
+                      data-category={c.category ?? 'other'}
+                      aria-hidden="true"
+                    />
                     <div className="cand-text">
                       <b className="cand-name">
                         <UntrustedText value={name} />
                       </b>
                       <small className="cand-path">
-                        <UntrustedText value={c.path} />
+                        <UntrustedText value={describe(c)} />
                       </small>
                     </div>
                   </div>
@@ -176,6 +205,47 @@ export function CandidateTable({
             </Fragment>
           );
         })}
+        {zones.map((z) => (
+          <tr
+            key={`zone-${z.node_id}`}
+            className="cand-row cand-zone"
+            data-protected="true"
+            data-zone-id={z.node_id}
+          >
+            {renderSelect !== undefined && <td className="cand-cb" />}
+            <td className="cand-what-cell">
+              <div className="cand-what">
+                <i className="cand-sw" aria-hidden="true" />
+                <div className="cand-text">
+                  <b className="cand-name">
+                    <UntrustedText value={zoneName(z)} />
+                  </b>
+                  <small className="cand-path">
+                    <UntrustedText value={z.path} />
+                  </small>
+                </div>
+              </div>
+            </td>
+            <td className="cand-r">
+              <span className="num cand-size">{bytes(z.on_disk)}</span>
+            </td>
+            <td>
+              <span className="mark-cell cand-locked">
+                <span
+                  className="lock"
+                  role="img"
+                  aria-label={t('summary.protected')}
+                  title={t('explorer.protected')}
+                >
+                  <LockIcon />
+                </span>
+                <span aria-hidden="true">{t('summary.protected')}</span>
+              </span>
+            </td>
+            <td />
+            <td className="cand-exp-col" />
+          </tr>
+        ))}
       </tbody>
     </table>
   );

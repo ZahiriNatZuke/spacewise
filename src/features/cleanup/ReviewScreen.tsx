@@ -14,7 +14,7 @@ import { UntrustedText } from '../../lib/UntrustedText';
 import { untrustedLabel } from '../../lib/untrusted-text';
 import { ruleLoses, ruleName } from '../rule-name';
 import { isBlocked, needsApproval, permanentOffered } from './cleanup-model';
-import { Modal } from './Modal';
+import { ModalDialog } from '../../components/ModalDialog';
 import './review.css';
 
 interface ReviewScreenProps {
@@ -276,7 +276,11 @@ export function ReviewScreen({
     return (
       <li key={group.ruleId} className="review-card">
         <div className="review-card-head">
-          <i className="review-sw" aria-hidden="true" />
+          <i
+            className="review-sw"
+            data-category={group.candidate?.category ?? 'other'}
+            aria-hidden="true"
+          />
           <div className="review-card-what">
             <h2 id={headId} className="review-card-name">
               <UntrustedText value={name} />
@@ -500,38 +504,49 @@ export function ReviewScreen({
         </aside>
       </div>
       {step === 'permanent' && (
-        <Modal
-          title={t('cleanup.permanent.title')}
-          labelId="permanent-title"
-          onClose={() => setStep('main')}
+        <ModalDialog
+          title={t('cleanup.permanent.titleSize', { size: bytes(totals.permanent) })}
+          step={working ? t('cleanup.permanent.step2') : t('cleanup.permanent.step1')}
+          onDismiss={working ? undefined : () => setStep('main')}
+          actions={
+            <>
+              <button type="button" onClick={() => setStep('main')} disabled={working}>
+                {t('cleanup.permanent.back')}
+              </button>
+              <button
+                type="button"
+                className="danger"
+                onClick={() => void doRun()}
+                disabled={working}
+              >
+                {working ? t('cleanup.preview.working') : t('cleanup.permanent.continue')}
+              </button>
+            </>
+          }
         >
           <p>{t('cleanup.permanent.intro')}</p>
-          <ul className="plain-list">
-            {permanentItems.map((item) => (
-              <li key={item.id}>
-                <UntrustedText value={item.path} /> <span>{bytes(item.size_on_disk)}</span>
-              </li>
-            ))}
+          <ul className="review-targets">
+            {permanentItems.map((item) => {
+              const candidate = candidates.get(item.candidate_id);
+              const name = candidate === undefined ? item.rule_id : ruleName(candidate, lang, t);
+              const files = candidate?.files ?? 0;
+              return (
+                <li key={item.id} className="review-target">
+                  <b className="review-target-name">
+                    <UntrustedText value={name} />
+                  </b>
+                  <span className="review-target-size num">{bytes(item.size_on_disk)}</span>
+                  <small className="review-target-where">
+                    {files > 0 && `${filesText(files)} · `}
+                    <UntrustedText value={item.path} />
+                  </small>
+                </li>
+              );
+            })}
           </ul>
-          <p>
-            <strong>{t('cleanup.permanent.total', { size: bytes(totals.permanent) })}</strong>
-          </p>
           <p>{t('cleanup.permanent.next')}</p>
           {message !== null && <p role="alert">{message}</p>}
-          <div className="modal-actions">
-            <button type="button" onClick={() => setStep('main')} disabled={working}>
-              {t('cleanup.permanent.back')}
-            </button>
-            <button
-              type="button"
-              className="danger"
-              onClick={() => void doRun()}
-              disabled={working}
-            >
-              {working ? t('cleanup.preview.working') : t('cleanup.permanent.continue')}
-            </button>
-          </div>
-        </Modal>
+        </ModalDialog>
       )}
     </div>
   );

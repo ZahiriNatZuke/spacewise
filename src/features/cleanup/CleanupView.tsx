@@ -7,6 +7,7 @@ import type {
   DriveDto,
   IpcApi,
   PreviewDto,
+  ProtectedZoneDto,
 } from '../../ipc/types';
 import { StateMessage } from '../../components/StateMessage';
 import { UntrustedText } from '../../lib/UntrustedText';
@@ -92,6 +93,7 @@ export function CleanupView({
   const [items, setItems] = useState<CleanupCandidate[] | null>(null);
   const [failed, setFailed] = useState(false);
   const [disabled, setDisabled] = useState<readonly DisabledRuleDto[]>([]);
+  const [zones, setZones] = useState<readonly ProtectedZoneDto[]>([]);
   const [selected, setSelected] = useState<ReadonlySet<number>>(new Set());
   const [preview, setPreview] = useState<PreviewDto | null>(null);
   const [report, setReport] = useState<CleanReportDto | null>(null);
@@ -121,17 +123,22 @@ export function CleanupView({
     const load = async () => {
       const all: CleanupCandidate[] = [];
       let off: readonly DisabledRuleDto[] = [];
+      let protectedZones: readonly ProtectedZoneDto[] = [];
       for (;;) {
         const page = await api.getRecommendations(scanId, all.length, PAGE);
-        if (all.length === 0) off = page.disabled;
+        if (all.length === 0) {
+          off = page.disabled;
+          protectedZones = page.protected_zones ?? [];
+        }
         all.push(...page.items);
         if (page.items.length === 0 || all.length >= page.total) break;
       }
-      return { all, off };
+      return { all, off, protectedZones };
     };
     load().then(
-      ({ all, off }) => {
+      ({ all, off, protectedZones }) => {
         if (!alive) return;
+        setZones(protectedZones);
         setItems(all);
         setDisabled(off);
         const start = defaultSelection(all);
@@ -294,6 +301,7 @@ export function CleanupView({
           items={items}
           renderSelect={renderSelect}
           renderDetail={renderDetail}
+          zones={zones}
           initialOpen={focusId === null ? undefined : [focusId]}
         />
       )}

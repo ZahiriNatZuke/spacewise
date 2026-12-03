@@ -5,72 +5,147 @@
   gap: var(--space-3);
 }
 
-.plain-list {
-  list-style: none;
+/* Resultado de la limpieza: cifras a la derecha, filetes y estado con marca más texto. */
+.results {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.results-summary {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: var(--space-6);
+  padding: var(--space-4);
+  background: var(--color-surface);
+  border: var(--stroke-rule) solid var(--color-rule);
+}
+
+.results-total p,
+.results-hint,
+.results-sub {
   margin: 0;
-  padding: 0;
+}
+
+.results-total-label,
+.results-total-note {
+  font-size: var(--font-size-sm);
+  color: var(--color-ink-2);
+}
+
+.results-total-size {
+  font-size: var(--font-size-xl);
+  font-weight: var(--font-weight-bold);
+  font-stretch: var(--font-width-narrow-label);
+  line-height: var(--line-height-snug);
+}
+
+.results-dest {
   display: flex;
   flex-direction: column;
   gap: var(--space-2);
+  margin: 0;
 }
 
-.result-list li {
-  padding: var(--space-2) var(--space-3);
-  border: var(--stroke-rule) solid var(--color-rule);
+.results-dest-row {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--space-3);
+  font-size: var(--font-size-sm);
+}
+
+.results-dest-row dt {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.results-dest-row dd {
+  margin: 0;
+}
+
+.results-hint {
+  font-size: var(--font-size-sm);
+  color: var(--color-ink-2);
+}
+
+.results-sub {
+  font-size: var(--font-size-md);
+}
+
+.result-rows {
+  margin: 0;
+  padding: 0;
+  list-style: none;
   background: var(--color-surface);
-  border-radius: var(--radius-control);
+  box-shadow: 0 0 0 var(--stroke-rule) var(--color-rule);
+}
+
+.result-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, max-content);
+  align-items: center;
+  gap: 0 var(--space-4);
+  padding: var(--space-2) var(--space-3);
+  border-bottom: var(--stroke-rule) solid var(--color-rule);
+}
+
+.result-row:last-child {
+  border-bottom: 0;
+}
+
+.result-path {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  font-size: var(--font-size-sm);
+}
+
+.result-size {
+  text-align: right;
+}
+
+.result-state .mk {
+  flex: none;
+  width: var(--size-swatch);
+  height: var(--size-swatch);
+  color: var(--color-ink-3);
+  border: var(--stroke-icon) solid currentColor;
+  background: currentColor;
+}
+
+.result-row[data-kind='skipped'] .mk {
+  background: linear-gradient(90deg, currentColor 50%, transparent 50%);
+  color: var(--color-warn);
+}
+
+.result-row[data-kind='failed'] .mk {
+  color: var(--color-danger);
+}
+
+.result-row :is([data-kind='recycled'], [data-kind='freed']) .mk,
+.result-row[data-kind='recycled'] .mk,
+.result-row[data-kind='freed'] .mk,
+.result-row[data-kind='contentsRecycled'] .mk {
+  color: var(--color-ok);
+}
+
+.result-extra {
+  grid-column: 1 / -1;
+  margin: var(--space-1) 0 0;
+  font-size: var(--font-size-xs);
+  color: var(--color-ink-2);
+}
+
+.results-actions {
+  display: flex;
+  gap: var(--space-2);
+  margin-top: var(--space-2);
 }
 
 .check-row {
   display: flex;
   gap: var(--space-2);
   align-items: center;
-}
-
-.modal-scrim {
-  position: fixed;
-  inset: 0;
-  display: grid;
-  place-items: center;
-  background: var(--color-scrim);
-}
-
-.modal {
-  width: min(var(--size-dialog), 100%);
-  max-height: 90vh;
-  overflow: auto;
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-3);
-  padding: var(--space-4);
-  background: var(--color-surface);
-  color: var(--color-ink);
-  border-radius: var(--radius-dialog);
-}
-
-.modal-actions {
-  display: flex;
-  gap: var(--space-2);
-  justify-content: flex-end;
-}
-
-.modal button {
-  min-height: var(--size-btn);
-}
-
-.modal button.primary {
-  background: var(--color-action);
-  color: var(--color-action-ink);
-  min-height: var(--size-btn-primary);
-}
-
-.modal button.danger {
-  background: var(--color-danger);
-  color: var(--color-danger-ink);
-}
-
-.modal button:disabled {
-  opacity: var(--dim-opacity);
 }
 
 /* Subtítulo pegado al título de la pantalla (lo pinta el shell, con su margen inferior). */

@@ -91,7 +91,7 @@ describe('HistoryScreen', () => {
     ]);
     await user.click(await screen.findByRole('button', { name: /Ver elementos/ }));
     expect(screen.getByText('C:\\Users\\user\\npm\\a')).toBeTruthy();
-    const skipped = screen.getByText(/Omitido porque cambió o está en uso/);
+    const skipped = screen.getByText(/Omitido \(otro programa lo estaba usando\)/);
     expect(skipped.textContent).toContain('otro programa lo estaba usando');
     expect(screen.getByText(/Ruta original|restaurar/i)).toBeTruthy();
     await user.click(screen.getByRole('button', { name: /Ocultar elementos/ }));

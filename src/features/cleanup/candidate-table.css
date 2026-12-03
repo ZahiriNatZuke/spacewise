@@ -79,6 +79,39 @@
   background: var(--color-ink-3);
 }
 
+/* Marca de categoría 4x22 (DESIGN.md): el color de la barra del disco. */
+.cand-sw[data-category='games'] {
+  background-color: var(--color-cat-games);
+}
+
+.cand-sw[data-category='apps'] {
+  background-color: var(--color-cat-apps);
+}
+
+.cand-sw[data-category='system'] {
+  background-color: var(--color-cat-system);
+}
+
+.cand-sw[data-category='dev'] {
+  background-color: var(--color-cat-dev);
+}
+
+.cand-sw[data-category='other'] {
+  background-color: var(--color-cat-other);
+}
+
+.cand-sw[data-category='cache'] {
+  background-color: var(--color-cat-cache);
+}
+
+.cand-sw[data-category='personal'] {
+  background-color: var(--color-cat-personal);
+}
+
+.cand-sw[data-category='cloud'] {
+  background-color: var(--color-cat-cloud);
+}
+
 .cand-row[data-protected='true'] .cand-sw {
   background-image: repeating-linear-gradient(
     135deg,
@@ -251,4 +284,12 @@
   flex: 1;
   min-width: 0;
   font-family: 'Cascadia Mono', Consolas, monospace;
+}
+
+/* El Resumen señala una categoría en la barra o la leyenda: el resto de filas baja (DESIGN.md, atenuar). */
+.cand-row {
+  transition: opacity var(--duration-hover) var(--ease-out);
+}
+.cand-row[data-dim='true'] {
+  opacity: var(--dim-opacity);
 }

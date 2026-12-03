@@ -1,10 +1,14 @@
 import { useEffect, useId, useRef } from 'react';
 import type { ReactNode } from 'react';
 
+import './dialog.css';
+
 interface ModalDialogProps {
   title: string;
   children: ReactNode;
   actions: ReactNode;
+  /** Texto a la izquierda del pie, junto a los botones (p. ej. «Paso 1 de 2»). */
+  step?: ReactNode;
   /** Escape o clic fuera. Si falta, el diálogo solo se cierra con sus botones. */
   onDismiss?: () => void;
 }
@@ -12,7 +16,7 @@ interface ModalDialogProps {
 const FOCUSABLE = 'button:not(:disabled), input:not(:disabled), [href]';
 
 /** Diálogo modal accesible: foco dentro, Tab en círculo, Escape y devolución del foco. */
-export function ModalDialog({ title, children, actions, onDismiss }: ModalDialogProps) {
+export function ModalDialog({ title, children, actions, step, onDismiss }: ModalDialogProps) {
   const titleId = useId();
   const ref = useRef<HTMLDivElement>(null);
 
@@ -53,19 +57,16 @@ export function ModalDialog({ title, children, actions, onDismiss }: ModalDialog
   }, []);
 
   return (
-    <div className="settings-scrim">
-      <div
-        className="settings-dialog"
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby={titleId}
-        ref={ref}
-      >
-        <header className="settings-dialog-head">
+    <div className="dialog-scrim">
+      <div className="dialog" role="dialog" aria-modal="true" aria-labelledby={titleId} ref={ref}>
+        <header className="dialog-head">
           <h2 id={titleId}>{title}</h2>
         </header>
-        <div className="settings-dialog-body">{children}</div>
-        <div className="settings-dialog-actions">{actions}</div>
+        <div className="dialog-body">{children}</div>
+        <footer className="dialog-foot">
+          {step !== undefined && <span className="dialog-step">{step}</span>}
+          <div className="dialog-actions">{actions}</div>
+        </footer>
       </div>
     </div>
   );

@@ -238,7 +238,7 @@ describe('revisar limpieza y confirmación', () => {
     await user.click(screen.getByRole('button', { name: 'Revisar limpieza' }));
     const page = await review();
     await user.click(within(page).getByRole('button', { name: /^Limpiar/ }));
-    await screen.findByText(/Movido a la Papelera:/);
+    await screen.findByText('Resultado');
     const calls = controls.calls();
     expect(calls.find((c) => c.command === 'build_preview')?.args).toEqual({
       scanId: 1,
@@ -388,9 +388,11 @@ describe('borrado definitivo (REQ-050)', () => {
     ).toBe(false);
     await user.click(within(page).getByRole('radio', { name: 'Para siempre' }));
     await user.click(within(page).getByRole('button', { name: 'Continuar…' }));
-    const second = await screen.findByRole('dialog', { name: 'Borrado definitivo' });
+    const second = await screen.findByRole('dialog', {
+      name: /^Borrar 1([.,]00)? GB para siempre$/,
+    });
     expect(within(second).getByText(/dato-0/)).toBeTruthy();
-    expect(within(second).getByText(/Total: 1,00 GB|Total: 1\.00 GB|Total: 1 GB/)).toBeTruthy();
+    expect(within(second).getByText(/Paso 1 de 2/)).toBeTruthy();
     expect(run).not.toHaveBeenCalled();
     await user.click(within(second).getByRole('button', { name: 'Continuar' }));
     expect(run).toHaveBeenCalledWith('p', [0], [0]);
@@ -406,10 +408,9 @@ describe('borrado definitivo (REQ-050)', () => {
     await user.click(within(page).getByRole('radio', { name: 'Para siempre' }));
     await user.click(within(page).getByRole('button', { name: 'Continuar…' }));
     await user.click(
-      within(await screen.findByRole('dialog', { name: 'Borrado definitivo' })).getByRole(
-        'button',
-        { name: 'Continuar' },
-      ),
+      within(await screen.findByRole('dialog', { name: /para siempre$/ })).getByRole('button', {
+        name: 'Continuar',
+      }),
     );
     expect(await screen.findByText(/Se canceló la confirmación. No se hizo nada/)).toBeTruthy();
     expect(screen.queryByText('Resultado')).toBeNull();
@@ -476,8 +477,10 @@ describe('resultados', () => {
 
   it('distingue «movido a la Papelera» de «liberado» y muestra el contenido movido y untrusted_after', async () => {
     await withReport();
-    expect(screen.getByText(/Movido a la Papelera: 2/)).toBeTruthy();
-    expect(screen.getByText(/Liberado: 0/)).toBeTruthy();
+    const dest = screen.getByLabelText('Por destino');
+    expect(within(dest).getByText('A la Papelera').closest('div')?.textContent).toMatch(/2/);
+    expect(screen.getByText('Liberado')).toBeTruthy();
+    expect(screen.getByText(/se puede restaurar desde allí/)).toBeTruthy();
     expect(
       screen.getByText(/El contenido se movió a la Papelera; la carpeta se queda/),
     ).toBeTruthy();
@@ -658,5 +661,95 @@ describe('carpetas que faltan (REQ-020)', () => {
     expect(await screen.findByText(/No encontré tu carpeta de proyectos/)).toBeTruthy();
     expect(screen.getByText(/No encontré tu biblioteca de Steam/)).toBeTruthy();
     expect(screen.getAllByRole('button', { name: 'Elegir carpeta' })).toHaveLength(2);
+  });
+});
+
+describe('lista de limpieza fiel a la maqueta', () => {
+  it('pone el color de categoría, la descripción de la regla y las zonas protegidas con candado', async () => {
+    const page = () =>
+      Promise.resolve({
+        scan_id: 1,
+        total: 1,
+        offset: 0,
+        total_freeable_bytes: 0,
+        items: [
+          candidate(0, {
+            category: 'cache',
+            desc_es: 'Archivos temporales de tus programas',
+            desc_en: 'Temporary files of your programs',
+          }),
+        ],
+        protected_zones: [
+          {
+            node_id: 99,
+            name: 'Windows',
+            path: 'C:\\Windows',
+            name_es: 'Carpeta de Windows',
+            name_en: 'Windows folder',
+            on_disk: 20 * GIB,
+            logical: 20 * GIB,
+            is_dir: true,
+          },
+        ],
+        disabled: [],
+      });
+    await setup({ getRecommendations: page });
+    const row = document.querySelector('[data-cand-id="0"]')!;
+    expect(row.querySelector('.cand-sw')?.getAttribute('data-category')).toBe('cache');
+    expect(
+      within(row as HTMLElement).getByText('Archivos temporales de tus programas'),
+    ).toBeTruthy();
+    const zone = document.querySelector('[data-zone-id="99"]') as HTMLElement;
+    expect(within(zone).getByText('Carpeta de Windows')).toBeTruthy();
+    expect(within(zone).getByRole('img', { name: 'Zona protegida' })).toBeTruthy();
+    expect(within(zone).queryByRole('button')).toBeNull();
+    expect(within(zone).queryByRole('checkbox')).toBeNull();
+  });
+
+  it('el resultado separa omitidos con un motivo claro y dice una sola vez que se omitió', async () => {
+    const skippedReport: CleanReportDto = {
+      plan_id: 'p',
+      dry_run: false,
+      cancelled: false,
+      lock_was_abandoned: false,
+      log_errors: 0,
+      freed_bytes: GIB,
+      moved_to_recycle_bin_bytes: 0,
+      items: [
+        {
+          id: 0,
+          rule_id: 'regla-0',
+          path: 'C:\\Users\\user\\en-uso',
+          size_on_disk: GIB,
+          action: 'recycle',
+          result: 'skipped:in_use',
+        },
+      ],
+    };
+    const { user } = await setup({
+      getRecommendations: pageOf([candidate(0, {})]),
+      buildPreview: () =>
+        Promise.resolve({
+          plan_id: 'p',
+          total_bytes: 0,
+          items: [
+            {
+              id: 0,
+              candidate_id: 0,
+              rule_id: 'regla-0',
+              path: 'C:\\Users\\user\\en-uso',
+              size_on_disk: GIB,
+              action: 'recycle',
+              permanent_allowed: false,
+            },
+          ],
+        }),
+      runCleanup: () => Promise.resolve(skippedReport),
+    });
+    await user.click(screen.getByRole('button', { name: 'Revisar limpieza' }));
+    await user.click(within(await review()).getByRole('button', { name: /^Limpiar/ }));
+    await screen.findByRole('heading', { name: /Elementos omitidos \(1\)/ });
+    expect(screen.getByText('Omitido (otro programa lo estaba usando)')).toBeTruthy();
+    expect(screen.queryByText(/cambió o está en uso/)).toBeNull();
   });
 });

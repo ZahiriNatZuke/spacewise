@@ -70,7 +70,7 @@ const MOVED: ReadonlySet<ResultKind> = new Set([
   'partiallyFreed',
 ]);
 
-function reasonOf(result: string, detail: string | null): MessageKey | null {
+export function reasonOf(result: string, detail: string | null): MessageKey | null {
   const fromToken = result.split(':')[1];
   const raw = fromToken ?? detail?.match(/^[A-Za-z]+/)?.[0] ?? '';
   return REASONS[raw.toLowerCase()] ?? null;

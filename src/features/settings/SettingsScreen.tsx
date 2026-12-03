@@ -10,7 +10,7 @@ import { useColorPatterns } from '../../lib/color-patterns';
 import { SchedulePanel } from '../schedule';
 import { UpdateDialog } from '../update/UpdateDialog';
 import { reasonOf } from './errors';
-import { ModalDialog } from './ModalDialog';
+import { ModalDialog } from '../../components/ModalDialog';
 import './settings.css';
 
 const THEMES: readonly ThemeChoice[] = ['system', 'light', 'dark'];

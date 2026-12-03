@@ -5,7 +5,7 @@ import { IpcError, type UpdateInfoDto } from '../../ipc/types';
 import { UntrustedText } from '../../lib/UntrustedText';
 import { useApp } from '../../app/state';
 import { reasonOf } from '../settings/errors';
-import { ModalDialog } from '../settings/ModalDialog';
+import { ModalDialog } from '../../components/ModalDialog';
 import '../settings/settings.css';
 
 /**

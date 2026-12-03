@@ -5,7 +5,9 @@ import { IpcError } from '../../ipc/types';
 import type { CleanReportDto, IpcApi } from '../../ipc/types';
 import { UntrustedText } from '../../lib/UntrustedText';
 import { RESULT_LABEL, resultKind, untrustedAfterOfItem } from './cleanup-model';
-import { Modal } from './Modal';
+import { ModalDialog } from '../../components/ModalDialog';
+import './review.css';
+import { reasonOf } from '../history/history-model';
 
 interface ResultsPanelProps {
   api: IpcApi;
@@ -43,8 +45,64 @@ export function ResultsPanel({ api, report, onBack }: ResultsPanelProps) {
     }
   };
 
+  const okKinds = new Set(['freed', 'partiallyFreed']);
+  const forever = report.items
+    .filter((item) => item.action === 'permanent_delete' && okKinds.has(resultKind(item.result)))
+    .reduce((sum, item) => sum + item.size_on_disk, 0);
+  const byTool = Math.max(0, report.freed_bytes - forever);
+  const destinations = [
+    {
+      key: 'recycle',
+      label: t('cleanup.review.legendRecycle'),
+      size: report.moved_to_recycle_bin_bytes,
+    },
+    { key: 'tool', label: t('cleanup.review.legendTool'), size: byTool },
+    { key: 'permanent', label: t('cleanup.review.legendPermanent'), size: forever },
+  ];
+  const skipped = report.items.filter((item) => resultKind(item.result) === 'skipped');
+  const others = report.items.filter((item) => resultKind(item.result) !== 'skipped');
+
+  const row = (item: (typeof report.items)[number], key: number) => {
+    const kind = resultKind(item.result);
+    const after = untrustedAfterOfItem(item);
+    const reason = reasonOf(item.result, null);
+    return (
+      <li key={key} className="result-row" data-kind={kind}>
+        <span className="result-path">
+          <UntrustedText value={item.path} />
+        </span>
+        <span className="result-size num">{bytes(item.size_on_disk)}</span>
+        <span className="result-state mark-cell" data-result={item.result}>
+          <i className="mk" aria-hidden="true" />
+          {t(RESULT_LABEL[kind])}
+          {kind === 'skipped' && ` (${t(reason ?? 'cleanup.results.skippedNoReason')})`}
+        </span>
+        {item.contents_recycled !== undefined && (
+          <p className="result-extra">
+            {t('cleanup.results.contentsCounts', {
+              recycled: number(item.contents_recycled),
+              kept: number(item.contents_kept ?? 0),
+              failed: number(item.contents_failed ?? 0),
+            })}
+          </p>
+        )}
+        {item.command_line !== undefined && (
+          <p className="result-extra">
+            <UntrustedText value={item.command_line} />
+          </p>
+        )}
+        {after !== null && (
+          <p role="alert" className="result-extra">
+            {t('cleanup.results.untrustedAfter', { reason: '' })}
+            <UntrustedText value={after} />
+          </p>
+        )}
+      </li>
+    );
+  };
+
   return (
-    <section aria-labelledby="results-title">
+    <section className="results" aria-labelledby="results-title">
       <h2 id="results-title">{t('cleanup.results.title')}</h2>
       {report.dry_run && <p role="status">{t('cleanup.results.dryBanner')}</p>}
       {report.cancelled && <p role="alert">{t('cleanup.results.cancelled')}</p>}
@@ -53,50 +111,41 @@ export function ResultsPanel({ api, report, onBack }: ResultsPanelProps) {
         <p role="alert">{t('cleanup.results.logErrors', { count: report.log_errors })}</p>
       )}
       {!report.dry_run && (
-        <ul className="plain-list">
-          <li>
-            {t('cleanup.results.movedToBin', { size: bytes(report.moved_to_recycle_bin_bytes) })}
-          </li>
-          <li>{t('cleanup.results.freed', { size: bytes(report.freed_bytes) })}</li>
-        </ul>
+        <div className="results-summary">
+          <div className="results-total">
+            <p className="results-total-label">{t('cleanup.results.freedTotal')}</p>
+            <p className="results-total-size num">{bytes(report.freed_bytes)}</p>
+            <p className="results-total-note">{t('cleanup.results.freedTotalNote')}</p>
+          </div>
+          <dl className="results-dest" aria-label={t('cleanup.results.byDestination')}>
+            {destinations.map((d) => (
+              <div key={d.key} className="results-dest-row">
+                <dt>
+                  <i className="review-key" data-dest={d.key} aria-hidden="true" />
+                  {d.label}
+                </dt>
+                <dd className="num">{bytes(d.size)}</dd>
+              </div>
+            ))}
+          </dl>
+        </div>
       )}
       {!report.dry_run && report.moved_to_recycle_bin_bytes > 0 && (
-        <p>{t('cleanup.results.binHint')}</p>
+        <p className="results-hint">
+          {t('cleanup.results.binHint')} {t('history.restoreHint')}
+        </p>
       )}
-      <ul className="plain-list result-list">
-        {report.items.map((item) => {
-          const kind = resultKind(item.result);
-          const after = untrustedAfterOfItem(item);
-          return (
-            <li key={item.id}>
-              <UntrustedText value={item.path} /> <span>{bytes(item.size_on_disk)}</span>{' '}
-              <span data-result={item.result}>{t(RESULT_LABEL[kind])}</span>
-              {item.contents_recycled !== undefined && (
-                <p>
-                  {t('cleanup.results.contentsCounts', {
-                    recycled: number(item.contents_recycled),
-                    kept: number(item.contents_kept ?? 0),
-                    failed: number(item.contents_failed ?? 0),
-                  })}
-                </p>
-              )}
-              {item.command_line !== undefined && (
-                <p>
-                  <UntrustedText value={item.command_line} />
-                </p>
-              )}
-              {after !== null && (
-                <p role="alert">
-                  {t('cleanup.results.untrustedAfter', { reason: '' })}
-                  <UntrustedText value={after} />
-                </p>
-              )}
-            </li>
-          );
-        })}
-      </ul>
+      <ul className="result-rows">{others.map((item) => row(item, item.id))}</ul>
+      {skipped.length > 0 && (
+        <>
+          <h3 className="results-sub">
+            {t('cleanup.results.skippedHeading', { count: number(skipped.length) })}
+          </h3>
+          <ul className="result-rows">{skipped.map((item) => row(item, item.id))}</ul>
+        </>
+      )}
       {binMessage !== null && <p role="status">{binMessage}</p>}
-      <div className="modal-actions">
+      <div className="results-actions">
         <button type="button" onClick={onBack}>
           {t('cleanup.results.back')}
         </button>
@@ -107,26 +156,27 @@ export function ResultsPanel({ api, report, onBack }: ResultsPanelProps) {
         )}
       </div>
       {confirmBin && (
-        <Modal
+        <ModalDialog
           title={t('cleanup.bin.title')}
-          labelId="bin-title"
-          onClose={() => setConfirmBin(false)}
+          onDismiss={working ? undefined : () => setConfirmBin(false)}
+          actions={
+            <>
+              <button type="button" onClick={() => setConfirmBin(false)} disabled={working}>
+                {t('cleanup.preview.cancel')}
+              </button>
+              <button
+                type="button"
+                className="danger"
+                onClick={() => void emptyBin()}
+                disabled={working}
+              >
+                {t('cleanup.bin.confirm')}
+              </button>
+            </>
+          }
         >
           <p>{t('cleanup.bin.text')}</p>
-          <div className="modal-actions">
-            <button type="button" onClick={() => setConfirmBin(false)} disabled={working}>
-              {t('cleanup.preview.cancel')}
-            </button>
-            <button
-              type="button"
-              className="danger"
-              onClick={() => void emptyBin()}
-              disabled={working}
-            >
-              {t('cleanup.bin.confirm')}
-            </button>
-          </div>
-        </Modal>
+        </ModalDialog>
       )}
     </section>
   );

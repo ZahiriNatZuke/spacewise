@@ -115,6 +115,11 @@ body {
   color: var(--color-rail-ink-2);
 }
 
+/* Sobre el fondo activo, el detalle gris verdoso no llega a 4,5:1 (axe). */
+.rail-item[aria-pressed='true'] .rail-item-detail {
+  color: var(--color-rail-ink);
+}
+
 .content {
   padding: var(--space-6);
   overflow: auto;

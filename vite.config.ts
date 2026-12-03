@@ -4,6 +4,7 @@ import { defineConfig } from 'vite';
 export default defineConfig({
   plugins: [react()],
   clearScreen: false,
+  optimizeDeps: { entries: ['index.html'] },
   server: { port: 1420, strictPort: true },
   build: { target: 'es2022', outDir: 'dist' },
 });

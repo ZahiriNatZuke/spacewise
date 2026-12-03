@@ -167,3 +167,33 @@ Estado: implementada y probada con el mock; **sin marcar `[x]`** porque faltan c
   acción oficial de las informativas; (2) no existe un comando de lista cerrada para abrir `ms-settings:`; (3) `CleanItemDto` no
   trae `untrusted_after`, solo aparece en el `detail` del registro (la UI lo lee de ahí y también del informe si el backend lo añade);
   (4) la pantalla no está montada en `Shell.tsx` porque el estado de la app aún no guarda el `scanId` (lo aporta T29).
+
+## T34 - Pruebas end-to-end, rendimiento, nombres maliciosos y accesibilidad (2026-12-02)
+
+Herramienta: Playwright 1.65.1 + `@axe-core/playwright` 4.14.1 (ya estaban en `package.json`), Chromium headless con un solo worker,
+contra el servidor de Vite (`webServer` en `playwright.config.ts`) y el simulador de `src/ipc/mock.ts`. Tests en `e2e/`; se lanzan
+con `pnpm exec playwright test` (con el cerrojo `pesado.sh` en local; paso propio en `ci.yml`). Resultado: 8 de 8 verdes.
+
+- **Recorrido principal** (`e2e/journey.spec.ts`): escanear, entrar tres niveles y volver por migas y por `Backspace`; abrir y cerrar la
+  vista previa no llama a `run_cleanup`, `dry_run` ni `empty_recycle_bin`; simulación sin tocar nada; Ajustes.
+- **Rendimiento (REQ-042)** (`e2e/perf.spec.ts`, `performance.mark` del clic a dos fotogramas pintados, 40 hijos y 4 niveles del
+  simulador, servidor de desarrollo sin minificar): umbral 200 ms; medidas 65,9 / 42,5 / 48,1 ms (otras pasadas: 72,3 / 49,4 / 45,8).
+  Escanear y mostrar el resumen con el simulador: 99 a 194 ms. Es un simulador pequeño; el escaneo grande real lo mide T9.
+- **Nombres maliciosos (REQ-056)** (`e2e/hostile.spec.ts`, datos con `?hostile=1` vía `src/ipc/hostile.ts`): HTML con `onerror`,
+  `<script>`, plantillas, RLO, control, U+2028, 300 caracteres sin espacios, Unicode combinante y `javascript:`. Se ven literales en
+  resumen, explorador (aria-label y tooltip, anillos y mosaico), limpieza y vista previa; sin `__pwned`, sin `img`/`script`/`iframe`
+  inyectados, sin caracteres bidi o de control crudos en el DOM y sin desbordamiento horizontal. Hallazgo arreglado: el `aria-label`
+  de las casillas de Limpieza llevaba la ruta cruda (ahora `untrustedLabel`); los mensajes de error de Ajustes y de la actualización
+  ahora también pasan por `UntrustedText`.
+- **Accesibilidad (axe, etiquetas wcag2a, wcag2aa, wcag21a, wcag21aa, wcag22aa y best-practice)** (`e2e/a11y.spec.ts`): es y en,
+  claro y oscuro (cuatro pasadas) sobre resumen sin y con resultados, explorador (anillos, tooltip y mosaico), limpieza, vista previa,
+  resultado de simulación y de limpieza, vaciar la Papelera, Ajustes, borrar datos locales, formulario de tarea programada y diálogo
+  de actualización. Cero violaciones tras arreglar: contraste del detalle de la unidad activa en el carril (4,17:1, ahora tinta clara)
+  y de la segunda línea de las etiquetas del mosaico sobre «personal» (3,84:1; el color ahora va en `color` y `fill: currentColor`).
+- **Teclado** (`e2e/keyboard.spec.ts`): saltar al contenido, elegir unidad, escanear, Alt+2, flechas, Enter y Backspace en el
+  explorador, casilla con Espacio, vista previa con Enter y cierre con Escape, cambio de idioma. Hallazgo arreglado: el diálogo de la
+  vista previa (`cleanup/Modal.tsx`) no atrapaba Tab; ahora lo hace en círculo.
+- Soporte de prueba solo en `pnpm dev` fuera de Tauri: `src/main.tsx` expone `window.__mockCalls` y acepta `?hostile=1` y `?update=1.2.3`.
+  `vite.config.ts` limita `optimizeDeps.entries` a `index.html` (antes escaneaba maquetas y `target/`).
+- Comprobaciones: `pnpm typecheck` y `vitest` (245 tests) verdes; `prettier --check` verde salvo `src/ipc/mock.ts` (del backend);
+  `pnpm lint` falla solo en `src/ipc/contract.test.ts:70` (del backend, `{}` vacío). `node scripts/check-workflows.mjs` verde.

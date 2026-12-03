@@ -11,7 +11,16 @@ const RLO = String.fromCodePoint(0x202e);
 const EVIL = `evil${RLO}gpj.exe`;
 
 function dir(id: number, name: string, on_disk: number, extra: Partial<NodeView> = {}): NodeView {
-  return { id, name, kind: 'dir', category: 'other', logical: on_disk, on_disk, protected: false, ...extra };
+  return {
+    id,
+    name,
+    kind: 'dir',
+    category: 'other',
+    logical: on_disk,
+    on_disk,
+    protected: false,
+    ...extra,
+  };
 }
 
 const TREE: Record<number, NodeView> = {

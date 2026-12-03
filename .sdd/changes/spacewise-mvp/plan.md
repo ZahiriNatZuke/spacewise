@@ -304,7 +304,7 @@ Los comandos pesados (builds, tests, `tsc`, installs, navegador headless) van de
   - Depends on: T22, T28
   - Agent: Sonnet `medium`.
 
-- [ ] T34 — Pruebas end-to-end, rendimiento en navegador real, nombres maliciosos y auditoría de accesibilidad (REQ-016, REQ-017, REQ-026, REQ-042, REQ-056)
+- [x] T34 — Pruebas end-to-end, rendimiento en navegador real, nombres maliciosos y auditoría de accesibilidad (REQ-016, REQ-017, REQ-026, REQ-042, REQ-056)
   - Files or modules: `e2e/` (Playwright contra la UI servida por Vite con el cliente simulado de `src/ipc/mock.ts`), `playwright.config.ts`.
   - Verification: entrar tres niveles en el explorador y volver por migas y por `Backspace`; abrir y cerrar la vista previa sin confirmar no ejecuta nada; con 40 hijos y 4 niveles, del clic al dibujo < 200 ms con `performance.mark` (REQ-042); un árbol simulado con nombres maliciosos (HTML, plantillas, bidi, control) se muestra literal en lista, explorador, tooltip y vista previa y no ejecuta nada (REQ-056); `@axe-core/playwright` sin violaciones de contraste en las vistas principales, en claro y oscuro; recorrido solo con teclado.
   - Depends on: T29, T30, T31, T32, T33

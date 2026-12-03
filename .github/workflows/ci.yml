@@ -57,6 +57,9 @@ jobs:
       - name: Pruebas del frontend
         run: pnpm test
 
+      - name: Pruebas end-to-end y accesibilidad (Playwright)
+        run: pnpm exec playwright test
+
       - name: Auditoría de crates (cargo-deny)
         uses: taiki-e/install-action@43dc658ea8a4fa76c68a84c0acd17c34169b6e2a # v2.90.12
         with:

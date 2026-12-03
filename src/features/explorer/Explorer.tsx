@@ -80,12 +80,7 @@ export function Explorer(props: ExplorerProps) {
   return <ExplorerView key={`${props.scanId}:${props.rootId}`} {...props} />;
 }
 
-function ExplorerView({
-  api,
-  scanId,
-  rootId,
-  sizeMode = 'disk',
-}: ExplorerProps) {
+function ExplorerView({ api, scanId, rootId, sizeMode = 'disk' }: ExplorerProps) {
   const { t, bytes, number } = useI18n();
   const patternId = useId();
   const [mode, setMode] = useState<Mode>('sunburst');

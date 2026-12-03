@@ -4,11 +4,7 @@ import { useI18n } from '../../i18n';
 import { IpcError } from '../../ipc/types';
 import type { CleanReportDto, IpcApi } from '../../ipc/types';
 import { UntrustedText } from '../../lib/UntrustedText';
-import {
-  RESULT_LABEL,
-  resultKind,
-  untrustedAfterOfItem,
-} from './cleanup-model';
+import { RESULT_LABEL, resultKind, untrustedAfterOfItem } from './cleanup-model';
 import { Modal } from './Modal';
 
 interface ResultsPanelProps {

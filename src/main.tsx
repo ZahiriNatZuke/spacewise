@@ -12,7 +12,19 @@ async function pickApi(): Promise<IpcApi> {
   const insideTauri = '__TAURI_INTERNALS__' in window;
   if (import.meta.env.DEV && !insideTauri) {
     const { createMockIpc } = await import('./ipc/mock');
-    return createMockIpc().api;
+    const { api, controls } = createMockIpc();
+    // Solo en `pnpm dev`: las pruebas de navegador (T34) leen qué comandos llegaron al simulador.
+    Object.assign(window, { __mockCalls: () => controls.calls().map((c) => c.command) });
+    const params = new URLSearchParams(window.location.search);
+    // Solo para las pruebas de navegador de T34: `?update=1.2.3` simula una versión nueva.
+    const update = params.get('update');
+    if (update !== null) controls.setAvailableUpdate(update);
+    // Solo para las pruebas de navegador de T34 (REQ-056): `?hostile=1` carga nombres hostiles.
+    if (params.has('hostile')) {
+      const { hostileApi } = await import('./ipc/hostile');
+      return hostileApi(api);
+    }
+    return api;
   }
   return ipc;
 }

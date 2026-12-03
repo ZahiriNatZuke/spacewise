@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test';
 
-import { goTo, mockCalls, openApp, scanDriveC, text } from './helpers';
+import { goTo, mockCalls, openApp, reviewScreen, scanDriveC, text } from './helpers';
 
 test('recorrido principal: escanear, explorar, vista previa sin confirmar y ajustes', async ({
   page,
@@ -30,10 +30,10 @@ test('recorrido principal: escanear, explorar, vista previa sin confirmar y ajus
   // Vista previa: abrir y cerrar sin confirmar no ejecuta nada.
   await goTo(page, 3);
   await page.getByRole('button', { name: text.en.preview }).click();
-  const dialog = page.getByRole('dialog');
-  await expect(dialog).toBeVisible();
-  await dialog.getByRole('button', { name: 'Cancel' }).click();
-  await expect(dialog).toBeHidden();
+  const review = reviewScreen(page);
+  await expect(review).toBeVisible();
+  await review.getByRole('button', { name: text.en.reviewBack }).click();
+  await expect(review).toBeHidden();
   const calls = await mockCalls(page);
   expect(calls).toContain('build_preview');
   for (const forbidden of ['run_cleanup', 'dry_run', 'empty_recycle_bin']) {
@@ -42,10 +42,7 @@ test('recorrido principal: escanear, explorar, vista previa sin confirmar y ajus
 
   // Limpieza simulada: no toca nada y muestra el banner.
   await page.getByRole('button', { name: text.en.preview }).click();
-  await page
-    .getByRole('dialog')
-    .getByRole('button', { name: 'Simulate (touches nothing)' })
-    .click();
+  await reviewScreen(page).getByRole('button', { name: text.en.simulate }).click();
   await expect(page.getByText('Simulation: nothing was touched.')).toBeVisible();
   expect(await mockCalls(page)).not.toContain('run_cleanup');
 

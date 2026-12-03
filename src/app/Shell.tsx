@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 
 import { StateMessage } from '../components/StateMessage';
@@ -126,6 +126,13 @@ export function Shell() {
   const scheme = useColorScheme();
   const reduced = useReducedMotion();
   const mainRef = useRef<HTMLElement>(null);
+  // «Revisar limpieza» trae su propio título y sus migas: el del shell se quita mientras dura.
+  const [reviewing, setReviewing] = useState(false);
+  const showHead = !(state.view === 'cleanup' && reviewing);
+  const drive =
+    state.drives.status === 'ready'
+      ? (state.drives.drives.find((d) => d.letter === state.drive) ?? null)
+      : null;
 
   useEffect(() => {
     const onKeyDown = (event: globalThis.KeyboardEvent) => {
@@ -202,16 +209,23 @@ export function Shell() {
         <p className="rail-foot">{t('nav.offline')}</p>
       </nav>
       <main id="contenido" className="content" ref={mainRef} tabIndex={-1}>
-        <header className="screen-head">
-          <h1>{t(VIEW_TITLE[state.view])}</h1>
-          {subtitleKey !== undefined && <p className="subtitle">{t(subtitleKey)}</p>}
-        </header>
+        {showHead && (
+          <header className="screen-head">
+            <h1>{t(VIEW_TITLE[state.view])}</h1>
+            {subtitleKey !== undefined && <p className="subtitle">{t(subtitleKey)}</p>}
+          </header>
+        )}
         {state.view === 'settings' ? (
           <SettingsScreen />
         ) : state.view === 'summary' ? (
           <SummaryScreen />
         ) : state.view === 'cleanup' ? (
-          <CleanupView api={api} scanId={state.scanId} />
+          <CleanupView
+            api={api}
+            scanId={state.scanId}
+            drive={drive}
+            onReviewChange={setReviewing}
+          />
         ) : state.drive === null ? (
           <StateMessage title={t('view.selectDrive')} />
         ) : state.scanId === null ? (

@@ -58,19 +58,16 @@ test('recorrido solo con teclado: saltar al contenido, escanear, explorar, limpi
   await page.keyboard.press('Space');
   expect(await box.isChecked()).toBe(!before);
   await page.keyboard.press('Space');
-  await tabTo(page, (el) => el.textContent === 'Show preview');
+  await tabTo(page, (el) => el.textContent === 'Review cleanup');
   await page.keyboard.press('Enter');
-  const dialog = page.getByRole('dialog');
-  await expect(dialog).toBeVisible();
-  // El foco queda dentro del diálogo y no se escapa con Tab.
-  for (let i = 0; i < 12; i += 1) {
-    await page.keyboard.press('Tab');
-    expect(
-      await page.evaluate(() => document.activeElement?.closest('[role="dialog"]') !== null),
-    ).toBe(true);
-  }
-  await page.keyboard.press('Escape');
-  await expect(dialog).toBeHidden();
+  // «Revisar limpieza» es una pantalla: el foco entra en su título y «Volver» deja el foco en el
+  // botón que la abrió.
+  const title = page.getByRole('heading', { name: 'Review cleanup', level: 1 });
+  await expect(title).toBeFocused();
+  await tabTo(page, (el) => el.textContent === 'Back to the list');
+  await page.keyboard.press('Enter');
+  await expect(title).toBeHidden();
+  await expect(page.getByRole('button', { name: 'Review cleanup' })).toBeFocused();
 
   // Ajustes: el cambio de idioma con teclado.
   await page.keyboard.press('Alt+4');

@@ -560,6 +560,34 @@ textarea {
   background-size: calc(var(--pat-gap) * 2) calc(var(--pat-gap) * 2);
 }
 
+/* Destino de la limpieza (barra y leyenda de «Se liberarán»): una trama por destino. */
+:root[data-patterns='on'] :is(.review-split-seg, .review-key)[data-dest='recycle'] {
+  background-image: repeating-linear-gradient(
+    45deg,
+    var(--pat-ink) 0 var(--pat-line),
+    transparent var(--pat-line) var(--pat-gap)
+  );
+}
+
+:root[data-patterns='on'] :is(.review-split-seg, .review-key)[data-dest='tool'] {
+  background-image: radial-gradient(circle, var(--pat-ink) var(--pat-line), transparent 0);
+  background-size: var(--pat-gap) var(--pat-gap);
+}
+
+:root[data-patterns='on'] :is(.review-split-seg, .review-key)[data-dest='permanent'] {
+  background-image:
+    repeating-linear-gradient(
+      45deg,
+      var(--pat-ink) 0 var(--pat-line),
+      transparent var(--pat-line) var(--pat-gap)
+    ),
+    repeating-linear-gradient(
+      135deg,
+      var(--pat-ink) 0 var(--pat-line),
+      transparent var(--pat-line) var(--pat-gap)
+    );
+}
+
 /* Riesgo: además del color y la marca, un subrayado distinto por nivel. */
 :root[data-patterns='on'] .risk {
   text-decoration-line: underline;

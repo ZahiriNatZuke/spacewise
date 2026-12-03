@@ -1,7 +1,15 @@
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type Page } from '@playwright/test';
 
-import { explorerDetail, goTo, openApp, scanDriveC, text, type Lang } from './helpers';
+import {
+  explorerDetail,
+  goTo,
+  openApp,
+  reviewScreen,
+  scanDriveC,
+  text,
+  type Lang,
+} from './helpers';
 
 const TAGS = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa', 'best-practice'];
 
@@ -60,17 +68,16 @@ for (const [lang, scheme] of COMBOS) {
     await expect(page.getByRole('button', { name: text[lang].preview })).toBeVisible();
     await audit(page, `${label} limpieza`);
     await page.getByRole('button', { name: text[lang].preview }).click();
-    await expect(page.getByRole('dialog')).toBeVisible();
-    await audit(page, `${label} vista previa`);
-    await page.getByRole('dialog').getByRole('button', { name: text[lang].simulate }).click();
+    await expect(reviewScreen(page)).toBeVisible();
+    await audit(page, `${label} revisar limpieza`);
+    await reviewScreen(page).getByRole('button', { name: text[lang].simulate }).click();
     await expect(page.locator('#results-title')).toBeVisible();
     await audit(page, `${label} resultado de la simulación`);
     // Limpieza «real» (simulada por el mock) y diálogo de vaciar la Papelera.
     await page.getByRole('button', { name: text[lang].back }).click();
     await page.getByRole('button', { name: text[lang].preview }).click();
-    await page
-      .getByRole('dialog')
-      .getByRole('button', { name: text[lang].clean, exact: true })
+    await reviewScreen(page)
+      .getByRole('button', { name: new RegExp(`^${text[lang].clean} `) })
       .click();
     await expect(page.locator('#results-title')).toBeVisible();
     await audit(page, `${label} resultado de la limpieza`);

@@ -1,0 +1,538 @@
+import { useEffect, useRef, useState } from 'react';
+
+import { useI18n } from '../../i18n';
+import { IpcError } from '../../ipc/types';
+import type {
+  CandidateDto,
+  CleanReportDto,
+  DriveDto,
+  IpcApi,
+  PreviewDto,
+  PreviewItemDto,
+} from '../../ipc/types';
+import { UntrustedText } from '../../lib/UntrustedText';
+import { untrustedLabel } from '../../lib/untrusted-text';
+import { ruleLoses, ruleName } from '../rule-name';
+import { isBlocked, needsApproval, permanentOffered } from './cleanup-model';
+import { Modal } from './Modal';
+import './review.css';
+
+interface ReviewScreenProps {
+  api: IpcApi;
+  preview: PreviewDto;
+  candidates: ReadonlyMap<number, CandidateDto>;
+  /** Disco del escaneo, para «Después de limpiar, C: tendrá…»; `null` si no se conoce. */
+  drive: DriveDto | null;
+  onBack: () => void;
+  onDone: (report: CleanReportDto) => void;
+}
+
+type Destination = 'recycle' | 'tool' | 'permanent';
+
+/** Rutas que se ven de entrada en cada tarjeta; el resto, con «Ver la lista completa». */
+const VISIBLE_ROWS = 3;
+
+interface RuleGroup {
+  ruleId: string;
+  items: PreviewItemDto[];
+  candidate: CandidateDto | undefined;
+}
+
+function groupByRule(
+  items: readonly PreviewItemDto[],
+  candidates: ReadonlyMap<number, CandidateDto>,
+): RuleGroup[] {
+  const groups = new Map<string, RuleGroup>();
+  for (const item of items) {
+    let group = groups.get(item.rule_id);
+    if (group === undefined) {
+      group = { ruleId: item.rule_id, items: [], candidate: candidates.get(item.candidate_id) };
+      groups.set(item.rule_id, group);
+    }
+    group.items.push(item);
+  }
+  for (const group of groups.values()) {
+    group.items.sort((a, b) => b.size_on_disk - a.size_on_disk);
+  }
+  return [...groups.values()];
+}
+
+function TerminalIcon() {
+  return (
+    <svg className="review-icon" viewBox="0 0 16 16" aria-hidden="true">
+      <path d="M2.5 4.5 6 8l-3.5 3.5M7.5 12h6" />
+    </svg>
+  );
+}
+
+function BinIcon() {
+  return (
+    <svg className="review-icon" viewBox="0 0 16 16" aria-hidden="true">
+      <path d="M3 4.5h10M6.5 4.5V3h3v1.5M4.5 4.5l.7 8.5h5.6l.7-8.5" />
+    </svg>
+  );
+}
+
+/**
+ * Pantalla «Revisar limpieza» (maqueta limpieza.html): una tarjeta por regla y el panel «Se
+ * liberarán». Aquí no se borra nada por sí solo: `run_cleanup` solo se llama desde el botón
+ * principal, la Papelera es el destino por defecto y el borrado definitivo pasa por un primer
+ * diálogo con la lista y después por el diálogo nativo del backend (REQ-050).
+ */
+export function ReviewScreen({
+  api,
+  preview,
+  candidates,
+  drive,
+  onBack,
+  onDone,
+}: ReviewScreenProps) {
+  const { t, lang, bytes, number } = useI18n();
+  const [permanent, setPermanent] = useState<ReadonlySet<number>>(new Set());
+  const [approved, setApproved] = useState<ReadonlySet<number>>(new Set());
+  const [expanded, setExpanded] = useState<ReadonlySet<string>>(new Set());
+  const [busy, setBusy] = useState(false);
+  const [working, setWorking] = useState(false);
+  const [step, setStep] = useState<'main' | 'permanent'>('main');
+  const [message, setMessage] = useState<string | null>(null);
+  const titleRef = useRef<HTMLHeadingElement>(null);
+
+  useEffect(() => {
+    titleRef.current?.focus();
+  }, []);
+
+  useEffect(() => {
+    let alive = true;
+    api.getCleanupBusy().then(
+      (value) => {
+        if (alive) setBusy(value);
+      },
+      () => undefined,
+    );
+    return () => {
+      alive = false;
+    };
+  }, [api]);
+
+  const groups = groupByRule(preview.items, candidates);
+  const runnable = preview.items.filter((item) => !isBlocked(item.command));
+  const pending = runnable.filter((item) => needsApproval(item.command) && !approved.has(item.id));
+  const permanentItems = runnable.filter((item) => permanent.has(item.id));
+  const canConfirm = !busy && !working && runnable.length > 0 && pending.length === 0;
+
+  const destinationOf = (item: PreviewItemDto): Destination =>
+    item.action === 'command' ? 'tool' : permanent.has(item.id) ? 'permanent' : 'recycle';
+
+  const totals: Record<Destination, number> = { recycle: 0, tool: 0, permanent: 0 };
+  for (const item of runnable) totals[destinationOf(item)] += item.size_on_disk;
+  const total = totals.recycle + totals.tool + totals.permanent;
+  const cleanups = groups.filter((g) => g.items.some((item) => !isBlocked(item.command))).length;
+
+  const fail = (error: unknown) => {
+    if (error instanceof IpcError && error.code === 'Cancelled') {
+      setMessage(t('cleanup.results.cancelledNothing'));
+    } else if (error instanceof IpcError && error.code === 'Busy') {
+      setBusy(true);
+      setMessage(t('cleanup.results.busy'));
+    } else {
+      setMessage(error instanceof Error ? error.message : String(error));
+    }
+    setStep('main');
+  };
+
+  const run = async (action: () => Promise<CleanReportDto>) => {
+    setWorking(true);
+    setMessage(null);
+    try {
+      onDone(await action());
+    } catch (error) {
+      fail(error);
+    } finally {
+      setWorking(false);
+    }
+  };
+
+  const approve = async (id: number) => {
+    setMessage(null);
+    try {
+      await api.confirmUnknownTool(preview.plan_id, id);
+      setApproved((prev) => new Set(prev).add(id));
+    } catch (error) {
+      if (error instanceof IpcError && error.code === 'Cancelled') {
+        setMessage(t('cleanup.preview.approveCancelled'));
+      } else {
+        fail(error);
+      }
+    }
+  };
+
+  const doRun = () =>
+    run(() =>
+      api.runCleanup(
+        preview.plan_id,
+        runnable.map((item) => item.id),
+        permanentItems.map((item) => item.id),
+      ),
+    );
+
+  /** El selector de la tarjeta vale para todas sus rutas que admiten borrado definitivo. */
+  const setGroupPermanent = (ids: readonly number[], on: boolean) =>
+    setPermanent((prev) => {
+      const next = new Set(prev);
+      for (const id of ids) {
+        if (on) next.add(id);
+        else next.delete(id);
+      }
+      return next;
+    });
+
+  const toggleExpanded = (ruleId: string) =>
+    setExpanded((prev) => {
+      const next = new Set(prev);
+      if (!next.delete(ruleId)) next.add(ruleId);
+      return next;
+    });
+
+  const destLabel = (dest: Destination) =>
+    t(
+      dest === 'tool'
+        ? 'cleanup.review.destTool'
+        : dest === 'permanent'
+          ? 'cleanup.review.destPermanent'
+          : 'cleanup.review.destRecycle',
+    );
+
+  const filesText = (count: number) =>
+    count === 1
+      ? t('cleanup.review.filesOne')
+      : t('cleanup.review.files', { count: number(count) });
+
+  const renderGroup = (group: RuleGroup) => {
+    const name = group.candidate === undefined ? group.ruleId : ruleName(group.candidate, lang, t);
+    const loses = group.candidate === undefined ? null : ruleLoses(group.candidate, lang, t);
+    const size = group.items.reduce((sum, item) => sum + item.size_on_disk, 0);
+    const files = group.items.reduce(
+      (sum, item) => sum + (candidates.get(item.candidate_id)?.files ?? 0),
+      0,
+    );
+    const commands = group.items.filter((item) => item.command !== undefined);
+    const paths = group.items.filter((item) => item.command === undefined);
+    const offered = paths
+      .filter((item) => permanentOffered(item, candidates.get(item.candidate_id)))
+      .map((item) => item.id);
+    const groupPermanent = offered.length > 0 && offered.every((id) => permanent.has(id));
+    const isOpen = expanded.has(group.ruleId);
+    const shown = isOpen ? paths : paths.slice(0, VISIBLE_ROWS);
+    const hidden = paths.length - shown.length;
+    const headId = `review-rule-${group.ruleId}`;
+
+    let method;
+    if (paths.length === 0) {
+      method = (
+        <span className="review-method-fixed">
+          <TerminalIcon />
+          {t('cleanup.review.byTool')}
+        </span>
+      );
+    } else if (offered.length > 0) {
+      method = (
+        <div
+          className="review-seg"
+          role="radiogroup"
+          aria-label={t('cleanup.review.method', { name: untrustedLabel(name) })}
+        >
+          <label className="review-seg-opt" data-checked={groupPermanent ? 'false' : 'true'}>
+            <input
+              type="radio"
+              name={`dest-${group.ruleId}`}
+              checked={!groupPermanent}
+              onChange={() => setGroupPermanent(offered, false)}
+            />
+            {t('cleanup.review.segRecycle')}
+          </label>
+          <label
+            className="review-seg-opt review-seg-perm"
+            data-checked={groupPermanent ? 'true' : 'false'}
+          >
+            <input
+              type="radio"
+              name={`dest-${group.ruleId}`}
+              checked={groupPermanent}
+              onChange={() => setGroupPermanent(offered, true)}
+            />
+            {t('cleanup.review.segPermanent')}
+          </label>
+        </div>
+      );
+    } else {
+      method = (
+        <span className="review-method-fixed">
+          <BinIcon />
+          {t('cleanup.review.toRecycle')}
+        </span>
+      );
+    }
+
+    return (
+      <li key={group.ruleId} className="review-card">
+        <div className="review-card-head">
+          <i className="review-sw" aria-hidden="true" />
+          <div className="review-card-what">
+            <h2 id={headId} className="review-card-name">
+              <UntrustedText value={name} />
+            </h2>
+            <p className="review-card-loses">
+              {t('cleanup.loses')}
+              {':'} {loses === null ? t('summary.losesUnknown') : <UntrustedText value={loses} />}
+            </p>
+          </div>
+          <div className="review-card-method">{method}</div>
+          <span className="review-card-size num">{bytes(size)}</span>
+        </div>
+        {commands.map((item) => {
+          const command = item.command!;
+          const blocked = isBlocked(command);
+          return (
+            <div key={item.id} className="review-cmd" data-blocked={blocked ? 'true' : 'false'}>
+              <div className="review-cmd-line">
+                <TerminalIcon />
+                <code className="review-cmd-text">
+                  <UntrustedText value={command.command_line} />
+                </code>
+                {files > 0 && paths.length === 0 && (
+                  <span className="review-cmd-files num">{filesText(files)}</span>
+                )}
+              </div>
+              <p className="review-cmd-check" role={blocked ? 'alert' : undefined}>
+                {t(`cleanup.preview.verification.${command.verification}`)}
+              </p>
+              {command.reason !== undefined && (
+                <p className="review-cmd-check">
+                  {t('cleanup.preview.reason')}
+                  {':'} <UntrustedText value={command.reason} />
+                </p>
+              )}
+              {command.sha256 !== undefined && (
+                <p className="review-cmd-check">
+                  {t('cleanup.preview.sha')}
+                  {':'} <UntrustedText value={command.sha256} />
+                </p>
+              )}
+              {needsApproval(command) &&
+                (approved.has(item.id) ? (
+                  <p className="review-cmd-check">{t('cleanup.preview.approved')}</p>
+                ) : (
+                  <div>
+                    <button type="button" onClick={() => void approve(item.id)}>
+                      {t('cleanup.preview.approve')}
+                    </button>
+                  </div>
+                ))}
+            </div>
+          );
+        })}
+        {paths.length > 0 && (
+          <div className="review-rows">
+            <ul className="review-row-list">
+              {shown.map((item) => {
+                const dest = destinationOf(item);
+                return (
+                  <li key={item.id} className="review-row">
+                    <span className="review-row-path">
+                      <UntrustedText value={item.path} />
+                    </span>
+                    <span className="review-row-size num">{bytes(item.size_on_disk)}</span>
+                    <span className="review-row-dest" data-dest={dest}>
+                      <BinIcon />
+                      {destLabel(dest)}
+                    </span>
+                  </li>
+                );
+              })}
+            </ul>
+            {paths.length > VISIBLE_ROWS && (
+              <p className="review-more">
+                {hidden > 0 && (
+                  <>
+                    {t('cleanup.review.more', { count: number(hidden) })}
+                    {' · '}
+                  </>
+                )}
+                <button
+                  type="button"
+                  className="review-link"
+                  aria-expanded={isOpen}
+                  onClick={() => toggleExpanded(group.ruleId)}
+                >
+                  {isOpen ? t('cleanup.review.showLess') : t('cleanup.review.showAll')}
+                </button>
+              </p>
+            )}
+            {files > 0 && <p className="review-files num">{filesText(files)}</p>}
+          </div>
+        )}
+      </li>
+    );
+  };
+
+  const percent = (value: number) => (total > 0 ? (value / total) * 100 : 0);
+  const freedNow = totals.tool + totals.permanent;
+  const freeAfter = drive === null ? 0 : Math.min(drive.total_bytes, drive.free_bytes + freedNow);
+  const usedAfter = drive === null ? 0 : drive.total_bytes - freeAfter;
+  const usedPercent =
+    drive === null || drive.total_bytes <= 0 ? 0 : (usedAfter / drive.total_bytes) * 100;
+  const destinations: { dest: Destination; label: string }[] = [
+    { dest: 'recycle', label: t('cleanup.review.legendRecycle') },
+    { dest: 'tool', label: t('cleanup.review.legendTool') },
+    { dest: 'permanent', label: t('cleanup.review.legendPermanent') },
+  ];
+
+  return (
+    <div className="review">
+      <header className="review-head">
+        <div className="review-head-text">
+          <h1 id="review-title" className="review-title" tabIndex={-1} ref={titleRef}>
+            {t('cleanup.review.title')}
+          </h1>
+          <p className="review-crumbs">
+            {drive !== null && (
+              <>
+                <UntrustedText value={`${drive.letter}:`} />
+                <span className="review-crumb-sep" aria-hidden="true">
+                  {'/'}
+                </span>
+              </>
+            )}
+            {t('cleanup.review.crumb')}
+          </p>
+        </div>
+        <button type="button" className="btn-ghost" onClick={onBack} disabled={working}>
+          {t('cleanup.review.back')}
+        </button>
+      </header>
+      <div className="review-body">
+        <ul className="review-list" aria-label={t('cleanup.review.list')}>
+          {groups.map(renderGroup)}
+        </ul>
+        <aside className="review-panel" aria-labelledby="review-panel-title">
+          <h2 id="review-panel-title" className="review-panel-title">
+            {t('cleanup.review.panel')}
+          </h2>
+          <p className="review-total num">{bytes(total)}</p>
+          <p className="review-count">
+            {cleanups === 1
+              ? t('cleanup.review.inCleanupsOne')
+              : t('cleanup.review.inCleanups', { count: number(cleanups) })}
+          </p>
+          <div className="review-split" aria-hidden="true">
+            {destinations.map(({ dest }) =>
+              totals[dest] > 0 ? (
+                <i
+                  key={dest}
+                  className="review-split-seg"
+                  data-dest={dest}
+                  style={{ inlineSize: `${percent(totals[dest])}%` }}
+                />
+              ) : null,
+            )}
+          </div>
+          <dl className="review-legend" aria-label={t('cleanup.review.split')}>
+            {destinations.map(({ dest, label }) => (
+              <div key={dest} className="review-legend-row">
+                <dt>
+                  <i className="review-key" data-dest={dest} aria-hidden="true" />
+                  {label}
+                </dt>
+                <dd className="num">{bytes(totals[dest])}</dd>
+              </div>
+            ))}
+          </dl>
+          {drive !== null && (
+            <div className="review-after">
+              <p>
+                {t('cleanup.review.after', {
+                  drive: untrustedLabel(`${drive.letter}:`),
+                  size: bytes(freeAfter),
+                })}
+              </p>
+              {totals.recycle > 0 && (
+                <p className="review-after-bin">
+                  {t('cleanup.review.afterBin', { size: bytes(totals.recycle) })}
+                </p>
+              )}
+              <div className="review-usage" aria-hidden="true">
+                <i style={{ inlineSize: `${usedPercent}%` }} />
+              </div>
+              <p className="review-used num">
+                {t('cleanup.review.used', {
+                  used: bytes(usedAfter),
+                  total: bytes(drive.total_bytes),
+                })}
+              </p>
+            </div>
+          )}
+          <div className="review-actions">
+            {busy && <p role="alert">{t('cleanup.preview.busy')}</p>}
+            {pending.length > 0 && <p>{t('cleanup.preview.needApproval')}</p>}
+            {runnable.length === 0 && <p>{t('cleanup.preview.nothingRunnable')}</p>}
+            {message !== null && <p role="alert">{message}</p>}
+            <button
+              type="button"
+              className="btn-primary"
+              disabled={!canConfirm}
+              onClick={() => (permanentItems.length > 0 ? setStep('permanent') : void doRun())}
+            >
+              {working
+                ? t('cleanup.preview.working')
+                : permanentItems.length > 0
+                  ? t('cleanup.preview.confirmPermanent')
+                  : t('cleanup.review.clean', { size: bytes(total) })}
+            </button>
+            <button
+              type="button"
+              disabled={working || busy || runnable.length === 0}
+              onClick={() => void run(() => api.dryRun(preview.plan_id))}
+            >
+              {t('cleanup.review.simulate')}
+            </button>
+            <p className="review-note">{t('cleanup.review.note')}</p>
+          </div>
+        </aside>
+      </div>
+      {step === 'permanent' && (
+        <Modal
+          title={t('cleanup.permanent.title')}
+          labelId="permanent-title"
+          onClose={() => setStep('main')}
+        >
+          <p>{t('cleanup.permanent.intro')}</p>
+          <ul className="plain-list">
+            {permanentItems.map((item) => (
+              <li key={item.id}>
+                <UntrustedText value={item.path} /> <span>{bytes(item.size_on_disk)}</span>
+              </li>
+            ))}
+          </ul>
+          <p>
+            <strong>{t('cleanup.permanent.total', { size: bytes(totals.permanent) })}</strong>
+          </p>
+          <p>{t('cleanup.permanent.next')}</p>
+          {message !== null && <p role="alert">{message}</p>}
+          <div className="modal-actions">
+            <button type="button" onClick={() => setStep('main')} disabled={working}>
+              {t('cleanup.permanent.back')}
+            </button>
+            <button
+              type="button"
+              className="danger"
+              onClick={() => void doRun()}
+              disabled={working}
+            >
+              {working ? t('cleanup.preview.working') : t('cleanup.permanent.continue')}
+            </button>
+          </div>
+        </Modal>
+      )}
+    </div>
+  );
+}

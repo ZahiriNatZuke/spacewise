@@ -22,7 +22,7 @@ async function setup(overrides: Partial<IpcApi> = {}) {
       <CleanupView api={api} scanId={scan_id} />
     </I18nProvider>,
   );
-  await screen.findByRole('button', { name: 'Ver vista previa' });
+  await screen.findByRole('button', { name: 'Revisar limpieza' });
   return { ...mock, api, user, scanId: scan_id };
 }
 
@@ -68,6 +68,12 @@ function pageOf(items: CandidateDto[]) {
 }
 
 const checkbox = (name: RegExp) => screen.getByRole('checkbox', { name });
+
+/** Pantalla «Revisar limpieza» (sustituye al antiguo diálogo de vista previa). */
+async function review(): Promise<HTMLElement> {
+  await screen.findByRole('heading', { level: 1, name: 'Revisar limpieza' });
+  return document.querySelector<HTMLElement>('.review')!;
+}
 
 /** Despliega el detalle de todas las filas (guía, acción oficial y «Abrir Configuración» van ahí). */
 async function expandAll(user: ReturnType<typeof userEvent.setup>) {
@@ -130,7 +136,7 @@ describe('lista de recomendaciones', () => {
     const dock = document.querySelector('.cleanup-dock')!;
     expect(within(dock as HTMLElement).getByText(/elegidos/)).toBeTruthy();
     expect(
-      within(dock as HTMLElement).getByRole('button', { name: 'Ver vista previa' }),
+      within(dock as HTMLElement).getByRole('button', { name: 'Revisar limpieza' }),
     ).toBeTruthy();
   });
 
@@ -152,38 +158,86 @@ describe('lista de recomendaciones', () => {
     await screen.findAllByText(/Unidad extraíble/);
     expect(screen.queryByRole('checkbox')).toBeNull();
     expect(
-      (screen.getByRole('button', { name: 'Ver vista previa' }) as HTMLButtonElement).disabled,
+      (screen.getByRole('button', { name: 'Revisar limpieza' }) as HTMLButtonElement).disabled,
     ).toBe(true);
   });
 });
 
-describe('vista previa y confirmación', () => {
-  it('cerrar la vista previa sin confirmar no llama a run_cleanup', async () => {
+describe('revisar limpieza y confirmación', () => {
+  it('es una pantalla con el foco en el título, y «Volver» deja la selección intacta sin ejecutar nada', async () => {
     const { user, controls } = await setup();
-    await user.click(screen.getByRole('button', { name: 'Ver vista previa' }));
-    const dialog = await screen.findByRole('dialog');
-    expect(within(dialog).getByText(/Nada se toca hasta que confirmes/)).toBeTruthy();
-    await user.click(within(dialog).getByRole('button', { name: 'Cancelar' }));
+    await user.click(checkbox(/Downloads/));
+    await user.click(screen.getByRole('button', { name: 'Revisar limpieza' }));
+    const page = await review();
     expect(screen.queryByRole('dialog')).toBeNull();
+    expect(document.activeElement).toBe(
+      screen.getByRole('heading', { level: 1, name: 'Revisar limpieza' }),
+    );
+    expect(within(page).getByText(/Todavía no se ha borrado nada/)).toBeTruthy();
+    expect(screen.queryByRole('checkbox', { name: /Downloads/ })).toBeNull();
+    await user.click(within(page).getByRole('button', { name: 'Volver a la lista' }));
+    expect(screen.queryByRole('heading', { level: 1, name: 'Revisar limpieza' })).toBeNull();
+    expect((checkbox(/Downloads/) as HTMLInputElement).checked).toBe(true);
+    expect((checkbox(/Temp/) as HTMLInputElement).checked).toBe(true);
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Revisar limpieza' }));
     expect(names(controls)).toContain('build_preview');
     expect(names(controls)).not.toContain('run_cleanup');
     expect(names(controls)).not.toContain('dry_run');
   });
 
-  it('Escape también cierra sin ejecutar nada', async () => {
-    const { user, controls } = await setup();
-    await user.click(screen.getByRole('button', { name: 'Ver vista previa' }));
-    await screen.findByRole('dialog');
-    await user.keyboard('{Escape}');
-    expect(screen.queryByRole('dialog')).toBeNull();
-    expect(names(controls)).not.toContain('run_cleanup');
+  it('una tarjeta por regla: el comando exacto de la herramienta y las rutas con su destino', async () => {
+    const { user } = await setup();
+    await user.click(screen.getByRole('button', { name: 'Revisar limpieza' }));
+    const page = await review();
+    const cards = page.querySelectorAll('.review-card');
+    expect(cards.length).toBe(2);
+    expect(within(page).getByText('La limpia la propia herramienta')).toBeTruthy();
+    expect(within(page).getByText('herramienta-cache-npm --limpiar')).toBeTruthy();
+    expect(within(page).getByText(/AppData.Local.Temp/)).toBeTruthy();
+    expect(within(page).getAllByText('A la Papelera').length).toBeGreaterThan(0);
+  });
+
+  it('el panel «Se liberarán» reparte por destino y dice cuánto quedará libre en el disco', async () => {
+    const mock = createMockIpc();
+    const { scan_id } = await mock.api.startScan('C');
+    await Promise.resolve();
+    const user = userEvent.setup();
+    render(
+      <I18nProvider initial="es">
+        <CleanupView
+          api={mock.api}
+          scanId={scan_id}
+          drive={{
+            letter: 'C',
+            root: 'C:/',
+            class: 'fixed',
+            total_bytes: 100 * GIB,
+            free_bytes: 10 * GIB,
+          }}
+        />
+      </I18nProvider>,
+    );
+    await user.click(await screen.findByRole('button', { name: 'Revisar limpieza' }));
+    const page = await review();
+    const panel = within(page).getByRole('complementary', { name: 'Se liberarán' });
+    expect(within(panel).getByText('en 2 limpiezas')).toBeTruthy();
+    const legend = (label: string) =>
+      within(panel).getByText(label).closest('.review-legend-row')!.querySelector('dd')!
+        .textContent;
+    expect(legend('A la Papelera')).toMatch(/^3/);
+    expect(legend('Por la propia herramienta')).toMatch(/^2/);
+    expect(legend('Para siempre')).toMatch(/^0/);
+    expect(within(panel).getByText(/Después de limpiar, C: tendrá 12/)).toBeTruthy();
+    expect(within(panel).getByText(/Y 3.* más cuando vacíes la Papelera/)).toBeTruthy();
+    expect(within(panel).getByRole('button', { name: /^Limpiar 5/ })).toBeTruthy();
+    expect(within(panel).getByText(/Lo que va a la Papelera se puede recuperar/)).toBeTruthy();
   });
 
   it('build_preview recibe solo ids y run_cleanup solo plan_id e ids', async () => {
     const { user, controls } = await setup();
-    await user.click(screen.getByRole('button', { name: 'Ver vista previa' }));
-    const dialog = await screen.findByRole('dialog');
-    await user.click(within(dialog).getByRole('button', { name: 'Limpiar' }));
+    await user.click(screen.getByRole('button', { name: 'Revisar limpieza' }));
+    const page = await review();
+    await user.click(within(page).getByRole('button', { name: /^Limpiar/ }));
     await screen.findByText(/Movido a la Papelera:/);
     const calls = controls.calls();
     expect(calls.find((c) => c.command === 'build_preview')?.args).toEqual({
@@ -200,21 +254,19 @@ describe('vista previa y confirmación', () => {
   it('con otra limpieza en curso el botón de confirmar queda desactivado con aviso (REQ-078)', async () => {
     const { user, controls } = await setup();
     controls.setBusy(true);
-    await user.click(screen.getByRole('button', { name: 'Ver vista previa' }));
-    const dialog = await screen.findByRole('dialog');
-    expect(await within(dialog).findByText(/Hay otra limpieza en curso/)).toBeTruthy();
+    await user.click(screen.getByRole('button', { name: 'Revisar limpieza' }));
+    const page = await review();
+    expect(await within(page).findByText(/Hay otra limpieza en curso/)).toBeTruthy();
     expect(
-      (within(dialog).getByRole('button', { name: 'Limpiar' }) as HTMLButtonElement).disabled,
+      (within(page).getByRole('button', { name: /^Limpiar/ }) as HTMLButtonElement).disabled,
     ).toBe(true);
     expect(names(controls)).not.toContain('run_cleanup');
   });
 
   it('la simulación llama a dry_run y no a run_cleanup', async () => {
     const { user, controls } = await setup();
-    await user.click(screen.getByRole('button', { name: 'Ver vista previa' }));
-    await user.click(
-      within(await screen.findByRole('dialog')).getByRole('button', { name: /Simular/ }),
-    );
+    await user.click(screen.getByRole('button', { name: 'Revisar limpieza' }));
+    await user.click(within(await review()).getByRole('button', { name: /Simular/ }));
     expect(await screen.findByText(/Simulación: no se tocó nada/)).toBeTruthy();
     expect(names(controls)).toContain('dry_run');
     expect(names(controls)).not.toContain('run_cleanup');
@@ -226,12 +278,12 @@ describe('herramientas de versión desconocida (REQ-076)', () => {
   it('pide aprobar con motivo y confirma solo con plan_id y tool_id', async () => {
     const { user, controls } = await setup();
     await user.click(checkbox(/SoftwareDistribution/));
-    await user.click(screen.getByRole('button', { name: 'Ver vista previa' }));
-    const dialog = await screen.findByRole('dialog');
-    expect(within(dialog).getByText(/firma no reconocida/)).toBeTruthy();
-    const confirm = within(dialog).getByRole('button', { name: 'Limpiar' });
+    await user.click(screen.getByRole('button', { name: 'Revisar limpieza' }));
+    const page = await review();
+    expect(within(page).getByText(/firma no reconocida/)).toBeTruthy();
+    const confirm = within(page).getByRole('button', { name: /^Limpiar/ });
     expect((confirm as HTMLButtonElement).disabled).toBe(true);
-    await user.click(within(dialog).getByRole('button', { name: 'Aprobar esta herramienta' }));
+    await user.click(within(page).getByRole('button', { name: 'Aprobar esta herramienta' }));
     await waitFor(() => expect((confirm as HTMLButtonElement).disabled).toBe(false));
     const call = controls.calls().find((c) => c.command === 'confirm_unknown_tool');
     expect(call?.args).toEqual({ planId: 'plan-1', toolId: 2 });
@@ -241,12 +293,12 @@ describe('herramientas de versión desconocida (REQ-076)', () => {
     const { user, controls } = await setup();
     controls.setDialogAnswer('cancel');
     await user.click(checkbox(/SoftwareDistribution/));
-    await user.click(screen.getByRole('button', { name: 'Ver vista previa' }));
-    const dialog = await screen.findByRole('dialog');
-    await user.click(within(dialog).getByRole('button', { name: 'Aprobar esta herramienta' }));
-    expect(await within(dialog).findByText(/No se aprobó la herramienta/)).toBeTruthy();
+    await user.click(screen.getByRole('button', { name: 'Revisar limpieza' }));
+    const page = await review();
+    await user.click(within(page).getByRole('button', { name: 'Aprobar esta herramienta' }));
+    expect(await within(page).findByText(/No se aprobó la herramienta/)).toBeTruthy();
     expect(
-      (within(dialog).getByRole('button', { name: 'Limpiar' }) as HTMLButtonElement).disabled,
+      (within(page).getByRole('button', { name: /^Limpiar/ }) as HTMLButtonElement).disabled,
     ).toBe(true);
   });
 
@@ -273,11 +325,11 @@ describe('herramientas de versión desconocida (REQ-076)', () => {
       buildPreview: () => Promise.resolve(preview),
       runCleanup: run,
     });
-    await user.click(screen.getByRole('button', { name: 'Ver vista previa' }));
-    const dialog = await screen.findByRole('dialog');
-    expect(within(dialog).getByText(/No confiable/)).toBeTruthy();
+    await user.click(screen.getByRole('button', { name: 'Revisar limpieza' }));
+    const page = await review();
+    expect(within(page).getByText(/No confiable/)).toBeTruthy();
     expect(
-      (within(dialog).getByRole('button', { name: 'Limpiar' }) as HTMLButtonElement).disabled,
+      (within(page).getByRole('button', { name: /^Limpiar/ }) as HTMLButtonElement).disabled,
     ).toBe(true);
     expect(run).not.toHaveBeenCalled();
   });
@@ -287,9 +339,9 @@ describe('borrado definitivo (REQ-050)', () => {
   it('la opción no aparece en un candidato revisar', async () => {
     const { user } = await setup();
     await user.click(checkbox(/Downloads/));
-    await user.click(screen.getByRole('button', { name: 'Ver vista previa' }));
-    const dialog = await screen.findByRole('dialog');
-    expect(within(dialog).queryByRole('checkbox')).toBeNull();
+    await user.click(screen.getByRole('button', { name: 'Revisar limpieza' }));
+    const page = await review();
+    expect(within(page).queryByRole('radio', { name: 'Para siempre' })).toBeNull();
   });
 
   function permanentApi(run: IpcApi['runCleanup']): Partial<IpcApi> {
@@ -329,11 +381,13 @@ describe('borrado definitivo (REQ-050)', () => {
       }),
     );
     const { user } = await setup(permanentApi(run));
-    await user.click(screen.getByRole('button', { name: 'Ver vista previa' }));
-    const dialog = await screen.findByRole('dialog');
-    expect((within(dialog).getByRole('checkbox') as HTMLInputElement).checked).toBe(false);
-    await user.click(within(dialog).getByRole('checkbox'));
-    await user.click(within(dialog).getByRole('button', { name: 'Continuar…' }));
+    await user.click(screen.getByRole('button', { name: 'Revisar limpieza' }));
+    const page = await review();
+    expect(
+      (within(page).getByRole('radio', { name: 'Para siempre' }) as HTMLInputElement).checked,
+    ).toBe(false);
+    await user.click(within(page).getByRole('radio', { name: 'Para siempre' }));
+    await user.click(within(page).getByRole('button', { name: 'Continuar…' }));
     const second = await screen.findByRole('dialog', { name: 'Borrado definitivo' });
     expect(within(second).getByText(/dato-0/)).toBeTruthy();
     expect(within(second).getByText(/Total: 1,00 GB|Total: 1\.00 GB|Total: 1 GB/)).toBeTruthy();
@@ -347,10 +401,10 @@ describe('borrado definitivo (REQ-050)', () => {
       Promise.reject(new IpcError('Cancelled', 'se canceló la confirmación')),
     );
     const { user } = await setup(permanentApi(run));
-    await user.click(screen.getByRole('button', { name: 'Ver vista previa' }));
-    const dialog = await screen.findByRole('dialog');
-    await user.click(within(dialog).getByRole('checkbox'));
-    await user.click(within(dialog).getByRole('button', { name: 'Continuar…' }));
+    await user.click(screen.getByRole('button', { name: 'Revisar limpieza' }));
+    const page = await review();
+    await user.click(within(page).getByRole('radio', { name: 'Para siempre' }));
+    await user.click(within(page).getByRole('button', { name: 'Continuar…' }));
     await user.click(
       within(await screen.findByRole('dialog', { name: 'Borrado definitivo' })).getByRole(
         'button',
@@ -414,10 +468,8 @@ describe('resultados', () => {
       buildPreview: () => Promise.resolve(preview),
       runCleanup: () => Promise.resolve(report),
     });
-    await ctx.user.click(screen.getByRole('button', { name: 'Ver vista previa' }));
-    await ctx.user.click(
-      within(await screen.findByRole('dialog')).getByRole('button', { name: 'Limpiar' }),
-    );
+    await ctx.user.click(screen.getByRole('button', { name: 'Revisar limpieza' }));
+    await ctx.user.click(within(await review()).getByRole('button', { name: /^Limpiar/ }));
     await screen.findByText('Resultado');
     return ctx;
   }

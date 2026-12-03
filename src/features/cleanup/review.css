@@ -1,0 +1,420 @@
+/* Pantalla «Revisar limpieza» (maqueta limpieza.html): tarjetas por regla y panel «Se liberarán». */
+.review {
+  --review-panel-w: calc(var(--size-rail) + var(--space-8) * 2); /* candidato a token */
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  min-width: 0;
+}
+
+.review-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--space-4);
+}
+
+.review-head-text {
+  min-width: 0;
+}
+
+.review-title:focus-visible {
+  outline: var(--stroke-focus) solid var(--color-focus);
+  outline-offset: var(--stroke-focus-offset);
+}
+
+.review-crumbs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  margin: var(--space-2) 0 0;
+  font-size: var(--font-size-sm);
+  color: var(--color-ink-2);
+}
+
+.review-crumb-sep {
+  color: var(--color-ink-3);
+}
+
+.review-body {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) var(--review-panel-w);
+  gap: var(--space-6);
+  align-items: start;
+  min-width: 0;
+}
+
+.review-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  min-width: 0;
+}
+
+.review-card {
+  min-width: 0;
+  border: var(--stroke-rule) solid var(--color-rule);
+  border-radius: var(--radius-control);
+  background: var(--color-surface);
+}
+
+.review-card-head {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: var(--space-3);
+  padding: var(--space-3) var(--space-4);
+}
+
+.review-sw {
+  width: var(--size-mark-bar);
+  height: var(--space-8);
+  background: var(--color-ink-3);
+}
+
+.review-card-what {
+  min-width: 0;
+}
+
+.review-card-name {
+  margin: 0;
+  font-size: var(--font-size-md);
+  font-weight: var(--font-weight-bold);
+  overflow-wrap: anywhere;
+}
+
+.review-card-loses {
+  margin: var(--space-1) 0 0;
+  font-size: var(--font-size-xs);
+  color: var(--color-ink-2);
+  overflow-wrap: anywhere;
+}
+
+.review-card-size {
+  font-size: var(--font-size-md);
+  font-weight: var(--font-weight-bold);
+  white-space: nowrap;
+}
+
+.review-method-fixed {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  font-size: var(--font-size-xs);
+  color: var(--color-ink-2);
+  white-space: nowrap;
+}
+
+.review-icon {
+  flex: none;
+  width: var(--size-icon);
+  height: var(--size-icon);
+  fill: none;
+  stroke: currentColor;
+  stroke-width: var(--stroke-icon);
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+/* Selector segmentado «Papelera / Para siempre». */
+.review-seg {
+  display: inline-flex;
+  border: var(--stroke-rule) solid var(--color-rule-strong);
+  border-radius: var(--radius-control);
+  overflow: hidden;
+}
+
+.review-seg-opt {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--size-btn);
+  padding: 0 var(--space-3);
+  font-size: var(--font-size-xs);
+  font-weight: var(--font-weight-semibold);
+  cursor: pointer;
+  background: var(--color-surface);
+  color: var(--color-ink);
+}
+
+.review-seg-opt + .review-seg-opt {
+  border-left: var(--stroke-rule) solid var(--color-rule-strong);
+}
+
+.review-seg-opt input {
+  position: absolute;
+  inset: 0;
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+
+.review-seg-opt[data-checked='true'] {
+  background: var(--color-ink);
+  color: var(--color-surface);
+}
+
+.review-seg-perm[data-checked='true'] {
+  background: var(--color-danger);
+  color: var(--color-danger-ink);
+}
+
+.review-seg-opt:has(input:focus-visible) {
+  outline: var(--stroke-focus) solid var(--color-focus);
+  outline-offset: calc(var(--stroke-focus) * -1);
+}
+
+/* Comando de la herramienta. */
+.review-cmd {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  margin: 0 var(--space-4) var(--space-3) calc(var(--space-4) * 3);
+  padding: var(--space-2) var(--space-3);
+  background: var(--color-surface-2);
+  border-radius: var(--radius-control);
+  min-width: 0;
+}
+
+.review-cmd-line {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.review-cmd-text {
+  font-family: 'Cascadia Mono', Consolas, monospace;
+  font-size: var(--font-size-sm);
+  overflow-wrap: anywhere;
+}
+
+.review-cmd-files,
+.review-cmd-check {
+  margin: 0;
+  font-size: var(--font-size-xs);
+  color: var(--color-ink-2);
+}
+
+.review-cmd[data-blocked='true'] .review-cmd-check[role='alert'] {
+  color: var(--color-danger);
+  font-weight: var(--font-weight-semibold);
+}
+
+/* Rutas más grandes de la regla. */
+.review-rows {
+  border-top: var(--stroke-rule) solid var(--color-rule);
+  padding: var(--space-2) var(--space-4) var(--space-3) calc(var(--space-4) * 3);
+  min-width: 0;
+}
+
+.review-row-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.review-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto calc(var(--space-8) * 3);
+  align-items: center;
+  gap: var(--space-3);
+  min-height: var(--size-btn-sm);
+  font-size: var(--font-size-xs);
+  min-width: 0;
+}
+
+.review-row-path {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.review-row-size {
+  font-weight: var(--font-weight-bold);
+  white-space: nowrap;
+}
+
+.review-row-dest {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  color: var(--color-ink-2);
+}
+
+.review-row-dest[data-dest='permanent'] {
+  color: var(--color-danger);
+}
+
+.review-more,
+.review-files {
+  margin: var(--space-2) 0 0;
+  font-size: var(--font-size-xs);
+  color: var(--color-ink-2);
+}
+
+.review-link {
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--color-ink);
+  font-size: inherit;
+  text-decoration: underline;
+  text-underline-offset: var(--stroke-focus);
+}
+
+.review-link:hover {
+  background: none;
+}
+
+/* Panel lateral fijo. */
+.review-panel {
+  position: sticky;
+  top: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding: var(--space-4) var(--space-5);
+  border: var(--stroke-rule) solid var(--color-rule);
+  border-radius: var(--radius-control);
+  background: var(--color-surface-2);
+  min-width: 0;
+}
+
+.review-panel p {
+  margin: 0;
+}
+
+.review-panel-title {
+  margin: 0;
+  font-size: var(--font-size-md);
+  font-weight: var(--font-weight-bold);
+}
+
+.review-total {
+  font-size: var(--font-size-xl);
+  font-weight: var(--font-weight-heavy);
+  line-height: var(--line-height-tight);
+}
+
+.review-count {
+  font-size: var(--font-size-sm);
+  color: var(--color-ink-2);
+}
+
+.review-split {
+  display: flex;
+  height: var(--space-2);
+  margin-top: var(--space-2);
+  background: var(--color-track);
+}
+
+.review-split-seg {
+  display: block;
+  height: 100%;
+  box-shadow: inset calc(var(--stroke-rule) * -1) 0 0 var(--color-surface);
+}
+
+.review-split-seg[data-dest='recycle'],
+.review-key[data-dest='recycle'] {
+  background-color: var(--color-ok);
+}
+
+.review-split-seg[data-dest='tool'],
+.review-key[data-dest='tool'] {
+  background-color: var(--color-ink-3);
+}
+
+.review-split-seg[data-dest='permanent'],
+.review-key[data-dest='permanent'] {
+  background-color: var(--color-danger);
+}
+
+.review-legend {
+  margin: var(--space-2) 0 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  font-size: var(--font-size-sm);
+}
+
+.review-legend-row {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--space-3);
+}
+
+.review-legend dt {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.review-legend dd {
+  margin: 0;
+  font-weight: var(--font-weight-bold);
+}
+
+.review-key {
+  flex: none;
+  width: var(--size-swatch);
+  height: var(--size-swatch);
+}
+
+.review-after {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  margin-top: var(--space-2);
+  padding-top: var(--space-3);
+  border-top: var(--stroke-rule) solid var(--color-rule);
+  font-size: var(--font-size-sm);
+}
+
+.review-after-bin,
+.review-used {
+  color: var(--color-ink-2);
+  font-size: var(--font-size-xs);
+}
+
+.review-usage {
+  height: var(--size-mini-bar);
+  background: var(--color-track);
+}
+
+.review-usage i {
+  display: block;
+  height: 100%;
+  background: var(--color-ink-3);
+}
+
+.review-actions {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  margin-top: var(--space-4);
+}
+
+.review-actions button {
+  width: 100%;
+}
+
+.review-note {
+  font-size: var(--font-size-xs);
+  color: var(--color-ink-2);
+}
+
+@media (max-width: 900px) {
+  .review-body {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .review-panel {
+    position: static;
+  }
+}

@@ -1,15 +1,15 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import { useI18n } from '../../i18n';
-import type { CleanReportDto, IpcApi, PreviewDto } from '../../ipc/types';
+import type { CleanReportDto, DriveDto, IpcApi, PreviewDto } from '../../ipc/types';
 import { StateMessage } from '../../components/StateMessage';
 import { UntrustedText } from '../../lib/UntrustedText';
 import { untrustedLabel } from '../../lib/untrusted-text';
 import { CandidateTable } from './CandidateTable';
 import { copyText, defaultSelection, isExecutable, type CleanupCandidate } from './cleanup-model';
 import { OplogPanel } from './OplogPanel';
-import { PreviewDialog } from './PreviewDialog';
 import { ResultsPanel } from './ResultsPanel';
+import { ReviewScreen } from './ReviewScreen';
 import './cleanup.css';
 
 const PAGE = 500;
@@ -18,6 +18,10 @@ interface CleanupViewProps {
   api: IpcApi;
   /** Escaneo del que salen las recomendaciones; `null` si todavía no hay ninguno. */
   scanId: number | null;
+  /** Disco del escaneo, para el panel «Se liberarán»; `null` o ausente si no se conoce. */
+  drive?: DriveDto | null;
+  /** Avisa al shell de que se entra o se sale de «Revisar limpieza» (esa pantalla trae su título). */
+  onReviewChange?: (reviewing: boolean) => void;
 }
 
 function CopyButton({ text }: { text: string }) {
@@ -63,7 +67,7 @@ function SettingsButton({ api, id }: { api: IpcApi; id: number }) {
   );
 }
 
-export function CleanupView({ api, scanId }: CleanupViewProps) {
+export function CleanupView({ api, scanId, drive = null, onReviewChange }: CleanupViewProps) {
   const { t, bytes } = useI18n();
   const [items, setItems] = useState<CleanupCandidate[] | null>(null);
   const [failed, setFailed] = useState(false);
@@ -73,6 +77,23 @@ export function CleanupView({ api, scanId }: CleanupViewProps) {
   const [showLog, setShowLog] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [reloadKey, setReloadKey] = useState(0);
+  const reviewButton = useRef<HTMLButtonElement>(null);
+  const backFromReview = useRef(false);
+  const reviewing = preview !== null && report === null;
+
+  useEffect(() => {
+    onReviewChange?.(reviewing);
+  }, [onReviewChange, reviewing]);
+
+  useEffect(() => () => onReviewChange?.(false), [onReviewChange]);
+
+  // Al volver de la revisión, el foco vuelve al botón que la abrió.
+  useEffect(() => {
+    if (preview === null && backFromReview.current) {
+      backFromReview.current = false;
+      reviewButton.current?.focus();
+    }
+  }, [preview]);
 
   useEffect(() => {
     if (scanId === null) return;
@@ -140,6 +161,25 @@ export function CleanupView({ api, scanId }: CleanupViewProps) {
         onBack={() => {
           setReport(null);
           setReloadKey((n) => n + 1);
+        }}
+      />
+    );
+  }
+
+  if (preview !== null) {
+    return (
+      <ReviewScreen
+        api={api}
+        preview={preview}
+        candidates={byId}
+        drive={drive}
+        onBack={() => {
+          backFromReview.current = true;
+          setPreview(null);
+        }}
+        onDone={(done) => {
+          setPreview(null);
+          setReport(done);
         }}
       />
     );
@@ -232,6 +272,7 @@ export function CleanupView({ api, scanId }: CleanupViewProps) {
             <button
               type="button"
               className="btn-primary"
+              ref={reviewButton}
               disabled={chosen.length === 0}
               onClick={() => void openPreview()}
             >
@@ -240,18 +281,6 @@ export function CleanupView({ api, scanId }: CleanupViewProps) {
           )}
         </div>
       </div>
-      {preview !== null && (
-        <PreviewDialog
-          api={api}
-          preview={preview}
-          candidates={byId}
-          onClose={() => setPreview(null)}
-          onDone={(done) => {
-            setPreview(null);
-            setReport(done);
-          }}
-        />
-      )}
     </div>
   );
 }

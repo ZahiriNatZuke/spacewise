@@ -1,6 +1,14 @@
 import { expect, test, type Page } from '@playwright/test';
 
-import { expandRows, explorerDetail, goTo, openApp, scanDriveC, text } from './helpers';
+import {
+  expandRows,
+  explorerDetail,
+  goTo,
+  openApp,
+  reviewScreen,
+  scanDriveC,
+  text,
+} from './helpers';
 
 /** Rangos que `untrustedText` debe haber neutralizado (REQ-056); se construyen por número. */
 const NEUTRALIZED: ReadonlyArray<readonly [number, number]> = [
@@ -93,11 +101,11 @@ test('nombres maliciosos: se ven como texto en resumen, explorador, tooltip, lim
   await expect(page.getByText(IMG).first()).toBeVisible();
   await expectInert(page);
   await page.getByRole('button', { name: text.en.preview }).click();
-  const dialog = page.getByRole('dialog');
-  await expect(dialog).toBeVisible();
-  await expect(dialog.getByText(/<script>|<img src|\{\{constructor/).first()).toBeVisible();
+  const review = reviewScreen(page);
+  await expect(review).toBeVisible();
+  await expect(review.getByText(/<script>|<img src|\{\{constructor/).first()).toBeVisible();
   await expectInert(page);
-  await dialog.getByRole('button', { name: 'Cancel' }).click();
+  await review.getByRole('button', { name: text.en.reviewBack }).click();
 
   expect(dialogs).toEqual([]);
 });

@@ -147,11 +147,13 @@ administrador o algo peligroso de tocar. Otras son **solo guía**: Spacewise no 
 oficial y un botón **Copiar** para que lo pegues tú en tu terminal, si quieres. Y algunas traen el botón **Abrir Configuración**, que abre la página
 de Configuración de Windows que corresponde (la app solo abre páginas de una lista cerrada).
 
-### Vista previa
+### Revisar limpieza
 
-Con **Ver vista previa** aparece la «Vista previa de la limpieza»: la lista exacta de lo que se va a tocar, el total
-y, si hay herramientas externas, el **comando exacto**. Aquí también puedes pulsar **Simular (no toca nada)** para
-ver qué pasaría sin cambiar nada. Cuando estés conforme, pulsa **Limpiar**. «Nada se toca hasta que confirmes.»
+Con **Revisar limpieza** pasas a una pantalla con una tarjeta por cada cosa elegida: qué se pierde, cómo se limpia
+(a la Papelera, para siempre o con la propia herramienta, y en ese caso el **comando exacto**) y las rutas afectadas.
+A la derecha, el panel **Se liberarán** muestra el total, cuánto va a cada destino y cuánto espacio libre quedará.
+Puedes pulsar **Simular sin borrar** para ver qué pasaría sin cambiar nada, o **Volver a la lista** para cambiar la
+selección. Cuando estés conforme, pulsa **Limpiar**. Hasta ese momento no se ha borrado nada.
 
 ### Papelera frente a borrado definitivo
 

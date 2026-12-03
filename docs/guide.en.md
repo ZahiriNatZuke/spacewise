@@ -148,11 +148,13 @@ administrator rights, or something dangerous to touch. Others are **guide only**
 you the official command and a **Copy** button so you paste it yourself in your terminal, if you want. And some have the **Open Settings** button,
 which opens the matching Windows Settings page (the app only opens pages from a closed list).
 
-### Preview
+### Review cleanup
 
-With **Show preview** the "Cleanup preview" appears: the exact list of what will be touched, the total and, if there
-are external tools, the **exact command**. Here you can also click **Simulate (touches nothing)** to see what would
-happen without changing anything. When you agree, click **Clean**. "Nothing is touched until you confirm."
+**Review cleanup** opens a screen with one card per selected item: what is lost, how it is cleaned (to the Recycle
+Bin, permanently or by the tool itself, in which case you see the **exact command**) and the affected paths. On the
+right, the **Will be freed** panel shows the total, how much goes to each destination and how much free space will be
+left. You can click **Simulate without deleting** to see what would happen without changing anything, or **Back to
+the list** to change the selection. When you agree, click **Clean**. Nothing has been deleted until then.
 
 ### Recycle Bin versus permanent deletion
 

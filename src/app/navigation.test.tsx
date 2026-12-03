@@ -49,7 +49,7 @@ describe('recorrido por las cuatro vistas con el simulador', () => {
 
     await user.keyboard('{Alt>}3{/Alt}');
     await heading('Cleanup');
-    expect(await screen.findByRole('button', { name: 'Show preview' })).toBeTruthy();
+    expect(await screen.findByRole('button', { name: 'Review cleanup' })).toBeTruthy();
 
     await user.keyboard('{Alt>}4{/Alt}');
     await heading('Settings');

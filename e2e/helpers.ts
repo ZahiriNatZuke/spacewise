@@ -39,11 +39,12 @@ export const text = {
   en: {
     scan: 'Scan this drive',
     recs: 'What can be freed',
-    preview: 'Show preview',
+    preview: 'Review cleanup',
     explorer: 'Explore',
     cleanup: 'Cleanup',
     settings: 'Settings',
-    simulate: 'Simulate (touches nothing)',
+    simulate: 'Simulate without deleting',
+    reviewBack: 'Back to the list',
     newTask: 'New task',
     back: 'Back to the list',
     clean: 'Clean',
@@ -53,11 +54,12 @@ export const text = {
   es: {
     scan: 'Escanear este disco',
     recs: 'Qué se puede liberar',
-    preview: 'Ver vista previa',
+    preview: 'Revisar limpieza',
     explorer: 'Explorar',
     cleanup: 'Limpieza',
     settings: 'Ajustes',
-    simulate: 'Simular (no toca nada)',
+    simulate: 'Simular sin borrar',
+    reviewBack: 'Volver a la lista',
     newTask: 'Nueva tarea',
     back: 'Volver a la lista',
     clean: 'Limpiar',
@@ -96,6 +98,11 @@ export async function expandRows(page: Page) {
 }
 
 /** Panel de detalle del explorador (antes un tooltip): sigue al bloque enfocado o señalado. */
+/** Pantalla «Revisar limpieza» (antes era un diálogo de vista previa). */
+export function reviewScreen(page: Page) {
+  return page.locator('.review');
+}
+
 export function explorerDetail(page: Page) {
   return page.locator('aside.explorer-detail');
 }

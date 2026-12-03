@@ -24,6 +24,11 @@ pub struct DeleteLocalDataDto {
     pub failed_count: u64,
     /// The first reasons (capped at 20).
     pub failed: Vec<String>,
+    /// Scheduled tasks of the current user that were removed (decision of 2026-12-02).
+    pub tasks_removed: u64,
+    pub tasks_failed_count: u64,
+    /// The first reasons a task (or the whole folder) could not be removed (capped at 20).
+    pub tasks_failed: Vec<String>,
 }
 
 fn map_error(error: SettingsError) -> IpcError {
@@ -91,10 +96,14 @@ pub fn delete_local_data(state: &AppState) -> IpcResult<DeleteLocalDataDto> {
     // approvals are never deleted in the middle of a cleanup. The scan check is repeated under
     // the mutex and holds the hub lock for the whole deletion, so no scan can start in between
     // (T23 C3).
-    let report = super::clean::with_mutex(state, |_guard| {
+    let (report, tasks) = super::clean::with_mutex(state, |_guard| {
         state.hub.while_idle(|| delete_under_locks(state))
     })?;
+    let tasks_failed_count = tasks.failed.len() as u64;
     Ok(DeleteLocalDataDto {
+        tasks_removed: tasks.removed,
+        tasks_failed_count,
+        tasks_failed: tasks.failed.into_iter().take(20).collect(),
         removed_files: report.removed_files,
         removed_dirs: report.removed_dirs,
         failed_count: report.failed.len() as u64,
@@ -102,8 +111,42 @@ pub fn delete_local_data(state: &AppState) -> IpcResult<DeleteLocalDataDto> {
     })
 }
 
+/// Outcome of removing the current user's scheduled tasks.
+struct TasksOutcome {
+    removed: u64,
+    failed: Vec<String>,
+}
+
+/// Removes the tasks of the current user's `\Spacewise\<SID>\` folder through the same
+/// `remove_all` as `spacewise-cli tasks remove-all`. A failure never stops the deletion of the
+/// data: it is returned so the UI can report it.
+fn remove_user_tasks(state: &AppState) -> TasksOutcome {
+    match spacewise_scheduler::remove_all(state.scheduler.as_ref()) {
+        Ok(report) => TasksOutcome {
+            removed: report.deleted as u64,
+            failed: report
+                .failed
+                .into_iter()
+                .map(|(task, reason)| format!("{task}: {reason}"))
+                .collect(),
+        },
+        Err(error) => TasksOutcome {
+            removed: 0,
+            failed: vec![error.to_string()],
+        },
+    }
+}
+
 /// The deletion itself, with the cleanup mutex and the idle hub held by the caller.
-fn delete_under_locks(state: &AppState) -> IpcResult<crate::data_dir::DeleteReport> {
+///
+/// Tasks go first: the hub is idle and the mutex held, so a task that fires meanwhile cannot
+/// start a scan or a cleanup (its CLI waits on the same mutex), and once its trigger is gone no
+/// new run starts while the data is being emptied. The log is still open here, but it is closed
+/// right after, so the failure travels in the result instead.
+fn delete_under_locks(
+    state: &AppState,
+) -> IpcResult<(crate::data_dir::DeleteReport, TasksOutcome)> {
+    let tasks = remove_user_tasks(state);
     if let Some(log) = &state.log {
         log.close();
     }
@@ -121,5 +164,5 @@ fn delete_under_locks(state: &AppState) -> IpcResult<crate::data_dir::DeleteRepo
         held.read_only = false;
         held.rejected = None;
     }
-    Ok(report)
+    Ok((report, tasks))
 }

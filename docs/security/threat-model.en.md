@@ -274,6 +274,11 @@ What remains even if everything above holds. Accepted for the MVP and reviewed i
 13. **Local data deletion without a native dialog** (F1-12, T23 A2): `delete_local_data` does not go through a native
     dialog, so a compromised JS can delete the operations log, the approvals and the settings. The damage is limited
     to the user's own local data. The risk is accepted; the operation is serialized with the cleanup mutex.
+    By decision of 2026-12-02 the command also removes the **current user's** Task Scheduler tasks
+    (`\Spacewise\<SID>\`, same logic as `tasks remove-all`; never another account's) and the UI confirmation dialog
+    warns about it (T33). Tasks are removed **before** the data is emptied, with the mutex held and the hub idle, so
+    none can start mid-deletion; if removing them fails the data deletion goes on and the failure comes back in
+    `tasks_failed`. A compromised JS calling the command also loses the user's own scheduled tasks.
 
 ## 9. Threats without complete mitigation (raised to the main session before T20)
 

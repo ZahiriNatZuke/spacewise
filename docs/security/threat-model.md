@@ -284,6 +284,11 @@ Lo que queda aunque todo lo anterior se cumpla. Se aceptan para el MVP y se revi
 13. **Borrado de datos locales sin diálogo nativo** (F1-12, T23 A2): `delete_local_data` no pasa por un diálogo
     nativo, así que un JS comprometido puede borrar el registro de operaciones, las aprobaciones y los ajustes. El
     daño se limita a datos locales propios. Se acepta el riesgo; la operación se serializa con el mutex de limpieza.
+    Por decisión del 2026-12-02 el comando quita también las tareas del Programador de tareas **del usuario actual**
+    (`\Spacewise\<SID>\`, con la misma lógica que `tasks remove-all`; nunca las de otra cuenta) y el diálogo de
+    confirmación de la UI lo avisa (T33). Las tareas se quitan **antes** de vaciar los datos, con el mutex y el hub en
+    reposo, para que ninguna arranque a medio borrado; si quitarlas falla, el borrado de datos sigue y el fallo vuelve
+    en `tasks_failed`. Un JS comprometido que llame al comando pierde, además, las tareas programadas propias.
 
 ## 9. Amenazas sin mitigación completa (se suben a la sesión principal antes de T20)
 

@@ -166,6 +166,9 @@ export interface DeleteLocalDataDto {
   removed_dirs: number;
   failed_count: number;
   failed: string[];
+  tasks_removed: number;
+  tasks_failed_count: number;
+  tasks_failed: string[];
 }
 
 export type Verification = 'verified' | 'unknown' | 'untrusted' | 'not_verified';

@@ -217,7 +217,10 @@ struct Fixture {
 fn state_over(data: &Path, platform: &Arc<TestPlatform>) -> AppState {
     let dir = DataDir::at_root(data.to_owned(), DataMode::Installed);
     dir.ensure().expect("data dir");
-    AppState::with_data_dir(dir, None, Arc::clone(platform) as Arc<dyn Platform>)
+    let mut state = AppState::with_data_dir(dir, None, Arc::clone(platform) as Arc<dyn Platform>);
+    // Never the real Task Scheduler: `delete_local_data` removes the user's tasks.
+    state.scheduler = Arc::new(spacewise_scheduler::fake::FakeScheduler::new());
+    state
 }
 
 fn fixture() -> Fixture {

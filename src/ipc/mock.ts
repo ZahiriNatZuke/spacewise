@@ -476,7 +476,15 @@ export function createMockIpc(options: MockOptions = {}): MockIpc {
     deleteLocalData() {
       enter('delete_local_data');
       guardBusy();
-      return Promise.resolve({ removed_files: 4, removed_dirs: 2, failed_count: 0, failed: [] });
+      return Promise.resolve({
+        removed_files: 4,
+        removed_dirs: 2,
+        failed_count: 0,
+        failed: [],
+        tasks_removed: 1,
+        tasks_failed_count: 0,
+        tasks_failed: [],
+      });
     },
     buildPreview(scanId, candidateIds) {
       enter('build_preview', { scanId, candidateIds });

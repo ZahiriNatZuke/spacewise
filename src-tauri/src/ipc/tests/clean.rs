@@ -30,6 +30,8 @@ use spacewise_rules::model::ToolId;
 use spacewise_rules::normalize::{NoShortNames, UnicodeUpCase};
 use spacewise_rules::protected::{FixedSyncRoots, ProtectedSet};
 use spacewise_scanner::volumes::VolumeClass;
+use spacewise_scheduler::fake::{FakeScheduler, OTHER_USER_SID, OWN_FOLDER};
+use spacewise_scheduler::{Schedule, TaskDefinition, TaskScheduler, Weekday};
 use spacewise_testkit::tree::SyntheticTree;
 
 use super::super::clean;
@@ -1113,4 +1115,97 @@ fn req026_no_cleanup_command_has_a_path_hash_or_rule_argument() {
             }
         }
     }
+}
+
+fn task(id: &str) -> TaskDefinition {
+    TaskDefinition::new(
+        id,
+        Path::new(r"C:\Users\usuario\AppData\Local\Programs\Spacewise\spacewise-cli.exe"),
+        Schedule::Weekly {
+            days: vec![Weekday::Friday],
+            hour: 8,
+            minute: 0,
+        },
+    )
+    .unwrap()
+}
+
+fn state_mut(cx: &mut Cx) -> &mut AppState {
+    Arc::get_mut(&mut cx.state).expect("state not shared yet")
+}
+
+/// A `Cx` whose Task Scheduler is the in-memory double (never the real one).
+fn with_fake_tasks() -> (Cx, Arc<FakeScheduler>) {
+    let mut cx = cx(vec![]);
+    let fake = Arc::new(FakeScheduler::new());
+    state_mut(&mut cx).scheduler = Arc::clone(&fake) as Arc<dyn TaskScheduler + Send + Sync>;
+    (cx, fake)
+}
+
+// ---- "Borrar datos locales" also removes the current user's tasks (decision of 2026-12-02) -----
+
+/// A scheduler whose folder cannot be opened: `remove_all` fails as a whole.
+struct Untrusted;
+
+impl TaskScheduler for Untrusted {
+    fn upsert(&self, _: &TaskDefinition) -> spacewise_scheduler::Result<()> {
+        unreachable!("not used")
+    }
+    fn get(&self, _: &str) -> spacewise_scheduler::Result<Option<TaskDefinition>> {
+        unreachable!("not used")
+    }
+    fn list(&self) -> spacewise_scheduler::Result<Vec<spacewise_scheduler::TaskEntry>> {
+        unreachable!("not used")
+    }
+    fn delete(&self, _: &str) -> spacewise_scheduler::Result<bool> {
+        unreachable!("not used")
+    }
+    fn remove_all(&self) -> spacewise_scheduler::Result<spacewise_scheduler::RemoveReport> {
+        Err(spacewise_scheduler::SchedulerError::UntrustedFolder {
+            folder: r"Spacewise\S-1".to_owned(),
+            owner: "S-1-5-21-9".to_owned(),
+        })
+    }
+}
+
+#[test]
+fn delete_local_data_removes_the_users_tasks_and_never_another_users() {
+    let (cx, fake) = with_fake_tasks();
+    fake.plant(OWN_FOLDER, &task("one"));
+    fake.plant(OWN_FOLDER, &task("two"));
+    let other = r"Spacewise\S-1-5-21-1000-2000-3000-1002";
+    fake.plant_as(other, &task("theirs"), OTHER_USER_SID);
+
+    let report = crate::ipc::app::delete_local_data(&cx.state).expect("delete");
+    assert_eq!(report.tasks_removed, 2, "{report:?}");
+    assert_eq!(report.tasks_failed_count, 0, "{report:?}");
+    assert!(!fake.has_folder(OWN_FOLDER));
+    assert_eq!(fake.names(other), vec!["theirs".to_owned()]);
+}
+
+#[test]
+fn delete_local_data_goes_on_and_reports_when_a_task_cannot_be_removed() {
+    let (cx, fake) = with_fake_tasks();
+    fake.plant(OWN_FOLDER, &task("one"));
+    fake.plant(OWN_FOLDER, &task("stuck"));
+    fake.fail_on("stuck");
+
+    let report = crate::ipc::app::delete_local_data(&cx.state).expect("data deletion goes on");
+    assert_eq!(report.tasks_removed, 1, "{report:?}");
+    assert!(report.tasks_failed_count >= 1, "{report:?}");
+    assert!(
+        report.tasks_failed.iter().any(|m| m.starts_with("stuck")),
+        "{report:?}"
+    );
+    assert_eq!(report.failed_count, 0, "the data folder was still emptied");
+}
+
+#[test]
+fn delete_local_data_reports_a_scheduler_folder_that_cannot_be_opened() {
+    let mut cx = cx(vec![]);
+    state_mut(&mut cx).scheduler = Arc::new(Untrusted);
+    let report = crate::ipc::app::delete_local_data(&cx.state).expect("data deletion goes on");
+    assert_eq!(report.tasks_removed, 0);
+    assert_eq!(report.tasks_failed_count, 1, "{report:?}");
+    assert!(report.tasks_failed[0].contains("not used"), "{report:?}");
 }

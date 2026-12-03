@@ -82,23 +82,10 @@ jobs:
           $ErrorActionPreference = 'Stop'
           $version = $env:TAG -replace '^v', ''
           $out = Join-Path $env:RUNNER_TEMP 'release-out'
-          New-Item -ItemType Directory -Force -Path $out | Out-Null
-          # Los mismos Spacewise.exe y spacewise-cli.exe que lleva el instalador, sin el fichero
-          # `portable` (lo crea el usuario).
-          $stage = Join-Path $env:RUNNER_TEMP 'portable-stage'
-          New-Item -ItemType Directory -Path $stage | Out-Null
-          Copy-Item target/release/Spacewise.exe, target/release/spacewise-cli.exe, LICENSE $stage
-          Copy-Item scripts/release/portable/LEEME.txt, scripts/release/portable/README.txt $stage
-          $zip = Join-Path $out "Spacewise-$version-portable-x64.zip"
-          Compress-Archive -Path (Join-Path $stage '*') -DestinationPath $zip
-          Add-Type -AssemblyName System.IO.Compression.FileSystem
-          $archive = [System.IO.Compression.ZipFile]::OpenRead($zip)
-          $names = @($archive.Entries | ForEach-Object { $_.FullName } | Sort-Object)
-          $archive.Dispose()
-          $expected = @('LEEME.txt', 'LICENSE', 'README.txt', 'Spacewise.exe', 'spacewise-cli.exe') | Sort-Object
-          if (($names -join '|') -ne ($expected -join '|')) {
-            throw "El zip portable debe llevar exactamente $($expected -join ', ') y lleva $($names -join ', ')"
-          }
+          # `tauri build` firma una copia de Spacewise.exe: el de target/release queda sin firma. El
+          # script firma los dos exe con sign.ps1 (no-op con SPACEWISE_SIGN_MODE=none), arma el zip
+          # sin el fichero `portable` y falla si la firma no coincide con la del instalador.
+          ./scripts/release/package-portable.ps1 -Version $version -OutDir $out
 
       # Unico paso con la clave del updater: no instala, no compila y no corre scripts del proyecto
       # (lo comprueba scripts/check-signing-key.mjs). Firma los artefactos ya construidos.

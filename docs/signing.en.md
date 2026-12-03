@@ -32,6 +32,8 @@ The variable `SPACEWISE_SIGN_MODE` decides what it does:
 | `test` | Signs with a test certificate from the user's store (`SPACEWISE_TEST_CERT_THUMBPRINT`) | Only on your own machine, for testing. Never in CI or in a release |
 | `azure` | Signs with Azure Artifact Signing (`SPACEWISE_AZURE_DLIB` and `SPACEWISE_AZURE_METADATA`, with the usual Azure authentication) | Only if the paid service is chosen |
 
+The portable zip is built by `scripts/release/package-portable.ps1`: `tauri build` only signs a copy of `Spacewise.exe`, so the script signs both `.exe` files with the same `sign.ps1`, and `scripts/release/check-signatures.ps1` fails the release if their signature differs from the installer's.
+
 The test certificate is created with `scripts/signing/new-test-cert.ps1`. Nobody else trusts a binary signed with it:
 it only checks that the signing works.
 

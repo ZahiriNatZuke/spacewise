@@ -451,6 +451,7 @@
     "cancel": "Cancel scan",
     "cancelling": "Cancelling…",
     "cancelled": "Scan cancelled. No result was kept.",
+    "cancelledKept": "The new scan was cancelled; the previous one is shown.",
     "failed": "The drive could not be scanned.",
     "busy": "A scan or a cleanup is already running.",
     "resultError": "The scan results could not be read.",

@@ -85,7 +85,9 @@ export function SummaryScreen() {
   const doneId =
     scanState.status === 'done'
       ? scanState.scanId
-      : scanState.status === 'idle'
+      : scanState.status === 'idle' ||
+          scanState.status === 'cancelled' ||
+          scanState.status === 'failed'
         ? state.scanId
         : null;
   const { sizeMode } = state;
@@ -248,7 +250,7 @@ export function SummaryScreen() {
           )}
           {scanState.status === 'cancelled' && (
             <p role="status" className="summary-strip">
-              {t('summary.cancelled')}
+              {doneId !== null ? t('summary.cancelledKept') : t('summary.cancelled')}
             </p>
           )}
           {scanState.status === 'failed' && (

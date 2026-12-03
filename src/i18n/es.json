@@ -455,6 +455,7 @@
     "cancel": "Cancelar análisis",
     "cancelling": "Cancelando…",
     "cancelled": "Escaneo cancelado. No se guardó ningún resultado.",
+    "cancelledKept": "Se canceló el nuevo análisis; se muestra el anterior.",
     "failed": "No se pudo escanear el disco.",
     "busy": "Ya hay un escaneo o una limpieza en curso.",
     "resultError": "No se pudieron leer los resultados del escaneo.",

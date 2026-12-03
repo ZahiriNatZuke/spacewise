@@ -370,6 +370,23 @@ describe('un resultado por disco', () => {
     expect(screen.queryByText(/Escanea un disco en Resumen/)).toBeNull();
   });
 
+  it('cancelar un nuevo análisis del mismo disco conserva el resultado anterior', async () => {
+    const mock = await scanC();
+    const head = screen.getByRole('heading', { level: 2, name: 'Windows (C:)' }).closest('header')!;
+    await waitFor(() => expect(within(head).getByText(/Analizado hoy a las/)).toBeTruthy());
+    await userEvent.click(within(head).getByRole('button', { name: /Volver a analizar/ }));
+    await screen.findByRole('button', { name: 'Cancelar análisis' });
+    await userEvent.click(screen.getByRole('button', { name: 'Cancelar análisis' }));
+    act(() => {
+      mock.controls.finishScan('cancelled');
+    });
+    await screen.findByText('Se canceló el nuevo análisis; se muestra el anterior.');
+    expect(screen.queryByText('Este disco aún no se ha analizado')).toBeNull();
+    expect(screen.queryByText(/No se guardó ningún resultado/)).toBeNull();
+    expect(screen.getByRole('group', { name: 'En qué se usa el disco' })).toBeTruthy();
+    expect(within(head).getByText(/Analizado hoy a las/)).toBeTruthy();
+  });
+
   it('si D: termina bien, C: dice que se descartó y no que nunca se analizó', async () => {
     const mock = await scanC();
     await userEvent.click(screen.getByRole('button', { name: /Datos/ }));

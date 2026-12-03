@@ -545,7 +545,12 @@ pub fn run_cleanup(
         if is_busy(state)? {
             return Err(IpcError::busy("hay otra limpieza en curso"));
         }
-        if !native_confirm::confirm_permanent_delete(state.dialog.as_ref(), count, bytes) {
+        if !native_confirm::confirm_permanent_delete(
+            state.dialog.as_ref(),
+            state.lock_settings().settings.language,
+            count,
+            bytes,
+        ) {
             return Err(IpcError::cancelled(
                 "se canceló la confirmación del borrado definitivo; no se borró nada",
             ));
@@ -660,7 +665,14 @@ pub fn confirm_unknown_tool(state: &AppState, plan_id: &str, tool_id: u32) -> Ip
     ) else {
         return Err(IpcError::rejected("esa herramienta no tiene un SHA-256"));
     };
-    if !native_confirm::confirm_unknown_tool(state.dialog.as_ref(), &command.exe, sha256, reason) {
+    let language = state.lock_settings().settings.language;
+    if !native_confirm::confirm_unknown_tool(
+        state.dialog.as_ref(),
+        language,
+        &command.exe,
+        sha256,
+        reason,
+    ) {
         return Err(IpcError::cancelled(
             "se canceló la aprobación; la herramienta no se aprobó",
         ));
@@ -686,6 +698,7 @@ pub fn empty_recycle_bin(state: &AppState) -> IpcResult<EmptiedBinDto> {
     let info = bin.query().ok();
     if !native_confirm::confirm_empty_bin(
         state.dialog.as_ref(),
+        state.lock_settings().settings.language,
         info.map(|i| i.items),
         info.map(|i| i.bytes),
     ) {

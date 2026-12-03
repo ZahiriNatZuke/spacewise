@@ -7,6 +7,8 @@
 use std::io::Read;
 use std::path::{Path, PathBuf};
 
+use super::reason::make;
+
 /// Largest `lastKnownGood.json` read.
 pub const LAST_KNOWN_GOOD_MAX: u64 = 64 * 1024;
 
@@ -49,18 +51,18 @@ pub fn entries(package: &str) -> &'static [&'static str] {
 /// # Errors
 /// Malformed content or no valid version for `tool`.
 pub fn parse_last_known_good(bytes: &[u8], tool: &str) -> Result<String, String> {
-    let v: serde_json::Value = serde_json::from_slice(bytes)
-        .map_err(|_| "corepack lastKnownGood.json is malformed".to_owned())?;
+    let v: serde_json::Value =
+        serde_json::from_slice(bytes).map_err(|_| make("lkg_malformed", &[]))?;
     let raw = v
         .get(tool)
         .and_then(serde_json::Value::as_str)
-        .ok_or_else(|| format!("corepack lastKnownGood.json has no version for {tool}"))?;
+        .ok_or_else(|| make("lkg_no_version", &[("tool", tool)]))?;
     // Values may look like `9.1.0+sha512.<hash>`: only the version is used.
     let version = raw.split('+').next().unwrap_or_default();
     if valid_version(version) {
         Ok(version.to_owned())
     } else {
-        Err("corepack lastKnownGood.json has an invalid version".to_owned())
+        Err(make("lkg_invalid_version", &[]))
     }
 }
 
@@ -82,27 +84,31 @@ pub struct CachedPackage {
 /// entry point): the tool stays «versión desconocida».
 pub fn locate(home: &Path, tool: &str) -> Result<CachedPackage, String> {
     let lkg = home.join("lastKnownGood.json");
-    let file = std::fs::File::open(&lkg)
-        .map_err(|_| "corepack lastKnownGood.json not found".to_owned())?;
+    let file = std::fs::File::open(&lkg).map_err(|_| make("lkg_not_found", &[]))?;
     let len = file.metadata().map(|m| m.len()).unwrap_or(u64::MAX);
     if len > LAST_KNOWN_GOOD_MAX {
-        return Err(format!(
-            "corepack lastKnownGood.json is larger than {LAST_KNOWN_GOOD_MAX} bytes"
+        return Err(make(
+            "lkg_too_large",
+            &[("max", &LAST_KNOWN_GOOD_MAX.to_string())],
         ));
     }
     let mut bytes = Vec::new();
     file.take(LAST_KNOWN_GOOD_MAX + 1)
         .read_to_end(&mut bytes)
-        .map_err(|_| "corepack lastKnownGood.json unreadable".to_owned())?;
+        .map_err(|_| make("lkg_unreadable", &[]))?;
     if bytes.len() as u64 > LAST_KNOWN_GOOD_MAX {
-        return Err(format!(
-            "corepack lastKnownGood.json is larger than {LAST_KNOWN_GOOD_MAX} bytes"
+        return Err(make(
+            "lkg_too_large",
+            &[("max", &LAST_KNOWN_GOOD_MAX.to_string())],
         ));
     }
     let version = parse_last_known_good(&bytes, tool)?;
     let root = home.join("v1").join(tool).join(&version);
     if !root.is_dir() {
-        return Err(format!("{tool} {version} is not in the corepack cache"));
+        return Err(make(
+            "not_in_corepack_cache",
+            &[("tool", tool), ("version", &version)],
+        ));
     }
     let script = entries(tool)
         .iter()

@@ -1,6 +1,11 @@
 {
-  "app": { "name": "spacewise", "skipToContent": "Skip to content" },
-  "state": { "retry": "Retry" },
+  "app": {
+    "name": "spacewise",
+    "skipToContent": "Skip to content"
+  },
+  "state": {
+    "retry": "Retry"
+  },
   "nav": {
     "label": "Drives and sections",
     "drives": "Drives",
@@ -85,14 +90,20 @@
     "restore": "Restore",
     "close": "Close"
   },
-  "language": { "label": "Language", "es": "Español", "en": "English" },
+  "language": {
+    "label": "Language",
+    "es": "Español",
+    "en": "English"
+  },
   "settings": {
     "loading": "Reading settings…",
     "loadError": "Settings could not be read.",
     "readOnly": "Settings are read-only: changes will not be saved.",
     "fileRejected": "The settings file had an invalid value and the defaults are in use: {reason}",
     "saveError": "The change was not saved: {reason}",
-    "language": { "heading": "Language" },
+    "language": {
+      "heading": "Language"
+    },
     "patterns": {
       "heading": "Accessibility",
       "label": "Use patterns as well as color",
@@ -164,8 +175,16 @@
     "total": "Up to {size} could be freed.",
     "selected": "{count} chosen, {size}",
     "previewButton": "Review cleanup",
-    "risk": { "seguro": "Safe", "revisar": "Review", "peligroso": "Dangerous" },
-    "method": { "recycle": "To the Recycle Bin", "delete": "Delete", "command": "Tool command" },
+    "risk": {
+      "seguro": "Safe",
+      "revisar": "Review",
+      "peligroso": "Dangerous"
+    },
+    "method": {
+      "recycle": "To the Recycle Bin",
+      "delete": "Delete",
+      "command": "Tool command"
+    },
     "regenerates": "Comes back on its own",
     "choose": "Choose {name}",
     "informative": {
@@ -202,15 +221,54 @@
         "not_verified": "Not verified: it will not run"
       },
       "reasons": {
+        "revocation_unchecked": "The signature revocation could not be checked",
         "folder_writable": "The folder is writable by your user: {path}",
         "cannot_read_permissions": "Could not read the permissions of {path}: {error}",
         "version_not_in_table": "Version {version} of {tool} is not in the table of known versions",
         "not_signed": "{exe} is not signed",
         "hash_unavailable": "{exe}: the hash could not be computed",
         "local_build": "{exe} is a local build without a published hash",
-        "unexpected_publisher": "{exe} is signed by \"{publisher}\", which is not an expected publisher, and its hash is not in the table",
+        "unexpected_publisher": "{exe} is signed by “{publisher}”, which is not an expected publisher, and its hash is not in the table",
         "hash_not_in_table": "{exe}: version not in the table (sha256 {sha256})",
-        "revocation_unchecked": "The signature revocation could not be checked"
+        "hash_of_other_version": "{exe} does not have the hash of {key} {version} (it is the hash of another known version or it was modified)",
+        "hash_of_other": "{exe} has the hash of {other}",
+        "publisher_mismatch": "The publisher “{publisher}” is not the expected one (“{expected}”)",
+        "signature_unreadable": "Signature without a readable signer",
+        "signature_modified": "The signature does not match the file (it was modified)",
+        "signature_invalid": "Invalid signature (0x{code})",
+        "cannot_hold_folder": "Could not hold the folder “{rel}” without write sharing: {error}",
+        "cannot_hold_file": "Could not hold “{rel}” without write sharing: {error}",
+        "cannot_hold_exe": "Could not hold {path} without write sharing: {error}",
+        "name_altered": "{path} has a name that Windows alters when launching it (a trailing dot or space, or a reserved name)",
+        "no_js_entry": "The tool has no JS entry point",
+        "no_package_folder": "The package folder was not found",
+        "no_site_packages": "The site-packages folder was not found",
+        "cannot_read_folder": "Could not read the folder “{rel}”: {error}",
+        "reparse_point": "Reparse point inside the package: “{rel}”",
+        "folder_too_deep": "The package folder is too deep at “{prefix}”",
+        "cannot_list": "Could not list “{prefix}”: {error}",
+        "non_utf8_name": "Non-UTF-8 name inside “{prefix}”",
+        "cannot_read": "Could not read “{rel}”: {error}",
+        "too_many_entries": "The package has too many entries",
+        "unexpected_entry": "Unexpected entry inside the package: “{rel}”",
+        "cannot_hash": "Could not hash “{rel}”: {error}",
+        "marker_too_large": "The “.corepack” marker is larger than 4 KiB",
+        "package_mismatch": "The package does not match its version in the table: {details}",
+        "package_recheck_failed": "The package no longer verifies after the run: {why}",
+        "package_list_changed": "The package file list changed during the run (a file appeared, vanished or changed)",
+        "package_json_invalid": "package.json is not valid JSON",
+        "package_json_no_version": "package.json has no valid version",
+        "package_json_missing": "package.json is missing",
+        "package_version_unknown": "Unknown package version: {error}",
+        "pip_version_unknown": "Unknown pip version: there are {count} pip-*.dist-info folders",
+        "corepack_not_found": "The corepack package was not found",
+        "lkg_not_found": "corepack lastKnownGood.json was not found",
+        "lkg_unreadable": "corepack lastKnownGood.json could not be read",
+        "lkg_malformed": "corepack lastKnownGood.json is malformed",
+        "lkg_too_large": "corepack lastKnownGood.json is larger than {max} bytes",
+        "lkg_no_version": "corepack lastKnownGood.json has no version for {tool}",
+        "lkg_invalid_version": "corepack lastKnownGood.json has an invalid version",
+        "not_in_corepack_cache": "{tool} {version} is not in the corepack cache"
       },
       "reason": "Reason",
       "sha": "SHA-256",
@@ -516,7 +574,13 @@
       "dockerPrune": "You lose stopped containers and unused images; they must be downloaded again."
     }
   },
-  "unit": { "B": "B", "KB": "KB", "MB": "MB", "GB": "GB", "TB": "TB" },
+  "unit": {
+    "B": "B",
+    "KB": "KB",
+    "MB": "MB",
+    "GB": "GB",
+    "TB": "TB"
+  },
   "history": {
     "loading": "Reading the history…",
     "error": "The history could not be read.",

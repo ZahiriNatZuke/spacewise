@@ -26,6 +26,7 @@ use super::corepack::valid_version;
 use super::final_path::{ATTR_REPARSE_POINT, attributes, open_no_follow};
 use super::hash::{Digest, hex, sha256_bytes, sha256_file};
 use super::known::KnownTools;
+use super::reason::make;
 
 /// Where the package comes from (decides the allowed extras).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -77,13 +78,20 @@ fn untrusted(msg: String) -> Verdict {
 }
 
 fn open_dir_checked(path: &Path, rel: &str) -> Result<File, String> {
-    let f = open_no_follow(path, true)
-        .map_err(|e| format!("cannot hold folder `{rel}` without write sharing: {e}"))?;
-    let m = f
-        .metadata()
-        .map_err(|e| format!("cannot read folder `{rel}`: {e}"))?;
+    let f = open_no_follow(path, true).map_err(|e| {
+        make(
+            "cannot_hold_folder",
+            &[("rel", rel), ("error", &e.to_string())],
+        )
+    })?;
+    let m = f.metadata().map_err(|e| {
+        make(
+            "cannot_read_folder",
+            &[("rel", rel), ("error", &e.to_string())],
+        )
+    })?;
     if attributes(&m) & ATTR_REPARSE_POINT != 0 || !m.is_dir() {
-        return Err(format!("reparse point inside the package: `{rel}`"));
+        return Err(make("reparse_point", &[("rel", rel)]));
     }
     Ok(f)
 }
@@ -96,28 +104,38 @@ fn walk(
     depth: usize,
 ) -> Result<(), String> {
     if depth > MAX_DEPTH {
-        return Err(format!("package folder too deep at `{prefix}`"));
+        return Err(make("folder_too_deep", &[("prefix", prefix)]));
     }
-    let entries = std::fs::read_dir(dir).map_err(|e| format!("cannot list `{prefix}`: {e}"))?;
+    let entries = std::fs::read_dir(dir).map_err(|e| {
+        make(
+            "cannot_list",
+            &[("prefix", prefix), ("error", &e.to_string())],
+        )
+    })?;
     for entry in entries {
-        let entry = entry.map_err(|e| format!("cannot list `{prefix}`: {e}"))?;
+        let entry = entry.map_err(|e| {
+            make(
+                "cannot_list",
+                &[("prefix", prefix), ("error", &e.to_string())],
+            )
+        })?;
         let name = entry.file_name();
         let name = name
             .to_str()
-            .ok_or_else(|| format!("non-UTF-8 name inside `{prefix}`"))?
+            .ok_or_else(|| make("non_utf8_name", &[("prefix", prefix)]))?
             .to_owned();
         let rel = format!("{prefix}{name}");
         let meta = entry
             .metadata()
-            .map_err(|e| format!("cannot read `{rel}`: {e}"))?;
+            .map_err(|e| make("cannot_read", &[("rel", &rel), ("error", &e.to_string())]))?;
         if skip_pycache && name.eq_ignore_ascii_case("__pycache__") {
             continue;
         }
         if attributes(&meta) & ATTR_REPARSE_POINT != 0 || meta.file_type().is_symlink() {
-            return Err(format!("reparse point inside the package: `{rel}`"));
+            return Err(make("reparse_point", &[("rel", &rel)]));
         }
         if w.files.len() + w.hold.len() >= MAX_ENTRIES {
-            return Err("package has too many entries".into());
+            return Err(make("too_many_entries", &[]));
         }
         let path = entry.path();
         if meta.is_dir() {
@@ -125,17 +143,21 @@ fn walk(
             w.hold.push(h);
             walk(&path, &format!("{rel}/"), w, skip_pycache, depth + 1)?;
         } else if meta.is_file() {
-            let f = open_no_follow(&path, false)
-                .map_err(|e| format!("cannot hold `{rel}` without write sharing: {e}"))?;
+            let f = open_no_follow(&path, false).map_err(|e| {
+                make(
+                    "cannot_hold_file",
+                    &[("rel", &rel), ("error", &e.to_string())],
+                )
+            })?;
             let m = f
                 .metadata()
-                .map_err(|e| format!("cannot read `{rel}`: {e}"))?;
+                .map_err(|e| make("cannot_read", &[("rel", &rel), ("error", &e.to_string())]))?;
             if attributes(&m) & ATTR_REPARSE_POINT != 0 || !m.is_file() {
-                return Err(format!("reparse point inside the package: `{rel}`"));
+                return Err(make("reparse_point", &[("rel", &rel)]));
             }
             w.files.push((rel, f));
         } else {
-            return Err(format!("unexpected entry inside the package: `{rel}`"));
+            return Err(make("unexpected_entry", &[("rel", &rel)]));
         }
     }
     Ok(())
@@ -158,12 +180,12 @@ fn package_json_version(file: &File) -> Result<String, String> {
     let bytes =
         read_limited(file, MAX_PACKAGE_JSON).ok_or("package.json too large or unreadable")?;
     let v: serde_json::Value =
-        serde_json::from_slice(&bytes).map_err(|_| "package.json is not valid JSON".to_owned())?;
+        serde_json::from_slice(&bytes).map_err(|_| make("package_json_invalid", &[]))?;
     v.get("version")
         .and_then(serde_json::Value::as_str)
         .filter(|s| valid_version(s))
         .map(str::to_owned)
-        .ok_or_else(|| "package.json has no valid version".to_owned())
+        .ok_or_else(|| make("package_json_no_version", &[]))
 }
 
 fn list_digest(actual: &BTreeMap<String, Digest>) -> Option<Digest> {
@@ -209,9 +231,9 @@ fn verdict_of(mut problems: Vec<String>) -> Verdict {
     } else {
         String::new()
     };
-    untrusted(format!(
-        "package does not match its version in the table: {}{more}",
-        problems.join(", ")
+    untrusted(make(
+        "package_mismatch",
+        &[("details", &format!("{}{more}", problems.join(", ")))],
     ))
 }
 
@@ -243,7 +265,10 @@ fn compare_variants(
         .map(|known| differences(actual, &known.files))
         .min_by_key(Vec::len);
     match best {
-        None => Verdict::Unknown(format!("version {version} of {key} is not in the table")),
+        None => Verdict::Unknown(make(
+            "version_not_in_table",
+            &[("version", version), ("tool", key)],
+        )),
         Some(problems) => verdict_of(problems),
     }
 }
@@ -254,7 +279,8 @@ fn hash_all(files: &[(String, File)], skip: &[&str]) -> Result<BTreeMap<String, 
         if skip.contains(&rel.as_str()) {
             continue;
         }
-        let d = sha256_file(f).map_err(|e| format!("cannot hash `{rel}`: {e}"))?;
+        let d = sha256_file(f)
+            .map_err(|e| make("cannot_hash", &[("rel", rel), ("error", &e.to_string())]))?;
         out.insert(rel.clone(), d);
     }
     Ok(out)
@@ -288,13 +314,10 @@ pub fn recheck(spec: &PackageSpec, table: &KnownTools, first: Option<Digest>) ->
         PackageSpec::Pip(site) => verify_pip(site, table),
     };
     if let Verdict::Untrusted(why) = &again.verdict {
-        return Some(format!("package no longer verifies after the run: {why}"));
+        return Some(make("package_recheck_failed", &[("why", why)]));
     }
     if again.list_digest != first {
-        return Some(
-            "the package file list changed during the run (a file appeared, vanished or changed)"
-                .to_owned(),
-        );
+        return Some(make("package_list_changed", &[]));
     }
     None
 }
@@ -324,12 +347,12 @@ pub fn verify_js_package(
         if origin == PackageOrigin::Corepack && small {
             skip.push(".corepack");
         } else if origin == PackageOrigin::Corepack {
-            marker_problem = Some("`.corepack` marker larger than 4 KiB".to_owned());
+            marker_problem = Some(make("marker_too_large", &[]));
         }
     }
     let version = match files.iter().find(|(r, _)| r == "package.json") {
         Some((_, f)) => package_json_version(f),
-        None => Err("package.json missing".to_owned()),
+        None => Err(make("package_json_missing", &[])),
     };
     let actual = match hash_all(&files, &skip) {
         Ok(a) => a,
@@ -350,7 +373,7 @@ pub fn verify_js_package(
         untrusted(m)
     } else {
         match &version {
-            Err(e) => Verdict::Unknown(format!("package version unknown: {e}")),
+            Err(e) => Verdict::Unknown(make("package_version_unknown", &[("error", e)])),
             Ok(v) => compare_variants(&actual, key, v, table),
         }
     };
@@ -408,12 +431,15 @@ pub fn verify_pip(site: &Path, table: &KnownTools) -> PackageResult {
     hold.extend(files.into_iter().map(|(_, f)| f));
     let version = (versions.len() == 1).then(|| versions.remove(0));
     let verdict = match &version {
-        None => Verdict::Unknown(format!(
-            "pip version unknown: {} pip-*.dist-info folders",
-            versions.len()
+        None => Verdict::Unknown(make(
+            "pip_version_unknown",
+            &[("count", &versions.len().to_string())],
         )),
         Some(v) => match table.get("pip", v) {
-            None => Verdict::Unknown(format!("version {v} of pip is not in the table")),
+            None => Verdict::Unknown(make(
+                "version_not_in_table",
+                &[("version", v), ("tool", "pip")],
+            )),
             Some(known) => {
                 let expected: BTreeMap<String, Digest> = known
                     .files

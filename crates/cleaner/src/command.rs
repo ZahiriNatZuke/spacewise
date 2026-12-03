@@ -763,7 +763,7 @@ impl<'a> Runner<'a> {
         if matches!(resolved.form, LaunchForm::NodeScript { .. }) && resolved.script.is_none() {
             let reason = match &resolved.origin {
                 ToolOrigin::Corepack { problem: Some(p) } => p.clone(),
-                _ => "no JS entry point".to_owned(),
+                _ => crate::verify::reason::make("no_js_entry", &[]),
             };
             return Err(CommandError::NotVerified(VerificationStatus::Unknown {
                 reason,

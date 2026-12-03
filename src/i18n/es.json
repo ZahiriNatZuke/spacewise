@@ -1,6 +1,11 @@
 {
-  "app": { "name": "spacewise", "skipToContent": "Saltar al contenido" },
-  "state": { "retry": "Reintentar" },
+  "app": {
+    "name": "spacewise",
+    "skipToContent": "Saltar al contenido"
+  },
+  "state": {
+    "retry": "Reintentar"
+  },
   "nav": {
     "label": "Discos y secciones",
     "drives": "Discos",
@@ -85,14 +90,20 @@
     "restore": "Restaurar",
     "close": "Cerrar"
   },
-  "language": { "label": "Idioma", "es": "Español", "en": "English" },
+  "language": {
+    "label": "Idioma",
+    "es": "Español",
+    "en": "English"
+  },
   "settings": {
     "loading": "Leyendo los ajustes…",
     "loadError": "No se pudieron leer los ajustes.",
     "readOnly": "Los ajustes están en solo lectura: los cambios no se guardarán.",
     "fileRejected": "El archivo de ajustes tenía un valor no válido y se usan los de fábrica: {reason}",
     "saveError": "No se guardó el cambio: {reason}",
-    "language": { "heading": "Idioma" },
+    "language": {
+      "heading": "Idioma"
+    },
     "patterns": {
       "heading": "Accesibilidad",
       "label": "Usar patrones además del color",
@@ -164,7 +175,11 @@
     "total": "Se podrían liberar hasta {size}.",
     "selected": "{count} elegidos, {size}",
     "previewButton": "Revisar limpieza",
-    "risk": { "seguro": "Seguro", "revisar": "Revisar", "peligroso": "Peligroso" },
+    "risk": {
+      "seguro": "Seguro",
+      "revisar": "Revisar",
+      "peligroso": "Peligroso"
+    },
     "method": {
       "recycle": "A la Papelera",
       "delete": "Borrar",
@@ -206,6 +221,7 @@
         "not_verified": "Sin verificar: no se ejecuta"
       },
       "reasons": {
+        "revocation_unchecked": "No se pudo comprobar la revocación de la firma",
         "folder_writable": "La carpeta es escribible por tu usuario: {path}",
         "cannot_read_permissions": "No se pudieron leer los permisos de {path}: {error}",
         "version_not_in_table": "La versión {version} de {tool} no está en la tabla de versiones conocidas",
@@ -214,7 +230,45 @@
         "local_build": "{exe} es una compilación local sin hash publicado",
         "unexpected_publisher": "{exe} está firmado por «{publisher}», que no es un editor esperado, y su hash no está en la tabla",
         "hash_not_in_table": "{exe}: versión que no está en la tabla (sha256 {sha256})",
-        "revocation_unchecked": "No se pudo comprobar la revocación de la firma"
+        "hash_of_other_version": "{exe} no tiene el hash de {key} {version} (es el de otra versión conocida o fue modificado)",
+        "hash_of_other": "{exe} tiene el hash de {other}",
+        "publisher_mismatch": "El editor «{publisher}» no es el esperado («{expected}»)",
+        "signature_unreadable": "Firma sin un firmante legible",
+        "signature_modified": "La firma no coincide con el archivo (fue modificado)",
+        "signature_invalid": "Firma no válida (0x{code})",
+        "cannot_hold_folder": "No se pudo retener la carpeta «{rel}» sin compartir escritura: {error}",
+        "cannot_hold_file": "No se pudo retener «{rel}» sin compartir escritura: {error}",
+        "cannot_hold_exe": "No se pudo retener {path} sin compartir escritura: {error}",
+        "name_altered": "{path} tiene un nombre que Windows altera al lanzarlo (punto o espacio final, o nombre reservado)",
+        "no_js_entry": "La herramienta no tiene punto de entrada JS",
+        "no_package_folder": "No se encontró la carpeta del paquete",
+        "no_site_packages": "No se encontró la carpeta site-packages",
+        "cannot_read_folder": "No se pudo leer la carpeta «{rel}»: {error}",
+        "reparse_point": "Punto de reanálisis dentro del paquete: «{rel}»",
+        "folder_too_deep": "La carpeta del paquete es demasiado profunda en «{prefix}»",
+        "cannot_list": "No se pudo listar «{prefix}»: {error}",
+        "non_utf8_name": "Nombre que no es UTF-8 dentro de «{prefix}»",
+        "cannot_read": "No se pudo leer «{rel}»: {error}",
+        "too_many_entries": "El paquete tiene demasiadas entradas",
+        "unexpected_entry": "Entrada inesperada dentro del paquete: «{rel}»",
+        "cannot_hash": "No se pudo calcular el hash de «{rel}»: {error}",
+        "marker_too_large": "El marcador «.corepack» pesa más de 4 KiB",
+        "package_mismatch": "El paquete no coincide con su versión de la tabla: {details}",
+        "package_recheck_failed": "El paquete ya no se verifica tras la ejecución: {why}",
+        "package_list_changed": "La lista de archivos del paquete cambió durante la ejecución (un archivo apareció, desapareció o cambió)",
+        "package_json_invalid": "package.json no es un JSON válido",
+        "package_json_no_version": "package.json no tiene una versión válida",
+        "package_json_missing": "Falta package.json",
+        "package_version_unknown": "Versión del paquete desconocida: {error}",
+        "pip_version_unknown": "Versión de pip desconocida: hay {count} carpetas pip-*.dist-info",
+        "corepack_not_found": "No se encontró el paquete de corepack",
+        "lkg_not_found": "No se encontró lastKnownGood.json de corepack",
+        "lkg_unreadable": "No se pudo leer lastKnownGood.json de corepack",
+        "lkg_malformed": "lastKnownGood.json de corepack está mal formado",
+        "lkg_too_large": "lastKnownGood.json de corepack pesa más de {max} bytes",
+        "lkg_no_version": "lastKnownGood.json de corepack no tiene versión para {tool}",
+        "lkg_invalid_version": "lastKnownGood.json de corepack tiene una versión no válida",
+        "not_in_corepack_cache": "{tool} {version} no está en la caché de corepack"
       },
       "reason": "Motivo",
       "sha": "SHA-256",
@@ -520,7 +574,13 @@
       "dockerPrune": "Se pierden imágenes y contenedores parados; hay que volver a bajarlos."
     }
   },
-  "unit": { "B": "B", "KB": "KB", "MB": "MB", "GB": "GB", "TB": "TB" },
+  "unit": {
+    "B": "B",
+    "KB": "KB",
+    "MB": "MB",
+    "GB": "GB",
+    "TB": "TB"
+  },
   "history": {
     "loading": "Leyendo el historial…",
     "error": "No se pudo leer el historial.",

@@ -172,7 +172,7 @@ pub fn classify(report: &TrustReport) -> TrustClass {
         .unwrap_or_default();
     match report.hresult {
         0 if !signer.is_empty() => TrustClass::Signed(signer),
-        0 => TrustClass::Invalid("signature without a readable signer".into()),
+        0 => TrustClass::Invalid(reason::make("signature_unreadable", &[])),
         CERT_E_REVOCATION_FAILURE | CRYPT_E_REVOCATION_OFFLINE | CRYPT_E_NO_REVOCATION_CHECK
             if !signer.is_empty() =>
         {
@@ -181,10 +181,11 @@ pub fn classify(report: &TrustReport) -> TrustClass {
         TRUST_E_NOSIGNATURE | TRUST_E_SUBJECT_FORM_UNKNOWN | TRUST_E_PROVIDER_UNKNOWN => {
             TrustClass::Unsigned
         }
-        TRUST_E_BAD_DIGEST => {
-            TrustClass::Invalid("signature does not match the file (modified)".into())
-        }
-        hr => TrustClass::Invalid(format!("invalid signature (0x{:08X})", hr.cast_unsigned())),
+        TRUST_E_BAD_DIGEST => TrustClass::Invalid(reason::make("signature_modified", &[])),
+        hr => TrustClass::Invalid(reason::make(
+            "signature_invalid",
+            &[("code", &format!("{:08X}", hr.cast_unsigned()))],
+        )),
     }
 }
 
@@ -213,8 +214,9 @@ pub fn decide_by_hash(
         return if same {
             Verdict::Verified
         } else {
-            Verdict::Untrusted(format!(
-                "{exe_name} does not have the hash of {key} {v} (hash of another known version or modified)"
+            Verdict::Untrusted(reason::make(
+                "hash_of_other_version",
+                &[("exe", exe_name), ("key", key), ("version", v)],
             ))
         };
     }
@@ -234,10 +236,13 @@ pub fn decide_by_hash(
         }
     }
     match other {
-        Some(o) => Verdict::Untrusted(format!("{exe_name} has the hash of {o}")),
-        None => Verdict::Unknown(format!(
-            "{exe_name}: version not in the table (sha256 {})",
-            hex(digest)
+        Some(o) => Verdict::Untrusted(reason::make(
+            "hash_of_other",
+            &[("exe", exe_name), ("other", &o)],
+        )),
+        None => Verdict::Unknown(reason::make(
+            "hash_not_in_table",
+            &[("exe", exe_name), ("sha256", &hex(digest))],
         )),
     }
 }
@@ -264,30 +269,31 @@ pub fn exe_verdict(
         (
             ExeExpectation::Publisher(list),
             TrustClass::Signed(s) | TrustClass::RevocationUnchecked(s),
-        ) => Verdict::Untrusted(format!(
-            "publisher `{s}` is not the expected `{}`",
-            list.join("` / `")
+        ) => Verdict::Untrusted(reason::make(
+            "publisher_mismatch",
+            &[("publisher", s), ("expected", &list.join("` / `"))],
         )),
         (ExeExpectation::Publisher(_), TrustClass::Unsigned) => {
-            Verdict::Unknown(format!("{exe_name} is not signed"))
+            Verdict::Unknown(reason::make("not_signed", &[("exe", exe_name)]))
         }
         (ExeExpectation::Table(key), c) => {
             let Some(d) = digest else {
-                return Verdict::Unknown(format!("{exe_name}: hash not available"));
+                return Verdict::Unknown(reason::make("hash_unavailable", &[("exe", exe_name)]));
             };
             match (decide_by_hash(table, key, exe_name, d, None), c) {
                 (
                     Verdict::Unknown(_),
                     TrustClass::Signed(s) | TrustClass::RevocationUnchecked(s),
-                ) => Verdict::Unknown(format!(
-                    "{exe_name} is signed by `{s}`, not an expected publisher, and its hash is not in the table"
+                ) => Verdict::Unknown(reason::make(
+                    "unexpected_publisher",
+                    &[("exe", exe_name), ("publisher", s)],
                 )),
                 (v, _) => v,
             }
         }
-        (ExeExpectation::LocalBuild, _) => Verdict::Unknown(format!(
-            "{exe_name} is a local build without a published hash"
-        )),
+        (ExeExpectation::LocalBuild, _) => {
+            Verdict::Unknown(reason::make("local_build", &[("exe", exe_name)]))
+        }
     }
 }
 
@@ -342,13 +348,16 @@ impl<'a> Verifier<'a> {
             }
             v = v.and(match self.acl.user_can_write(d) {
                 Ok(false) => Verdict::Verified,
-                Ok(true) => Verdict::Unknown(format!(
-                    "folder writable by the current user: {}",
-                    d.display()
+                Ok(true) => Verdict::Unknown(reason::make(
+                    "folder_writable",
+                    &[("path", &d.display().to_string())],
                 )),
-                Err(e) => Verdict::Unknown(format!(
-                    "cannot read the permissions of {}: {e}",
-                    d.display()
+                Err(e) => Verdict::Unknown(reason::make(
+                    "cannot_read_permissions",
+                    &[
+                        ("path", &d.display().to_string()),
+                        ("error", &e.to_string()),
+                    ],
                 )),
             });
         }
@@ -360,9 +369,12 @@ impl<'a> Verifier<'a> {
             Ok(h) => h,
             Err(e) => {
                 return (
-                    Verdict::Untrusted(format!(
-                        "cannot hold {} without write sharing: {e}",
-                        tool.exe.display()
+                    Verdict::Untrusted(reason::make(
+                        "cannot_hold_exe",
+                        &[
+                            ("path", &tool.exe.display().to_string()),
+                            ("error", &e.to_string()),
+                        ],
                     )),
                     None,
                     None,
@@ -371,9 +383,9 @@ impl<'a> Verifier<'a> {
         };
         if crate::win_names::is_altered_by_windows(&held.final_path) {
             return (
-                Verdict::Untrusted(format!(
-                    "{} has a name Windows alters when launching (trailing dot or space, or a reserved name)",
-                    held.final_path.display()
+                Verdict::Untrusted(reason::make(
+                    "name_altered",
+                    &[("path", &held.final_path.display().to_string())],
                 )),
                 None,
                 None,
@@ -430,15 +442,16 @@ impl ToolVerifier for Verifier<'_> {
                         verdict = verdict.and(Verdict::Unknown(
                             problem
                                 .clone()
-                                .unwrap_or_else(|| "corepack package not found".into()),
+                                .unwrap_or_else(|| reason::make("corepack_not_found", &[])),
                         ));
                     }
                     (None, ToolOrigin::Path) => {
-                        verdict = verdict.and(Verdict::Untrusted("no JS entry point".into()));
+                        verdict = verdict.and(Verdict::Untrusted(reason::make("no_js_entry", &[])));
                     }
                     (Some(script), _) => match package_root(script) {
                         None => {
-                            verdict = verdict.and(Verdict::Untrusted("no package folder".into()));
+                            verdict = verdict
+                                .and(Verdict::Untrusted(reason::make("no_package_folder", &[])));
                         }
                         Some(root) => {
                             let r = verify_js_package(&root, key, origin, self.table);
@@ -462,7 +475,9 @@ impl ToolVerifier for Verifier<'_> {
                     list_digest = r.list_digest;
                     package_hold = r.hold;
                 }
-                None => verdict = verdict.and(Verdict::Untrusted("no site-packages".into())),
+                None => {
+                    verdict = verdict.and(Verdict::Untrusted(reason::make("no_site_packages", &[])))
+                }
             },
             _ => {}
         }

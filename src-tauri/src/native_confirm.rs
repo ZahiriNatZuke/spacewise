@@ -10,6 +10,9 @@
 use std::io;
 use std::path::PathBuf;
 
+use spacewise_cleaner::language::Language;
+use spacewise_cleaner::verify::reason::{parse_reason, render};
+
 use crate::ipc::validate::format_bytes;
 
 /// What a dialog shows. Owned text, so a double can record it.
@@ -167,53 +170,101 @@ pub fn untrusted_multiline(value: &str) -> String {
 }
 
 const TITLE: &str = "Spacewise";
-const CANCEL: &str = "Cancelar";
+
+/// Spanish or English text, by the language of the app.
+fn tr(language: Language, es: &str, en: &str) -> String {
+    match language {
+        Language::Es => es,
+        Language::En => en,
+    }
+    .to_owned()
+}
+
+fn cancel(language: Language) -> String {
+    tr(language, "Cancelar", "Cancel")
+}
 
 /// The second confirmation of a permanent delete (REQ-050): number of items and size come from
 /// the stored plan. Only a ticked box and the primary button count.
 #[must_use]
-pub fn confirm_permanent_delete(dialog: &dyn NativeDialog, items: u64, bytes: u64) -> bool {
+pub fn confirm_permanent_delete(
+    dialog: &dyn NativeDialog,
+    language: Language,
+    items: u64,
+    bytes: u64,
+) -> bool {
+    let size = format_bytes(bytes);
     let answer = dialog.show(&DialogSpec {
         title: TITLE.to_owned(),
-        instruction: "Borrado definitivo".to_owned(),
-        content: format!(
-            "Se borrarán para siempre {items} elemento(s), {}. No pasarán por la Papelera y no se \
-             podrán recuperar.",
-            format_bytes(bytes)
+        instruction: tr(language, "Borrado definitivo", "Permanent delete"),
+        content: tr(
+            language,
+            &format!(
+                "Se borrarán para siempre {items} elemento(s), {size}. No pasarán por la                  Papelera y no se podrán recuperar."
+            ),
+            &format!(
+                "{items} item(s), {size}, will be deleted forever. They will not go through the                  Recycle Bin and cannot be recovered."
+            ),
         ),
         details: None,
-        checkbox: Some("Entiendo que no se puede deshacer".to_owned()),
-        primary: "Borrar definitivamente".to_owned(),
-        cancel: CANCEL.to_owned(),
+        checkbox: Some(tr(
+            language,
+            "Entiendo que no se puede deshacer",
+            "I understand this cannot be undone",
+        )),
+        primary: tr(language, "Borrar definitivamente", "Delete permanently"),
+        cancel: cancel(language),
     });
     answer.primary && answer.checked
 }
 
 /// Approval of a tool in «versión desconocida» (REQ-076): path, SHA-256 and reason come from the
-/// stored plan.
+/// stored plan. The reason is composed in the language of the app from its codes; a text the
+/// verifier does not know shows raw. Everything goes through [`untrusted_text`].
 #[must_use]
 pub fn confirm_unknown_tool(
     dialog: &dyn NativeDialog,
+    language: Language,
     exe: &str,
     sha256: &str,
     reason: &str,
 ) -> bool {
+    let reason = render(&parse_reason(reason), language);
     let (exe, sha256, reason) = (
         untrusted_text(exe),
         untrusted_text(sha256),
-        untrusted_text(reason),
+        untrusted_text(&reason),
     );
     let answer = dialog.show(&DialogSpec {
         title: TITLE.to_owned(),
-        instruction: "Herramienta de versión desconocida".to_owned(),
-        content: format!(
-            "Spacewise no pudo verificar esta herramienta: {reason}.\n\nRuta: {exe}\nSHA-256: \
-             {sha256}\n\nLa aprobación vale solo para este SHA-256."
+        instruction: tr(
+            language,
+            "Herramienta de versión desconocida",
+            "Tool of unknown version",
+        ),
+        content: tr(
+            language,
+            &format!(
+                "Spacewise no pudo verificar esta herramienta: {reason}.
+
+Ruta: {exe}
+                 SHA-256: {sha256}
+
+La aprobación vale solo para este SHA-256."
+            ),
+            &format!(
+                "Spacewise could not verify this tool: {reason}.
+
+Path: {exe}
+SHA-256:                  {sha256}
+
+The approval is only valid for this SHA-256."
+            ),
         ),
         details: None,
         checkbox: None,
-        primary: "Aprobar esta herramienta".to_owned(),
-        cancel: CANCEL.to_owned(),
+        primary: tr(language, "Aprobar esta herramienta", "Approve this tool"),
+        cancel: cancel(language),
     });
     answer.primary
 }
@@ -223,6 +274,7 @@ pub fn confirm_unknown_tool(
 #[must_use]
 pub fn confirm_empty_bin(
     dialog: &dyn NativeDialog,
+    language: Language,
     items: Option<u64>,
     bytes: Option<u64>,
 ) -> bool {
@@ -230,14 +282,22 @@ pub fn confirm_empty_bin(
         (Some(items), Some(bytes)) => format!("{items} elemento(s), {}", format_bytes(bytes)),
         _ => "todo su contenido".to_owned(),
     };
+    let what_en = match (items, bytes) {
+        (Some(items), Some(bytes)) => format!("{items} item(s), {}", format_bytes(bytes)),
+        _ => "all of its contents".to_owned(),
+    };
     let answer = dialog.show(&DialogSpec {
         title: TITLE.to_owned(),
-        instruction: "Vaciar la Papelera".to_owned(),
-        content: format!("Se borrará para siempre {what}. No se podrá recuperar."),
+        instruction: tr(language, "Vaciar la Papelera", "Empty the Recycle Bin"),
+        content: tr(
+            language,
+            &format!("Se borrará para siempre {what}. No se podrá recuperar."),
+            &format!("{what_en} will be deleted forever. It cannot be recovered."),
+        ),
         details: None,
         checkbox: None,
-        primary: "Vaciar la Papelera".to_owned(),
-        cancel: CANCEL.to_owned(),
+        primary: tr(language, "Vaciar la Papelera", "Empty the Recycle Bin"),
+        cancel: cancel(language),
     });
     answer.primary
 }
@@ -245,19 +305,30 @@ pub fn confirm_empty_bin(
 /// Asks before an update is downloaded and installed (REQ-052). The version and the notes come
 /// from the checked offer, never from the UI. Only the primary button counts.
 #[must_use]
-pub fn confirm_update(dialog: &dyn NativeDialog, version: &str, notes: &str) -> bool {
+pub fn confirm_update(
+    dialog: &dyn NativeDialog,
+    language: Language,
+    version: &str,
+    notes: &str,
+) -> bool {
     let notes: String = untrusted_multiline(&notes.chars().take(2000).collect::<String>());
     let version = untrusted_text(version);
     let answer = dialog.show(&DialogSpec {
         title: TITLE.to_owned(),
-        instruction: format!("Hay una versión nueva: {version}"),
-        content: "Se descargará de GitHub, se comprobará su firma y se instalará. Spacewise se \
-                  cerrará durante la instalación."
-            .to_owned(),
+        instruction: tr(
+            language,
+            &format!("Hay una versión nueva: {version}"),
+            &format!("A new version is available: {version}"),
+        ),
+        content: tr(
+            language,
+            "Se descargará de GitHub, se comprobará su firma y se instalará. Spacewise se              cerrará durante la instalación.",
+            "It will be downloaded from GitHub, its signature will be checked and it will be              installed. Spacewise will close during the installation.",
+        ),
         details: (!notes.trim().is_empty()).then_some(notes),
         checkbox: None,
-        primary: "Descargar e instalar".to_owned(),
-        cancel: CANCEL.to_owned(),
+        primary: tr(language, "Descargar e instalar", "Download and install"),
+        cancel: cancel(language),
     });
     answer.primary
 }
@@ -357,7 +428,10 @@ mod tests {
         ];
         for (answer, expected) in cases {
             let dialog = ScriptedDialog::new(vec![answer]);
-            assert_eq!(confirm_permanent_delete(&dialog, 2, 4096), expected);
+            assert_eq!(
+                confirm_permanent_delete(&dialog, Language::Es, 2, 4096),
+                expected
+            );
             let shown = dialog.shown.lock().unwrap();
             assert_eq!(shown[0].cancel, "Cancelar");
             assert!(shown[0].checkbox.is_some());
@@ -371,6 +445,7 @@ mod tests {
         let dialog = ScriptedDialog::new(vec![BUTTON_ONLY]);
         assert!(confirm_unknown_tool(
             &dialog,
+            Language::Es,
             r"C:\t\uv.exe",
             "ab12",
             "versión fuera de la tabla"
@@ -381,6 +456,7 @@ mod tests {
         }
         assert!(!confirm_unknown_tool(
             &ScriptedDialog::new(vec![]),
+            Language::En,
             "x",
             "y",
             "z"
@@ -391,8 +467,13 @@ mod tests {
     #[test]
     fn emptying_the_bin_is_a_yes_only_with_the_button() {
         let yes = ScriptedDialog::new(vec![BUTTON_ONLY]);
-        assert!(confirm_empty_bin(&yes, Some(3), Some(2048)));
-        assert!(!confirm_empty_bin(&ScriptedDialog::new(vec![]), None, None));
+        assert!(confirm_empty_bin(&yes, Language::En, Some(3), Some(2048)));
+        assert!(!confirm_empty_bin(
+            &ScriptedDialog::new(vec![]),
+            Language::Es,
+            None,
+            None
+        ));
     }
 
     // H2: bidi, controls and invisible characters in untrusted text become a visible mark.
@@ -429,12 +510,14 @@ mod tests {
         let dialog = ScriptedDialog::new(vec![BUTTON_ONLY, BUTTON_ONLY]);
         assert!(confirm_unknown_tool(
             &dialog,
+            Language::Es,
             &format!("C:/t/uv{rlo}exe.txt"),
             "ab12",
             &format!("raz{rlo}on"),
         ));
         assert!(confirm_update(
             &dialog,
+            Language::Es,
             &format!("1.0{rlo}"),
             &format!("notas{rlo}\nlinea 2")
         ));
@@ -450,5 +533,100 @@ mod tests {
             assert!(all.contains("U+202E"));
         }
         assert!(shown[1].details.as_deref().unwrap().contains("\nlinea 2"));
+    }
+
+    // The reason of the npm case (unknown version) is composed in the language of the app: no
+    // English in the Spanish dialog and no Spanish in the English one.
+    #[test]
+    fn the_tool_dialog_composes_the_reason_in_the_language_of_the_app() {
+        let reason = r"folder writable by the current user: C:\nvm4w\nodejs; version 11.16.0 of npm is not in the table";
+        let cases: [(Language, &str, &[&str]); 2] = [
+            (
+                Language::Es,
+                "La versión 11.16.0 de npm no está en la tabla de versiones conocidas",
+                &[
+                    "is not in the table",
+                    "writable by",
+                    "Path:",
+                    "could not",
+                    "Approve",
+                ],
+            ),
+            (
+                Language::En,
+                "Version 11.16.0 of npm is not in the table of known versions",
+                &[
+                    "Ruta:",
+                    "escribible",
+                    "Spacewise no",
+                    "aprobación",
+                    "Cancelar",
+                ],
+            ),
+        ];
+        for (language, wanted, banned) in cases {
+            let dialog = ScriptedDialog::new(vec![BUTTON_ONLY]);
+            assert!(confirm_unknown_tool(
+                &dialog,
+                language,
+                r"C:\nvm4w\nodejs\npm.cmd",
+                "ab12",
+                reason
+            ));
+            let spec = dialog.shown.lock().unwrap()[0].clone();
+            let all = format!(
+                "{}\n{}\n{}\n{}",
+                spec.instruction, spec.content, spec.primary, spec.cancel
+            );
+            assert!(all.contains(wanted), "{all}");
+            for b in banned {
+                assert!(!all.contains(b), "{b} in {all}");
+            }
+        }
+    }
+
+    // A reason the verifier does not know is shown raw, still neutralized.
+    #[test]
+    fn an_unknown_reason_is_shown_raw_and_neutralized() {
+        let rlo = char::from_u32(0x202E).unwrap();
+        let dialog = ScriptedDialog::new(vec![BUTTON_ONLY]);
+        assert!(confirm_unknown_tool(
+            &dialog,
+            Language::En,
+            "x",
+            "y",
+            &format!("something new{rlo}")
+        ));
+        let content = dialog.shown.lock().unwrap()[0].content.clone();
+        assert!(content.contains("something new") && !content.contains(rlo));
+    }
+
+    #[test]
+    fn the_other_dialogs_follow_the_language_too() {
+        let dialog = ScriptedDialog::new(vec![YES, BUTTON_ONLY, BUTTON_ONLY]);
+        assert!(confirm_permanent_delete(&dialog, Language::En, 1, 10));
+        assert!(confirm_empty_bin(&dialog, Language::En, None, None));
+        assert!(confirm_update(&dialog, Language::En, "1.0.0", ""));
+        for spec in dialog.shown.lock().unwrap().iter() {
+            let all = format!(
+                "{} {} {} {} {}",
+                spec.instruction,
+                spec.content,
+                spec.primary,
+                spec.cancel,
+                spec.checkbox.clone().unwrap_or_default()
+            );
+            for b in [
+                "Borrad",
+                "Papelera",
+                "versión",
+                "Cancelar",
+                "Entiendo",
+                "Descargar",
+            ] {
+                assert!(!all.contains(b), "{b} in {all}");
+            }
+            assert_eq!(spec.cancel, "Cancel");
+        }
     }
 }

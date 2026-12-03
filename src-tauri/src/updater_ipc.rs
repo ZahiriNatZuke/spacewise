@@ -12,6 +12,7 @@
 use std::sync::Arc;
 
 use serde::Serialize;
+use spacewise_cleaner::language::Language;
 use tauri::{AppHandle, Runtime};
 use tauri_plugin_updater::UpdaterExt;
 
@@ -122,6 +123,7 @@ pub async fn install_impl<B: UpdateBackend>(
     current: &Version,
     backend: &B,
     dialog: Arc<dyn NativeDialog>,
+    language: Language,
 ) -> IpcResult<()> {
     if !enabled {
         return Err(IpcError::rejected(
@@ -139,7 +141,7 @@ pub async fn install_impl<B: UpdateBackend>(
     // The native dialog blocks its thread until the user answers: not on the async workers.
     let (version, notes) = (offer.version.clone(), offer.notes.clone());
     let confirmed = tauri::async_runtime::spawn_blocking(move || {
-        confirm_update(dialog.as_ref(), &version, &notes)
+        confirm_update(dialog.as_ref(), language, &version, &notes)
     })
     .await
     .unwrap_or(false);
@@ -252,9 +254,18 @@ pub async fn install_update<R: Runtime>(
 ) -> IpcResult<()> {
     let (enabled, portable) = mode_and_switch(&state);
     let dialog = Arc::clone(&state.dialog);
+    let language = state.lock_settings().settings.language;
     fenced(async move {
         let current = current_version().map_err(|e| IpcError::failed(e.to_string()))?;
-        install_impl(enabled, portable, &current, &PluginBackend(app), dialog).await
+        install_impl(
+            enabled,
+            portable,
+            &current,
+            &PluginBackend(app),
+            dialog,
+            language,
+        )
+        .await
     })
     .await
 }
@@ -349,6 +360,7 @@ mod tests {
             &current(),
             &backend,
             as_dialog(&dialog),
+            Language::Es,
         ))
         .unwrap_err();
         assert_eq!(error.code, ErrorCode::Rejected);
@@ -395,6 +407,7 @@ mod tests {
             &current(),
             &backend,
             as_dialog(&dialog),
+            Language::Es,
         ))
         .unwrap_err();
         assert_eq!(error.code, ErrorCode::UnsupportedInPortable);
@@ -413,6 +426,7 @@ mod tests {
             &current(),
             &backend,
             as_dialog(&no),
+            Language::Es,
         ))
         .unwrap_err();
         assert_eq!(error.code, ErrorCode::Cancelled);
@@ -426,6 +440,7 @@ mod tests {
             &current(),
             &backend,
             as_dialog(&ok),
+            Language::Es,
         ))
         .expect("install");
         assert_eq!(ok.count(), 1);
@@ -442,6 +457,7 @@ mod tests {
             &current(),
             &backend,
             as_dialog(&dialog),
+            Language::Es,
         ))
         .unwrap_err();
         assert_eq!(error.code, ErrorCode::Rejected);

@@ -249,6 +249,8 @@ fn cx(answers: Vec<DialogAnswer>) -> Cx {
     let data = tempfile::tempdir().expect("data dir");
     let platform = TestPlatform::new(tree.root());
     let mut state = state_over(data.path(), &platform);
+    // The native dialogs follow the language of the app: fixed here, not the system's.
+    state.lock_settings().settings.language = spacewise_cleaner::language::Language::Es;
     let backend = FakeBackend::new(data.path(), &platform);
     let dialog = Arc::new(ScriptedDialog::new(answers));
     let save = Arc::new(ScriptedSave::new(None));

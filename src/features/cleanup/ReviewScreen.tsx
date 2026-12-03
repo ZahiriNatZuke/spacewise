@@ -63,19 +63,6 @@ function groupByRule(
   return [...groups.values()];
 }
 
-/** Códigos de motivo del verificador (crates/cleaner/src/verify/reason.rs) y su texto. */
-const REASON_KEYS: Record<string, MessageKey | undefined> = {
-  folder_writable: 'cleanup.preview.reasons.folder_writable',
-  cannot_read_permissions: 'cleanup.preview.reasons.cannot_read_permissions',
-  version_not_in_table: 'cleanup.preview.reasons.version_not_in_table',
-  not_signed: 'cleanup.preview.reasons.not_signed',
-  hash_unavailable: 'cleanup.preview.reasons.hash_unavailable',
-  local_build: 'cleanup.preview.reasons.local_build',
-  unexpected_publisher: 'cleanup.preview.reasons.unexpected_publisher',
-  hash_not_in_table: 'cleanup.preview.reasons.hash_not_in_table',
-  revocation_unchecked: 'cleanup.preview.reasons.revocation_unchecked',
-};
-
 function GuideCommand({ text }: { text: string }) {
   const { t } = useI18n();
   const [state, setState] = useState<'idle' | 'copied' | 'failed'>('idle');
@@ -286,8 +273,10 @@ export function ReviewScreen({
     );
 
   const reasonText = (r: ReasonDto): string => {
-    const key = REASON_KEYS[r.code];
-    return key === undefined ? (r.params.text ?? r.code) : t(key, r.params);
+    // `other` lleva el texto crudo; el resto de códigos existen en es.json y en.json (lo vigila un test de Rust).
+    return r.code === 'other'
+      ? (r.params.text ?? r.code)
+      : t(`cleanup.preview.reasons.${r.code}` as MessageKey, r.params);
   };
   const filesText = (count: number) =>
     count === 1

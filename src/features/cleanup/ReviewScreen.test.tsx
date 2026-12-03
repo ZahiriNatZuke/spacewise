@@ -108,4 +108,23 @@ describe('ReviewScreen: casillas por limpieza', () => {
     expect(text).toContain('La versión 11.16.0 de npm no está en la tabla de versiones conocidas');
     expect(text).not.toContain('is not in the table');
   });
+
+  it('el motivo de una herramienta «no confiable» sale en español, no en inglés', async () => {
+    await setup(null, (preview) => {
+      const item = preview.items.find((i) => i.command !== undefined)!;
+      item.command = {
+        ...item.command!,
+        verification: 'untrusted',
+        reason: 'no JS entry point; reparse point inside the package: `lib/x`',
+        reasons: [
+          { code: 'no_js_entry', params: {} },
+          { code: 'reparse_point', params: { rel: 'lib/x' } },
+        ],
+      };
+    });
+    const text = document.body.textContent ?? '';
+    expect(text).toContain('La herramienta no tiene punto de entrada JS');
+    expect(text).toContain('Punto de reanálisis dentro del paquete: «lib/x»');
+    expect(text).not.toContain('no JS entry point');
+  });
 });

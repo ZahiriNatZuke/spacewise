@@ -4,9 +4,9 @@
   "title": "Spacewise: analizador y limpiador de disco para Windows",
   "mode": "standard",
   "traceability": "strict",
-  "status": "closing",
+  "status": "closed",
   "createdAt": "2026-12-02T13:10:21.656Z",
-  "updatedAt": "2026-12-03T18:17:44.087Z",
+  "updatedAt": "2026-12-03T18:21:40.151Z",
   "gates": {
     "spec": {
       "status": "approved",
@@ -142,6 +142,13 @@
       "to": "closing",
       "at": "2026-12-03T18:17:44.087Z",
       "reason": "v0.1.0 tagged on 2c33f64; all gates approved"
+    },
+    {
+      "type": "transition",
+      "from": "closing",
+      "to": "closed",
+      "at": "2026-12-03T18:21:40.151Z",
+      "reason": "v0.1.0 published and verified: assets, checksums, updater signatures, tamper rejection"
     }
   ]
 }

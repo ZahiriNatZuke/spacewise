@@ -716,21 +716,37 @@ await run(8, 'Limpieza real de la cache de npm', 120_000 + 3 * 60_000, async () 
     await page.getByRole('button', { name: 'Aprobar esta herramienta' }).first().click({
       noWaitAfter: true,
     });
+    // The dialog is owned by the app window, so UI Automation nests it under that window.
     const pressed = ps(
-      `Add-Type -AssemblyName UIAutomationClient; $root=[System.Windows.Automation.AutomationElement]::RootElement
+      `Add-Type -AssemblyName UIAutomationClient
+Add-Type @'
+using System; using System.Text; using System.Runtime.InteropServices; using System.Collections.Generic;
+public static class SwDlg { public delegate bool EP(IntPtr h, IntPtr l);
+[DllImport("user32.dll")] static extern bool EnumWindows(EP f, IntPtr l);
+[DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr h);
+[DllImport("user32.dll", CharSet=CharSet.Unicode)] static extern int GetClassName(IntPtr h, StringBuilder s, int n);
+[DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr h, out uint p);
+public static List<IntPtr> Find(uint[] pids){ var r=new List<IntPtr>(); EnumWindows((h,l)=>{ uint p; GetWindowThreadProcessId(h,out p); if(Array.IndexOf(pids,p)>=0 && IsWindowVisible(h)){ var c=new StringBuilder(64); GetClassName(h,c,64); if(c.ToString()=="#32770") r.Add(h);} return true;},IntPtr.Zero); return r; } }
+'@
 $end=(Get-Date).AddSeconds(20); $done='no'
 while((Get-Date) -lt $end -and $done -eq 'no'){
-  $dlgs=$root.FindAll([System.Windows.Automation.TreeScope]::Children,(New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::ClassNameProperty,'#32770')))
-  foreach($d in $dlgs){
-    $b=$d.FindFirst([System.Windows.Automation.TreeScope]::Descendants,(New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::NameProperty,'Aprobar esta herramienta')))
-    if($b -ne $null){ $b.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke(); $done='yes'; break }
+  $pids=[uint32[]]@(Get-Process Spacewise -EA 0 | % Id)
+  foreach($h in [SwDlg]::Find($pids)){
+    try {
+      $d=[System.Windows.Automation.AutomationElement]::FromHandle($h)
+      $bs=@($d.FindAll([System.Windows.Automation.TreeScope]::Descendants,[System.Windows.Automation.Condition]::TrueCondition) | ? { $_.Current.ClassName -eq 'CCPushButton' -or $_.Current.ControlType -eq [System.Windows.Automation.ControlType]::Button })
+      foreach($b in $bs){ if($b.Current.Name -match 'Aprobar esta herramienta'){
+        $ip=$null; if($b.TryGetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern,[ref]$ip)){ $ip.Invoke() } else { $b.SetFocus(); Start-Sleep -Milliseconds 200; (New-Object -ComObject WScript.Shell).SendKeys('{ENTER}') }
+        $done='yes'; break } }
+      if($done -eq 'no'){ $done='no:' + (($bs | % { $_.Current.Name }) -join '|') ; if($done -eq 'no:'){ $done='no' } }
+    } catch { $done='no' }
   }
-  if($done -eq 'no'){ Start-Sleep -Milliseconds 300 }
+  if($done -like 'no*' -and $done -ne 'yes'){ if($done -ne 'no'){ $seen=$done }; $done='no'; Start-Sleep -Milliseconds 300 }
 }
-$done`,
+if($done -eq 'no' -and $seen){ $seen } else { $done }`,
       40_000,
     );
-    check(pressed === 'yes', 'the native approval dialog did not show up');
+    check(pressed === 'yes', `the native approval dialog was not approved (${pressed})`);
     await page.locator('.review-cmd-check', { hasText: 'Aprobada' }).first().waitFor({
       timeout: 15_000,
     });

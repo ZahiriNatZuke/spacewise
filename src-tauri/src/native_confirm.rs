@@ -248,7 +248,7 @@ pub fn confirm_unknown_tool(
                 "Spacewise no pudo verificar esta herramienta: {reason}.
 
 Ruta: {exe}
-                 SHA-256: {sha256}
+SHA-256: {sha256}
 
 La aprobación vale solo para este SHA-256."
             ),
@@ -256,7 +256,7 @@ La aprobación vale solo para este SHA-256."
                 "Spacewise could not verify this tool: {reason}.
 
 Path: {exe}
-SHA-256:                  {sha256}
+SHA-256: {sha256}
 
 The approval is only valid for this SHA-256."
             ),
@@ -454,6 +454,9 @@ mod tests {
         for part in [r"C:\t\uv.exe", "ab12", "versión fuera de la tabla"] {
             assert!(shown[0].content.contains(part), "{part}");
         }
+        // Every line starts at the margin: no source indentation leaks into the dialog.
+        assert!(shown[0].content.contains("\nSHA-256: ab12\n"));
+        assert!(shown[0].content.lines().all(|l| !l.starts_with(' ')));
         assert!(!confirm_unknown_tool(
             &ScriptedDialog::new(vec![]),
             Language::En,

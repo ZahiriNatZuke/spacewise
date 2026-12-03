@@ -114,7 +114,9 @@ describe('estado de discos', () => {
   it('lista los discos del simulador y elige el primero', async () => {
     render(<App api={createMockIpc().api} language="en" />);
     await waitFor(() => {
-      expect(document.querySelectorAll('[aria-pressed="true"]').length).toBeGreaterThan(1);
+      const disks = document.querySelectorAll('.rail-disk');
+      expect(disks.length).toBeGreaterThan(1);
+      expect(disks[0]!.getAttribute('aria-pressed')).toBe('true');
     });
   });
 

@@ -1,0 +1,254 @@
+/* Tabla «manifiesto» de candidatos (maqueta base.css table.man). Solo variables de tokens.css. */
+.cand-table {
+  --cand-sw-w: var(--space-1); /* candidato a token: ancho del filete de categoría */
+  --cand-sw-h: calc(var(--space-6) - var(--stroke-gap)); /* candidato a token: alto del filete */
+  --cand-mk: calc(var(--size-swatch) - var(--stroke-gap)); /* candidato a token: marca de estado */
+  width: 100%;
+  border-collapse: collapse;
+  background: var(--color-surface);
+  box-shadow: 0 0 0 var(--stroke-rule) var(--color-rule);
+}
+
+.cand-table thead :is(th, td) {
+  padding: var(--space-2) var(--space-3);
+  border-bottom: var(--stroke-rule) solid var(--color-rule-strong);
+  background: var(--color-surface-2);
+  color: var(--color-ink-2);
+  font-size: var(--font-size-caps, var(--font-size-xs));
+  font-weight: var(--font-weight-bold);
+  font-stretch: var(--font-width-narrow-label);
+  letter-spacing: var(--tracking-caps, var(--tracking-display));
+  text-transform: uppercase;
+  text-align: left;
+  white-space: nowrap;
+}
+
+.cand-table tbody td {
+  height: var(--size-row);
+  padding: var(--space-1) var(--space-3);
+  border-bottom: var(--stroke-rule) solid var(--color-rule);
+  vertical-align: middle;
+}
+
+.cand-table tbody tr:last-child td {
+  border-bottom: 0;
+}
+
+.cand-table .cand-r {
+  text-align: right;
+}
+
+.cand-row {
+  transition: background var(--duration-hover) var(--ease-out);
+}
+
+.cand-row:hover,
+.cand-row[data-open='true'],
+.cand-row[data-open='true'] + .cand-detail {
+  background: var(--color-surface-2);
+}
+
+.cand-row[data-open='true'] td {
+  border-bottom-color: transparent;
+}
+
+.cand-cb {
+  width: var(--size-btn-primary);
+}
+
+.cand-exp-col {
+  width: var(--size-btn-primary);
+  text-align: right;
+}
+
+.cand-what-cell {
+  min-width: 0;
+}
+
+.cand-what {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  min-width: 0;
+}
+
+.cand-sw {
+  flex: none;
+  width: var(--cand-sw-w);
+  height: var(--cand-sw-h);
+  background: var(--color-ink-3);
+}
+
+.cand-row[data-protected='true'] .cand-sw {
+  background-image: repeating-linear-gradient(
+    135deg,
+    var(--color-hatch) 0 var(--stroke-icon),
+    transparent var(--stroke-icon) var(--space-1)
+  );
+}
+
+.cand-text {
+  min-width: 0;
+}
+
+.cand-name {
+  display: block;
+  font-weight: var(--font-weight-semibold);
+}
+
+.cand-path {
+  display: block;
+  font-size: var(--font-size-xs);
+  font-stretch: var(--font-width-narrow-label);
+  line-height: var(--line-height-snug);
+  color: var(--color-ink-2);
+}
+
+.cand-size {
+  font-size: var(--font-size-md);
+  white-space: nowrap;
+}
+
+.cand-row[data-actionability='informative'] :is(.cand-name, .cand-size) {
+  color: var(--color-ink-2);
+}
+
+.cand-row[data-protected='true'] td {
+  color: var(--color-ink-2);
+}
+
+/* Marca fija más texto: el estado nunca va solo por color. */
+.mark-cell {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  font-size: var(--font-size-sm);
+  white-space: nowrap;
+}
+
+.mark-cell .mk {
+  flex: none;
+  width: var(--cand-mk);
+  height: var(--cand-mk);
+  border: var(--stroke-icon) solid currentColor;
+}
+
+.risk[data-risk='seguro'] .mk {
+  color: var(--color-ok);
+  background: currentColor;
+}
+
+.risk[data-risk='revisar'] .mk {
+  color: var(--color-warn);
+  background: linear-gradient(90deg, currentColor 50%, transparent 50%);
+}
+
+.risk[data-risk='peligroso'] {
+  color: var(--color-danger);
+  font-weight: var(--font-weight-semibold);
+}
+
+.risk[data-risk='peligroso'] .mk {
+  border-radius: var(--radius-check);
+  background: linear-gradient(45deg, transparent 42%, currentColor 42% 58%, transparent 58%);
+}
+
+.regen .mk {
+  color: var(--color-ink-3);
+}
+
+.regen[data-regen='yes'] .mk {
+  background: currentColor;
+}
+
+.lock {
+  display: inline-grid;
+  color: var(--color-ink-2);
+}
+
+.cand-lock-icon,
+.cand-chev {
+  width: var(--size-icon);
+  height: var(--size-icon);
+  fill: none;
+  stroke: currentColor;
+  stroke-width: var(--stroke-icon);
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.cand-exp {
+  display: inline-grid;
+  place-items: center;
+  min-width: var(--size-btn);
+  min-height: var(--size-btn);
+  padding: 0;
+  color: var(--color-ink-3);
+}
+
+.cand-chev {
+  transition: transform var(--duration-row-expand) var(--ease-out);
+}
+
+.cand-exp[aria-expanded='true'] .cand-chev {
+  transform: rotate(90deg);
+}
+
+.cand-table tbody .cand-detail td {
+  height: auto;
+  padding: 0 var(--space-3) var(--space-4) calc(var(--space-8) + var(--space-8));
+  font-size: var(--font-size-sm);
+  color: var(--color-ink-2);
+}
+
+.cand-dl {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: var(--space-1) var(--space-4);
+  margin: 0;
+  padding-top: var(--space-2);
+}
+
+.cand-dl dt {
+  color: var(--color-ink-3);
+}
+
+.cand-dl dd {
+  min-width: 0;
+  margin: 0;
+  color: var(--color-ink);
+}
+
+.cand-where {
+  font-stretch: var(--font-width-narrow-label);
+}
+
+.cand-extra {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  margin-top: var(--space-3);
+  min-width: 0;
+}
+
+.cand-extra p {
+  margin: 0;
+}
+
+.cand-cmd {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  min-width: 0;
+  padding: var(--space-2) var(--space-2) var(--space-2) var(--space-3);
+  background: var(--color-surface);
+  border-radius: var(--radius-control);
+  color: var(--color-ink);
+}
+
+.cand-cmd code {
+  flex: 1;
+  min-width: 0;
+  font-family: 'Cascadia Mono', Consolas, monospace;
+}

@@ -1,7 +1,7 @@
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type Page } from '@playwright/test';
 
-import { goTo, openApp, scanDriveC, text, type Lang } from './helpers';
+import { explorerDetail, goTo, openApp, scanDriveC, text, type Lang } from './helpers';
 
 const TAGS = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa', 'best-practice'];
 
@@ -51,8 +51,8 @@ for (const [lang, scheme] of COMBOS) {
     await expect(page.locator('.explorer-block').first()).toBeAttached();
     await audit(page, `${label} explorador (anillos)`);
     await page.locator('.explorer-block').first().focus();
-    await expect(page.getByRole('tooltip')).toBeVisible();
-    await audit(page, `${label} explorador con tooltip`);
+    await expect(explorerDetail(page).locator('li[data-on="true"]')).toBeVisible();
+    await audit(page, `${label} explorador con detalle`);
     await page.locator('.explorer-modes button').nth(1).click();
     await audit(page, `${label} explorador (mosaico)`);
 

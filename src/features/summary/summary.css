@@ -1,37 +1,80 @@
-/* Resumen de la unidad (T29). Solo variables de tokens.css. */
+/* Resumen de la unidad (T29, T37). Solo variables de tokens.css; colores de design/palette.json. */
+.summary {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-6);
+  min-width: 0;
+}
+
+/* Cabecera del disco (maqueta .head): nombre y datos a la izquierda, «Escanear» discreto a la derecha. */
+.disk-head {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: var(--space-6);
+  min-width: 0;
+}
+
+.disk-id {
+  min-width: 0;
+}
+
+.disk-title {
+  margin: 0;
+  font-size: var(--font-size-lg);
+  font-weight: var(--font-weight-bold);
+  font-stretch: var(--font-width-heading);
+  line-height: var(--line-height-tight);
+}
+
+.disk-meta {
+  margin: var(--space-1) 0 0;
+  font-size: var(--font-size-sm);
+  color: var(--color-ink-2);
+}
+
+.disk-sep {
+  margin: 0 var(--space-2);
+  color: var(--color-rule-strong);
+}
+
+.disk-scan {
+  flex: none;
+}
+
+.summary-note {
+  margin: 0;
+  color: var(--color-ink-2);
+}
+
+/* Selector de disco: solo cuando aún no hay ninguno elegido. */
 .drive-list {
   display: flex;
   flex-wrap: wrap;
   gap: var(--space-3);
-  margin: 0 0 var(--space-4);
+  margin: 0;
   padding: 0;
   list-style: none;
 }
 
 .drive-card {
   display: grid;
+  justify-items: start;
   gap: var(--space-2);
-  min-width: var(--size-dialog);
+  min-width: var(--size-state-text, var(--size-dialog));
   padding: var(--space-3);
-  border: var(--stroke-rule) solid var(--color-rule-strong);
-  border-radius: var(--radius-control);
-  background: var(--color-surface-2);
-  color: var(--color-ink);
-  font: inherit;
   text-align: left;
-  cursor: pointer;
 }
 
 .drive-card[aria-pressed='true'] {
   border-color: var(--color-ink);
-  background: var(--color-surface);
 }
 
 .drive-name {
   display: flex;
   gap: var(--space-2);
   align-items: center;
-  font-size: var(--font-size-lg);
+  font-size: var(--font-size-md);
   font-weight: var(--font-weight-semibold);
 }
 
@@ -42,6 +85,7 @@
 
 .mini-bar {
   display: block;
+  justify-self: stretch;
   height: var(--size-mini-bar);
   background: var(--color-track);
 }
@@ -52,42 +96,11 @@
   background: var(--color-ink-2);
 }
 
-.figure {
-  font-variant-numeric: tabular-nums;
-}
-
-.btn {
-  min-height: var(--size-btn);
-  padding: 0 var(--space-4);
-  border: var(--stroke-rule) solid var(--color-rule-strong);
-  border-radius: var(--radius-control);
-  background: var(--color-surface-2);
-  color: var(--color-ink);
-  font: inherit;
-  cursor: pointer;
-}
-
-.btn:disabled {
-  cursor: default;
-  opacity: var(--dim-opacity);
-}
-
-.btn-primary {
-  min-height: var(--size-btn-primary);
-  border-color: var(--color-action);
-  background: var(--color-action);
-  color: var(--color-action-ink);
-  font-weight: var(--font-weight-semibold);
-}
-
-.btn-quiet {
-  min-height: var(--size-btn-sm);
-  margin: var(--space-2) 0;
-}
-
 .section-title {
-  margin: var(--space-6) 0 var(--space-3);
+  margin: 0;
   font-size: var(--font-size-lg);
+  font-weight: var(--font-weight-bold);
+  font-stretch: var(--font-width-heading);
 }
 
 .section-subtitle {
@@ -95,28 +108,151 @@
   font-size: var(--font-size-md);
 }
 
+.section-h {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-2) var(--space-4);
+  margin-bottom: var(--space-2);
+}
+
+.section-hint {
+  margin: 0;
+  font-size: var(--font-size-sm);
+  color: var(--color-ink-2);
+}
+
+/* Escaneo en curso */
+.scan-progress {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-2);
+}
+
+.scan-total {
+  margin: 0;
+  color: var(--color-ink-2);
+}
+
 .scan-top {
-  margin: 0 0 var(--space-3);
-  padding: 0 0 0 var(--space-6);
+  align-self: stretch;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  background: var(--color-surface);
+  box-shadow: 0 0 0 var(--stroke-rule) var(--color-rule);
 }
 
 .scan-top li {
   display: flex;
   gap: var(--space-4);
   justify-content: space-between;
+  min-width: 0;
+  padding: var(--space-2) var(--space-3);
+  border-bottom: var(--stroke-rule) solid var(--color-rule);
 }
 
-/* Barra por categorías */
+.scan-top li:last-child {
+  border-bottom: 0;
+}
+
+/* Barra de estiba (maqueta base.css .bar): regla fina con escala, costillas y segmentos finos. */
+.stow {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.stow-h {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  margin-bottom: var(--space-2);
+}
+
+.stow-title {
+  margin: 0;
+  font-size: var(--font-size-caps, var(--font-size-xs));
+  font-weight: var(--font-weight-bold);
+  font-stretch: var(--font-width-narrow-label);
+  letter-spacing: var(--tracking-caps, var(--tracking-display));
+  text-transform: uppercase;
+  color: var(--color-ink-2);
+}
+
+.stow-scale {
+  position: relative;
+  height: var(--space-5, var(--space-4));
+  margin-bottom: var(--space-1);
+  font-size: var(--font-size-caps, var(--font-size-xs));
+  color: var(--color-ink-3);
+}
+
+.stow-tick {
+  position: absolute;
+  bottom: 0;
+  transform: translateX(-50%);
+  white-space: nowrap;
+}
+
+.stow-tick:first-child {
+  transform: none;
+}
+
+.stow-tick:last-child {
+  transform: translateX(-100%);
+}
+
+.stow-tick::after {
+  position: absolute;
+  bottom: calc(var(--space-1) * -1 - var(--stroke-rule));
+  left: 50%;
+  width: var(--stroke-rule);
+  height: var(--space-1);
+  background: var(--color-rule-strong);
+  content: '';
+}
+
+.stow-tick:first-child::after {
+  left: 0;
+}
+
+.stow-tick:last-child::after {
+  right: 0;
+  left: auto;
+}
+
 .stow-bar {
+  position: relative;
   display: flex;
   gap: var(--stroke-gap);
   height: var(--size-stow-bar);
-  background: var(--color-surface);
+  background: var(--color-track);
+  box-shadow: inset 0 0 0 var(--stroke-rule) var(--color-rule);
+}
+
+/* Costillas cada 10 GiB: la regla que da escala a la barra. */
+.stow-bar::after {
+  position: absolute;
+  inset: 0;
+  background-image: repeating-linear-gradient(
+    90deg,
+    transparent 0 calc(var(--rib-w) - var(--stroke-rule)),
+    var(--color-rib) calc(var(--rib-w) - var(--stroke-rule)) var(--rib-w)
+  );
+  opacity: var(--dim-opacity);
+  pointer-events: none;
+  content: '';
 }
 
 .stow-seg {
+  position: relative;
   flex-basis: 0;
-  min-width: calc(var(--stroke-gap) * 2);
+  min-width: var(--stroke-gap);
+  overflow: hidden;
   transition: opacity var(--duration-hover) var(--ease-out);
 }
 
@@ -124,51 +260,85 @@
   opacity: var(--dim-opacity);
 }
 
+.stow-seg-label {
+  position: absolute;
+  bottom: var(--space-1);
+  left: var(--space-2);
+  z-index: 1;
+  max-width: calc(100% - var(--space-3));
+  overflow: hidden;
+  font-size: var(--font-size-caps, var(--font-size-xs));
+  font-weight: var(--font-weight-bold);
+  font-stretch: var(--font-width-narrow-label);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .stow-seg[data-category='games'],
 .swatch[data-category='games'] {
-  background: var(--color-cat-games);
+  background-color: var(--color-cat-games);
+  color: var(--color-cat-games-ink);
 }
 .stow-seg[data-category='apps'],
 .swatch[data-category='apps'] {
-  background: var(--color-cat-apps);
+  background-color: var(--color-cat-apps);
+  color: var(--color-cat-apps-ink);
 }
 .stow-seg[data-category='system'],
 .swatch[data-category='system'] {
-  background: var(--color-cat-system);
+  background-color: var(--color-cat-system);
+  color: var(--color-cat-system-ink);
 }
 .stow-seg[data-category='dev'],
 .swatch[data-category='dev'] {
-  background: var(--color-cat-dev);
+  background-color: var(--color-cat-dev);
+  color: var(--color-cat-dev-ink);
 }
 .stow-seg[data-category='other'],
 .swatch[data-category='other'] {
-  background: var(--color-cat-other);
+  background-color: var(--color-cat-other);
+  color: var(--color-cat-other-ink);
 }
 .stow-seg[data-category='cache'],
 .swatch[data-category='cache'] {
-  background: var(--color-cat-cache);
+  background-color: var(--color-cat-cache);
+  color: var(--color-cat-cache-ink);
 }
 .stow-seg[data-category='personal'],
 .swatch[data-category='personal'] {
-  background: var(--color-cat-personal);
+  background-color: var(--color-cat-personal);
+  color: var(--color-cat-personal-ink);
 }
 .stow-seg[data-category='cloud'],
 .swatch[data-category='cloud'] {
-  background: var(--color-cat-cloud);
+  background-color: var(--color-cat-cloud);
+  color: var(--color-cat-cloud-ink);
 }
 .stow-seg[data-category='unaccounted'],
 .swatch[data-category='unaccounted'] {
-  background: repeating-linear-gradient(
+  background-color: var(--color-unaccounted);
+  background-image: repeating-linear-gradient(
     45deg,
-    var(--color-unaccounted),
-    var(--color-unaccounted) var(--stroke-gap),
-    var(--color-surface) var(--stroke-gap),
-    var(--color-surface) calc(var(--stroke-gap) * 2)
+    var(--color-hatch) 0 var(--stroke-icon),
+    transparent var(--stroke-icon) var(--space-1)
   );
 }
-.stow-seg[data-category='free'],
+/* Libre: el canal vacío, sin relleno. */
+.stow-seg[data-category='free'] {
+  background: transparent;
+}
 .swatch[data-category='free'] {
+  background: var(--color-track);
   box-shadow: inset 0 0 0 var(--stroke-rule) var(--color-free-stroke);
+}
+
+.stow-foot {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--space-4);
+  margin: var(--space-2) 0 0;
+  font-size: var(--font-size-sm);
+  color: var(--color-ink-2);
 }
 
 .swatch {
@@ -178,36 +348,41 @@
   height: var(--size-swatch);
 }
 
+/* Leyenda horizontal: en dos filas a 1280 px; las categorías vacías no salen. */
 .stow-legend {
-  display: grid;
+  display: flex;
+  flex-wrap: wrap;
   gap: var(--space-1);
-  margin: 0;
+  margin: var(--space-3) 0 0;
   padding: 0;
   list-style: none;
 }
 
 .stow-legend-item {
-  display: grid;
-  grid-template-columns: var(--size-swatch) 1fr auto auto;
-  gap: var(--space-3);
-  align-items: center;
-  width: 100%;
+  gap: var(--space-2);
   min-height: var(--size-hit-min);
-  padding: 0 var(--space-2);
-  border: 0;
-  background: none;
-  color: var(--color-ink);
-  font: inherit;
-  text-align: left;
+  padding: var(--space-1) var(--space-3) var(--space-1) var(--space-2);
+  border-color: transparent;
+  background: transparent;
+  font-size: var(--font-size-sm);
+  font-weight: var(--font-weight-regular);
   cursor: default;
 }
 
-.stow-legend-item[data-empty='true'] .swatch {
-  background: none;
-  box-shadow: inset 0 0 0 var(--stroke-rule) var(--color-free-stroke);
+.stow-legend-item:hover,
+.stow-legend-item[data-on='true'] {
+  border-color: transparent;
+  background: var(--color-surface-2);
+}
+
+.stow-legend-value {
+  font-size: var(--font-size-xs);
+  font-variant-numeric: tabular-nums;
+  color: var(--color-ink-2);
 }
 
 .stow-table {
+  margin-top: var(--space-3);
   border-collapse: collapse;
 }
 
@@ -218,77 +393,7 @@
   text-align: left;
 }
 
-/* Recomendaciones */
-.recs-list {
-  display: grid;
-  gap: var(--space-3);
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
-.rec {
-  padding: var(--space-3);
-  border: var(--stroke-rule) solid var(--color-rule);
-  background: var(--color-surface-2);
-}
-
-.rec-head {
-  display: flex;
-  gap: var(--space-4);
-  align-items: baseline;
-  justify-content: space-between;
-}
-
-.rec-name {
-  margin: 0;
-  font-size: var(--font-size-md);
-}
-
-.rec-size {
-  font-weight: var(--font-weight-semibold);
-}
-
-.rec-path,
-.rec-meta,
-.rec-loses {
-  margin: var(--space-1) 0 0;
-  font-size: var(--font-size-sm);
-  color: var(--color-ink-2);
-}
-
-.rec-meta {
-  display: flex;
-  gap: var(--space-4);
-}
-
-/* Estado como marca fija más texto, nunca solo color. */
-.risk::before {
-  margin-right: var(--space-1);
-  content: '\25CF';
-}
-.risk[data-risk='seguro'] {
-  color: var(--color-ok);
-}
-.risk[data-risk='seguro']::before {
-  content: '\2713';
-}
-.risk[data-risk='revisar'] {
-  color: var(--color-warn);
-}
-.risk[data-risk='revisar']::before {
-  content: '\25B2';
-}
-.risk[data-risk='peligroso'] {
-  color: var(--color-danger);
-}
-.risk[data-risk='peligroso']::before {
-  content: '\2B22';
-}
-
-.lock {
-  margin-left: var(--space-2);
-}
-.lock::before {
-  content: '\1F512';
+/* Recomendaciones: la tabla es la de Limpieza (cleanup/candidate-table.css). */
+.recs {
+  min-width: 0;
 }

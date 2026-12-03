@@ -4,6 +4,7 @@ import type { HierarchyNode } from 'd3-hierarchy';
 
 import { useI18n, type MessageKey } from '../../i18n';
 import type { Category, IpcApi, NodeId, NodeView } from '../../ipc/types';
+import { StateMessage } from '../../components/StateMessage';
 import { UntrustedText } from '../../lib/UntrustedText';
 import { useColorPatterns } from '../../lib/color-patterns';
 import { untrustedLabel } from '../../lib/untrusted-text';
@@ -63,9 +64,11 @@ interface Crumb {
   name: string | null;
 }
 
-function Lock({ x, y }: { x: number; y: number }) {
+/** Candado de zona protegida; su `title` explica qué protege al pasar el ratón. */
+function Lock({ x, y, title }: { x: number; y: number; title: string }) {
   return (
     <g className="explorer-lock" transform={`translate(${x - 7} ${y - 7})`} aria-hidden="true">
+      <title>{title}</title>
       <rect x="2" y="6.5" width="10" height="7" />
       <path d="M4.5 6.5V4.5a2.5 2.5 0 0 1 5 0v2" fill="none" />
     </g>
@@ -271,25 +274,84 @@ function ExplorerView({ api, scanId, rootId, sizeMode = 'disk' }: ExplorerProps)
   };
 
   const activeItem = byKey.get(hoverKey ?? focusKey ?? '');
-  let tooltip: ReactNode = null;
-  if (activeItem !== undefined) {
-    const d = activeItem.data;
-    tooltip = (
-      <div className="explorer-tooltip" role="tooltip" data-category={d.category}>
-        <span className="explorer-swatch" data-category={d.category} aria-hidden="true" />
-        <strong>{d.isOthers ? labelOf(d) : <UntrustedText value={d.name} />}</strong>
-        <span>{bytes(d.bytes)}</span>
-        <span>
-          {t('explorer.percentOfParent', {
-            percent: number(percentOf(d.bytes, parentBytes(activeItem))),
-          })}
-        </span>
-        <span>{t(CATEGORY_LABEL[d.category])}</span>
-        {d.isOthers && <span>{t('explorer.othersNote')}</span>}
-        {d.protectedZone && <span>{t('explorer.protected')}</span>}
-      </div>
+  const shown = activeItem ?? tree;
+  let detail: ReactNode = null;
+  if (shown !== undefined && shown !== null) {
+    const d = shown.data;
+    const share = percentOf(d.bytes, parentBytes(shown));
+    const children = [...(tree?.children ?? [])].sort((a, b) => b.data.bytes - a.data.bytes);
+    detail = (
+      <aside className="explorer-detail" aria-label={t('explorer.details')}>
+        <div className="explorer-detail-head">
+          <p className="explorer-detail-cat">
+            <span className="explorer-swatch" data-category={d.category} aria-hidden="true" />
+            {t(CATEGORY_LABEL[d.category])}
+          </p>
+          <p className="explorer-detail-name">
+            {d.isOthers ? labelOf(d) : <UntrustedText value={d.name} />}
+          </p>
+          <dl className="explorer-detail-figures">
+            <div>
+              <dt>{t('summary.colSize')}</dt>
+              <dd className="num">{bytes(d.bytes)}</dd>
+            </div>
+            {shown.parent !== null && (
+              <div>
+                <dt>{t('explorer.shareLabel')}</dt>
+                <dd className="num">{`${number(share, 1)} %`}</dd>
+              </div>
+            )}
+          </dl>
+          {shown.parent !== null && (
+            <span className="explorer-detail-meter" aria-hidden="true">
+              <i
+                className="explorer-swatch explorer-meter-fill"
+                data-category={d.category}
+                style={{ inlineSize: `${Math.min(100, share)}%` }}
+              />
+            </span>
+          )}
+          {d.isOthers && <p className="explorer-detail-note">{t('explorer.othersNote')}</p>}
+          {d.protectedZone && (
+            <p className="explorer-detail-note explorer-detail-locked">{t('explorer.protected')}</p>
+          )}
+        </div>
+        {children.length > 0 && (
+          <ul className="explorer-detail-list">
+            {children.map((child) => (
+              <li
+                key={child.data.key}
+                data-on={child.data.key === activeItem?.data.key ? 'true' : 'false'}
+              >
+                <span
+                  className="explorer-swatch"
+                  data-category={child.data.category}
+                  aria-hidden="true"
+                />
+                <span className="explorer-detail-child">
+                  {child.data.isOthers ? (
+                    labelOf(child.data)
+                  ) : (
+                    <UntrustedText value={child.data.name} />
+                  )}
+                </span>
+                <span className="num">{bytes(child.data.bytes)}</span>
+                <span className="explorer-detail-pct">
+                  {`${number(percentOf(child.data.bytes, tree?.data.bytes ?? 0), 1)} %`}
+                </span>
+              </li>
+            ))}
+          </ul>
+        )}
+      </aside>
     );
   }
+
+  // Leyenda: las categorías que hay en la vista, en el orden fijo de la paleta.
+  const present = new Set(
+    (tree?.descendants() ?? []).filter((item) => item.depth > 0).map((item) => item.data.category),
+  );
+  const legend = (Object.keys(CATEGORY_LABEL) as Category[]).filter((c) => present.has(c));
 
   const rootBytes = datum?.bytes ?? 0;
   const crumbName = (crumb: Crumb, index: number) =>
@@ -326,170 +388,188 @@ function ExplorerView({ api, scanId, rootId, sizeMode = 'disk' }: ExplorerProps)
         </div>
       </div>
 
-      {loaded.status === 'loading' && <p role="status">{t('explorer.loading')}</p>}
-      {loaded.status === 'error' && <p role="alert">{t('explorer.error')}</p>}
+      {loaded.status === 'loading' && <StateMessage kind="loading" title={t('explorer.loading')} />}
+      {loaded.status === 'error' && <StateMessage kind="error" title={t('explorer.error')} />}
 
       {datum !== null && tree !== null && (
-        <div className="explorer-frame" ref={frame} role="presentation" onKeyDown={onKeyDown}>
-          <svg
-            className="explorer-svg"
-            data-mode={mode}
-            role="group"
-            aria-label={t('explorer.chartLabel', { size: bytes(rootBytes) })}
-            viewBox={
-              mode === 'sunburst'
-                ? `${-SUNBURST_SIZE / 2} ${-SUNBURST_SIZE / 2} ${SUNBURST_SIZE} ${SUNBURST_SIZE}`
-                : `0 0 ${TREEMAP_WIDTH} ${TREEMAP_HEIGHT}`
-            }
-          >
-            <defs>
-              <pattern
-                id={`${patternId}-protected`}
-                width="6"
-                height="6"
-                patternUnits="userSpaceOnUse"
-                patternTransform="rotate(135)"
+        <div className="explorer-main">
+          <div className="explorer-chart">
+            <div className="explorer-frame" ref={frame} role="presentation" onKeyDown={onKeyDown}>
+              <svg
+                className="explorer-svg"
+                data-mode={mode}
+                role="group"
+                aria-label={t('explorer.chartLabel', { size: bytes(rootBytes) })}
+                viewBox={
+                  mode === 'sunburst'
+                    ? `${-SUNBURST_SIZE / 2} ${-SUNBURST_SIZE / 2} ${SUNBURST_SIZE} ${SUNBURST_SIZE}`
+                    : `0 0 ${TREEMAP_WIDTH} ${TREEMAP_HEIGHT}`
+                }
               >
-                <line x1="0" y1="0" x2="0" y2="6" className="explorer-hatch" />
-              </pattern>
-              {colorPatterns &&
-                Object.entries(CATEGORY_PATTERN).map(([category, spec]) => (
+                <defs>
                   <pattern
-                    key={category}
-                    id={`${patternId}-cat-${category}`}
-                    width={spec.size}
-                    height={spec.size}
+                    id={`${patternId}-protected`}
+                    width="6"
+                    height="6"
                     patternUnits="userSpaceOnUse"
-                    patternTransform={`rotate(${spec.rotate})`}
+                    patternTransform="rotate(135)"
                   >
-                    {spec.kind === 'dot' ? (
-                      <circle
-                        cx={spec.size / 2}
-                        cy={spec.size / 2}
-                        r="1.2"
-                        className="explorer-pattern-dot"
-                      />
-                    ) : (
-                      <>
-                        <line
-                          x1="0"
-                          y1="0"
-                          x2="0"
-                          y2={spec.size}
-                          className="explorer-pattern-line"
-                        />
-                        {spec.kind === 'cross' && (
-                          <line
-                            x1="0"
-                            y1="0"
-                            x2={spec.size}
-                            y2="0"
-                            className="explorer-pattern-line"
-                          />
-                        )}
-                      </>
-                    )}
+                    <line x1="0" y1="0" x2="0" y2="6" className="explorer-hatch" />
                   </pattern>
+                  {colorPatterns &&
+                    Object.entries(CATEGORY_PATTERN).map(([category, spec]) => (
+                      <pattern
+                        key={category}
+                        id={`${patternId}-cat-${category}`}
+                        width={spec.size}
+                        height={spec.size}
+                        patternUnits="userSpaceOnUse"
+                        patternTransform={`rotate(${spec.rotate})`}
+                      >
+                        {spec.kind === 'dot' ? (
+                          <circle
+                            cx={spec.size / 2}
+                            cy={spec.size / 2}
+                            r="1.2"
+                            className="explorer-pattern-dot"
+                          />
+                        ) : (
+                          <>
+                            <line
+                              x1="0"
+                              y1="0"
+                              x2="0"
+                              y2={spec.size}
+                              className="explorer-pattern-line"
+                            />
+                            {spec.kind === 'cross' && (
+                              <line
+                                x1="0"
+                                y1="0"
+                                x2={spec.size}
+                                y2="0"
+                                className="explorer-pattern-line"
+                              />
+                            )}
+                          </>
+                        )}
+                      </pattern>
+                    ))}
+                </defs>
+                {sunburst?.arcs.map((arc) => (
+                  <g key={arc.key}>
+                    <path d={arc.path} {...blockProps(arc.item)} />
+                    {colorPatterns && CATEGORY_PATTERN[arc.item.data.category] !== undefined && (
+                      <path
+                        d={arc.path}
+                        fill={`url(#${patternId}-cat-${arc.item.data.category})`}
+                        className="explorer-overlay"
+                        aria-hidden="true"
+                      />
+                    )}
+                    {arc.item.data.protectedZone && (
+                      <path
+                        d={arc.path}
+                        fill={`url(#${patternId}-protected)`}
+                        className="explorer-overlay"
+                        aria-hidden="true"
+                      />
+                    )}
+                    {arc.item.data.protectedZone && arc.length >= MIN_LOCK && (
+                      <Lock x={arc.cx} y={arc.cy} title={t('explorer.protected')} />
+                    )}
+                  </g>
                 ))}
-            </defs>
-            {sunburst?.arcs.map((arc) => (
-              <g key={arc.key}>
-                <path d={arc.path} {...blockProps(arc.item)} />
-                {colorPatterns && CATEGORY_PATTERN[arc.item.data.category] !== undefined && (
-                  <path
-                    d={arc.path}
-                    fill={`url(#${patternId}-cat-${arc.item.data.category})`}
-                    className="explorer-overlay"
-                    aria-hidden="true"
-                  />
-                )}
-                {arc.item.data.protectedZone && (
-                  <path
-                    d={arc.path}
-                    fill={`url(#${patternId}-protected)`}
-                    className="explorer-overlay"
-                    aria-hidden="true"
-                  />
-                )}
-                {arc.item.data.protectedZone && arc.length >= MIN_LOCK && (
-                  <Lock x={arc.cx} y={arc.cy} />
-                )}
-              </g>
-            ))}
-            {tiles?.tiles.map((tile) => {
-              const d = tile.item.data;
-              const showLabel =
-                tile.item.children === undefined &&
-                tile.width >= MIN_LABEL_RECT.width &&
-                tile.height >= MIN_LABEL_RECT.height;
-              return (
-                <g key={tile.key}>
-                  <rect
-                    x={tile.x}
-                    y={tile.y}
-                    width={tile.width}
-                    height={tile.height}
-                    {...blockProps(tile.item)}
-                  />
-                  {colorPatterns && CATEGORY_PATTERN[d.category] !== undefined && (
-                    <rect
-                      x={tile.x}
-                      y={tile.y}
-                      width={tile.width}
-                      height={tile.height}
-                      fill={`url(#${patternId}-cat-${d.category})`}
-                      className="explorer-overlay"
-                      aria-hidden="true"
-                    />
-                  )}
-                  {d.protectedZone && (
-                    <rect
-                      x={tile.x}
-                      y={tile.y}
-                      width={tile.width}
-                      height={tile.height}
-                      fill={`url(#${patternId}-protected)`}
-                      className="explorer-overlay"
-                      aria-hidden="true"
-                    />
-                  )}
-                  {showLabel && (
-                    <text
-                      x={tile.x + 6}
-                      y={tile.y + 16}
-                      className="explorer-label"
-                      data-category={d.category}
-                      aria-hidden="true"
-                    >
-                      {labelOf(d)}
-                      <tspan x={tile.x + 6} dy="13">
-                        {bytes(d.bytes)}
-                      </tspan>
+                {tiles?.tiles.map((tile) => {
+                  const d = tile.item.data;
+                  const showLabel =
+                    tile.item.children === undefined &&
+                    tile.width >= MIN_LABEL_RECT.width &&
+                    tile.height >= MIN_LABEL_RECT.height;
+                  return (
+                    <g key={tile.key}>
+                      <rect
+                        x={tile.x}
+                        y={tile.y}
+                        width={tile.width}
+                        height={tile.height}
+                        {...blockProps(tile.item)}
+                      />
+                      {colorPatterns && CATEGORY_PATTERN[d.category] !== undefined && (
+                        <rect
+                          x={tile.x}
+                          y={tile.y}
+                          width={tile.width}
+                          height={tile.height}
+                          fill={`url(#${patternId}-cat-${d.category})`}
+                          className="explorer-overlay"
+                          aria-hidden="true"
+                        />
+                      )}
+                      {d.protectedZone && (
+                        <rect
+                          x={tile.x}
+                          y={tile.y}
+                          width={tile.width}
+                          height={tile.height}
+                          fill={`url(#${patternId}-protected)`}
+                          className="explorer-overlay"
+                          aria-hidden="true"
+                        />
+                      )}
+                      {showLabel && (
+                        <text
+                          x={tile.x + 6}
+                          y={tile.y + 16}
+                          className="explorer-label"
+                          data-category={d.category}
+                          aria-hidden="true"
+                        >
+                          {labelOf(d)}
+                          <tspan x={tile.x + 6} dy="13">
+                            {bytes(d.bytes)}
+                          </tspan>
+                        </text>
+                      )}
+                      {d.protectedZone && tile.width >= MIN_LOCK && tile.height >= MIN_LOCK && (
+                        <Lock
+                          x={tile.x + tile.width - 12}
+                          y={tile.y + 12}
+                          title={t('explorer.protected')}
+                        />
+                      )}
+                    </g>
+                  );
+                })}
+                {mode === 'sunburst' && (
+                  <g className="explorer-center" aria-hidden="true">
+                    <text y="-4" textAnchor="middle" className="explorer-center-size">
+                      {bytes(rootBytes)}
                     </text>
-                  )}
-                  {d.protectedZone && tile.width >= MIN_LOCK && tile.height >= MIN_LOCK && (
-                    <Lock x={tile.x + tile.width - 12} y={tile.y + 12} />
-                  )}
-                </g>
-              );
-            })}
-            {mode === 'sunburst' && (
-              <g className="explorer-center" aria-hidden="true">
-                <text y="-4" textAnchor="middle" className="explorer-center-size">
-                  {bytes(rootBytes)}
-                </text>
-                <text y="12" textAnchor="middle" className="explorer-center-name">
-                  {untrustedLabel(
-                    crumbName(
-                      trail[trail.length - 1] ?? { id: rootId, name: null },
-                      trail.length - 1,
-                    ),
-                  ).slice(0, 14)}
-                </text>
-              </g>
+                    <text y="12" textAnchor="middle" className="explorer-center-name">
+                      {untrustedLabel(
+                        crumbName(
+                          trail[trail.length - 1] ?? { id: rootId, name: null },
+                          trail.length - 1,
+                        ),
+                      ).slice(0, 14)}
+                    </text>
+                  </g>
+                )}
+              </svg>
+            </div>
+            {legend.length > 0 && (
+              <ul className="explorer-legend" aria-label={t('explorer.legend')}>
+                {legend.map((c) => (
+                  <li key={c}>
+                    <span className="explorer-swatch" data-category={c} aria-hidden="true" />
+                    {t(CATEGORY_LABEL[c])}
+                  </li>
+                ))}
+              </ul>
             )}
-          </svg>
-          {tooltip}
+          </div>
+          {detail}
         </div>
       )}
     </section>

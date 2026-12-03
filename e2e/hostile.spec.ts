@@ -1,6 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 
-import { goTo, openApp, scanDriveC, text } from './helpers';
+import { expandRows, explorerDetail, goTo, openApp, scanDriveC, text } from './helpers';
 
 /** Rangos que `untrustedText` debe haber neutralizado (REQ-056); se construyen por número. */
 const NEUTRALIZED: ReadonlyArray<readonly [number, number]> = [
@@ -62,13 +62,14 @@ test('nombres maliciosos: se ven como texto en resumen, explorador, tooltip, lim
   await expect(page.getByText(TEMPLATE).first()).toBeVisible();
   await expectInert(page);
 
-  // Explorador: el aria-label y el tooltip llevan el nombre literal; los bidi, como marca visible.
+  // Explorador: el aria-label y el panel de detalle llevan el nombre literal; los bidi, como marca visible.
   await goTo(page, 2);
   await page.locator('.explorer-block:not([aria-disabled])').first().dispatchEvent('click');
   const hostileBlock = page.locator(`.explorer-block[aria-label*="${SCRIPT}"]`).first();
   await expect(hostileBlock).toBeAttached();
   await hostileBlock.focus();
-  const tooltip = page.getByRole('tooltip');
+  // El nombre del bloque enfocado, en la cabecera del panel de detalle.
+  const tooltip = explorerDetail(page).locator('.explorer-detail-name');
   await expect(tooltip).toContainText(SCRIPT);
   await expectInert(page);
   const rlo = page.locator('.explorer-block[aria-label*="U+202E"]').first();
@@ -88,6 +89,7 @@ test('nombres maliciosos: se ven como texto en resumen, explorador, tooltip, lim
 
   // Limpieza y vista previa.
   await goTo(page, 3);
+  await expandRows(page);
   await expect(page.getByText(IMG).first()).toBeVisible();
   await expectInert(page);
   await page.getByRole('button', { name: text.en.preview }).click();

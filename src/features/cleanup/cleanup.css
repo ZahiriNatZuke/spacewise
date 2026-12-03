@@ -14,7 +14,6 @@
   gap: var(--space-2);
 }
 
-.candidate,
 .preview-item,
 .result-list li,
 .oplog-list li {
@@ -22,10 +21,6 @@
   border: var(--stroke-rule) solid var(--color-rule);
   background: var(--color-surface);
   border-radius: var(--radius-control);
-}
-
-.candidate[data-actionability='informative'] {
-  color: var(--color-ink-2);
 }
 
 .check-row {
@@ -61,12 +56,10 @@
   justify-content: flex-end;
 }
 
-.cleanup button,
 .modal button {
   min-height: var(--size-btn);
 }
 
-.cleanup button.primary,
 .modal button.primary {
   background: var(--color-action);
   color: var(--color-action-ink);
@@ -78,7 +71,42 @@
   color: var(--color-danger-ink);
 }
 
-.cleanup button:disabled,
 .modal button:disabled {
   opacity: var(--dim-opacity);
+}
+
+/* Subtítulo pegado al título de la pantalla (lo pinta el shell, con su margen inferior). */
+.cleanup-subtitle {
+  margin-top: calc(var(--space-1) - var(--space-4));
+}
+
+/* Barra inferior fija (maqueta base.css .dock): total elegido y «Revisar limpieza». */
+.cleanup {
+  min-height: 100%;
+}
+
+.cleanup-dock {
+  position: sticky;
+  bottom: calc(var(--space-6) * -1);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-4);
+  margin: auto calc(var(--space-6) * -1) calc(var(--space-6) * -1);
+  padding: var(--space-3) var(--space-6);
+  background: var(--color-surface);
+  border-top: var(--stroke-rule) solid var(--color-rule-strong);
+}
+
+.cleanup-dock-sum {
+  min-width: 0;
+  margin: 0;
+  font-size: var(--font-size-sm);
+  color: var(--color-ink-2);
+}
+
+.cleanup-dock-actions {
+  display: flex;
+  flex: none;
+  gap: var(--space-2);
 }

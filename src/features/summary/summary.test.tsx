@@ -81,11 +81,15 @@ describe('resumen de una unidad', () => {
     return mock;
   }
 
-  it('lista los discos con capacidad y espacio libre', async () => {
+  it('la cabecera muestra el disco elegido con su tipo, capacidad y espacio libre', async () => {
     render(<App api={createMockIpc().api} language="es" />);
-    const list = await screen.findByRole('list', { name: 'Discos' });
-    expect(within(list).getAllByRole('button')).toHaveLength(3);
-    expect(within(list).getByText(/120 GB libres de 476 GB/)).toBeTruthy();
+    const title = await screen.findByRole('heading', { level: 2, name: 'C:' });
+    const head = title.closest('header')!;
+    expect(within(head).getByText('Disco fijo')).toBeTruthy();
+    expect(within(head).getByText(/120 GB libres de 476 GB/)).toBeTruthy();
+    // «Escanear» es un botón normal: el principal de la pantalla es otro.
+    const scan = within(head).getByRole('button', { name: /Escanear este disco/ });
+    expect(scan.classList.contains('btn-primary')).toBe(false);
   });
 
   it('el progreso se actualiza con eventos y «Cancelar» llama a cancel_scan', async () => {
@@ -115,12 +119,16 @@ describe('resumen de una unidad', () => {
     const bar = await screen.findByRole('group', { name: 'En qué se usa el disco' });
     const legend = bar.closest('section')!.querySelector('.stow-legend')!;
     const entries = within(legend as HTMLElement).getAllByRole('button');
-    // La leyenda siempre muestra las 10 entradas; las vacías salen con «0 B».
-    expect(entries).toHaveLength(SEGMENT_ORDER.length);
-    const nonEmpty = entries.filter((e) => e.getAttribute('data-empty') === 'false');
-    expect(bar.children).toHaveLength(nonEmpty.length);
-    expect(within(legend as HTMLElement).getByText('Sistema y no contabilizado')).toBeTruthy();
+    // La leyenda solo muestra las categorías con algo: una entrada por segmento, ninguna vacía.
+    expect(entries.length).toBeGreaterThan(1);
+    expect(entries.length).toBeLessThanOrEqual(SEGMENT_ORDER.length);
+    expect(bar.children).toHaveLength(entries.length);
+    expect(within(legend as HTMLElement).queryByText(/^0 B$/)).toBeNull();
     expect(within(legend as HTMLElement).getByText('Libre')).toBeTruthy();
+    // La escala va de 0 a la capacidad.
+    const ticks = bar.closest('section')!.querySelectorAll('.stow-tick');
+    expect(ticks[0]!.textContent).toBe('0');
+    expect(ticks[ticks.length - 1]!.textContent).toBe('476 GB');
   });
 
   it('muestra las recomendaciones de mayor a menor con sus campos', async () => {
@@ -128,23 +136,29 @@ describe('resumen de una unidad', () => {
     const section = (await screen.findByRole('heading', { name: 'Qué se puede liberar' })).closest(
       'section',
     )!;
-    const items = within(section).getAllByRole('listitem');
+    const table = within(section).getByRole('table', { name: 'Qué se puede liberar' });
+    const items = Array.from(table.querySelectorAll<HTMLElement>('tbody tr.cand-row'));
     expect(items).toHaveLength(6);
-    const sizes = items.map((li) => li.querySelector('.rec-size')!.textContent);
+    const sizes = items.map((row) => row.querySelector('.cand-size')!.textContent);
     expect(sizes[0]).toBe('6 GB');
     expect(within(items[0]!).getByText('Archivo de hibernación')).toBeTruthy();
     expect(within(items[0]!).getByText('Peligroso')).toBeTruthy();
     expect(within(items[1]!).getByText('Imágenes y contenedores de Docker')).toBeTruthy();
     expect(within(items[2]!).getByText('Archivos temporales del usuario')).toBeTruthy();
-    expect(within(items[2]!).getByText('Se vuelve a generar solo')).toBeTruthy();
-    expect(within(items[2]!).getByText(/Se pierden archivos temporales sin usar/)).toBeTruthy();
+    expect(within(items[2]!).getByText('Sí')).toBeTruthy();
+    // Qué se pierde va en el detalle desplegable de la fila.
+    const expand = within(items[2]!).getByRole('button', { expanded: false });
+    await userEvent.click(expand);
+    const detail = document.getElementById(expand.getAttribute('aria-controls')!)!;
+    expect(detail.hidden).toBe(false);
+    expect(within(detail).getByText(/Se pierden archivos temporales sin usar/)).toBeTruthy();
   });
 
   it('«Ver como tabla» cambia la leyenda por una tabla con porcentajes', async () => {
     await scanned();
     await screen.findByRole('group', { name: 'En qué se usa el disco' });
     await userEvent.click(screen.getByRole('button', { name: 'Ver como tabla' }));
-    const table = await screen.findByRole('table');
+    const table = await screen.findByRole('table', { name: 'En qué se usa el disco' });
     expect(within(table).getAllByRole('row')).toHaveLength(SEGMENT_ORDER.length + 1);
     await waitFor(() => expect(within(table).getByText('Libre')).toBeTruthy());
   });

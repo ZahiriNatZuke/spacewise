@@ -2,9 +2,10 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 
 import { useI18n } from '../../i18n';
 import type { CleanReportDto, IpcApi, PreviewDto } from '../../ipc/types';
+import { StateMessage } from '../../components/StateMessage';
 import { UntrustedText } from '../../lib/UntrustedText';
 import { untrustedLabel } from '../../lib/untrusted-text';
-import { ruleLoses, ruleName } from '../rule-name';
+import { CandidateTable } from './CandidateTable';
 import { copyText, defaultSelection, isExecutable, type CleanupCandidate } from './cleanup-model';
 import { OplogPanel } from './OplogPanel';
 import { PreviewDialog } from './PreviewDialog';
@@ -63,7 +64,7 @@ function SettingsButton({ api, id }: { api: IpcApi; id: number }) {
 }
 
 export function CleanupView({ api, scanId }: CleanupViewProps) {
-  const { t, lang, bytes } = useI18n();
+  const { t, bytes } = useI18n();
   const [items, setItems] = useState<CleanupCandidate[] | null>(null);
   const [failed, setFailed] = useState(false);
   const [selected, setSelected] = useState<ReadonlySet<number>>(new Set());
@@ -129,7 +130,7 @@ export function CleanupView({ api, scanId }: CleanupViewProps) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [api, scanId, items, selected]);
 
-  if (scanId === null) return <p>{t('cleanup.noScan')}</p>;
+  if (scanId === null) return <StateMessage title={t('cleanup.noScan')} />;
 
   if (report !== null) {
     return (
@@ -144,90 +145,101 @@ export function CleanupView({ api, scanId }: CleanupViewProps) {
     );
   }
 
+  const renderSelect = (c: CleanupCandidate) =>
+    isExecutable(c) ? (
+      <input
+        type="checkbox"
+        className="chk"
+        aria-label={t('cleanup.choose', { name: untrustedLabel(c.path) })}
+        checked={selected.has(c.id)}
+        onChange={() => toggle(c.id)}
+      />
+    ) : null;
+
+  const renderDetail = (c: CleanupCandidate) => (
+    <>
+      {c.actionability.kind === 'guide' && (
+        <div className="cand-extra">
+          <p>{t('cleanup.guideTitle')}</p>
+          {c.guide_text !== undefined ? (
+            <div className="cand-cmd">
+              <code>
+                <UntrustedText value={c.guide_text} />
+              </code>
+              <CopyButton text={c.guide_text} />
+            </div>
+          ) : (
+            <p>{t('cleanup.guideMissing')}</p>
+          )}
+        </div>
+      )}
+      {c.actionability.kind === 'informative' && (
+        <div className="cand-extra">
+          <p>{t(`cleanup.informative.${c.actionability.reason ?? 'dangerous'}`)}</p>
+          {c.official_action !== undefined && (
+            <div className="cand-cmd">
+              <span>
+                {t('cleanup.official')}
+                {':'} <UntrustedText value={c.official_action} />
+              </span>
+              <CopyButton text={c.official_action} />
+            </div>
+          )}
+        </div>
+      )}
+      {c.has_settings_action && (
+        <div className="cand-extra">
+          <SettingsButton api={api} id={c.id} />
+        </div>
+      )}
+    </>
+  );
+
   return (
     <div className="cleanup">
-      {failed && <p role="alert">{t('cleanup.error')}</p>}
-      {items === null && !failed && <p>{t('cleanup.loading')}</p>}
-      {items !== null && items.length === 0 && <p>{t('cleanup.empty')}</p>}
-      {items !== null && items.length > 0 && (
-        <>
-          <ul className="plain-list candidate-list">
-            {items.map((c) => (
-              <li key={c.id} className="candidate" data-actionability={c.actionability.kind}>
-                {isExecutable(c) && (
-                  <input
-                    type="checkbox"
-                    aria-label={t('cleanup.choose', { name: untrustedLabel(c.path) })}
-                    checked={selected.has(c.id)}
-                    onChange={() => toggle(c.id)}
-                  />
-                )}
-                <strong>
-                  <UntrustedText value={ruleName(c, lang, t)} />
-                </strong>{' '}
-                <UntrustedText value={c.path} /> <span>{bytes(c.freeable_bytes)}</span>{' '}
-                <span className="risk" data-risk={c.risk}>
-                  {t(`cleanup.risk.${c.risk}`)}
-                </span>
-                {c.regenerates && <span> {t('cleanup.regenerates')}</span>}
-                <p className="candidate-loses">
-                  {t('cleanup.loses')}
-                  {':'}{' '}
-                  {(() => {
-                    const loses = ruleLoses(c, lang, t);
-                    return loses === null ? (
-                      t('summary.losesUnknown')
-                    ) : (
-                      <UntrustedText value={loses} />
-                    );
-                  })()}
-                </p>
-                {c.has_settings_action && <SettingsButton api={api} id={c.id} />}
-                {c.actionability.kind === 'guide' && (
-                  <div>
-                    <p>{t('cleanup.guideTitle')}</p>
-                    {c.guide_text !== undefined ? (
-                      <>
-                        <UntrustedText value={c.guide_text} /> <CopyButton text={c.guide_text} />
-                      </>
-                    ) : (
-                      <p>{t('cleanup.guideMissing')}</p>
-                    )}
-                  </div>
-                )}
-                {c.actionability.kind === 'informative' && (
-                  <div>
-                    <p>{t(`cleanup.informative.${c.actionability.reason ?? 'dangerous'}`)}</p>
-                    {c.official_action !== undefined && (
-                      <p>
-                        {t('cleanup.official')}
-                        {':'} <UntrustedText value={c.official_action} />{' '}
-                        <CopyButton text={c.official_action} />
-                      </p>
-                    )}
-                  </div>
-                )}
-              </li>
-            ))}
-          </ul>
-          {chosen.length > 0 && (
-            <p>{t('cleanup.selected', { count: chosen.length, size: bytes(chosenBytes) })}</p>
-          )}
-          {error !== null && <p role="alert">{error}</p>}
-          <button
-            type="button"
-            className="primary"
-            disabled={chosen.length === 0}
-            onClick={() => void openPreview()}
-          >
-            {t('cleanup.previewButton')}
-          </button>
-        </>
+      <p className="subtitle cleanup-subtitle">{t('cleanup.subtitle')}</p>
+      {failed && (
+        <StateMessage
+          kind="error"
+          title={t('cleanup.error')}
+          action={{
+            label: t('state.retry'),
+            onClick: () => {
+              setFailed(false);
+              setItems(null);
+              setReloadKey((n) => n + 1);
+            },
+          }}
+        />
       )}
-      <button type="button" onClick={() => setShowLog((v) => !v)}>
-        {showLog ? t('cleanup.oplog.close') : t('cleanup.oplog.open')}
-      </button>
+      {items === null && !failed && <StateMessage kind="loading" title={t('cleanup.loading')} />}
+      {items !== null && items.length === 0 && <StateMessage title={t('cleanup.empty')} />}
+      {items !== null && items.length > 0 && (
+        <CandidateTable items={items} renderSelect={renderSelect} renderDetail={renderDetail} />
+      )}
       {showLog && <OplogPanel api={api} />}
+      {error !== null && <p role="alert">{error}</p>}
+      <div className="cleanup-dock">
+        <p className="cleanup-dock-sum">
+          {chosen.length > 0 &&
+            t('cleanup.selected', { count: chosen.length, size: bytes(chosenBytes) })}
+        </p>
+        <div className="cleanup-dock-actions">
+          <button type="button" className="btn-ghost" onClick={() => setShowLog((v) => !v)}>
+            {showLog ? t('cleanup.oplog.close') : t('cleanup.oplog.open')}
+          </button>
+          {items !== null && items.length > 0 && (
+            <button
+              type="button"
+              className="btn-primary"
+              disabled={chosen.length === 0}
+              onClick={() => void openPreview()}
+            >
+              {t('cleanup.previewButton')}
+            </button>
+          )}
+        </div>
+      </div>
       {preview !== null && (
         <PreviewDialog
           api={api}

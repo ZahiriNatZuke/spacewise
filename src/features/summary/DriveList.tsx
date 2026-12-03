@@ -30,7 +30,7 @@ export function DriveList({ drives, selected, onSelect }: Props) {
               <span className="mini-bar" aria-hidden="true">
                 <span className="mini-bar-fill" style={{ width: `${usedFraction * 100}%` }} />
               </span>
-              <span className="figure">
+              <span className="num">
                 {t('summary.driveCapacity', {
                   free: bytes(d.free_bytes),
                   total: bytes(d.total_bytes),

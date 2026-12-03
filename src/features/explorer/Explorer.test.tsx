@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from '@testing-library/react';
+import { render, screen, within, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 
@@ -91,7 +91,12 @@ describe('Explorer', () => {
     const win = screen.getByRole('button', { name: /Windows/ });
     expect(win.getAttribute('data-protected')).toBe('true');
     expect(win.getAttribute('aria-label')).toContain('Zona protegida');
-    expect(document.querySelector('.explorer-lock')).not.toBeNull();
+    const lock = document.querySelector('.explorer-lock');
+    expect(lock).not.toBeNull();
+    // El candado dice qué protege al pasar el ratón.
+    expect(lock!.querySelector('title')!.textContent).toBe(
+      'Zona protegida: solo se mide, sin acciones.',
+    );
     expect(screen.queryByRole('button', { name: /limpiar|borrar|eliminar/i })).toBeNull();
   });
 
@@ -117,7 +122,7 @@ describe('Explorer', () => {
     await screen.findByRole('button', { name: /Windows/ });
   });
 
-  it('se maneja con flechas y Enter, y muestra el tooltip al enfocar', async () => {
+  it('se maneja con flechas y Enter, y el panel de detalle sigue al foco', async () => {
     const { user } = setup();
     await ready();
     await user.tab();
@@ -128,7 +133,9 @@ describe('Explorer', () => {
     await user.keyboard('{ArrowRight}');
     const second = document.activeElement as HTMLElement;
     expect(second).not.toBe(first);
-    expect(screen.getByRole('tooltip').textContent).toMatch(/% de la carpeta/);
+    const detail = screen.getByRole('complementary', { name: 'Detalle de la selección' });
+    expect(detail.textContent).toMatch(/De la carpeta/);
+    expect(detail.querySelector('li[data-on="true"]')).not.toBeNull();
     await user.keyboard('{ArrowLeft}{Enter}');
     await screen.findByRole('button', { name: /Steam/ });
     await waitFor(() =>
@@ -136,7 +143,7 @@ describe('Explorer', () => {
     );
   });
 
-  it('un nombre malicioso se neutraliza en etiqueta, migas y tooltip', async () => {
+  it('un nombre malicioso se neutraliza en etiqueta, migas y panel de detalle', async () => {
     const { user } = setup();
     await ready();
     const evil = screen.getByRole('button', { name: /evil/ });
@@ -144,10 +151,19 @@ describe('Explorer', () => {
     expect(label).not.toContain(RLO);
     expect(label).toContain('U+202E');
     await user.hover(evil);
-    const tip = screen.getByRole('tooltip');
+    const tip = screen.getByRole('complementary', { name: 'Detalle de la selección' });
     expect(tip.textContent).not.toContain(RLO);
     expect(tip.textContent).toContain('U+202E');
     expect(document.body.textContent).not.toContain(RLO);
+  });
+
+  it('muestra la leyenda de las categorías que hay en la vista', async () => {
+    setup();
+    await ready();
+    const legend = screen.getByRole('list', { name: 'Categorías' });
+    const items = within(legend).getAllByRole('listitem');
+    expect(items.length).toBeGreaterThan(0);
+    expect(within(legend).getByText('Juegos')).toBeTruthy();
   });
 
   it('cambia a mosaico con los mismos datos', async () => {

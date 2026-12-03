@@ -69,6 +69,13 @@ function pageOf(items: CandidateDto[]) {
 
 const checkbox = (name: RegExp) => screen.getByRole('checkbox', { name });
 
+/** Despliega el detalle de todas las filas (guía, acción oficial y «Abrir Configuración» van ahí). */
+async function expandAll(user: ReturnType<typeof userEvent.setup>) {
+  for (const button of screen.queryAllByRole('button', { expanded: false })) {
+    await user.click(button);
+  }
+}
+
 describe('lista de recomendaciones', () => {
   it('solo preselecciona los seguro; los revisar se marcan uno a uno (REQ-023)', async () => {
     await setup();
@@ -81,7 +88,7 @@ describe('lista de recomendaciones', () => {
   it('las informativas y las de guía no tienen casilla ni botón de ejecutar (REQ-022)', async () => {
     await setup();
     expect(screen.getAllByRole('checkbox')).toHaveLength(4);
-    expect(screen.getByText(/solo informativo/i)).toBeTruthy();
+    expect(screen.getAllByText(/solo informativo/i).length).toBeGreaterThanOrEqual(1);
     expect(screen.getByText(/Spacewise no lo ejecuta/)).toBeTruthy();
     expect(screen.queryByRole('button', { name: /ejecutar/i })).toBeNull();
   });
@@ -95,10 +102,36 @@ describe('lista de recomendaciones', () => {
     const writeText = vi.fn(() => Promise.resolve());
     const { user } = await setup({ getRecommendations: pageOf([guide]) });
     Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true });
+    await expandAll(user);
     await user.click(screen.getByRole('button', { name: 'Copiar' }));
     expect(writeText).toHaveBeenCalledWith('docker system prune');
     expect(screen.queryByRole('button', { name: /ejecutar/i })).toBeNull();
     expect(screen.queryByRole('checkbox')).toBeNull();
+  });
+
+  it('cada fila se despliega con teclado y muestra qué se pierde, dónde está y cómo se limpia', async () => {
+    const { user } = await setup();
+    const [first] = screen.getAllByRole('button', { expanded: false });
+    const detail = document.getElementById(first!.getAttribute('aria-controls')!)!;
+    expect(detail.hidden).toBe(true);
+    first!.focus();
+    await user.keyboard('{Enter}');
+    expect(first!.getAttribute('aria-expanded')).toBe('true');
+    expect(detail.hidden).toBe(false);
+    expect(within(detail).getByText('Qué se pierde')).toBeTruthy();
+    expect(detail.querySelectorAll('dt')).toHaveLength(3);
+    await user.keyboard(' ');
+    expect(first!.getAttribute('aria-expanded')).toBe('false');
+    expect(detail.hidden).toBe(true);
+  });
+
+  it('la barra inferior muestra el total elegido y el botón principal', async () => {
+    await setup();
+    const dock = document.querySelector('.cleanup-dock')!;
+    expect(within(dock as HTMLElement).getByText(/elegidos/)).toBeTruthy();
+    expect(
+      within(dock as HTMLElement).getByRole('button', { name: 'Ver vista previa' }),
+    ).toBeTruthy();
   });
 
   it('en una unidad extraíble no hay casilla ni botón de limpiar (REQ-001)', async () => {
@@ -473,6 +506,8 @@ describe('qué se pierde y Configuración', () => {
 
   it('«Abrir Configuración» solo sale con has_settings_action y llama a open_settings', async () => {
     const { controls, user } = await setup();
+    expect(screen.queryByRole('button', { name: 'Abrir Configuración' })).toBeNull();
+    await expandAll(user);
     const buttons = screen.getAllByRole('button', { name: 'Abrir Configuración' });
     expect(buttons).toHaveLength(1);
     await user.click(buttons[0]!);
@@ -483,6 +518,7 @@ describe('qué se pierde y Configuración', () => {
     const { user } = await setup({
       openSettings: () => Promise.reject(new IpcError('Rejected', 'no hay página')),
     });
+    await expandAll(user);
     await user.click(screen.getByRole('button', { name: 'Abrir Configuración' }));
     expect(await screen.findByRole('alert')).toBeTruthy();
     expect(screen.getByText('no hay página')).toBeTruthy();

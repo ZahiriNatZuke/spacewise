@@ -1,7 +1,9 @@
 import { useEffect, useState } from 'react';
 
 import { useApp } from '../../app/state';
+import { StateMessage } from '../../components/StateMessage';
 import { useI18n } from '../../i18n';
+import { UntrustedText } from '../../lib/UntrustedText';
 import type { CandidateDto, DriveDto } from '../../ipc/types';
 import { DriveList } from './DriveList';
 import { buildSegments, type Segment } from './model';
@@ -22,7 +24,7 @@ interface Result {
 /** Resumen de la unidad elegida: lista de discos, escaneo, barra por categorías y recomendaciones. */
 export function SummaryScreen() {
   const { api, state, selectDrive, setScanId } = useApp();
-  const { t } = useI18n();
+  const { t, bytes } = useI18n();
   const drives = state.drives.status === 'ready' ? state.drives.drives : [];
   const drive: DriveDto | undefined = drives.find((d) => d.letter === state.drive);
   const scan = useScan(api, state.drive, setScanId);
@@ -61,22 +63,38 @@ export function SummaryScreen() {
   const scanning = scanState.status === 'starting' || scanState.status === 'scanning';
 
   return (
-    <>
-      <DriveList drives={drives} selected={state.drive} onSelect={selectDrive} />
+    <div className="summary">
       {drive === undefined ? (
-        <p>{t('view.selectDrive')}</p>
+        <>
+          <StateMessage title={t('view.selectDrive')} />
+          <DriveList drives={drives} selected={state.drive} onSelect={selectDrive} />
+        </>
       ) : (
         <>
-          <p>
-            <button
-              type="button"
-              className="btn btn-primary"
-              disabled={scanning}
-              onClick={scan.start}
-            >
+          <header className="disk-head">
+            <div className="disk-id">
+              <h2 className="disk-title">
+                <UntrustedText value={`${drive.letter}:`} />
+              </h2>
+              <p className="disk-meta">
+                <span>
+                  {drive.class === 'removable' ? t('drives.removable') : t('summary.fixed')}
+                </span>
+                <span className="disk-sep" aria-hidden="true">
+                  {'/'}
+                </span>
+                <span className="num">
+                  {t('summary.driveCapacity', {
+                    free: bytes(drive.free_bytes),
+                    total: bytes(drive.total_bytes),
+                  })}
+                </span>
+              </p>
+            </div>
+            <button type="button" className="disk-scan" disabled={scanning} onClick={scan.start}>
               {t('summary.scan')}
             </button>
-          </p>
+          </header>
           {scanState.status === 'scanning' && (
             <ScanProgress
               progress={scanState.progress}
@@ -84,20 +102,35 @@ export function SummaryScreen() {
               onCancel={scan.cancel}
             />
           )}
-          {scanState.status === 'starting' && <p role="status">{t('summary.starting')}</p>}
-          {scanState.status === 'cancelled' && <p role="status">{t('summary.cancelled')}</p>}
-          {scanState.status === 'failed' && (
-            <p role="alert">{scanState.busy ? t('summary.busy') : t('summary.failed')}</p>
+          {scanState.status === 'starting' && (
+            <StateMessage kind="loading" title={t('summary.starting')} />
           )}
-          {result === 'error' && doneId !== null && <p role="alert">{t('summary.resultError')}</p>}
+          {scanState.status === 'cancelled' && (
+            <p role="status" className="summary-note">
+              {t('summary.cancelled')}
+            </p>
+          )}
+          {scanState.status === 'failed' && (
+            <StateMessage
+              kind="error"
+              title={scanState.busy ? t('summary.busy') : t('summary.failed')}
+            />
+          )}
+          {result === 'error' && doneId !== null && (
+            <StateMessage kind="error" title={t('summary.resultError')} />
+          )}
+          {doneId !== null &&
+            (result === null || (result !== 'error' && result.scanId !== doneId)) && (
+              <StateMessage kind="loading" title={t('cleanup.loading')} />
+            )}
           {result !== null && result !== 'error' && result.scanId === doneId && (
             <>
-              <StowBar segments={result.data.segments} />
+              <StowBar segments={result.data.segments} capacity={drive.total_bytes} />
               <Recommendations items={result.data.items} />
             </>
           )}
         </>
       )}
-    </>
+    </div>
   );
 }

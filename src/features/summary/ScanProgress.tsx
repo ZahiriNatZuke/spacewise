@@ -31,7 +31,7 @@ export function ScanProgress({ progress, cancelling, onCancel }: Props) {
             {progress.top.map((node) => (
               <li key={node.name}>
                 <UntrustedText value={node.name} />
-                <span className="figure">{bytes(node.allocated_bytes)}</span>
+                <span className="num">{bytes(node.allocated_bytes)}</span>
               </li>
             ))}
           </ol>

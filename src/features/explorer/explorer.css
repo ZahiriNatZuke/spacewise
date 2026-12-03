@@ -18,10 +18,28 @@
   margin: 0;
   padding: 0;
 }
+.explorer-crumbs li {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+}
 .explorer-crumbs li + li::before {
-  content: '/';
-  color: var(--color-ink-2);
+  content: '›';
+  color: var(--color-ink-3);
   margin-inline-end: var(--space-1);
+}
+.explorer-crumbs button {
+  font-size: var(--font-size-md);
+  font-weight: var(--font-weight-medium);
+  color: var(--color-ink-2);
+}
+.explorer-crumbs button:hover:not(:disabled) {
+  background: var(--color-surface-2);
+  color: var(--color-ink);
+}
+.explorer-crumbs button:disabled {
+  opacity: 1;
+  color: var(--color-ink);
 }
 .explorer-crumbs button,
 .explorer-modes button {
@@ -39,12 +57,22 @@
   font-weight: var(--font-weight-semibold);
 }
 .explorer-modes {
-  display: flex;
-  gap: var(--space-1);
+  display: inline-flex;
+  gap: var(--stroke-gap);
+  padding: var(--stroke-gap);
+  background: var(--color-track);
+  border-radius: var(--radius-control);
+}
+.explorer-modes button {
+  min-height: var(--size-btn-sm);
+  padding: 0 var(--space-3);
+  font-weight: var(--font-weight-medium);
+  color: var(--color-ink-2);
 }
 .explorer-modes button[aria-pressed='true'] {
-  border-color: var(--color-ink-2);
-  font-weight: var(--font-weight-semibold);
+  background: var(--color-surface);
+  color: var(--color-ink);
+  box-shadow: var(--shadow-pill);
 }
 .explorer-frame {
   display: flex;
@@ -113,19 +141,129 @@
   fill: var(--color-ink-2);
   font-size: var(--font-size-xs);
 }
-.explorer-tooltip {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-2);
-  align-items: center;
-  color: var(--color-ink);
-  background: var(--color-surface-2);
-  padding: var(--space-2) var(--space-3);
-}
 .explorer-swatch {
+  display: inline-block;
+  flex: none;
   width: var(--size-swatch);
   height: var(--size-swatch);
   background: var(--color-ink-3);
+}
+
+/* Gráfico a la izquierda y panel de detalle a la derecha (maqueta explorar.html). */
+.explorer-main {
+  --explorer-aside: calc(
+    var(--size-rail) + var(--space-8) * 2
+  ); /* candidato a token: ancho del panel */
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) var(--explorer-aside);
+  gap: var(--space-4);
+  align-items: start;
+}
+.explorer-main > * {
+  min-width: 0;
+}
+.explorer-chart {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+.explorer-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-4);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: var(--font-size-sm);
+}
+.explorer-legend li {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+.explorer-detail {
+  display: flex;
+  flex-direction: column;
+  background: var(--color-surface);
+  box-shadow: 0 0 0 var(--stroke-rule) var(--color-rule);
+}
+.explorer-detail-head {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding: var(--space-4);
+  border-bottom: var(--stroke-rule) solid var(--color-rule);
+}
+.explorer-detail-head p {
+  margin: 0;
+}
+.explorer-detail-cat {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  font-size: var(--font-size-xs);
+  color: var(--color-ink-2);
+}
+.explorer-detail-name {
+  font-size: var(--font-size-lg);
+  font-weight: var(--font-weight-bold);
+  font-stretch: var(--font-width-heading);
+}
+.explorer-detail-figures {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: var(--space-2);
+  margin: 0;
+}
+.explorer-detail-figures dt {
+  font-size: var(--font-size-xs);
+  color: var(--color-ink-2);
+}
+.explorer-detail-figures dd {
+  margin: 0;
+  font-size: var(--font-size-md);
+}
+.explorer-detail-meter {
+  display: block;
+  height: var(--size-mini-bar);
+  background: var(--color-track);
+}
+.explorer-detail-meter .explorer-meter-fill {
+  display: block;
+  width: auto;
+  height: 100%;
+}
+.explorer-detail-note {
+  font-size: var(--font-size-sm);
+  color: var(--color-ink-2);
+}
+.explorer-detail-list {
+  margin: 0;
+  padding: var(--space-2);
+  list-style: none;
+  font-size: var(--font-size-sm);
+}
+.explorer-detail-list li {
+  display: grid;
+  grid-template-columns: var(--size-swatch) minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-1) var(--space-2);
+  border-radius: var(--radius-control);
+}
+.explorer-detail-list li[data-on='true'] {
+  background: var(--color-surface-2);
+}
+.explorer-detail-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.explorer-detail-pct {
+  min-width: calc(var(--space-8) + var(--space-4));
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  color: var(--color-ink-2);
 }
 
 /* Color por categoría (design/dataviz.md §1); el texto va en la tinta de su categoría. */

@@ -1,6 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 
-import { openApp, text } from './helpers';
+import { explorerDetail, openApp, text } from './helpers';
 
 /** Avanza con Tab hasta que el foco cae en el elemento que cumple `match`; falla si no llega. */
 async function tabTo(page: Page, match: (el: Element) => boolean, max = 80) {
@@ -44,7 +44,7 @@ test('recorrido solo con teclado: saltar al contenido, escanear, explorar, limpi
   const crumbs = page.locator('.explorer-crumbs button');
   await expect(crumbs).toHaveCount(1);
   await page.keyboard.press('ArrowRight');
-  await expect(page.getByRole('tooltip')).toBeVisible();
+  await expect(explorerDetail(page).locator('li[data-on="true"]')).toBeVisible();
   await page.keyboard.press('Enter');
   await expect(crumbs).toHaveCount(2);
   await page.keyboard.press('Backspace');

@@ -41,6 +41,9 @@
     "others": "Others ({count} items)",
     "othersNote": "Small items grouped together; they cannot be opened.",
     "protected": "Protected area: measured only, no actions.",
+    "shareLabel": "Of the folder",
+    "legend": "Categories",
+    "details": "Selection details",
     "category": {
       "games": "Games",
       "apps": "Applications",
@@ -159,6 +162,18 @@
     "copied": "Copied",
     "copyFailed": "Could not copy",
     "loses": "What you lose",
+    "subtitle": "Choose what to clean. Nothing is deleted without going through the review.",
+    "col": {
+      "what": "What it is",
+      "frees": "Frees up",
+      "risk": "Risk",
+      "regenerates": "Comes back",
+      "details": "Show details"
+    },
+    "where": "Where it is",
+    "how": "How it is cleaned",
+    "yes": "Yes",
+    "no": "No",
     "openSettings": "Open Settings",
     "preview": {
       "title": "Cleanup preview",
@@ -376,6 +391,9 @@
     },
     "recsTitle": "What can be freed",
     "recsEmpty": "There is nothing to recommend on this drive.",
+    "recsHint": "Sorted by size. Nothing is deleted without going through the review.",
+    "usedOf": "{used} used of {total}",
+    "fixed": "Fixed drive",
     "risk": {
       "safe": "Safe",
       "review": "Review",

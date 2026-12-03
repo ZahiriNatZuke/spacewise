@@ -41,6 +41,9 @@
     "others": "Otros ({count} elementos)",
     "othersNote": "Elementos pequeños agrupados; no se pueden abrir.",
     "protected": "Zona protegida: solo se mide, sin acciones.",
+    "shareLabel": "De la carpeta",
+    "legend": "Categorías",
+    "details": "Detalle de la selección",
     "category": {
       "games": "Juegos",
       "apps": "Aplicaciones",
@@ -163,6 +166,18 @@
     "copied": "Copiado",
     "copyFailed": "No se pudo copiar",
     "loses": "Qué se pierde",
+    "subtitle": "Elige qué limpiar. Nada se borra sin pasar por la revisión.",
+    "col": {
+      "what": "Qué es",
+      "frees": "Se libera",
+      "risk": "Riesgo",
+      "regenerates": "Se regenera",
+      "details": "Ver detalles"
+    },
+    "where": "Dónde está",
+    "how": "Cómo se limpia",
+    "yes": "Sí",
+    "no": "No",
     "openSettings": "Abrir Configuración",
     "preview": {
       "title": "Vista previa de la limpieza",
@@ -380,6 +395,9 @@
     },
     "recsTitle": "Qué se puede liberar",
     "recsEmpty": "No hay nada que recomendar en este disco.",
+    "recsHint": "Ordenado por espacio. Nada se borra sin pasar por la revisión.",
+    "usedOf": "{used} usados de {total}",
+    "fixed": "Disco fijo",
     "risk": {
       "safe": "Seguro",
       "review": "Revisar",

@@ -81,3 +81,21 @@ export async function mockCalls(page: Page): Promise<string[]> {
 export async function goTo(page: Page, index: 1 | 2 | 3 | 4) {
   await page.keyboard.press(`Alt+${index}`);
 }
+
+/**
+ * Despliega todas las filas de la tabla de Limpieza o de Resumen: «Qué se pierde», la guía, la
+ * acción oficial y «Abrir Configuración» viven en el detalle plegado de cada fila.
+ */
+export async function expandRows(page: Page) {
+  const closed = page.locator('.cand-exp[aria-expanded="false"]');
+  await expect(page.locator('.cand-exp').first()).toBeVisible();
+  for (let guard = 0; guard < 200 && (await closed.count()) > 0; guard++) {
+    await closed.first().click();
+  }
+  await expect(closed).toHaveCount(0);
+}
+
+/** Panel de detalle del explorador (antes un tooltip): sigue al bloque enfocado o señalado. */
+export function explorerDetail(page: Page) {
+  return page.locator('aside.explorer-detail');
+}

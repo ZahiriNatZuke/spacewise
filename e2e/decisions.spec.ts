@@ -1,7 +1,7 @@
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test } from '@playwright/test';
 
-import { goTo, mockCalls, openApp, scanDriveC, text } from './helpers';
+import { expandRows, goTo, mockCalls, openApp, scanDriveC, text } from './helpers';
 
 test('barra de título propia: zona de arrastre, tres botones con nombre y foco visible', async ({
   page,
@@ -31,6 +31,9 @@ test('«Abrir Configuración» llama a open_settings con el simulador', async ({
   await openApp(page, { lang: 'es' });
   await scanDriveC(page, 'es');
   await goTo(page, 3);
+  // El botón vive en el detalle desplegable de su fila.
+  await expect(page.getByRole('button', { name: 'Abrir Configuración' })).toHaveCount(0);
+  await expandRows(page);
   const open = page.getByRole('button', { name: 'Abrir Configuración' });
   await expect(open).toHaveCount(1);
   await open.click();

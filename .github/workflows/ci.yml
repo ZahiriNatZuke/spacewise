@@ -92,7 +92,7 @@ jobs:
         id: pick
         run: node scripts/known-tools/pick-node-zip.mjs 24
 
-      - name: Descargar el zip oficial y comprobar su SHA-256
+      - name: Descargar el zip oficial, verificar la firma GPG de SHASUMS256.txt y comprobar su SHA-256
         shell: pwsh
         env:
           NODE_VERSION: ${{ steps.pick.outputs.version }}
@@ -104,6 +104,11 @@ jobs:
           New-Item -ItemType Directory -Path $dest | Out-Null
           Invoke-WebRequest -Uri "$base/$zipName" -OutFile (Join-Path $dest $zipName)
           Invoke-WebRequest -Uri "$base/SHASUMS256.txt" -OutFile (Join-Path $dest 'SHASUMS256.txt')
+          Invoke-WebRequest -Uri "$base/SHASUMS256.txt.sig" -OutFile (Join-Path $dest 'SHASUMS256.txt.sig')
+          # Firma GPG con las claves de los publicadores fijadas en el repo (T40), ANTES de usar los
+          # hashes. Keyring aislado; usa el gpg de Git for Windows (C:/Program Files/Git/usr/bin).
+          node scripts/known-tools/verify-shasums.mjs (Join-Path $dest 'SHASUMS256.txt') (Join-Path $dest 'SHASUMS256.txt.sig')
+          if ($LASTEXITCODE -ne 0) { throw 'La firma GPG de SHASUMS256.txt no es válida' }
           $line = Get-Content (Join-Path $dest 'SHASUMS256.txt') | Where-Object { $_ -match "  $([regex]::Escape($zipName))$" }
           if (@($line).Count -ne 1) { throw "SHASUMS256.txt no tiene una línea única para $zipName" }
           $expected = ($line -split '\s+')[0].ToLowerInvariant()

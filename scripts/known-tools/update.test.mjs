@@ -2,14 +2,15 @@
 // Ejecutar: node --test scripts/known-tools/
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { execFile } from 'node:child_process';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { execFile, execFileSync } from 'node:child_process';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, before, test } from 'node:test';
 import { crc32, gzipSync } from 'node:zlib';
 import { propose } from './propose.mjs';
+import { gpg, posix } from './verify-shasums.mjs';
 
 const UPDATE = join(import.meta.dirname, 'update.mjs');
 
@@ -63,7 +64,70 @@ before(async () => {
   origin = `http://127.0.0.1:${server.address().port}`;
 });
 
+// Claves de prueba (no son las de Node): `trusted` va al keyring fijado de la prueba y `rogue` no.
+const gpgHomes = {};
+let trustedKeysFile;
+
+function makeSigningKey(name) {
+  const home = join(dir, `gpg-${name}`);
+  mkdirSync(home, { mode: 0o700 });
+  gpgHomes[name] = home;
+  gpg(
+    [
+      '--homedir',
+      posix(home),
+      '--pinentry-mode',
+      'loopback',
+      '--passphrase',
+      '',
+      '--quick-generate-key',
+      `${name} <${name}@example.invalid>`,
+      'ed25519',
+      'sign',
+      'never',
+    ],
+    { agent: true },
+  );
+}
+
+function detachSign(name, data) {
+  const file = join(dir, `to-sign-${name}.txt`);
+  writeFileSync(file, data);
+  gpg(
+    [
+      '--homedir',
+      posix(gpgHomes[name]),
+      '--yes',
+      '--detach-sign',
+      '--output',
+      posix(`${file}.sig`),
+      posix(file),
+    ],
+    { agent: true },
+  );
+  return readFileSync(`${file}.sig`);
+}
+
+before(() => {
+  makeSigningKey('trusted');
+  makeSigningKey('rogue');
+  trustedKeysFile = join(dir, 'trusted.asc');
+  writeFileSync(
+    trustedKeysFile,
+    gpg(['--homedir', posix(gpgHomes.trusted), '--armor', '--export']),
+  );
+});
+
 after(() => {
+  for (const home of Object.values(gpgHomes)) {
+    try {
+      execFileSync('gpgconf', ['--homedir', posix(home), '--kill', 'gpg-agent'], {
+        stdio: 'ignore',
+      });
+    } catch {
+      // sin gpgconf o sin agente: nada que cerrar
+    }
+  }
   server.close();
   rmSync(dir, { recursive: true, force: true });
 });
@@ -87,7 +151,7 @@ function run(args) {
   return new Promise((resolve) => {
     execFile(
       process.execPath,
-      [UPDATE, ...args, '--test-origin', origin],
+      [UPDATE, ...args, '--test-origin', origin, '--node-keys', trustedKeysFile],
       { encoding: 'utf8', timeout: 30_000 },
       (err, stdout, stderr) => resolve({ code: err ? (err.code ?? 1) : 0, stdout, stderr }),
     );
@@ -126,7 +190,10 @@ test('--check con una tabla versionada distinta falla', async () => {
     { source: 'npm', version: '1.0.0', url: `${origin}/c.tgz`, integrity: sri(a) },
   ]);
   const out = join(dir, 'check.json');
-  assert.equal((await run(['--versions', versions, '--out', out])).code, 0);
+  {
+    const rr = await run(['--versions', versions, '--out', out]);
+    assert.equal(rr.code, 0, rr.stderr + rr.stdout);
+  }
   writeFileSync(out, `${readFileSync(out, 'utf8')} `);
   const r = await run(['--check', '--versions', versions, '--out', out]);
   assert.equal(r.code, 1);
@@ -246,14 +313,15 @@ function nodeVersions(version, integrity) {
   return path;
 }
 
-function serveNodeZip(version, files, sumsIntegrity) {
+function serveNodeZip(version, files, sumsIntegrity, { signer = 'trusted', tamper = false } = {}) {
   const zip = makeZip(files);
   const name = `node-v${version}-win-x64.zip`;
   routes.set(`/dist/v${version}/${name}`, zip);
-  routes.set(
-    `/dist/v${version}/SHASUMS256.txt`,
-    `${(sumsIntegrity ?? sha256(zip)).replace('sha256:', '')}  ${name}\n`,
-  );
+  const sums = `${(sumsIntegrity ?? sha256(zip)).replace('sha256:', '')}  ${name}
+`;
+  routes.set(`/dist/v${version}/SHASUMS256.txt.sig`, detachSign(signer, sums));
+  // `tamper`: se publica un SHASUMS256.txt con un carácter distinto del que se firmó.
+  routes.set(`/dist/v${version}/SHASUMS256.txt`, tamper ? sums.replace(/^./, 'f') : sums);
   return zip;
 }
 
@@ -267,7 +335,10 @@ test('zip de Node: solo node_modules/npm entra, como npm-node y con la versión 
   });
   const out = join(dir, 'node.json');
   const versions = nodeVersions('9.1.0', sha256(zip));
-  assert.equal((await run(['--versions', versions, '--out', out])).code, 0);
+  {
+    const rr = await run(['--versions', versions, '--out', out]);
+    assert.equal(rr.code, 0, rr.stderr + rr.stdout);
+  }
   const table = JSON.parse(readFileSync(out, 'utf8'));
   assert.deepEqual(Object.keys(table.tools), ['npm-node']);
   assert.deepEqual(
@@ -303,4 +374,38 @@ test('zip de Node: integridad fijada o SHASUMS256.txt que no cuadran: falla sin 
   assert.equal(r.code, 1);
   assert.match(r.stderr, /SHASUMS256.txt no cuadra/);
   assert.throws(() => readFileSync(wrongSums));
+});
+
+test('zip de Node: firma GPG buena pasa; alterado o firmado por una clave ajena falla sin escribir', async () => {
+  const root = 'node-v9.3.0-win-x64';
+  const files = { [`${root}/node_modules/npm/package.json`]: '{"version":"9.9.9"}' };
+  const zip = serveNodeZip('9.3.0', files);
+  const versions = nodeVersions('9.3.0', sha256(zip));
+  const good = join(dir, 'node-sig-ok.json');
+  assert.equal((await run(['--versions', versions, '--out', good])).code, 0);
+  assert.ok(readFileSync(good));
+
+  // Un byte cambiado en SHASUMS256.txt respecto a lo firmado.
+  serveNodeZip('9.3.0', files, undefined, { tamper: true });
+  const tampered = join(dir, 'node-sig-tampered.json');
+  let r = await run(['--versions', versions, '--out', tampered]);
+  assert.equal(r.code, 1);
+  assert.match(r.stderr, /firma GPG no es válida/);
+  assert.throws(() => readFileSync(tampered));
+
+  // Firma correcta y consistente, pero de una clave que no está en el keyring fijado.
+  serveNodeZip('9.3.0', files, undefined, { signer: 'rogue' });
+  const rogue = join(dir, 'node-sig-rogue.json');
+  r = await run(['--versions', versions, '--out', rogue]);
+  assert.equal(r.code, 1);
+  assert.match(r.stderr, /firma GPG no es válida/);
+  assert.throws(() => readFileSync(rogue));
+
+  // Sin firma publicada (404): también falla.
+  routes.delete('/dist/v9.3.0/SHASUMS256.txt.sig');
+  r = await run(['--versions', versions, '--out', rogue]);
+  // En Windows, node puede morir con un aborto de libuv al salir tras un HTTP 404 (código distinto de 1).
+  assert.notEqual(r.code, 0);
+  assert.match(r.stderr, /HTTP 404/);
+  assert.throws(() => readFileSync(rogue));
 });

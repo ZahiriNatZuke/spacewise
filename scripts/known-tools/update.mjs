@@ -8,7 +8,7 @@
 // - Todo se procesa en memoria: no escribe lo descargado a disco ni lo ejecuta.
 // - Paquete completo: lista ordenada de rutas con el SHA-256 de cada fichero, internada.
 // Uso: node scripts/known-tools/update.mjs [--check] [--versions <fichero>] [--out <fichero>]
-//      [--test-origin <origen http de un registro simulado>]
+//      [--test-origin <origen http de un registro simulado>] [--node-keys <claves .asc de prueba>]
 // Salida: 0 si va bien, 1 si falla (o si --check ve diferencias), 2 si el uso es incorrecto.
 
 import { readFileSync, renameSync, writeFileSync } from 'node:fs';
@@ -27,6 +27,7 @@ import {
   sha256Hex,
   verifyIntegrity,
 } from './lib.mjs';
+import { DEFAULT_KEYS, verifyShasumsSignature } from './verify-shasums.mjs';
 
 const HERE = import.meta.dirname;
 const DEFAULT_VERSIONS = join(HERE, 'versions.json');
@@ -38,6 +39,7 @@ function parseArgs(argv) {
     versions: DEFAULT_VERSIONS,
     out: DEFAULT_OUT,
     testOrigin: undefined,
+    nodeKeys: DEFAULT_KEYS,
   };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
@@ -45,6 +47,7 @@ function parseArgs(argv) {
     else if (a === '--versions') opts.versions = resolve(argv[++i] ?? '');
     else if (a === '--out') opts.out = resolve(argv[++i] ?? '');
     else if (a === '--test-origin') opts.testOrigin = argv[++i];
+    else if (a === '--node-keys') opts.nodeKeys = resolve(argv[++i] ?? '');
     else return null;
   }
   return opts;
@@ -78,11 +81,12 @@ function checkPrimaryUrl(source, entry, testOrigin) {
 
 /**
  * El `npm` que trae el zip oficial de Node (variante `npm-node`): el zip se descarga, su SHA-256
- * se comprueba contra la integridad fijada Y contra el `SHASUMS256.txt` de la misma release ANTES
- * de leer ningún fichero; nada se escribe a disco ni se ejecuta. Solo se queda con
+ * se comprueba contra la integridad fijada Y contra el `SHASUMS256.txt` de la misma release, cuya
+ * firma GPG (`SHASUMS256.txt.sig`) se verifica antes con las claves de los publicadores fijadas en
+ * `node-release-keys.asc` (T40), ANTES de leer ningún fichero; nada se escribe a disco ni se ejecuta. Solo se queda con
  * `node_modules/npm/` y la versión de la tabla es la de su `package.json`.
  */
-async function fetchNodeZipNpm(source, entry, testOrigin) {
+async function fetchNodeZipNpm(source, entry, testOrigin, nodeKeys) {
   const what = `${source.id} ${entry.version}`;
   const zipName = `node-v${entry.version}-win-x64.zip`;
   const dir = `/dist/v${entry.version}/`;
@@ -92,6 +96,8 @@ async function fetchNodeZipNpm(source, entry, testOrigin) {
   const buf = await download(entry.url, { testOrigin });
   verifyIntegrity(buf, entry.integrity, what);
   const sums = await download(new URL('SHASUMS256.txt', entry.url).href, { testOrigin });
+  const sig = await download(new URL('SHASUMS256.txt.sig', entry.url).href, { testOrigin });
+  verifyShasumsSignature(sums, sig, { keysFile: nodeKeys, what });
   if (`sha256:${shasumOf(sums.toString('utf8'), zipName, what)}` !== entry.integrity) {
     fail(`${what}: SHASUMS256.txt no cuadra con la integridad fijada`);
   }
@@ -114,10 +120,10 @@ async function fetchNodeZipNpm(source, entry, testOrigin) {
   };
 }
 
-async function fetchPackage(source, entry, testOrigin) {
+async function fetchPackage(source, entry, testOrigin, nodeKeys) {
   const what = `${source.id} ${entry.version}`;
   checkPrimaryUrl(source, entry, testOrigin);
-  if (source.kind === 'node-zip') return fetchNodeZipNpm(source, entry, testOrigin);
+  if (source.kind === 'node-zip') return fetchNodeZipNpm(source, entry, testOrigin, nodeKeys);
   const buf = await download(entry.url, { testOrigin });
   verifyIntegrity(buf, entry.integrity, what);
   if (source.kind === 'github' && source.checksumAsset) {
@@ -141,12 +147,12 @@ async function fetchPackage(source, entry, testOrigin) {
   };
 }
 
-export async function generate({ versionsPath, testOrigin }) {
+export async function generate({ versionsPath, testOrigin, nodeKeys = DEFAULT_KEYS }) {
   const { sources, entries } = loadVersions(versionsPath);
   const packages = [];
   let bytes = 0;
   for (const entry of entries) {
-    const pkg = await fetchPackage(sources.get(entry.source), entry, testOrigin);
+    const pkg = await fetchPackage(sources.get(entry.source), entry, testOrigin, nodeKeys);
     bytes += pkg.files.reduce((n, f) => n + f.data.length, 0);
     const same = packages.find((p) => p.tool === pkg.tool && p.version === pkg.version);
     if (same) {
@@ -177,6 +183,7 @@ async function main() {
   const { text, packages } = await generate({
     versionsPath: opts.versions,
     testOrigin: opts.testOrigin,
+    nodeKeys: opts.nodeKeys,
   });
   if (opts.check) {
     let current;

@@ -1,6 +1,46 @@
 //! The main window, built in code so navigation and `window.open` can be blocked (REQ-056).
 
-use tauri::{App, Url, WebviewWindowBuilder, webview::NewWindowResponse};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::Duration;
+
+use tauri::{
+    App, AppHandle, Manager, Runtime, Url, WebviewWindowBuilder, webview::{NewWindowResponse, PageLoadEvent},
+    window::Color,
+};
+
+/// How long the hidden window waits for the UI's `app_ready` before it is shown anyway.
+pub const REVEAL_DEADLINE: Duration = Duration::from_secs(4);
+
+/// Rail green (`--color-rail`): what the WebView paints before the page does. It sits well with
+/// both the light and the dark splash, so the system theme need not be read.
+const BOOT_BACKGROUND: Color = Color(0x17, 0x3a, 0x33, 0xff);
+
+/// The window is created hidden and shown once, by whichever comes first: the UI saying it has
+/// painted (`app_ready`) or the safety deadline. Later calls do nothing, so the deadline never
+/// brings back a window the user already minimized or closed to the tray.
+#[derive(Default)]
+pub struct Reveal(AtomicBool);
+
+impl Reveal {
+    /// `true` only for the first caller: the one that must show the window.
+    pub fn claim(&self) -> bool {
+        !self.0.swap(true, Ordering::SeqCst)
+    }
+}
+
+/// Shows and focuses the main window if nobody has revealed it yet.
+pub fn reveal_main_window<R: Runtime>(app: &AppHandle<R>) {
+    let Some(reveal) = app.try_state::<Reveal>() else {
+        return;
+    };
+    if !reveal.claim() {
+        return;
+    }
+    if let Some(window) = app.get_webview_window(crate::single_instance::MAIN_WINDOW) {
+        let _ = window.show();
+        let _ = window.set_focus();
+    }
+}
 
 /// Whether the WebView may navigate to `url`. Only the app's own protocol and, in debug builds,
 /// the dev server.
@@ -35,7 +75,11 @@ pub fn create_main_window(
         return Err(tauri::Error::WindowNotFound);
     };
     let dev = cfg!(debug_assertions);
-    let mut builder = WebviewWindowBuilder::from_config(app.handle(), config)?;
+    // Hidden until the UI has painted: a blank white frame never shows (see `Reveal`).
+    app.manage(Reveal::default());
+    let mut builder = WebviewWindowBuilder::from_config(app.handle(), config)?
+        .visible(false)
+        .background_color(BOOT_BACKGROUND);
     // Portable (REQ-079): WebView2 keeps its profile in data\EBWebView, never under the default
     // per-identifier folders.
     if let Some(dir) = webview_data {
@@ -50,7 +94,19 @@ pub fn create_main_window(
             allowed
         })
         .on_new_window(|_url, _features| NewWindowResponse::Deny)
+        // The page (with its inline splash) is loaded: showing the window now means the first
+        // thing seen is the splash, never a blank frame. `app_ready` and the deadline also reveal.
+        .on_page_load(|window, payload| {
+            if matches!(payload.event(), PageLoadEvent::Finished) {
+                reveal_main_window(window.app_handle());
+            }
+        })
         .build()?;
+    let handle = app.handle().clone();
+    std::thread::spawn(move || {
+        std::thread::sleep(REVEAL_DEADLINE);
+        reveal_main_window(&handle);
+    });
     Ok(())
 }
 
@@ -82,6 +138,20 @@ mod tests {
         ] {
             assert!(!allowed(bad, false), "{bad}");
         }
+    }
+
+    #[test]
+    fn the_window_is_revealed_once() {
+        let reveal = Reveal::default();
+        assert!(reveal.claim());
+        assert!(!reveal.claim());
+        assert!(!reveal.claim());
+    }
+
+    #[test]
+    fn the_safety_deadline_is_short_but_not_instant() {
+        assert!(REVEAL_DEADLINE >= Duration::from_secs(2));
+        assert!(REVEAL_DEADLINE <= Duration::from_secs(5));
     }
 
     #[test]

@@ -33,7 +33,7 @@ describe('command names', () => {
     const block = /COMMAND_NAMES: &\[&str\] = &\[([^\]]*)\]/.exec(commandsRs);
     expect(block).not.toBeNull();
     const names = [...(block?.[1] ?? '').matchAll(/"([a-z_]+)"/g)].map((m) => m[1]);
-    expect(names).toHaveLength(27);
+    expect(names).toHaveLength(28);
     expect([...COMMANDS]).toEqual(names);
   });
 });
@@ -99,6 +99,7 @@ describe('client calls invoke with the exact name and arguments', () => {
     ['getCleanupBusy', (c) => c.getCleanupBusy(), 'get_cleanup_busy', undefined],
     ['openSettings', (c) => c.openSettings(4), 'open_settings', { candidateId: 4 }],
     ['openReleasesPage', (c) => c.openReleasesPage(), 'open_releases_page', undefined],
+    ['appReady', (c) => c.appReady(), 'app_ready', undefined],
     ['listScheduled', (c) => c.listScheduled(), 'list_scheduled', undefined],
     [
       'createScheduled',

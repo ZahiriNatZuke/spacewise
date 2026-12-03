@@ -724,6 +724,10 @@ export function createMockIpc(options: MockOptions = {}): MockIpc {
       }
       return Promise.resolve();
     },
+    appReady() {
+      enter('app_ready');
+      return Promise.resolve();
+    },
     openReleasesPage() {
       enter('open_releases_page');
       if (!portable) {

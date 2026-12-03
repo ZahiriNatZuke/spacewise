@@ -4,8 +4,100 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Spacewise</title>
+    <meta name="color-scheme" content="light dark" />
+    <!-- Splash: painted from the first frame, before React or the IPC. Colors are those of tokens.css. -->
+    <style>
+      html,
+      body {
+        margin: 0;
+        background: #e9ecea;
+      }
+      #splash {
+        position: fixed;
+        inset: 0;
+        z-index: 1000;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        gap: 16px;
+        background: #e9ecea;
+        color: #161b1d;
+        font-family: 'Archivo', 'Segoe UI Variable Text', sans-serif;
+        opacity: 1;
+        transition: opacity 220ms linear;
+      }
+      #splash[data-leaving] {
+        opacity: 0;
+        pointer-events: none;
+      }
+      #splash svg {
+        width: 72px;
+        height: 72px;
+      }
+      #splash .splash-name {
+        font-size: 20px;
+        font-weight: 600;
+        letter-spacing: 0.04em;
+      }
+      #splash .splash-bar {
+        position: relative;
+        width: 120px;
+        height: 2px;
+        overflow: hidden;
+        background: rgba(23, 58, 51, 0.2);
+      }
+      #splash .splash-bar::after {
+        content: '';
+        position: absolute;
+        top: 0;
+        bottom: 0;
+        width: 40%;
+        background: #f2b200;
+        animation: splash-run 1.1s linear infinite;
+      }
+      @keyframes splash-run {
+        from {
+          left: -40%;
+        }
+        to {
+          left: 100%;
+        }
+      }
+      @media (prefers-color-scheme: dark) {
+        html,
+        body,
+        #splash {
+          background: #121617;
+          color: #e6eae8;
+        }
+        #splash .splash-bar {
+          background: rgba(169, 195, 186, 0.25);
+        }
+      }
+      @media (prefers-reduced-motion: reduce) {
+        #splash {
+          transition: none;
+        }
+        #splash .splash-bar::after {
+          animation: none;
+          left: 0;
+          width: 100%;
+        }
+      }
+    </style>
   </head>
   <body>
+    <div id="splash" role="status" aria-label="Spacewise">
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" aria-hidden="true">
+        <rect width="1024" height="1024" rx="200" fill="#173A33" />
+        <rect x="212" y="242" width="600" height="140" fill="#F2B200" />
+        <rect x="212" y="442" width="420" height="140" fill="#A9C3BA" />
+        <rect x="212" y="642" width="270" height="140" fill="#A9C3BA" />
+      </svg>
+      <div class="splash-name">spacewise</div>
+      <div class="splash-bar"></div>
+    </div>
     <div id="root"></div>
     <script type="module" src="/src/main.tsx"></script>
   </body>

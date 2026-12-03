@@ -21,6 +21,7 @@ const COMMANDS: &[&str] = &[
     "get_cleanup_busy",
     "open_settings",
     "open_releases_page",
+    "app_ready",
     "list_scheduled",
     "create_scheduled",
     "update_scheduled",

@@ -80,6 +80,7 @@ fn main() {
             ipc::commands::get_cleanup_busy,
             ipc::commands::open_settings,
             ipc::commands::open_releases_page,
+            ipc::commands::app_ready,
             scheduled_ipc::list_scheduled,
             scheduled_ipc::create_scheduled,
             scheduled_ipc::update_scheduled,

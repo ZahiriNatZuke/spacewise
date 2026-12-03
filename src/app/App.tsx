@@ -1,8 +1,9 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 
 import { I18nProvider, type Language } from '../i18n';
 import { loadLanguage, saveLanguage } from '../i18n/backend-language';
 import type { IpcApi } from '../ipc/types';
+import { dismissSplash } from './splash';
 import { Shell } from './Shell';
 import { AppProvider } from './state';
 
@@ -24,6 +25,22 @@ export function App({ api, language }: { api: IpcApi; language?: Language }) {
     };
   }, [api, language]);
 
+  // The window is created hidden: once the first frame with content is painted, tell the
+  // backend to show it (only once; a failure is harmless, the backend shows it after a deadline).
+  const announced = useRef(false);
+  useEffect(() => {
+    if (!loaded.done) return;
+    const frame = requestAnimationFrame(() => {
+      if (announced.current) return;
+      announced.current = true;
+      dismissSplash();
+      api.appReady().catch(() => undefined);
+    });
+    return () => {
+      cancelAnimationFrame(frame);
+    };
+  }, [api, loaded.done]);
+
   const onChange = useCallback(
     (lang: Language) => {
       // Si no se puede guardar (solo lectura), el idioma se aplica igual en esta sesión.
@@ -32,7 +49,14 @@ export function App({ api, language }: { api: IpcApi; language?: Language }) {
     [api],
   );
 
-  if (!loaded.done) return null;
+  // While the language loads, the empty frame (background and rail) instead of a blank body.
+  if (!loaded.done) {
+    return (
+      <div className="app-shell boot-frame" aria-hidden="true">
+        <div className="rail" />
+      </div>
+    );
+  }
   return (
     <I18nProvider initial={loaded.language} onChange={onChange}>
       <AppProvider api={api}>

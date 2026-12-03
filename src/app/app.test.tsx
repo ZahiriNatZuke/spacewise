@@ -127,3 +127,64 @@ describe('estado de discos', () => {
     expect(await screen.findByRole('alert')).toBeTruthy();
   });
 });
+
+describe('ventana oculta hasta el primer pintado', () => {
+  it('avisa a app_ready una sola vez, con el contenido ya montado', async () => {
+    const { api, controls } = createMockIpc();
+    const { rerender } = render(<App api={api} language="es" />);
+    await waitFor(() => {
+      expect(controls.calls().filter((c) => c.command === 'app_ready')).toHaveLength(1);
+    });
+    rerender(<App api={api} language="es" />);
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 50));
+    });
+    expect(controls.calls().filter((c) => c.command === 'app_ready')).toHaveLength(1);
+  });
+
+  it('mientras carga el idioma pinta el marco vacío y no avisa todavía', async () => {
+    const { api, controls } = createMockIpc();
+    let release: (value: Awaited<ReturnType<typeof api.getSettings>>) => void = () => undefined;
+    const settings = await api.getSettings();
+    api.getSettings = () =>
+      new Promise((resolve) => {
+        release = resolve;
+      });
+    render(<App api={api} />);
+    expect(document.querySelector('.boot-frame .rail')).not.toBeNull();
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 50));
+    });
+    expect(controls.calls().some((c) => c.command === 'app_ready')).toBe(false);
+    await act(async () => {
+      release(settings);
+      await Promise.resolve();
+    });
+    await waitFor(() => {
+      expect(controls.calls().some((c) => c.command === 'app_ready')).toBe(true);
+    });
+    expect(document.querySelector('.boot-frame')).toBeNull();
+  });
+
+  it('si app_ready falla, la interfaz sigue en pie', async () => {
+    const { api } = createMockIpc();
+    api.appReady = () => Promise.reject(new Error('boom'));
+    render(<App api={api} language="es" />);
+    await waitFor(() => {
+      expect(shell()).not.toBeNull();
+    });
+  });
+});
+
+describe('splash de index.html', () => {
+  it('se retira cuando la interfaz avisa de que pintó', async () => {
+    const splash = document.createElement('div');
+    splash.id = 'splash';
+    document.body.appendChild(splash);
+    const { api } = createMockIpc();
+    render(<App api={api} language="es" />);
+    await waitFor(() => {
+      expect(document.getElementById('splash')).toBeNull();
+    });
+  });
+});

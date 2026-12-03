@@ -158,6 +158,13 @@ pub fn open_releases_page(state: State<'_, AppState>) -> IpcResult<()> {
     guard::run(|| open::open_releases_page(&state))
 }
 
+/// The UI has painted its first frame with content: shows the window created hidden. Takes no
+/// argument; the capability allows it only for the `main` window.
+#[tauri::command]
+pub fn app_ready<R: Runtime>(app: AppHandle<R>) {
+    crate::window::reveal_main_window(&app);
+}
+
 /// Names of the commands above; a test keeps `build.rs`, `main.rs` and the capability in step.
 #[cfg(test)]
 pub const COMMAND_NAMES: &[&str] = &[
@@ -180,6 +187,7 @@ pub const COMMAND_NAMES: &[&str] = &[
     "get_cleanup_busy",
     "open_settings",
     "open_releases_page",
+    "app_ready",
     "list_scheduled",
     "create_scheduled",
     "update_scheduled",

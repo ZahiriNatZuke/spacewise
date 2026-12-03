@@ -393,6 +393,8 @@ export interface IpcApi {
   openSettings(candidateId: number): Promise<void>;
   /** Portable only: opens the releases page in the browser (fixed URL, no argument). */
   openReleasesPage(): Promise<void>;
+  /** The first frame with content is painted: the backend shows the window (no argument). */
+  appReady(): Promise<void>;
   listScheduled(): Promise<ScheduledDto[]>;
   createScheduled(input: ScheduledInput): Promise<ScheduledDto>;
   updateScheduled(taskId: string, input: ScheduledInput): Promise<ScheduledDto>;

@@ -199,6 +199,12 @@ textarea {
   height: 100%;
 }
 
+/* Frame shown while the language loads: same background and rail as the app, no content. */
+.boot-frame > .rail {
+  grid-row: 2;
+  grid-column: 1;
+}
+
 .skip-link {
   position: absolute;
   left: var(--space-2);

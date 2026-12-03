@@ -22,7 +22,6 @@ const MODE = SIM ? 'sim' : 'real';
 const SCREEN_CAP = 120_000;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const log = (...a) => console.log(new Date().toTimeString().slice(0, 8), ...a);
-const bs = String.fromCharCode(92);
 
 const SCREENS = [
   'resumen-sin-analizar',
@@ -55,11 +54,14 @@ let simCtx = null;
 const report = { mode: MODE, started: new Date().toISOString(), shots: [] };
 
 function ps(script, timeout = 30_000) {
-  return execFileSync('powershell.exe', ['-NoProfile', '-Command', script], { encoding: 'utf8', timeout }).trim();
+  return execFileSync('powershell.exe', ['-NoProfile', '-Command', script], {
+    encoding: 'utf8',
+    timeout,
+  }).trim();
 }
 
 function appRunning() {
-  return ps("(Get-Process Spacewise -ErrorAction SilentlyContinue | Measure-Object).Count") !== '0';
+  return ps('(Get-Process Spacewise -ErrorAction SilentlyContinue | Measure-Object).Count') !== '0';
 }
 
 // Real screenshot of the window rectangle (what the user sees, with title bar and shadows excluded by GetWindowRect).
@@ -96,7 +98,9 @@ async function snap(name) {
 }
 
 let lastSnapName = null;
-async function snapNow() { return snap(lastSnapName); }
+async function snapNow() {
+  return snap(lastSnapName);
+}
 
 async function connect() {
   if (SIM) {
@@ -105,17 +109,29 @@ async function connect() {
     await ctx.addInitScript(() => localStorage.setItem('spacewise.language', 'es'));
     simCtx = ctx;
     page = await ctx.newPage();
-    await page.goto(`${SIM}/`, { waitUntil: "domcontentloaded", timeout: 90_000 });
+    await page.goto(`${SIM}/`, { waitUntil: 'domcontentloaded', timeout: 90_000 });
   } else {
-    if (appRunning()) throw new Error('Spacewise is already running (another process may be using it); close it first');
-    spawn('powershell.exe', ['-NoProfile', '-Command',
-      `$env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS='--remote-debugging-port=${PORT}'; Start-Process '${APP}'`]);
+    if (appRunning())
+      throw new Error(
+        'Spacewise is already running (another process may be using it); close it first',
+      );
+    spawn('powershell.exe', [
+      '-NoProfile',
+      '-Command',
+      `$env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS='--remote-debugging-port=${PORT}'; Start-Process '${APP}'`,
+    ]);
     const until = Date.now() + 30_000;
     while (Date.now() < until && page === null) {
       try {
         browser = await chromium.connectOverCDP(`http://127.0.0.1:${PORT}`);
-        page = browser.contexts()[0].pages().find((p) => p.url().startsWith('http://tauri.localhost')) ?? null;
-      } catch { /* not up yet */ }
+        page =
+          browser
+            .contexts()[0]
+            .pages()
+            .find((p) => p.url().startsWith('http://tauri.localhost')) ?? null;
+      } catch {
+        /* not up yet */
+      }
       if (page === null) await sleep(500);
     }
     if (page === null) throw new Error('could not attach to the app over CDP');
@@ -127,24 +143,47 @@ async function connect() {
 }
 
 const rail = () => page.locator('nav.rail');
-const navItem = (label) => rail().locator('.rail-view, .rail-item').filter({ hasText: new RegExp(`^\\s*${label}\\s*$`) }).first();
-const diskItem = () => rail().locator('.rail-disk, .rail-item').filter({ hasText: new RegExp(`\\(${DISK}:\\)|^${DISK}:`) }).first();
+const navItem = (label) =>
+  rail()
+    .locator('.rail-view, .rail-item')
+    .filter({ hasText: new RegExp(`^\\s*${label}\\s*$`) })
+    .first();
+const diskItem = () =>
+  rail()
+    .locator('.rail-disk, .rail-item')
+    .filter({ hasText: new RegExp(`\\(${DISK}:\\)|^${DISK}:`) })
+    .first();
 
 async function closeDialogs() {
   for (let i = 0; i < 3; i++) {
-    if (!(await page.locator('dialog[open], [role=dialog]').first().isVisible().catch(() => false))) return;
+    if (
+      !(await page
+        .locator('dialog[open], [role=dialog]')
+        .first()
+        .isVisible()
+        .catch(() => false))
+    )
+      return;
     await page.keyboard.press('Escape');
     await sleep(300);
   }
 }
-async function go(label) { await closeDialogs(); await navItem(label).click({ timeout: 10_000 }); await sleep(600); }
+async function go(label) {
+  await closeDialogs();
+  await navItem(label).click({ timeout: 10_000 });
+  await sleep(600);
+}
 
 async function forceLangAndTheme(theme) {
-  await go('Ajustes').catch(async () => { await go('Settings'); });
+  await go('Ajustes').catch(async () => {
+    await go('Settings');
+  });
   const es = page.getByRole('button', { name: 'Español', exact: true });
   if (await es.isVisible().catch(() => false)) await es.click();
   await sleep(300);
-  await page.getByRole('button', { name: theme === 'dark' ? 'Oscuro' : 'Claro', exact: true }).click();
+  await page
+    .getByRole('button', { name: theme === 'dark' ? 'Oscuro' : 'Claro', exact: true })
+    .click();
   await sleep(700);
 }
 
@@ -152,62 +191,135 @@ async function ensureScanned() {
   await go('Resumen');
   await diskItem().click();
   await sleep(500);
-  const scanBtn = page.getByRole('button', { name: /Escanear este disco|Volver a analizar/ }).first();
-  if (await page.getByRole('button', { name: /Revisar limpieza/ }).first().isVisible().catch(() => false)) return;
+  const scanBtn = page
+    .getByRole('button', { name: /Escanear este disco|Volver a analizar/ })
+    .first();
+  if (
+    await page
+      .getByRole('button', { name: /Revisar limpieza/ })
+      .first()
+      .isVisible()
+      .catch(() => false)
+  )
+    return;
   await scanBtn.click();
   if (SIM) await page.evaluate(() => window.__mockProgress?.({ done: true })).catch(() => {});
-  await page.getByRole('button', { name: /Revisar limpieza/ }).first().waitFor({ timeout: 100_000 });
+  await page
+    .getByRole('button', { name: /Revisar limpieza/ })
+    .first()
+    .waitFor({ timeout: 100_000 });
   await sleep(800);
 }
 
 const steps = {
-  'resumen-sin-analizar': async () => { await go('Resumen'); await diskItem().click(); await sleep(700); },
+  'resumen-sin-analizar': async () => {
+    await go('Resumen');
+    await diskItem().click();
+    await sleep(700);
+  },
   'escaneo-en-vivo': async () => {
     if (SIM) {
       // The simulator finishes scans by itself; a second page with ?holdscan=1 keeps one running.
       const main = page;
       page = await simCtx.newPage();
       try {
-        await page.goto(`${SIM}/?holdscan=1`, { waitUntil: "domcontentloaded", timeout: 90_000 });
+        await page.goto(`${SIM}/?holdscan=1`, { waitUntil: 'domcontentloaded', timeout: 90_000 });
         await page.locator('nav.rail').waitFor({ timeout: 30_000 });
-        await diskItem().click(); await sleep(400);
-        await page.getByRole('button', { name: /Escanear este disco/ }).first().click();
+        await diskItem().click();
+        await sleep(400);
+        await page
+          .getByRole('button', { name: /Escanear este disco/ })
+          .first()
+          .click();
         await page.getByRole('button', { name: 'Cancelar análisis' }).waitFor({ timeout: 20_000 });
-        await page.evaluate(() => { const g = 1024 ** 3; window.__mockProgress?.({ allocated_bytes: 275 * g, entries: 612905, directories: 40000, elapsed_ms: 41_000, categories: [212 * g, 41 * g, 0, 0, 6 * g, 9 * g, 7 * g, 0], top: [{ name: 'Juegos', allocated_bytes: 212 * g, category: 'games' }, { name: 'Fotos', allocated_bytes: 71 * g, category: 'personal' }] }); });
+        await page.evaluate(() => {
+          const g = 1024 ** 3;
+          window.__mockProgress?.({
+            allocated_bytes: 275 * g,
+            entries: 612905,
+            directories: 40000,
+            elapsed_ms: 41_000,
+            categories: [212 * g, 41 * g, 0, 0, 6 * g, 9 * g, 7 * g, 0],
+            top: [
+              { name: 'Juegos', allocated_bytes: 212 * g, category: 'games' },
+              { name: 'Fotos', allocated_bytes: 71 * g, category: 'personal' },
+            ],
+          });
+        });
         await sleep(600);
         await snapNow();
-      } finally { await page.close(); page = main; }
+      } finally {
+        await page.close();
+        page = main;
+      }
       return;
     }
-    await go('Resumen'); await diskItem().click(); await sleep(400);
+    await go('Resumen');
+    await diskItem().click();
+    await sleep(400);
     const b = page.getByRole('button', { name: /Escanear este disco|Volver a analizar/ }).first();
     await b.click();
     await page.getByRole('button', { name: 'Cancelar análisis' }).waitFor({ timeout: 20_000 });
     await sleep(SIM ? 500 : 3000);
   },
   'resumen-analizado': async () => {
-    if (await page.getByRole('button', { name: 'Cancelar análisis' }).isVisible().catch(() => false)) {
+    if (
+      await page
+        .getByRole('button', { name: 'Cancelar análisis' })
+        .isVisible()
+        .catch(() => false)
+    ) {
       if (SIM) await page.evaluate(() => window.__mockProgress?.({ done: true })).catch(() => {});
     }
     await ensureScanned();
   },
-  'explorar-mosaico': async () => { await ensureScanned(); await go('Explorar'); await page.getByRole('button', { name: 'Mosaico' }).click().catch(() => {}); await sleep(800); },
-  'explorar-anillos': async () => { await go('Explorar'); await page.getByRole('button', { name: 'Anillos' }).click(); await sleep(800); },
-  limpieza: async () => { await go('Limpieza'); await sleep(800); },
+  'explorar-mosaico': async () => {
+    await ensureScanned();
+    await go('Explorar');
+    await page
+      .getByRole('button', { name: 'Mosaico' })
+      .click()
+      .catch(() => {});
+    await sleep(800);
+  },
+  'explorar-anillos': async () => {
+    await go('Explorar');
+    await page.getByRole('button', { name: 'Anillos' }).click();
+    await sleep(800);
+  },
+  limpieza: async () => {
+    await go('Limpieza');
+    await sleep(800);
+  },
   'revisar-limpieza': async () => {
     await go('Resumen');
-    await page.getByRole('button', { name: /Revisar limpieza/ }).first().click();
+    await page
+      .getByRole('button', { name: /Revisar limpieza/ })
+      .first()
+      .click();
     await page.getByRole('button', { name: 'Volver al resumen' }).waitFor({ timeout: 20_000 });
     await sleep(600);
   },
-  historial: async () => { await go('Historial'); await sleep(600); },
-  ajustes: async () => { await go('Ajustes'); await sleep(500); },
+  historial: async () => {
+    await go('Historial');
+    await sleep(600);
+  },
+  ajustes: async () => {
+    await go('Ajustes');
+    await sleep(500);
+  },
 };
 
 async function withCap(ms, fn) {
   let t;
-  const cap = new Promise((_, rej) => { t = setTimeout(() => rej(new Error(`cap ${ms / 1000}s exceeded`)), ms); });
-  try { return await Promise.race([fn(), cap]); } finally { clearTimeout(t); }
+  const cap = new Promise((_, rej) => {
+    t = setTimeout(() => rej(new Error(`cap ${ms / 1000}s exceeded`)), ms);
+  });
+  try {
+    return await Promise.race([fn(), cap]);
+  } finally {
+    clearTimeout(t);
+  }
 }
 
 async function main() {
@@ -223,8 +335,9 @@ async function main() {
         try {
           await withCap(SCREEN_CAP, async () => {
             lastSnapName = name;
-            const done = await steps[s]();
-            entry.file = SIM && s === 'escaneo-en-vivo' ? join(OUT, `${MODE}-${name}.png`) : await snap(name);
+            await steps[s]();
+            entry.file =
+              SIM && s === 'escaneo-en-vivo' ? join(OUT, `${MODE}-${name}.png`) : await snap(name);
           });
           entry.ok = true;
         } catch (e) {
@@ -244,7 +357,13 @@ try {
   await main();
 } finally {
   await browser?.close().catch(() => {});
-  if (appProc) { try { ps("Get-Process Spacewise -ErrorAction SilentlyContinue | Stop-Process -Force"); } catch { /* ignore */ } }
+  if (appProc) {
+    try {
+      ps('Get-Process Spacewise -ErrorAction SilentlyContinue | Stop-Process -Force');
+    } catch {
+      /* ignore */
+    }
+  }
 }
 const failed = report.shots.filter((s) => !s.ok).length;
 console.log(`done: ${report.shots.length - failed}/${report.shots.length} captured; ${OUT}`);

@@ -62,7 +62,6 @@ function lookout(text) {
   }
 }
 
-let languageWasEnglish = false;
 let browser = null;
 let page = null;
 
@@ -113,7 +112,6 @@ async function launch() {
     await page.locator('nav.rail .rail-view').last().click();
     await page.getByRole('button', { name: 'Español' }).click();
     await sleep(600);
-    languageWasEnglish = true;
   }
 }
 
@@ -186,7 +184,10 @@ async function run(id, name, capMs, fn, opts = {}) {
   }
   r.seconds = Math.round((Date.now() - started) / 1000);
   report.tests.push(r);
-  writeFileSync(join(OUT, 'report.json'), JSON.stringify({ ...report, tests: mergedTests() }, null, 2));
+  writeFileSync(
+    join(OUT, 'report.json'),
+    JSON.stringify({ ...report, tests: mergedTests() }, null, 2),
+  );
   log(`   ${r.result}: ${r.note}`);
   lookout(`${id} ${name}: ${r.result} — ${r.note.slice(0, 200)} (${r.seconds}s)`);
 }
@@ -194,7 +195,8 @@ async function run(id, name, capMs, fn, opts = {}) {
 // ---------- helpers on the UI ----------
 const rail = () => page.locator('nav.rail');
 const view = (label) => rail().locator('.rail-view', { hasText: new RegExp(`^\\s*${label}\\s*$`) });
-const disk = (letter) => rail().locator('.rail-disk', { hasText: new RegExp(`\\(${letter}:\\)|^${letter}:`) });
+const disk = (letter) =>
+  rail().locator('.rail-disk', { hasText: new RegExp(`\\(${letter}:\\)|^${letter}:`) });
 
 async function closeDialogs() {
   for (let i = 0; i < 3; i++) {
@@ -235,14 +237,20 @@ async function scan(letter, capMs, onTick) {
         .first()
         .innerText({ timeout: 1500 })
         .catch(() => '');
-      samples.push({ s: Math.round((Date.now() - start) / 1000), v, reading: reading.slice(0, 80) });
+      samples.push({
+        s: Math.round((Date.now() - start) / 1000),
+        v,
+        reading: reading.slice(0, 80),
+      });
       if (v !== lastVal) {
         lastVal = v;
         lastAdvance = Date.now();
       }
       if (Date.now() - lastLog > 150_000) {
         lastLog = Date.now();
-        lookout(`2 escaneo ${letter} en curso: ${v} % tras ${Math.round((Date.now() - start) / 1000)} s; "${reading.slice(0, 60)}"`);
+        lookout(
+          `2 escaneo ${letter} en curso: ${v} % tras ${Math.round((Date.now() - start) / 1000)} s; "${reading.slice(0, 60)}"`,
+        );
       }
       if (onTick) await onTick(v);
       continue;
@@ -250,9 +258,15 @@ async function scan(letter, capMs, onTick) {
     // no progress bar: finished (recommendations) or an error/state message
     const text = await visibleText();
     if (/No se pudo escanear|Escaneo cancelado/.test(text))
-      throw new Error(`scan ended with a message: ${text.match(/No se pudo[^\n]*|Escaneo cancelado[^\n]*/)?.[0]}`);
+      throw new Error(
+        `scan ended with a message: ${text.match(/No se pudo[^\n]*|Escaneo cancelado[^\n]*/)?.[0]}`,
+      );
     if (/Qué puedes recuperar|Analizado (hoy|el)/.test(text)) {
-      return { seconds: Math.round((Date.now() - start) / 1000), samples, stalledSeconds: Math.round((Date.now() - lastAdvance) / 1000) };
+      return {
+        seconds: Math.round((Date.now() - start) / 1000),
+        samples,
+        stalledSeconds: Math.round((Date.now() - lastAdvance) / 1000),
+      };
     }
   }
   throw new Error(
@@ -303,7 +317,10 @@ $res -join ' | '
     await killApp();
     const white = [...out.matchAll(/pureWhite=(\d+)\s?%/g)].map((m) => Number(m[1]));
     check(white.length > 0, `no capture got a window: ${out}`);
-    check(white.every((w) => w < 95), `a capture is nearly pure white: ${out}`);
+    check(
+      white.every((w) => w < 95),
+      `a capture is nearly pure white: ${out}`,
+    );
     return out;
   },
   { noLaunch: true },
@@ -319,24 +336,22 @@ await run(2, 'Escaneo de C: completo', CCAP * 60_000 + 20_000, async () => {
   const vals = scanC.samples.map((s) => s.v);
   return `finished in ${scanC.seconds} s; ${vals.length} samples, progress ${vals[0]}..${vals.at(-1)} %, longest stall ${scanC.stalledSeconds} s; sample "${scanC.samples.at(1)?.reading}"`;
 });
-await run(
-  '2b',
-  'Escaneo de D: completo',
-  3 * 60_000 + 20_000,
-  async () => {
-    const d = await scan('D', 3 * 60_000);
-    const text = await page.locator('main').innerText();
-    check(/Qué puedes recuperar/.test(text), 'no recommendations after the D: scan');
-    const vals = d.samples.map((s) => s.v);
-    return `finished in ${d.seconds} s; ${vals.length} samples, progress ${vals[0]}..${vals.at(-1)} %, longest stall ${d.stalledSeconds} s`;
-  },
-);
+await run('2b', 'Escaneo de D: completo', 3 * 60_000 + 20_000, async () => {
+  const d = await scan('D', 3 * 60_000);
+  const text = await page.locator('main').innerText();
+  check(/Qué puedes recuperar/.test(text), 'no recommendations after the D: scan');
+  const vals = d.samples.map((s) => s.v);
+  return `finished in ${d.seconds} s; ${vals.length} samples, progress ${vals[0]}..${vals.at(-1)} %, longest stall ${d.stalledSeconds} s`;
+});
 
 // ---------- 3. cancel ----------
 await run(3, 'Cancelar escaneo de D: a mitad', 120_000, async () => {
   await goView('Resumen');
   await disk('D').first().click();
-  await page.getByRole('button', { name: /Escanear este disco|Volver a analizar/ }).first().click();
+  await page
+    .getByRole('button', { name: /Escanear este disco|Volver a analizar/ })
+    .first()
+    .click();
   await page.locator('[role=progressbar]').first().waitFor({ timeout: 20_000 });
   await sleep(2000);
   const t1 = Date.now();
@@ -368,17 +383,22 @@ await run(4, 'Discos: orden, nombres y tamanos', 60_000, async () => {
     const sz = it.match(/([\d.,]+)\s*(GB|TB|MB)/g)?.[0];
     const val = num(sz.split(/\s/)[0]);
     const unit = sz.endsWith('TB') ? 1024 : sz.endsWith('MB') ? 1 / 1024 : 1;
-    const gib = (v.Size / 1024 ** 3);
-    const gb = (v.Size / 1e9);
+    const gib = v.Size / 1024 ** 3;
+    const gb = v.Size / 1e9;
     const diff = Math.min(Math.abs(val * unit - gib), Math.abs(val * unit - gb));
-    check(diff <= 0.11, `${letter}: UI ${sz} vs Get-Volume ${gib.toFixed(2)} GiB / ${gb.toFixed(2)} GB`);
+    check(
+      diff <= 0.11,
+      `${letter}: UI ${sz} vs Get-Volume ${gib.toFixed(2)} GiB / ${gb.toFixed(2)} GB`,
+    );
     check(
       (v.FileSystemLabel ?? '') === '' || it.includes(`${v.FileSystemLabel} (${letter}:)`),
       `${letter}: name in UI "${it.split('\n')[0]}" vs label "${v.FileSystemLabel}"`,
     );
     notes.push(`${it.split('\n')[0]}=${sz}`);
   }
-  const letters = items.map((i) => (i.match(/\(([A-Z]):\)|^([A-Z]):/) ?? []).slice(1).find(Boolean));
+  const letters = items.map((i) =>
+    (i.match(/\(([A-Z]):\)|^([A-Z]):/) ?? []).slice(1).find(Boolean),
+  );
   check(JSON.stringify(letters) === JSON.stringify([...letters].sort()), `order ${letters}`);
   return notes.join('; ');
 });
@@ -386,8 +406,8 @@ await run(4, 'Discos: orden, nombres y tamanos', 60_000, async () => {
 // ---------- 5. navigation matrix ----------
 await run(5, 'Matriz de navegacion y teclado', 110_000, async () => {
   const views = ['Resumen', 'Explorar', 'Limpieza', 'Historial', 'Ajustes'];
-  const letters = (await rail().locator('.rail-disk').allInnerTexts()).map(
-    (i) => (i.match(/\(([A-Z]):\)|^([A-Z]):/) ?? []).slice(1).find(Boolean),
+  const letters = (await rail().locator('.rail-disk').allInnerTexts()).map((i) =>
+    (i.match(/\(([A-Z]):\)|^([A-Z]):/) ?? []).slice(1).find(Boolean),
   );
   let n = 0;
   for (const v of views) {
@@ -435,135 +455,186 @@ async function explorerWindows() {
   const j = JSON.parse(out);
   return Array.isArray(j) ? j : [j];
 }
-await run(6, 'Explorar: mosaico, entrar, subir, detalle, abrir en Explorador, anillos', 115_000, async () => {
-  await goView('Explorar');
-  await page.getByRole('button', { name: 'Mosaico' }).click().catch(() => {});
-  await blocks().first().waitFor({ timeout: 20_000 });
-  const n0 = await blocks().count();
-  const labels = await blocks().evaluateAll((els) => els.slice(0, 3).map((e) => e.getAttribute('aria-label')));
-  check(labels.every((l) => l && l.length > 3), 'blocks without labels');
-  const txt = await page.locator('.explorer').innerText();
-  const notes = [`${n0} blocks, first "${labels[0]}"`];
-  // enter a folder with Enter
-  const enterable = page.locator('[role=button][data-key]:not([aria-disabled=true]):not([data-others])').first();
-  await enterable.focus();
-  const crumbsBefore = await page.locator('nav[aria-label=Ruta] button').count();
-  await page.keyboard.press('Enter');
-  await sleep(1200);
-  const crumbsIn = await page.locator('nav[aria-label=Ruta] button').count();
-  check(crumbsIn > crumbsBefore, `Enter did not enter a folder (crumbs ${crumbsBefore} -> ${crumbsIn})`);
-  notes.push(`entered (crumbs ${crumbsBefore}->${crumbsIn})`);
-  // up with the button
-  await page.getByRole('button', { name: 'Subir un nivel' }).click();
-  await sleep(1000);
-  const crumbsUp = await page.locator('nav[aria-label=Ruta] button').count();
-  check(crumbsUp === crumbsBefore, `Up button: crumbs ${crumbsIn} -> ${crumbsUp}`);
-  // enter again then Backspace
-  await blocks().filter({ hasNot: page.locator('[aria-disabled=true]') }).first().focus();
-  await page.locator('[role=button][data-key]:not([aria-disabled=true]):not([data-others])').first().focus();
-  await page.keyboard.press('Enter');
-  await sleep(1000);
-  await blocks().first().focus();
-  await page.keyboard.press('Backspace');
-  await sleep(1000);
-  const crumbsBs = await page.locator('nav[aria-label=Ruta] button').count();
-  check(crumbsBs === crumbsBefore, `Backspace: crumbs back to ${crumbsBs}, expected ${crumbsBefore}`);
-  notes.push('up button and Backspace OK');
-  // detail panel
-  await page.locator('[role=button][data-key]:not([data-others])').first().hover();
-  await sleep(500);
-  const detail = page.getByRole('region', { name: 'Detalle de la selección' }).or(page.locator('[aria-label="Detalle de la selección"]'));
-  check(await detail.first().isVisible(), 'detail panel not visible');
-  notes.push('detail panel visible');
-  // open in Explorer
-  const open = page.getByRole('button', { name: 'Abrir en el Explorador' }).first();
-  if (await open.isVisible().catch(() => false)) {
-    const before = await explorerWindows();
-    await open.click();
-    await sleep(3500);
-    const after = await explorerWindows();
-    const added = after.filter((u) => !before.includes(u) || after.length > before.length);
-    check(after.length > before.length, `no new explorer window (${before.length} -> ${after.length})`);
-    notes.push(`explorer window opened: ${decodeURIComponent(after.at(-1) ?? '')}`);
-    ps(
-      `$b=@(${before.map((u) => `'${u}'`).join(',') || ''}); (New-Object -ComObject Shell.Application).Windows() | ForEach-Object { if ($_.LocationURL -and ($b -notcontains $_.LocationURL)) { $_.Quit() } }`,
+await run(
+  6,
+  'Explorar: mosaico, entrar, subir, detalle, abrir en Explorador, anillos',
+  115_000,
+  async () => {
+    await goView('Explorar');
+    await page
+      .getByRole('button', { name: 'Mosaico' })
+      .click()
+      .catch(() => {});
+    await blocks().first().waitFor({ timeout: 20_000 });
+    const n0 = await blocks().count();
+    const labels = await blocks().evaluateAll((els) =>
+      els.slice(0, 3).map((e) => e.getAttribute('aria-label')),
     );
-    void added;
-  } else {
-    throw new Error('"Abrir en el Explorador" not visible in the detail panel');
-  }
-  // rings
-  await page.getByRole('button', { name: 'Anillos' }).click();
-  await sleep(1200);
-  check((await blocks().count()) > 0, 'no blocks in Anillos mode');
-  notes.push('Anillos OK');
-  await page.getByRole('button', { name: 'Mosaico' }).click();
-  void txt;
-  return notes.join('; ');
-});
+    check(
+      labels.every((l) => l && l.length > 3),
+      'blocks without labels',
+    );
+    const txt = await page.locator('.explorer').innerText();
+    const notes = [`${n0} blocks, first "${labels[0]}"`];
+    // enter a folder with Enter
+    const enterable = page
+      .locator('[role=button][data-key]:not([aria-disabled=true]):not([data-others])')
+      .first();
+    await enterable.focus();
+    const crumbsBefore = await page.locator('nav[aria-label=Ruta] button').count();
+    await page.keyboard.press('Enter');
+    await sleep(1200);
+    const crumbsIn = await page.locator('nav[aria-label=Ruta] button').count();
+    check(
+      crumbsIn > crumbsBefore,
+      `Enter did not enter a folder (crumbs ${crumbsBefore} -> ${crumbsIn})`,
+    );
+    notes.push(`entered (crumbs ${crumbsBefore}->${crumbsIn})`);
+    // up with the button
+    await page.getByRole('button', { name: 'Subir un nivel' }).click();
+    await sleep(1000);
+    const crumbsUp = await page.locator('nav[aria-label=Ruta] button').count();
+    check(crumbsUp === crumbsBefore, `Up button: crumbs ${crumbsIn} -> ${crumbsUp}`);
+    // enter again then Backspace
+    await blocks()
+      .filter({ hasNot: page.locator('[aria-disabled=true]') })
+      .first()
+      .focus();
+    await page
+      .locator('[role=button][data-key]:not([aria-disabled=true]):not([data-others])')
+      .first()
+      .focus();
+    await page.keyboard.press('Enter');
+    await sleep(1000);
+    await blocks().first().focus();
+    await page.keyboard.press('Backspace');
+    await sleep(1000);
+    const crumbsBs = await page.locator('nav[aria-label=Ruta] button').count();
+    check(
+      crumbsBs === crumbsBefore,
+      `Backspace: crumbs back to ${crumbsBs}, expected ${crumbsBefore}`,
+    );
+    notes.push('up button and Backspace OK');
+    // detail panel
+    await page.locator('[role=button][data-key]:not([data-others])').first().hover();
+    await sleep(500);
+    const detail = page
+      .getByRole('region', { name: 'Detalle de la selección' })
+      .or(page.locator('[aria-label="Detalle de la selección"]'));
+    check(await detail.first().isVisible(), 'detail panel not visible');
+    notes.push('detail panel visible');
+    // open in Explorer
+    const open = page.getByRole('button', { name: 'Abrir en el Explorador' }).first();
+    if (await open.isVisible().catch(() => false)) {
+      const before = await explorerWindows();
+      await open.click();
+      await sleep(3500);
+      const after = await explorerWindows();
+      const added = after.filter((u) => !before.includes(u) || after.length > before.length);
+      check(
+        after.length > before.length,
+        `no new explorer window (${before.length} -> ${after.length})`,
+      );
+      notes.push(`explorer window opened: ${decodeURIComponent(after.at(-1) ?? '')}`);
+      ps(
+        `$b=@(${before.map((u) => `'${u}'`).join(',') || ''}); (New-Object -ComObject Shell.Application).Windows() | ForEach-Object { if ($_.LocationURL -and ($b -notcontains $_.LocationURL)) { $_.Quit() } }`,
+      );
+      void added;
+    } else {
+      throw new Error('"Abrir en el Explorador" not visible in the detail panel');
+    }
+    // rings
+    await page.getByRole('button', { name: 'Anillos' }).click();
+    await sleep(1200);
+    check((await blocks().count()) > 0, 'no blocks in Anillos mode');
+    notes.push('Anillos OK');
+    await page.getByRole('button', { name: 'Mosaico' }).click();
+    void txt;
+    return notes.join('; ');
+  },
+);
 
 // ---------- 7. summary -> cleanup ----------
 async function toSummaryScanned(letter) {
   await goView('Resumen');
   await disk(letter).first().click();
   await sleep(500);
-  const ok = await page.locator('.recs input[type=checkbox]').first().isVisible().catch(() => false);
+  const ok = await page
+    .locator('.recs input[type=checkbox]')
+    .first()
+    .isVisible()
+    .catch(() => false);
   return ok;
 }
 const dockText = () => page.locator('.summary-dock').innerText();
-await run(7, 'Resumen -> casillas, barra, Revisar limpieza, revision, Volver al resumen', 115_000, async () => {
-  const L = (await toSummaryScanned('D')) ? 'D' : (await toSummaryScanned('C')) ? 'C' : null;
-  check(L !== null, 'no scanned drive with recommendations (scan did not leave results)');
-  const boxes = page.locator('.recs input[type=checkbox]');
-  const n = await boxes.count();
-  for (let i = 0; i < n; i++) if (await boxes.nth(i).isChecked()) await boxes.nth(i).uncheck();
-  check(/Nada seleccionado/.test(await dockText()), 'dock should say nothing selected');
-  const pick = Math.min(2, n);
-  check(pick > 0, 'no executable recommendations');
-  const sizes = [];
-  for (let i = 0; i < pick; i++) {
-    const row = boxes.nth(i).locator('xpath=ancestor::tr[1]');
-    const rt = await row.innerText();
-    const m = rt.match(/([\d.,]+)\s*(TB|GB|MB|KB|B)\b/);
-    sizes.push(m ? num(m[1]) * { TB: 1024, GB: 1, MB: 1 / 1024, KB: 1 / 1048576, B: 0 }[m[2]] : NaN);
-    await boxes.nth(i).check();
-  }
-  const dock = await dockText();
-  const dm = dock.match(/([\d.,]+)\s*(TB|GB|MB|KB|B)\b/);
-  const dockGb = num(dm[1]) * { TB: 1024, GB: 1, MB: 1 / 1024, KB: 1 / 1048576, B: 0 }[dm[2]];
-  const sum = sizes.reduce((a, b) => a + b, 0);
-  check(
-    Math.abs(dockGb - sum) <= Math.max(0.02, sum * 0.03),
-    `dock total ${dockGb} GB vs sum of rows ${sum} GB (${sizes})`,
-  );
-  check(new RegExp(`${pick === 1 ? 'en 1 limpieza' : `en ${pick} limpiezas`}`).test(dock), `dock count: ${dock}`);
-  // uncheck one -> total drops
-  await boxes.nth(0).uncheck();
-  const dock1 = await dockText();
-  check(/en 1 limpieza/.test(dock1) || pick === 1, `after uncheck: ${dock1}`);
-  await boxes.nth(0).check();
-  await page.getByRole('button', { name: /Revisar limpieza/ }).click();
-  await page.getByRole('button', { name: 'Volver al resumen' }).waitFor({ timeout: 20_000 });
-  const included = page.getByRole('checkbox', { name: /^Incluir / });
-  await included.first().waitFor({ timeout: 20_000 });
-  const ni = await included.count();
-  check(ni === pick, `review lists ${ni} cleanups, expected ${pick}`);
-  const panel1 = await page.locator('main').innerText();
-  const before = panel1.match(/Limpiar\s+([\d.,]+\s*\w+)/)?.[1];
-  if (ni > 1) {
-    await included.nth(1).uncheck();
-    await sleep(2500);
-    const after = (await page.locator('main').innerText()).match(/Limpiar\s+([\d.,]+\s*\w+)/)?.[1];
-    check(after !== before, `unchecking a cleanup did not change the plan (${before} -> ${after})`);
-    await included.nth(1).check();
-    await sleep(2000);
-  }
-  await page.getByRole('button', { name: 'Volver al resumen' }).click();
-  await page.locator('.summary-dock').waitFor({ timeout: 10_000 });
-  const dockBack = await dockText();
-  check(/seleccionados/.test(dockBack), `after Volver al resumen: ${dockBack}`);
-  return `drive ${L}: ${n} checkable rows; dock ${dm[0]} ~ sum ${sum.toFixed(2)} GB; review ${ni} cleanups, plan ${before}; back at Resumen with selection kept`;
-});
+await run(
+  7,
+  'Resumen -> casillas, barra, Revisar limpieza, revision, Volver al resumen',
+  115_000,
+  async () => {
+    const L = (await toSummaryScanned('D')) ? 'D' : (await toSummaryScanned('C')) ? 'C' : null;
+    check(L !== null, 'no scanned drive with recommendations (scan did not leave results)');
+    const boxes = page.locator('.recs input[type=checkbox]');
+    const n = await boxes.count();
+    for (let i = 0; i < n; i++) if (await boxes.nth(i).isChecked()) await boxes.nth(i).uncheck();
+    check(/Nada seleccionado/.test(await dockText()), 'dock should say nothing selected');
+    const pick = Math.min(2, n);
+    check(pick > 0, 'no executable recommendations');
+    const sizes = [];
+    for (let i = 0; i < pick; i++) {
+      const row = boxes.nth(i).locator('xpath=ancestor::tr[1]');
+      const rt = await row.innerText();
+      const m = rt.match(/([\d.,]+)\s*(TB|GB|MB|KB|B)\b/);
+      sizes.push(
+        m ? num(m[1]) * { TB: 1024, GB: 1, MB: 1 / 1024, KB: 1 / 1048576, B: 0 }[m[2]] : NaN,
+      );
+      await boxes.nth(i).check();
+    }
+    const dock = await dockText();
+    const dm = dock.match(/([\d.,]+)\s*(TB|GB|MB|KB|B)\b/);
+    const dockGb = num(dm[1]) * { TB: 1024, GB: 1, MB: 1 / 1024, KB: 1 / 1048576, B: 0 }[dm[2]];
+    const sum = sizes.reduce((a, b) => a + b, 0);
+    check(
+      Math.abs(dockGb - sum) <= Math.max(0.02, sum * 0.03),
+      `dock total ${dockGb} GB vs sum of rows ${sum} GB (${sizes})`,
+    );
+    check(
+      new RegExp(`${pick === 1 ? 'en 1 limpieza' : `en ${pick} limpiezas`}`).test(dock),
+      `dock count: ${dock}`,
+    );
+    // uncheck one -> total drops
+    await boxes.nth(0).uncheck();
+    const dock1 = await dockText();
+    check(/en 1 limpieza/.test(dock1) || pick === 1, `after uncheck: ${dock1}`);
+    await boxes.nth(0).check();
+    await page.getByRole('button', { name: /Revisar limpieza/ }).click();
+    await page.getByRole('button', { name: 'Volver al resumen' }).waitFor({ timeout: 20_000 });
+    const included = page.getByRole('checkbox', { name: /^Incluir / });
+    await included.first().waitFor({ timeout: 20_000 });
+    const ni = await included.count();
+    check(ni === pick, `review lists ${ni} cleanups, expected ${pick}`);
+    const panel1 = await page.locator('main').innerText();
+    const before = panel1.match(/Limpiar\s+([\d.,]+\s*\w+)/)?.[1];
+    if (ni > 1) {
+      await included.nth(1).uncheck();
+      await sleep(2500);
+      const after = (await page.locator('main').innerText()).match(
+        /Limpiar\s+([\d.,]+\s*\w+)/,
+      )?.[1];
+      check(
+        after !== before,
+        `unchecking a cleanup did not change the plan (${before} -> ${after})`,
+      );
+      await included.nth(1).check();
+      await sleep(2000);
+    }
+    await page.getByRole('button', { name: 'Volver al resumen' }).click();
+    await page.locator('.summary-dock').waitFor({ timeout: 10_000 });
+    const dockBack = await dockText();
+    check(/seleccionados/.test(dockBack), `after Volver al resumen: ${dockBack}`);
+    return `drive ${L}: ${n} checkable rows; dock ${dm[0]} ~ sum ${sum.toFixed(2)} GB; review ${ni} cleanups, plan ${before}; back at Resumen with selection kept`;
+  },
+);
 
 // ---------- 8. real npm cache cleanup ----------
 async function onlyRule(letter, pattern) {
@@ -601,15 +672,34 @@ while((Get-Date) -lt $end){
   Start-Sleep -Milliseconds 200
 }`,
   );
-  try { execFileSync('powershell.exe', ['-NoProfile', '-Command', `Remove-Item '${sampleOut}.stop' -ErrorAction SilentlyContinue`]); } catch {}
+  try {
+    execFileSync('powershell.exe', [
+      '-NoProfile',
+      '-Command',
+      `Remove-Item '${sampleOut}.stop' -ErrorAction SilentlyContinue`,
+    ]);
+  } catch {
+    /* stop file may not exist */
+  }
   const sampler = spawn('powershell.exe', ['-NoProfile', '-File', sf], { stdio: 'ignore' });
   await sleep(1500);
   const sizeLabel = (await sizeBtn.innerText()).trim();
   await sizeBtn.click();
   // common dialog may appear
-  const dlgConfirm = page.locator('dialog[open], [role=dialog]').getByRole('button', { name: /^(Limpiar|Continuar|Confirmar)/ });
-  if (await dlgConfirm.first().isVisible({ timeout: 2500 }).catch(() => false)) await dlgConfirm.first().click();
-  await page.getByText(/Liberado|Resultado/).first().waitFor({ timeout: 80_000 });
+  const dlgConfirm = page
+    .locator('dialog[open], [role=dialog]')
+    .getByRole('button', { name: /^(Limpiar|Continuar|Confirmar)/ });
+  if (
+    await dlgConfirm
+      .first()
+      .isVisible({ timeout: 2500 })
+      .catch(() => false)
+  )
+    await dlgConfirm.first().click();
+  await page
+    .getByText(/Liberado|Resultado/)
+    .first()
+    .waitFor({ timeout: 80_000 });
   await sleep(1200);
   writeFileSync(`${sampleOut}.stop`, '');
   await sleep(600);
@@ -630,7 +720,7 @@ while((Get-Date) -lt $end){
   const hm = rowText.match(/(\d{1,2}):(\d{2})/);
   check(hm !== null, `history row has no time: ${rowText.slice(0, 100)}`);
   const [nh, nm] = now.split(' ')[1].split(':').map(Number);
-  const diff = Math.abs((nh * 60 + nm) - (Number(hm[1]) * 60 + Number(hm[2])));
+  const diff = Math.abs(nh * 60 + nm - (Number(hm[1]) * 60 + Number(hm[2])));
   check(diff <= 5 || diff >= 1435, `history time ${hm[0]} vs now ${nh}:${nm} (diff ${diff} min)`);
   return `button "${sizeLabel}"; freed: ${freed}; other subprocesses seen: ${samples === '' ? 0 : samples.split('\n').length} (cmd.exe: 0); history ${hm[0]} vs now ${nh}:${String(nm).padStart(2, '0')}`;
 });
@@ -642,7 +732,8 @@ await run(9, 'Papelera: ficheros propios en %TEMP%, simulacion', 115_000, async 
   mkdirSync(dir, { recursive: true });
   for (let i = 1; i <= 3; i++) writeFileSync(join(dir, `f${i}.bin`), Buffer.alloc(1024 * 1024, i));
   const { box, c } = await onlyRule('C', /^Elegir .*(Temp|temporal)/i);
-  if (c < 1) return `no temp rule row among C: recommendations; files created in ${dir} (not cleaned: not offered as a safe rule)`;
+  if (c < 1)
+    return `no temp rule row among C: recommendations; files created in ${dir} (not cleaned: not offered as a safe rule)`;
   await box.first().check();
   await page.getByRole('button', { name: /Revisar limpieza/ }).click();
   await page.getByRole('button', { name: 'Volver al resumen' }).waitFor({ timeout: 20_000 });
@@ -650,11 +741,22 @@ await run(9, 'Papelera: ficheros propios en %TEMP%, simulacion', 115_000, async 
   const list = page.getByRole('button', { name: 'Ver la lista completa' });
   let includesOurs = 'unknown';
   let otherFiles = 'unknown';
-  if (await list.first().isVisible().catch(() => false)) {
+  if (
+    await list
+      .first()
+      .isVisible()
+      .catch(() => false)
+  ) {
     await list.first().click();
     await sleep(1000);
-    const t = await page.locator('dialog[open], [role=dialog]').first().innerText().catch(() => '');
-    includesOurs = t.includes(`spacewise-e2e-${hhmm}`) ? 'yes' : 'no (older-than filter or not scanned: the C: scan was before the files existed)';
+    const t = await page
+      .locator('dialog[open], [role=dialog]')
+      .first()
+      .innerText()
+      .catch(() => '');
+    includesOurs = t.includes(`spacewise-e2e-${hhmm}`)
+      ? 'yes'
+      : 'no (older-than filter or not scanned: the C: scan was before the files existed)';
     const lines = t.split('\n').filter((l) => /[\\/]/.test(l));
     otherFiles = String(lines.filter((l) => !l.includes('spacewise-e2e-')).length);
     await closeDialogs();
@@ -681,23 +783,61 @@ await run(10, 'Ajustes: idioma, tema, tamano', 115_000, async () => {
   await sleep(500);
   check((await rail().innerText()).includes('Resumen'), 'UI did not switch back to Spanish');
   notes.push('es OK');
-  const bg = () => page.evaluate(() => getComputedStyle(document.body).backgroundColor + '|' + document.documentElement.getAttribute('data-theme') + '|' + document.documentElement.className);
+  const bg = () =>
+    page.evaluate(
+      () =>
+        getComputedStyle(document.body).backgroundColor +
+        '|' +
+        document.documentElement.getAttribute('data-theme') +
+        '|' +
+        document.documentElement.className,
+    );
   const seen = {};
   for (const th of ['Claro', 'Oscuro', 'Sistema']) {
     await page.getByRole('button', { name: th, exact: true }).click();
     await sleep(700);
     seen[th] = await bg();
     await shot(`t10-theme-${th}`);
-    check((await page.getByRole('button', { name: th, exact: true }).getAttribute('aria-pressed')) === 'true', `${th} not pressed`);
+    check(
+      (await page.getByRole('button', { name: th, exact: true }).getAttribute('aria-pressed')) ===
+        'true',
+      `${th} not pressed`,
+    );
   }
-  const winDark = /0x0/.test(execFileSync('reg', ['query', ['HKCU', 'Software', 'Microsoft', 'Windows', 'CurrentVersion', 'Themes', 'Personalize'].join(String.fromCharCode(92)), '/v', 'AppsUseLightTheme'], { encoding: 'utf8' }));
-  check(seen.Sistema.split('|')[0] === (winDark ? seen.Oscuro : seen.Claro).split('|')[0], `Sistema (${seen.Sistema.split('|')[0]}) does not follow Windows (${winDark ? 'dark' : 'light'})`);
+  const winDark = /0x0/.test(
+    execFileSync(
+      'reg',
+      [
+        'query',
+        [
+          'HKCU',
+          'Software',
+          'Microsoft',
+          'Windows',
+          'CurrentVersion',
+          'Themes',
+          'Personalize',
+        ].join(String.fromCharCode(92)),
+        '/v',
+        'AppsUseLightTheme',
+      ],
+      { encoding: 'utf8' },
+    ),
+  );
+  check(
+    seen.Sistema.split('|')[0] === (winDark ? seen.Oscuro : seen.Claro).split('|')[0],
+    `Sistema (${seen.Sistema.split('|')[0]}) does not follow Windows (${winDark ? 'dark' : 'light'})`,
+  );
   check(seen.Claro !== seen.Oscuro, `Claro and Oscuro look the same: ${seen.Claro}`);
   notes.push(`theme Claro=${seen.Claro.split('|')[0]} Oscuro=${seen.Oscuro.split('|')[0]}`);
   for (const s of ['Lógico', 'En disco']) {
     await page.getByRole('button', { name: s, exact: true }).click();
     await sleep(300);
-    check((await page.getByRole('button', { name: s, exact: true }).getAttribute('aria-pressed')) === 'true', `${s} not pressed`);
+    check(
+      (await page.getByRole('button', { name: s, exact: true }).getAttribute('aria-pressed')) ===
+        'true',
+      `${s} not pressed`,
+    );
   }
   notes.push('size units OK, left on En disco');
   return notes.join('; ');
@@ -712,7 +852,13 @@ await run(11, 'Tarea programada solo escanear y avisar', 8 * 60_000, async () =>
   // remove tasks left by an earlier attempt so this run owns the only task
   for (let i = 0; i < 5; i++) {
     const del = page.getByRole('button', { name: 'Borrar', exact: true });
-    if (!(await del.first().isVisible().catch(() => false))) break;
+    if (
+      !(await del
+        .first()
+        .isVisible()
+        .catch(() => false))
+    )
+      break;
     await del.first().click();
     await page.getByRole('button', { name: 'Sí, borrar' }).click();
     await sleep(1500);
@@ -727,8 +873,10 @@ await run(11, 'Tarea programada solo escanear y avisar', 8 * 60_000, async () =>
   await page.getByText(/Próxima ejecución/).waitFor({ timeout: 20_000 });
   notes.push(`task for ${when}`);
   await shot('t11-created');
-  const task = ps(`Get-ScheduledTask | Where-Object { $_.TaskPath -like '*Spacewise*' } | Select-Object -ExpandProperty TaskName`);
-  check(task !== '', 'no task under \Spacewise\ after saving');
+  const task = ps(
+    `Get-ScheduledTask | Where-Object { $_.TaskPath -like '*Spacewise*' } | Select-Object -ExpandProperty TaskName`,
+  );
+  check(task !== '', 'no task under Spacewise after saving');
   await killApp();
   const procs0 = ps(`@(Get-Process Spacewise -ErrorAction SilentlyContinue).Count`);
   check(procs0 === '0', `Spacewise alive after closing: ${procs0}`);
@@ -738,26 +886,37 @@ await run(11, 'Tarea programada solo escanear y avisar', 8 * 60_000, async () =>
   const deadline = createdAt + 5 * 60_000;
   while (Date.now() < deadline) {
     await sleep(6000);
-    const j = ps(`Get-ScheduledTask | Where-Object { $_.TaskPath -like '*Spacewise*' } | Get-ScheduledTaskInfo | Select-Object LastRunTime,LastTaskResult | ConvertTo-Json -Compress`);
+    const j = ps(
+      `Get-ScheduledTask | Where-Object { $_.TaskPath -like '*Spacewise*' } | Get-ScheduledTaskInfo | Select-Object LastRunTime,LastTaskResult | ConvertTo-Json -Compress`,
+    );
     const alive = ps(`@(Get-Process Spacewise -ErrorAction SilentlyContinue).Count`);
     const nowFiles = existsSync(resDir) ? ps(`@(Get-ChildItem '${resDir}').Count`) : '0';
     info = { j: JSON.parse(j), alive, nowFiles };
     if (Number(nowFiles) > Number(before) && alive === '0') break;
   }
-  check(info !== null && Number(info.nowFiles) > Number(before), `no result file appeared (files ${before} -> ${info?.nowFiles}); task info ${JSON.stringify(info)}`);
+  check(
+    info !== null && Number(info.nowFiles) > Number(before),
+    `no result file appeared (files ${before} -> ${info?.nowFiles}); task info ${JSON.stringify(info)}`,
+  );
   check(info.alive === '0', `Spacewise process still alive after the run: ${info.alive}`);
   check(info.j.LastTaskResult === 0, `LastTaskResult=${info.j.LastTaskResult}`);
   notes.push(`ran ok (LastTaskResult 0, files ${before}->${info.nowFiles}, no process after)`);
   await launch();
   await goView('Ajustes');
-  const bannerText = await page.locator('.sched-banner').first().innerText({ timeout: 15_000 }).catch(() => '');
+  const bannerText = await page
+    .locator('.sched-banner')
+    .first()
+    .innerText({ timeout: 15_000 })
+    .catch(() => '');
   check(bannerText !== '', 'app does not show the last scheduled run banner');
   check(/\d{1,2}:\d{2}/.test(bannerText), `banner without local time: ${bannerText}`);
   notes.push(`banner: ${bannerText.replace(/\s+/g, ' ').slice(0, 140)}`);
   await page.getByRole('button', { name: 'Borrar', exact: true }).first().click();
   await page.getByRole('button', { name: 'Sí, borrar' }).click();
   await sleep(2000);
-  const left = ps(`@(Get-ScheduledTask | Where-Object { $_.TaskPath -like '*Spacewise*' } -ErrorAction SilentlyContinue).Count`);
+  const left = ps(
+    `@(Get-ScheduledTask | Where-Object { $_.TaskPath -like '*Spacewise*' } -ErrorAction SilentlyContinue).Count`,
+  );
   check(left === '0', `task still present after deleting from Ajustes: ${left}`);
   notes.push('task deleted from Ajustes');
   return notes.join('; ');
@@ -766,23 +925,35 @@ await run(11, 'Tarea programada solo escanear y avisar', 8 * 60_000, async () =>
 // ---------- 12. controls tour ----------
 await run(12, 'Recorrido de controles (sin borrar)', 8 * 60_000, async () => {
   if (page === null) await launch();
-  const skip = /Limpiar|Borrar|Vaciar|Simular|Minimizar|Maximizar|Restaurar|Cerrar|Instalar|Escanear|Volver a analizar|Abrir en el Explorador|Abrir Configuración|Exportar|Elegir carpeta|Guardar|Aprobar|Continuar|Cancelar análisis|Sí, borrar|English|Español/;
+  const skip =
+    /Limpiar|Borrar|Vaciar|Simular|Minimizar|Maximizar|Restaurar|Cerrar|Instalar|Escanear|Volver a analizar|Abrir en el Explorador|Abrir Configuración|Exportar|Elegir carpeta|Guardar|Aprobar|Continuar|Cancelar análisis|Sí, borrar|English|Español/;
   let clicked = 0;
   const per = {};
   for (const v of ['Resumen', 'Explorar', 'Limpieza', 'Historial', 'Ajustes']) {
     await goView(v);
     per[v] = 0;
     const main = page.locator('main');
-    const names = await main.locator('button:visible').evaluateAll((els) =>
-      els.map((e) => (e.getAttribute('aria-label') || e.textContent || '').trim().replace(/\s+/g, ' ')).filter(Boolean),
-    );
+    const names = await main
+      .locator('button:visible')
+      .evaluateAll((els) =>
+        els
+          .map((e) =>
+            (e.getAttribute('aria-label') || e.textContent || '').trim().replace(/\s+/g, ' '),
+          )
+          .filter(Boolean),
+      );
     const seen = new Set();
     for (const nm of names) {
       if (seen.has(nm) || skip.test(nm)) continue;
       seen.add(nm);
       const el = main.locator('button:visible', { hasText: nm.slice(0, 40) }).first();
-      const target = (await el.count()) > 0 ? el : main.getByRole('button', { name: nm.slice(0, 40) }).first();
-      if (!(await target.isVisible().catch(() => false)) || !(await target.isEnabled().catch(() => false))) continue;
+      const target =
+        (await el.count()) > 0 ? el : main.getByRole('button', { name: nm.slice(0, 40) }).first();
+      if (
+        !(await target.isVisible().catch(() => false)) ||
+        !(await target.isEnabled().catch(() => false))
+      )
+        continue;
       try {
         await target.click({ timeout: 4000 });
         clicked++;
@@ -793,7 +964,10 @@ await run(12, 'Recorrido de controles (sin borrar)', 8 * 60_000, async () => {
       await sleep(250);
       await closeDialogs();
       // a click may have moved us to another view; return
-      const cur = await rail().locator('.rail-view[aria-current=page]').innerText().catch(() => v);
+      const cur = await rail()
+        .locator('.rail-view[aria-current=page]')
+        .innerText()
+        .catch(() => v);
       if (cur.trim() !== v) await goView(v);
     }
   }
@@ -801,7 +975,10 @@ await run(12, 'Recorrido de controles (sin borrar)', 8 * 60_000, async () => {
 });
 
 await killApp();
-writeFileSync(join(OUT, 'report.json'), JSON.stringify({ ...report, tests: mergedTests() }, null, 2));
+writeFileSync(
+  join(OUT, 'report.json'),
+  JSON.stringify({ ...report, tests: mergedTests() }, null, 2),
+);
 const bad = report.tests.filter((t) => t.result === 'FALLA').length;
 log(`done: ${report.tests.length} tests, ${bad} failed`);
 process.exit(bad > 0 ? 1 : 0);

@@ -1,0 +1,45 @@
+{
+  "full": {
+    "cancelled": false,
+    "dry_run": false,
+    "freed_bytes": 0,
+    "items": [
+      {
+        "action": "command",
+        "command_line": "npm cache clean --force",
+        "contents_failed": 0,
+        "contents_kept": 1,
+        "contents_recycled": 5,
+        "id": 1,
+        "path": "C:\\Users\\user\\AppData\\Local\\npm-cache",
+        "result": "recycled",
+        "rule_id": "npm-cache",
+        "size_on_disk": 4096,
+        "untrusted_after": "the package changed"
+      }
+    ],
+    "lock_was_abandoned": false,
+    "log_errors": 0,
+    "moved_to_recycle_bin_bytes": 4096,
+    "plan_id": "plan1"
+  },
+  "minimal": {
+    "cancelled": false,
+    "dry_run": true,
+    "freed_bytes": 0,
+    "items": [
+      {
+        "action": "recycle",
+        "id": 1,
+        "path": "C:\\Users\\user\\AppData\\Local\\npm-cache",
+        "result": "recycled",
+        "rule_id": "npm-cache",
+        "size_on_disk": 4096
+      }
+    ],
+    "lock_was_abandoned": false,
+    "log_errors": 0,
+    "moved_to_recycle_bin_bytes": 0,
+    "plan_id": "plan1"
+  }
+}

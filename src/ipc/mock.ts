@@ -87,6 +87,8 @@ interface TreeNode {
   category: Category;
   size: number;
   children: TreeNode[];
+  /** Protected zone (REQ-018): `Windows` and everything under it. */
+  protected: boolean;
 }
 
 const TOP_LEVEL: readonly { name: string; category: Category }[] = [
@@ -105,7 +107,7 @@ function buildTree(): { byId: Map<number, TreeNode> } {
   const byId = new Map<number, TreeNode>();
   let next = 0;
   const make = (name: string, kind: 'dir' | 'file', category: Category, size: number): TreeNode => {
-    const node: TreeNode = { id: next++, name, kind, category, size, children: [] };
+    const node: TreeNode = { id: next++, name, kind, category, size, children: [], protected: false };
     byId.set(node.id, node);
     return node;
   };
@@ -119,6 +121,7 @@ function buildTree(): { byId: Map<number, TreeNode> } {
           ? 'usuario'
           : `${isFile ? 'archivo' : 'carpeta'}-${String(i).padStart(2, '0')}`;
       const child = make(name, isFile ? 'file' : 'dir', parent.category, size);
+      child.protected = parent.protected;
       parent.children.push(child);
       if (i < withChildren) fill(child, level + 1, seed);
     }
@@ -127,6 +130,7 @@ function buildTree(): { byId: Map<number, TreeNode> } {
   const root = make('C:\\', 'dir', 'other', 0);
   TOP_LEVEL.forEach((top, index) => {
     const node = make(top.name, 'dir', top.category, 0);
+    node.protected = top.name === 'Windows';
     root.children.push(node);
     fill(node, 2, index);
   });
@@ -142,6 +146,7 @@ function toView(node: TreeNode, depth: number): NodeView {
     category: node.category,
     logical: node.size,
     on_disk: Math.ceil(node.size / 4096) * 4096,
+    protected: node.protected,
   };
   if (node.children.length > 0) {
     if (depth > 0) {
@@ -182,6 +187,7 @@ function candidate(
     cloud_files: 0,
     unreadable_files: 0,
     from_tree_only: false,
+    protected: false,
     ...fields,
   };
 }
@@ -189,6 +195,8 @@ function candidate(
 const CANDIDATES: readonly CandidateDto[] = [
   candidate(0, {
     rule_id: 'temp-usuario',
+    name_es: 'Archivos temporales del usuario',
+    name_en: 'User temporary files',
     path: `${USER_DIR}\\AppData\\Local\\Temp`,
     risk: 'seguro',
     method: 'recycle',
@@ -198,6 +206,8 @@ const CANDIDATES: readonly CandidateDto[] = [
   }),
   candidate(1, {
     rule_id: 'cache-npm',
+    name_es: 'Caché de npm',
+    name_en: 'npm cache',
     path: `${USER_DIR}\\AppData\\Local\\npm-cache`,
     risk: 'seguro',
     method: 'command',
@@ -207,6 +217,8 @@ const CANDIDATES: readonly CandidateDto[] = [
   }),
   candidate(2, {
     rule_id: 'windows-update',
+    name_es: 'Caché de Windows Update',
+    name_en: 'Windows Update cache',
     path: 'C:\\Windows\\SoftwareDistribution\\Download',
     risk: 'revisar',
     method: 'command',
@@ -214,6 +226,8 @@ const CANDIDATES: readonly CandidateDto[] = [
   }),
   candidate(3, {
     rule_id: 'descargas-antiguas',
+    name_es: 'Descargas antiguas',
+    name_en: 'Old downloads',
     path: `${USER_DIR}\\Downloads`,
     risk: 'revisar',
     method: 'recycle',
@@ -222,6 +236,9 @@ const CANDIDATES: readonly CandidateDto[] = [
   }),
   candidate(4, {
     rule_id: 'hibernacion',
+    name_es: 'Archivo de hibernación',
+    name_en: 'Hibernation file',
+    official_action: 'powercfg /h off',
     path: 'C:\\hiberfil.sys',
     risk: 'peligroso',
     method: 'command',
@@ -230,6 +247,9 @@ const CANDIDATES: readonly CandidateDto[] = [
   }),
   candidate(5, {
     rule_id: 'docker-prune',
+    name_es: 'Imágenes y contenedores de Docker',
+    name_en: 'Docker images and containers',
+    guide_text: 'docker builder prune -f',
     path: `${USER_DIR}\\AppData\\Local\\Docker`,
     risk: 'revisar',
     method: 'command',

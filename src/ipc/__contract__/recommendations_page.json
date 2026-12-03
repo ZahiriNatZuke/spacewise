@@ -1,0 +1,76 @@
+{
+  "full": {
+    "disabled": [
+      {
+        "id": "old-rule",
+        "reason": "reason"
+      }
+    ],
+    "items": [
+      {
+        "actionability": {
+          "kind": "informative",
+          "reason": "requires_admin"
+        },
+        "cloud_files": 2,
+        "files": 12,
+        "freeable_bytes": 4096,
+        "from_tree_only": false,
+        "guide_text": "npm cache clean --force",
+        "id": 3,
+        "logical_bytes": 1000,
+        "method": "recycle",
+        "name_en": "npm cache",
+        "name_es": "Caché de npm",
+        "nested_in": 1,
+        "node_id": 7,
+        "official_action": "Disk Cleanup",
+        "path": "C:\\Users\\user\\AppData\\Local\\npm-cache",
+        "permanent_delete_allowed": false,
+        "preselected": true,
+        "protected": false,
+        "regenerates": true,
+        "risk": "seguro",
+        "rule_id": "npm-cache",
+        "shared_files": 1,
+        "unreadable_files": 3
+      }
+    ],
+    "offset": 0,
+    "rules_note": "note",
+    "scan_id": 1,
+    "total": 1,
+    "total_freeable_bytes": 4096
+  },
+  "minimal": {
+    "disabled": [],
+    "items": [
+      {
+        "actionability": {
+          "kind": "executable"
+        },
+        "cloud_files": 2,
+        "files": 12,
+        "freeable_bytes": 4096,
+        "from_tree_only": false,
+        "id": 3,
+        "logical_bytes": 1000,
+        "method": "recycle",
+        "node_id": 7,
+        "path": "C:\\Users\\user\\AppData\\Local\\npm-cache",
+        "permanent_delete_allowed": false,
+        "preselected": true,
+        "protected": false,
+        "regenerates": true,
+        "risk": "seguro",
+        "rule_id": "npm-cache",
+        "shared_files": 1,
+        "unreadable_files": 3
+      }
+    ],
+    "offset": 0,
+    "scan_id": 1,
+    "total": 1,
+    "total_freeable_bytes": 4096
+  }
+}

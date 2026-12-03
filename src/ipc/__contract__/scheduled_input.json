@@ -1,0 +1,34 @@
+{
+  "full": {
+    "brake": {
+      "enabled": true,
+      "factor": 3,
+      "min_bytes": 1073741824,
+      "runs": 5
+    },
+    "drive": "C",
+    "mode": "clean",
+    "preview_bytes": {
+      "npm-cache": 4096
+    },
+    "rules": [
+      "npm-cache"
+    ],
+    "schedule": {
+      "days": [
+        "monday"
+      ],
+      "hour": 9,
+      "kind": "weekly",
+      "minute": 30
+    }
+  },
+  "minimal": {
+    "drive": "C",
+    "schedule": {
+      "hour": 9,
+      "kind": "daily",
+      "minute": 30
+    }
+  }
+}

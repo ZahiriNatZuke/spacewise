@@ -1,6 +1,7 @@
 //! Pruning of the tree for the UI (REQ-012, REQ-013).
 //!
-//! A child smaller than `max(0.5 % of its parent, 64 MiB)` is not detailed:
+//! A child smaller than `max(0.5 % of its parent, 1 % of the volume capacity,
+//! 64 MiB)` is not detailed:
 //! it is added to an «otros» entry of the parent that carries how many items
 //! it groups and their total size. A node never lists more than 40 children
 //! (the largest); the rest also go to «otros». The pruned view is expanded
@@ -19,6 +20,12 @@ pub struct PruneConfig {
     /// Fraction of the parent below which a child is grouped, in parts per
     /// million (REQ-012: 5000 = 0.5 %).
     pub min_fraction_ppm: u64,
+    /// Fraction of the volume capacity below which a child is grouped, in parts
+    /// per million (REQ-012: 10000 = 1 %).
+    pub min_disk_fraction_ppm: u64,
+    /// Capacity of the scanned volume in bytes; 0 when unknown (that term then
+    /// does not apply).
+    pub disk_capacity: u64,
     /// Absolute floor in bytes on disk (REQ-012: 64 MiB).
     pub min_bytes: u64,
     /// Most children listed per node (REQ-013: 40).
@@ -31,6 +38,8 @@ impl Default for PruneConfig {
     fn default() -> Self {
         Self {
             min_fraction_ppm: 5_000,
+            min_disk_fraction_ppm: 10_000,
+            disk_capacity: 0,
             min_bytes: 64 * MIB,
             max_children: 40,
             max_depth: 4,
@@ -39,6 +48,15 @@ impl Default for PruneConfig {
 }
 
 impl PruneConfig {
+    /// The default limits for a volume of `capacity` bytes (REQ-012).
+    #[must_use]
+    pub fn for_capacity(capacity: u64) -> Self {
+        Self {
+            disk_capacity: capacity,
+            ..Self::default()
+        }
+    }
+
     /// Smallest size on disk that is still detailed under a parent of
     /// `parent_on_disk` bytes.
     #[must_use]
@@ -47,7 +65,11 @@ impl PruneConfig {
             u128::from(parent_on_disk) * u128::from(self.min_fraction_ppm) / 1_000_000,
         )
         .unwrap_or(u64::MAX);
-        frac.max(self.min_bytes)
+        let disk = u64::try_from(
+            u128::from(self.disk_capacity) * u128::from(self.min_disk_fraction_ppm) / 1_000_000,
+        )
+        .unwrap_or(u64::MAX);
+        frac.max(disk).max(self.min_bytes)
     }
 }
 
@@ -154,6 +176,16 @@ mod tests {
         assert_eq!(c.threshold(1024 * MIB), 64 * MIB);
         assert_eq!(c.threshold(100 * 1024 * MIB), 100 * 1024 * MIB / 200);
         assert_eq!(c.threshold(0), 64 * MIB);
+    }
+
+    #[test]
+    fn threshold_is_relative_to_the_disk_capacity() {
+        // 100 GiB disk: 1 % is about 1 GiB, above the 64 MiB floor.
+        let big = PruneConfig::for_capacity(100 * 1024 * MIB);
+        assert_eq!(big.threshold(10 * 1024 * MIB), 100 * 1024 * MIB / 100);
+        // 2 GiB disk: 1 % is about 20 MiB, so the floor rules.
+        let small = PruneConfig::for_capacity(2 * 1024 * MIB);
+        assert_eq!(small.threshold(10 * 1024 * MIB), 64 * MIB);
     }
 
     #[test]

@@ -46,6 +46,7 @@ El estado va en celda fija como marca más texto (dirección: «estado como marc
 
 - Alto 56 px a todo el ancho, radio 0, filete de 2 px de superficie entre segmentos. Orden: slots 1 a 8, luego «Sistema y no contabilizado», luego «Libre».
 - Costillas: línea de 1 px en tinta 2 al 35 % cada 10 GB, sobre los segmentos; escala en Archivo estrecho 12 px, cifras tabulares, debajo.
+- Umbral de «Otros»: lo que pesa menos de `max(1 % de la capacidad de la unidad, 64 MiB)` se suma a la categoría «Otros» (slot 5) en la barra y en la leyenda en vez de salir con su categoría; es relativo al disco, no un tamaño fijo (decisión del 2026-12-02). Las cifras de «Otros» incluyen además el nodo «otros» que agrupa la poda.
 - Segmento mínimo visible: 4 px (el tooltip dice el tamaño real; nunca desaparece una categoría con datos).
 - Etiquetas dentro del segmento solo si mide ≥ 96 px (nombre y cifra, 12 px, peso 600, ancho 80). No hay etiquetas directas fuera: las sustituye la leyenda (excepción de la barra segmentada alta en la skill).
 - Leyenda siempre presente (10 entradas): muestra de 12×12 px (con el rayado en las dos especiales), nombre, tamaño y porcentaje, en tinta normal, en el orden de la barra. Cada entrada es un botón enfocable; pasar el ratón o enfocar atenúa el resto al 35 %.
@@ -55,7 +56,7 @@ El estado va en celda fija como marca más texto (dirección: «estado como marc
 ## 4. Explorador: anillos (sunburst) y mosaico (treemap)
 
 - **Color por categoría repartido por subcarpetas** (corrección obligatoria de APPROVED): cada bloque lleva el color de su categoría; una carpeta mixta se divide en sus hijos y no se pinta entera. Las carpetas sin categoría propia heredan la del padre.
-- **Profundidad** (corrección obligatoria de APPROVED): el anillo exterior y el mosaico muestran al menos 3 niveles bajo la raíz visible. La poda agrupa lo pequeño en un bloque «N más» (acero rayado suave, no es categoría) y nunca recorta carpetas grandes. Umbral de detalle: bloque o arco ≥ 0,5 % del padre o ≥ 1,5 GB.
+- **Profundidad** (corrección obligatoria de APPROVED): el anillo exterior y el mosaico muestran al menos 3 niveles bajo la raíz visible. La poda agrupa lo pequeño en un bloque «N más» (acero rayado suave, no es categoría) y nunca recorta carpetas grandes. Umbral de detalle: bloque o arco ≥ 0,5 % del padre y, además, ≥ `max(1 % de la capacidad de la unidad, 64 MiB)` (relativo al disco, decisión del 2026-12-02; sustituye al 1,5 GB fijo).
 - Marcas: filete de 2 px de superficie entre bloques, radio 0; en los anillos, arcos separados 2 px y anillos de 28 px de grosor; sin sombras.
 - Profundidad sin tocar el tono: no se aclara ni oscurece por nivel (rompería la validación); el nivel se lee por posición y filete. Al enfocar, lo que no pertenece al foco baja al 35 % de opacidad.
 - Etiquetas dentro del bloque solo si caben (mosaico ≥ 72×28 px; anillo, arco ≥ 56 px de longitud): nombre truncado con elipsis y tamaño, con la tinta de la categoría. Nunca un número en cada arco.

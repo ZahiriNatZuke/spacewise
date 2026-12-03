@@ -89,10 +89,10 @@ Explorador de Windows.
 
 ### Árbol y poda
 
-- **REQ-012** — Un hijo cuyo tamaño en disco es menor que `max(0,5 % del padre, 64 MiB)` no se detalla: se suma a
+- **REQ-012** — Un hijo cuyo tamaño en disco es menor que `max(0,5 % del padre, 1 % de la capacidad de la unidad, 64 MiB)` no se detalla (umbral relativo al disco, decisión del 2026-12-02; configurable en `PruneConfig`): se suma a
   un nodo «otros» del padre que muestra cuántos elementos agrupa y su tamaño total, y que la vista no expande.
   - Request: "un directorio que pesa poco se descarta porque no aporta"
-  - Verify: test del modelo de árbol con un directorio de 1 GiB con 200 hijos pequeños y 3 grandes: la salida tiene 3 hijos + 1 «otros» con el recuento y la suma correctos
+  - Verify: test del modelo de árbol con un directorio de 1 GiB con 200 hijos pequeños y 3 grandes: la salida tiene 3 hijos + 1 «otros» con el recuento y la suma correctos; en una unidad de 100 GiB un hijo de 500 MiB se agrupa aunque supere 64 MiB, y en una de 2 GiB manda el mínimo de 64 MiB
 
 - **REQ-013** — La UI nunca recibe más de 40 hijos por nodo (los mayores); los restantes van al nodo «otros».
   - Request: "un directorio que pesa poco se descarta porque no aporta"

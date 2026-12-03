@@ -1,13 +1,16 @@
 //! Read-only commands: drives, scan, explorer and recommendations (REQ-001, REQ-005, REQ-013,
 //! REQ-015, REQ-057). None of them takes a path from the UI.
 
+use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::Arc;
 
 use serde::Serialize;
 use spacewise_rules::candidates::Candidate;
-use spacewise_rules::model::{Method, Risk};
+use spacewise_rules::load::{RuleSet, load_embedded};
+use spacewise_rules::model::{Method, Risk, Rule};
 use spacewise_rules::policy::{Actionability, InformativeReason};
+use spacewise_rules::protected::ProtectedSet;
 use spacewise_scanner::prune::PruneConfig;
 use spacewise_scanner::tree::NodeId;
 use spacewise_scanner::view::{self, ExplorerView};
@@ -90,6 +93,17 @@ impl From<Actionability> for ActionabilityDto {
 pub struct CandidateDto {
     pub id: u32,
     pub rule_id: String,
+    /// Name of the rule in Spanish and English, from the rule definition (REQ-015).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub name_es: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub name_en: Option<String>,
+    /// Only for `guide` candidates: the rule's `command` text to copy, never run (REQ-022).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub guide_text: Option<String>,
+    /// Only for `informative` candidates: the official action as text to copy (REQ-022).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub official_action: Option<String>,
     pub node_id: NodeId,
     pub path: String,
     pub risk: Risk,
@@ -105,15 +119,25 @@ pub struct CandidateDto {
     pub cloud_files: u64,
     pub unreadable_files: u64,
     pub from_tree_only: bool,
+    /// The path is in a protected zone (REQ-018): the UI offers no action on it.
+    pub protected: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub nested_in: Option<u32>,
 }
 
 impl CandidateDto {
-    fn new(index: usize, c: &Candidate) -> Self {
+    fn new(index: usize, c: &Candidate, protected: &ProtectedSet, rule: Option<&Rule>) -> Self {
+        let command = rule.and_then(|r| r.command.clone());
         Self {
             id: u32::try_from(index).unwrap_or(u32::MAX),
             rule_id: c.rule_id.clone(),
+            name_es: rule.map(|r| r.name_es.clone()),
+            name_en: rule.map(|r| r.name_en.clone()),
+            guide_text: command
+                .clone()
+                .filter(|_| matches!(c.actionability, Actionability::Guide)),
+            official_action: command
+                .filter(|_| matches!(c.actionability, Actionability::Informative(_))),
             node_id: c.node,
             path: c.path.clone(),
             risk: c.risk,
@@ -129,6 +153,7 @@ impl CandidateDto {
             cloud_files: c.estimate.cloud_files,
             unreadable_files: c.estimate.unreadable_files,
             from_tree_only: c.estimate.from_tree_only,
+            protected: protected.is_protected(&c.path),
             nested_in: c.nested_in.and_then(|i| u32::try_from(i).ok()),
         }
     }
@@ -192,6 +217,7 @@ pub fn start_scan(
         sink,
         PathBuf::from(&volume.root),
         volume.class,
+        volume.total_bytes,
         config,
     )
 }
@@ -205,6 +231,7 @@ pub fn start_scan_at(
     sink: Arc<dyn EventSink>,
     root: PathBuf,
     volume: VolumeClass,
+    capacity: u64,
     config: ScanConfig,
 ) -> IpcResult<ScanStarted> {
     let settings = state.lock_settings().settings.clone();
@@ -214,6 +241,7 @@ pub fn start_scan_at(
         ScanRequest {
             root,
             volume,
+            capacity,
             config,
             settings,
         },
@@ -239,13 +267,16 @@ pub fn get_node(
     node_id: NodeId,
     depth: Option<u32>,
 ) -> IpcResult<ExplorerView> {
-    let mut prune = PruneConfig::default();
-    if let Some(depth) = depth {
-        prune.max_depth =
-            validate::in_range("depth", depth, validate::MIN_DEPTH, validate::MAX_DEPTH)?;
-    }
+    let depth = depth
+        .map(|d| validate::in_range("depth", d, validate::MIN_DEPTH, validate::MAX_DEPTH))
+        .transpose()?;
     let loaded = state.hub.loaded(scan_id)?;
-    view::explorer(&loaded.tree, node_id, &prune)
+    let mut prune = PruneConfig::for_capacity(loaded.capacity);
+    if let Some(depth) = depth {
+        prune.max_depth = depth;
+    }
+    let is_protected = |id: NodeId| loaded.protected.is_protected(&loaded.tree.path(id));
+    view::explorer_with(&loaded.tree, node_id, &prune, &is_protected)
         .ok_or_else(|| IpcError::not_found("el nodo no existe en este análisis"))
 }
 
@@ -263,12 +294,25 @@ pub fn get_recommendations(
     let offset = validate::in_range("offset", offset, 0, validate::MAX_PAGE_OFFSET)?;
     let loaded = state.hub.loaded(scan_id)?;
     let candidates = &loaded.report.candidates;
+    let rules = load_embedded().ok();
+    let by_id: HashMap<&str, &Rule> = rules
+        .iter()
+        .flat_map(RuleSet::active)
+        .map(|r| (r.id.as_str(), r))
+        .collect();
     let items = candidates
         .iter()
         .enumerate()
         .skip(offset as usize)
         .take(limit as usize)
-        .map(|(i, c)| CandidateDto::new(i, c))
+        .map(|(i, c)| {
+            CandidateDto::new(
+                i,
+                c,
+                &loaded.protected,
+                by_id.get(c.rule_id.as_str()).copied(),
+            )
+        })
         .collect();
     Ok(RecommendationsPage {
         scan_id,

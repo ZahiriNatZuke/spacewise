@@ -1,0 +1,69 @@
+{
+  "full": {
+    "category": [
+      "games",
+      "apps",
+      "system",
+      "dev",
+      "other",
+      "cache",
+      "personal",
+      "cloud",
+      "unaccounted",
+      "free"
+    ],
+    "error_code": [
+      "InvalidArgument",
+      "NotFound",
+      "NoScan",
+      "Busy",
+      "Rejected",
+      "Cancelled",
+      "ReadOnly",
+      "Failed",
+      "UnsupportedInPortable",
+      "Internal"
+    ],
+    "method": [
+      "command",
+      "delete",
+      "recycle"
+    ],
+    "risk": [
+      "seguro",
+      "revisar",
+      "peligroso"
+    ],
+    "scan_outcome": [
+      "completed",
+      "cancelled",
+      "failed"
+    ],
+    "task_mode": [
+      "scan_only",
+      "clean"
+    ],
+    "task_outcome": [
+      "scanned",
+      "cleaned",
+      "skipped",
+      "invalid",
+      "failed"
+    ],
+    "update_status": [
+      "disabled",
+      "up_to_date",
+      "available",
+      "failed"
+    ],
+    "weekday": [
+      "monday",
+      "tuesday",
+      "wednesday",
+      "thursday",
+      "friday",
+      "saturday",
+      "sunday"
+    ]
+  }
+}

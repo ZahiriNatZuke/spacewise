@@ -1,0 +1,32 @@
+{
+  "full": {
+    "braked": [
+      {
+        "planned_bytes": 100,
+        "reference_bytes": 10,
+        "rule_id": "temp"
+      }
+    ],
+    "found_bytes": 10,
+    "items_done": 2,
+    "items_skipped": 1,
+    "items_total": 3,
+    "lock_was_abandoned": true,
+    "log_ref": "2026-12-02",
+    "mode": "clean",
+    "moved_to_recycle_bin_bytes": 8,
+    "outcome": "cleaned",
+    "reason": "reason",
+    "rules": [
+      {
+        "bytes": 8,
+        "rule_id": "npm-cache"
+      }
+    ],
+    "started_utc": "2026-12-02T12:00:00Z",
+    "task_id": "task1",
+    "warnings": [
+      "warning"
+    ]
+  }
+}

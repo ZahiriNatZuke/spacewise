@@ -94,6 +94,8 @@ export interface NodeView {
   others?: OthersView;
   /** Omitted by the backend when false. */
   more?: boolean;
+  /** Protected zone (REQ-018, REQ-030): drawn with a lock, no actions. Always sent. */
+  protected: boolean;
 }
 
 export interface ExplorerView {
@@ -114,6 +116,13 @@ export interface ActionabilityDto {
 export interface CandidateDto {
   id: number;
   rule_id: string;
+  /** Rule name from its definition (use `pickLocalized`); omitted if the rule is unknown. */
+  name_es?: string;
+  name_en?: string;
+  /** Only `guide` candidates: the rule's command text to copy, never run (REQ-022). */
+  guide_text?: string;
+  /** Only `informative` candidates: the official action as text to copy (REQ-022). */
+  official_action?: string;
   node_id: NodeId;
   path: string;
   risk: Risk;
@@ -129,6 +138,8 @@ export interface CandidateDto {
   cloud_files: number;
   unreadable_files: number;
   from_tree_only: boolean;
+  /** The path is in a protected zone (REQ-018): offer no action on it. Always sent. */
+  protected: boolean;
   nested_in?: number;
 }
 
@@ -206,6 +217,12 @@ export interface CleanItemDto {
   command_line?: string;
   /** Stable token: `recycled`, `freed`, `dry_run`, `skipped:...`, ... */
   result: string;
+  /** The package changed after the check: the run is untrusted a posteriori (REQ-074). */
+  untrusted_after?: string;
+  /** Only `contents_moved_to_recycle_bin`: entries sent to the bin, left in place, not taken. */
+  contents_recycled?: number;
+  contents_kept?: number;
+  contents_failed?: number;
 }
 
 export interface CleanReportDto {

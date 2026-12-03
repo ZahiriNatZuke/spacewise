@@ -1,0 +1,57 @@
+{
+  "full": {
+    "root": {
+      "category": "cache",
+      "children": [
+        {
+          "category": "cache",
+          "id": 1,
+          "kind": "dir",
+          "logical": 1000,
+          "name": "Users",
+          "on_disk": 4096,
+          "protected": false
+        },
+        {
+          "category": "cache",
+          "id": 2,
+          "kind": "file",
+          "logical": 1000,
+          "name": "pagefile.sys",
+          "on_disk": 4096,
+          "protected": false
+        }
+      ],
+      "flags": [
+        "hardlink",
+        "cloud_only",
+        "unreadable"
+      ],
+      "id": 0,
+      "kind": "dir",
+      "logical": 1000,
+      "more": true,
+      "name": "C:\\",
+      "on_disk": 4096,
+      "others": {
+        "count": 4,
+        "logical": 10,
+        "on_disk": 40
+      },
+      "protected": true
+    },
+    "version": 1
+  },
+  "minimal": {
+    "root": {
+      "category": "cache",
+      "id": 0,
+      "kind": "dir",
+      "logical": 1000,
+      "name": "C:\\",
+      "on_disk": 4096,
+      "protected": false
+    },
+    "version": 1
+  }
+}

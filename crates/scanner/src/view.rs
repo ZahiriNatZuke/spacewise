@@ -63,6 +63,9 @@ pub struct NodeView {
     /// Has children that were not sent (ask for this id to expand).
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub more: bool,
+    /// Protected zone (REQ-018, REQ-030): shown with a lock and no actions. Set by the caller
+    /// that owns the protected list; [`explorer`] leaves it `false`.
+    pub protected: bool,
 }
 
 /// The explorer message: a pruned subtree.
@@ -114,7 +117,7 @@ fn flag_names(f: NodeFlags) -> Vec<&'static str> {
     .collect()
 }
 
-fn node_view(tree: &Tree, p: &Pruned) -> NodeView {
+fn node_view(tree: &Tree, p: &Pruned, is_protected: &dyn Fn(NodeId) -> bool) -> NodeView {
     NodeView {
         id: p.id,
         name: tree.name_lossy(p.id),
@@ -123,9 +126,14 @@ fn node_view(tree: &Tree, p: &Pruned) -> NodeView {
         logical: tree.logical(p.id),
         on_disk: tree.on_disk(p.id),
         flags: flag_names(tree.flags(p.id)),
-        children: p.children.iter().map(|c| node_view(tree, c)).collect(),
+        children: p
+            .children
+            .iter()
+            .map(|c| node_view(tree, c, is_protected))
+            .collect(),
         others: p.others.map(OthersView::from),
         more: p.more,
+        protected: is_protected(p.id),
     }
 }
 
@@ -133,10 +141,21 @@ fn node_view(tree: &Tree, p: &Pruned) -> NodeView {
 /// exist.
 #[must_use]
 pub fn explorer(tree: &Tree, root: NodeId, cfg: &PruneConfig) -> Option<ExplorerView> {
+    explorer_with(tree, root, cfg, &|_| false)
+}
+
+/// Like [`explorer`], marking each node for which `is_protected` is true (REQ-018).
+#[must_use]
+pub fn explorer_with(
+    tree: &Tree,
+    root: NodeId,
+    cfg: &PruneConfig,
+    is_protected: &dyn Fn(NodeId) -> bool,
+) -> Option<ExplorerView> {
     let pruned = prune::prune(tree, root, cfg)?;
     Some(ExplorerView {
         version: VIEW_VERSION,
-        root: node_view(tree, &pruned),
+        root: node_view(tree, &pruned, is_protected),
     })
 }
 

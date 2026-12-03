@@ -5,7 +5,7 @@
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::Duration;
@@ -31,6 +31,7 @@ use crate::settings::{Settings, ValidationContext};
 use crate::state::AppState;
 
 mod clean;
+mod contract;
 mod scheduled;
 
 const WAIT: Duration = Duration::from_secs(30);
@@ -85,6 +86,7 @@ struct TestPlatform {
     root: PathBuf,
     gate: Arc<Gate>,
     panic_on_volumes: AtomicBool,
+    rule_env_calls: AtomicUsize,
 }
 
 impl TestPlatform {
@@ -95,6 +97,7 @@ impl TestPlatform {
             root: root.to_owned(),
             gate,
             panic_on_volumes: AtomicBool::new(false),
+            rule_env_calls: AtomicUsize::new(0),
         })
     }
 
@@ -164,6 +167,7 @@ impl Platform for TestPlatform {
     }
 
     fn rule_env(&self) -> RuleEnv {
+        self.rule_env_calls.fetch_add(1, Ordering::SeqCst);
         self.gate.wait_open();
         let env = self.map_env();
         RuleEnv {
@@ -285,10 +289,24 @@ fn req005_scan_reports_progress_and_the_explorer_reads_the_result() {
     assert_eq!(root.root.kind, "dir");
     // Every file here is far below the 64 MiB floor: they are grouped, not listed.
     assert!(root.root.others.is_some());
+    assert!(!root.root.protected);
     for depth in [3, 8] {
         assert!(read::get_node(&f.state, scan_id, 0, Some(depth)).is_ok());
     }
     assert!(!f.state.hub.is_running());
+}
+
+// The `ProtectedSet` (and the cloud-root warnings it logs when built) exists once per scan.
+#[test]
+fn a_scan_builds_the_rule_environment_once() {
+    let f = fixture();
+    populate(&f.tree);
+    let (_, finished, _) = scan_and_wait(&f, "c");
+    assert_eq!(finished.outcome, Outcome::Completed);
+    assert_eq!(f.platform.rule_env_calls.load(Ordering::SeqCst), 1);
+    let (_, finished, _) = scan_and_wait(&f, "c");
+    assert_eq!(finished.outcome, Outcome::Completed);
+    assert_eq!(f.platform.rule_env_calls.load(Ordering::SeqCst), 2);
 }
 
 #[test]
@@ -365,6 +383,11 @@ fn recommendations_come_from_the_rules_with_ids_and_pages() {
         crash.path
     );
     assert_eq!(crash.actionability.kind, "executable");
+    // Names come from the rule definition; nothing in this tree is protected (REQ-018).
+    assert!(crash.name_es.as_deref().is_some_and(|n| !n.is_empty()));
+    assert!(crash.name_en.as_deref().is_some_and(|n| !n.is_empty()));
+    assert!(!crash.protected);
+    assert!(crash.guide_text.is_none() && crash.official_action.is_none());
     assert!(crash.freeable_bytes >= 150_000);
     assert!(crash.logical_bytes == 150_000);
     assert_eq!(
@@ -581,6 +604,7 @@ fn req049_a_scan_cannot_start_while_local_data_is_being_deleted() {
     let request = ScanRequest {
         root: f.tree.root().to_owned(),
         volume: VolumeClass::Fixed,
+        capacity: 0,
         config: platform.scan_config('c'),
         settings: Settings::default(),
     };

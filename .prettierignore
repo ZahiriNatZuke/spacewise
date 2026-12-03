@@ -11,3 +11,4 @@ docs
 scripts/socket-depscore.mjs
 .codex
 crates/cleaner/data/known-tools.json
+src/ipc/__contract__

@@ -1,0 +1,13 @@
+{
+  "full": {
+    "entries": 0,
+    "message": "reason",
+    "outcome": "failed",
+    "scan_id": 1
+  },
+  "minimal": {
+    "entries": 10,
+    "outcome": "completed",
+    "scan_id": 1
+  }
+}

@@ -1,0 +1,18 @@
+{
+  "full": {
+    "message": "message",
+    "notes": "notes",
+    "portable": true,
+    "releases_url": "https://example.com/releases",
+    "status": "available",
+    "version": "1.2.3"
+  },
+  "minimal": {
+    "message": null,
+    "notes": null,
+    "portable": false,
+    "releases_url": null,
+    "status": "disabled",
+    "version": null
+  }
+}

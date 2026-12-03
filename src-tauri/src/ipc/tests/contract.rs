@@ -1,0 +1,541 @@
+//! Contract between the Rust DTOs and `src/ipc/types.ts`.
+//!
+//! Every DTO the UI receives (and the one input it sends) is serialized here, with all its
+//! optional fields set (`full`) and with them empty (`minimal`), and compared with the fixtures in
+//! `src/ipc/__contract__/`. The vitest suite `src/ipc/contract.test.ts` checks those same files
+//! against the types of `types.ts`, key by key. A DTO that changes on one side only fails one of
+//! the two. To accept a change on the Rust side: `SPACEWISE_UPDATE_CONTRACT=1 cargo test -p
+//! spacewise-app contract`, then adjust `types.ts` until vitest is green.
+#![allow(clippy::expect_used, clippy::unwrap_used)]
+
+use std::collections::BTreeMap;
+use std::path::PathBuf;
+
+use serde::Serialize;
+use serde_json::{Value, json};
+use spacewise_cleaner::scheduled_store::{
+    Brake, BrakedRule, Outcome as TaskOutcome, RuleBytes, TaskMode, TaskResult,
+};
+use spacewise_rules::model::{Method, Risk};
+use spacewise_scanner::categorize::Category;
+use spacewise_scanner::view::{ExplorerView, NodeView, OthersView};
+
+use crate::ipc::app::{DeleteLocalDataDto, SettingsDto};
+use crate::ipc::clean::{
+    CleanItemDto, CleanReportDto, EmptiedBinDto, ExportDto, OplogPage, PreviewCommandDto,
+    PreviewDto, PreviewItemDto,
+};
+use crate::ipc::error::{ErrorCode, IpcError};
+use crate::ipc::read::{
+    ActionabilityDto, CandidateDto, DisabledRuleDto, DriveDto, RecommendationsPage, ScanStarted,
+};
+use crate::ipc::scan::{FinishedEvent, Outcome, ProgressEvent, TopDto};
+use crate::scheduled_ipc::{ScheduleDto, ScheduledDto, ScheduledInput, WeekdayDto};
+use crate::settings::Settings;
+use crate::updater_ipc::{UpdateInfoDto, UpdateStatus};
+
+const UPDATE_VAR: &str = "SPACEWISE_UPDATE_CONTRACT";
+/// Never a real path: the example user of every fixture.
+const HOME: &str = r"C:\Users\user";
+
+fn dir() -> PathBuf {
+    PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("..")
+        .join("src")
+        .join("ipc")
+        .join("__contract__")
+}
+
+fn to_value<T: Serialize>(value: &T) -> Value {
+    serde_json::to_value(value).expect("DTO serializes")
+}
+
+/// Lists every variant of an enum; adding a variant breaks the build until it is listed here.
+macro_rules! variants {
+    ($ty:ty => $($v:path),+ $(,)?) => {{
+        #[allow(dead_code)]
+        fn exhaustive(x: $ty) {
+            match x {
+                $($v => {}),+
+            }
+        }
+        vec![$(to_value(&$v)),+]
+    }};
+}
+
+/// Name of the file, `full` and, when the DTO has optional fields, `minimal`.
+struct Case {
+    name: &'static str,
+    full: Value,
+    minimal: Option<Value>,
+}
+
+fn case<F: Serialize, M: Serialize>(name: &'static str, full: &F, minimal: Option<&M>) -> Case {
+    Case {
+        name,
+        full: to_value(full),
+        minimal: minimal.map(to_value),
+    }
+}
+
+fn plain<F: Serialize>(name: &'static str, full: &F) -> Case {
+    case::<F, F>(name, full, None)
+}
+
+fn node(id: u32, name: &str, kind: &'static str) -> NodeView {
+    NodeView {
+        id,
+        name: name.to_owned(),
+        kind,
+        category: Category::Cache,
+        logical: 1000,
+        on_disk: 4096,
+        flags: Vec::new(),
+        children: Vec::new(),
+        others: None,
+        more: false,
+        protected: false,
+    }
+}
+
+fn candidate(full: bool) -> CandidateDto {
+    CandidateDto {
+        id: 3,
+        rule_id: "npm-cache".to_owned(),
+        name_es: full.then(|| "Caché de npm".to_owned()),
+        name_en: full.then(|| "npm cache".to_owned()),
+        guide_text: full.then(|| "npm cache clean --force".to_owned()),
+        official_action: full.then(|| "Disk Cleanup".to_owned()),
+        node_id: 7,
+        path: format!(r"{HOME}\AppData\Local\npm-cache"),
+        risk: Risk::Safe,
+        method: Method::Recycle,
+        regenerates: true,
+        actionability: if full {
+            ActionabilityDto {
+                kind: "informative",
+                reason: Some("requires_admin"),
+            }
+        } else {
+            ActionabilityDto {
+                kind: "executable",
+                reason: None,
+            }
+        },
+        preselected: true,
+        permanent_delete_allowed: false,
+        freeable_bytes: 4096,
+        logical_bytes: 1000,
+        files: 12,
+        shared_files: 1,
+        cloud_files: 2,
+        unreadable_files: 3,
+        from_tree_only: false,
+        protected: false,
+        nested_in: full.then_some(1),
+    }
+}
+
+fn item(full: bool) -> CleanItemDto {
+    CleanItemDto {
+        id: 1,
+        rule_id: "npm-cache".to_owned(),
+        path: format!(r"{HOME}\AppData\Local\npm-cache"),
+        size_on_disk: 4096,
+        action: if full { "command" } else { "recycle" },
+        command_line: full.then(|| "npm cache clean --force".to_owned()),
+        result: "recycled".to_owned(),
+        untrusted_after: full.then(|| "the package changed".to_owned()),
+        contents_recycled: full.then_some(5),
+        contents_kept: full.then_some(1),
+        contents_failed: full.then_some(0),
+    }
+}
+
+fn brake() -> Brake {
+    Brake {
+        enabled: true,
+        factor: 3,
+        min_bytes: 1_073_741_824,
+        runs: 5,
+    }
+}
+
+fn task_result() -> TaskResult {
+    let mut result = TaskResult::new(
+        "task1",
+        "2026-12-02T12:00:00Z",
+        TaskMode::Clean,
+        TaskOutcome::Cleaned,
+    );
+    result.reason = Some("reason".to_owned());
+    result.found_bytes = 10;
+    result.moved_to_recycle_bin_bytes = 8;
+    result.items_total = 3;
+    result.items_done = 2;
+    result.items_skipped = 1;
+    result.rules = vec![RuleBytes {
+        rule_id: "npm-cache".to_owned(),
+        bytes: 8,
+    }];
+    result.braked = vec![BrakedRule {
+        rule_id: "temp".to_owned(),
+        planned_bytes: 100,
+        reference_bytes: 10,
+    }];
+    result.warnings = vec!["warning".to_owned()];
+    result.log_ref = Some("2026-12-02".to_owned());
+    result.lock_was_abandoned = true;
+    result
+}
+
+fn cases() -> Vec<Case> {
+    let mut parent = node(0, r"C:\", "dir");
+    parent.flags = vec!["hardlink", "cloud_only", "unreadable"];
+    parent.others = Some(OthersView {
+        count: 4,
+        logical: 10,
+        on_disk: 40,
+    });
+    parent.more = true;
+    parent.protected = true;
+    parent.children = vec![node(1, "Users", "dir"), node(2, "pagefile.sys", "file")];
+    let minimal_node = node(0, r"C:\", "dir");
+
+    let settings = Settings {
+        markers: BTreeMap::from([("Projects".to_owned(), r"D:\Projects".to_owned())]),
+        ..Settings::default()
+    };
+    let delete_local = DeleteLocalDataDto {
+        removed_files: 3,
+        removed_dirs: 1,
+        failed_count: 1,
+        failed: vec!["reason".to_owned()],
+        tasks_removed: 1,
+        tasks_failed_count: 1,
+        tasks_failed: vec!["reason".to_owned()],
+    };
+    let scheduled_full = ScheduledDto {
+        id: "task1".to_owned(),
+        mode: TaskMode::Clean,
+        target: r"C:\".to_owned(),
+        rules: vec!["npm-cache".to_owned()],
+        brake: brake(),
+        preview_bytes: BTreeMap::from([("npm-cache".to_owned(), 4096)]),
+        schedule: Some(ScheduleDto::Weekly {
+            days: vec![WeekdayDto::Monday, WeekdayDto::Sunday],
+            hour: 9,
+            minute: 30,
+        }),
+    };
+    let scheduled_minimal = ScheduledDto {
+        schedule: Some(ScheduleDto::Daily {
+            hour: 9,
+            minute: 30,
+        }),
+        ..scheduled_full.clone()
+    };
+    let scheduled_missing = ScheduledDto {
+        schedule: None,
+        ..scheduled_full.clone()
+    };
+
+    let plan_item_full = PreviewItemDto {
+        id: 1,
+        candidate_id: 3,
+        rule_id: "npm-cache".to_owned(),
+        path: format!(r"{HOME}\AppData\Local\npm-cache"),
+        size_on_disk: 4096,
+        action: "command",
+        permanent_allowed: true,
+        command: Some(PreviewCommandDto {
+            command_line: "npm cache clean --force".to_owned(),
+            verification: "unknown",
+            reason: Some("first time".to_owned()),
+            sha256: Some("0".repeat(64)),
+        }),
+    };
+    let plan_item_min = PreviewItemDto {
+        action: "recycle",
+        command: None,
+        ..plan_item_full.clone()
+    };
+
+    // `ScheduledInput` is only deserialized: the example is read back (with
+    // `deny_unknown_fields`), so a key the Rust side does not know fails here.
+    let input_full = json!({
+        "drive": "C",
+        "mode": "clean",
+        "rules": ["npm-cache"],
+        "brake": { "enabled": true, "factor": 3, "min_bytes": 1_073_741_824u64, "runs": 5 },
+        "preview_bytes": { "npm-cache": 4096 },
+        "schedule": { "kind": "weekly", "days": ["monday"], "hour": 9, "minute": 30 },
+    });
+    let input_minimal = json!({
+        "drive": "C",
+        "schedule": { "kind": "daily", "hour": 9, "minute": 30 },
+    });
+    for input in [&input_full, &input_minimal] {
+        serde_json::from_value::<ScheduledInput>(input.clone()).expect("input is accepted");
+    }
+
+    let progress = ProgressEvent {
+        scan_id: 1,
+        entries: 10,
+        directories: 2,
+        logical_bytes: 1000,
+        allocated_bytes: 4096,
+        access_denied: 1,
+        elapsed_ms: 250,
+        top: vec![TopDto {
+            name: "Users".to_owned(),
+            allocated_bytes: 4096,
+        }],
+        done: false,
+        cancelled: false,
+    };
+
+    vec![
+        case(
+            "explorer_view",
+            &ExplorerView {
+                version: 1,
+                root: parent,
+            },
+            Some(&ExplorerView {
+                version: 1,
+                root: minimal_node,
+            }),
+        ),
+        plain(
+            "drive",
+            &DriveDto {
+                letter: "C".to_owned(),
+                root: r"C:\".to_owned(),
+                class: "fixed",
+                total_bytes: 1000,
+                free_bytes: 400,
+            },
+        ),
+        plain("scan_started", &ScanStarted { scan_id: 1 }),
+        case(
+            "recommendations_page",
+            &RecommendationsPage {
+                scan_id: 1,
+                total: 1,
+                offset: 0,
+                total_freeable_bytes: 4096,
+                items: vec![candidate(true)],
+                disabled: vec![DisabledRuleDto {
+                    id: "old-rule".to_owned(),
+                    reason: "reason".to_owned(),
+                }],
+                rules_note: Some("note".to_owned()),
+            },
+            Some(&RecommendationsPage {
+                scan_id: 1,
+                total: 1,
+                offset: 0,
+                total_freeable_bytes: 4096,
+                items: vec![candidate(false)],
+                disabled: Vec::new(),
+                rules_note: None,
+            }),
+        ),
+        plain(
+            "settings_dto",
+            &SettingsDto {
+                settings,
+                read_only: false,
+                rejected: Some("reason".to_owned()),
+            },
+        ),
+        plain("delete_local_data", &delete_local),
+        case(
+            "preview",
+            &PreviewDto {
+                plan_id: "plan1".to_owned(),
+                items: vec![plan_item_full],
+                total_bytes: 4096,
+            },
+            Some(&PreviewDto {
+                plan_id: "plan1".to_owned(),
+                items: vec![plan_item_min],
+                total_bytes: 4096,
+            }),
+        ),
+        case(
+            "clean_report",
+            &CleanReportDto {
+                plan_id: "plan1".to_owned(),
+                dry_run: false,
+                items: vec![item(true)],
+                cancelled: false,
+                lock_was_abandoned: false,
+                log_errors: 0,
+                freed_bytes: 0,
+                moved_to_recycle_bin_bytes: 4096,
+            },
+            Some(&CleanReportDto {
+                plan_id: "plan1".to_owned(),
+                dry_run: true,
+                items: vec![item(false)],
+                cancelled: false,
+                lock_was_abandoned: false,
+                log_errors: 0,
+                freed_bytes: 0,
+                moved_to_recycle_bin_bytes: 0,
+            }),
+        ),
+        plain(
+            "emptied_bin",
+            &EmptiedBinDto {
+                bytes: 4096,
+                items: 2,
+            },
+        ),
+        plain(
+            "oplog_page",
+            &OplogPage {
+                total: 1,
+                offset: 0,
+                items: vec![json!({ "event": "item", "result": "recycled" })],
+            },
+        ),
+        plain(
+            "export",
+            &ExportDto {
+                exported: true,
+                lines: 3,
+            },
+        ),
+        case("progress_event", &progress, None::<&ProgressEvent>),
+        case(
+            "finished_event",
+            &FinishedEvent {
+                scan_id: 1,
+                outcome: Outcome::Failed,
+                message: Some("reason".to_owned()),
+                entries: 0,
+            },
+            Some(&FinishedEvent {
+                scan_id: 1,
+                outcome: Outcome::Completed,
+                message: None,
+                entries: 10,
+            }),
+        ),
+        plain(
+            "ipc_error",
+            &IpcError {
+                code: ErrorCode::Busy,
+                message: "message".to_owned(),
+            },
+        ),
+        case("scheduled", &scheduled_full, Some(&scheduled_minimal)),
+        plain("scheduled_without_schedule", &scheduled_missing),
+        Case {
+            name: "scheduled_input",
+            full: input_full,
+            minimal: Some(input_minimal),
+        },
+        plain("task_result", &task_result()),
+        case(
+            "update_info",
+            &UpdateInfoDto {
+                status: UpdateStatus::Available,
+                version: Some("1.2.3".to_owned()),
+                notes: Some("notes".to_owned()),
+                portable: true,
+                releases_url: Some("https://example.com/releases".to_owned()),
+                message: Some("message".to_owned()),
+            },
+            Some(&UpdateInfoDto {
+                status: UpdateStatus::Disabled,
+                version: None,
+                notes: None,
+                portable: false,
+                releases_url: None,
+                message: None,
+            }),
+        ),
+        Case {
+            name: "enums",
+            full: json!({
+                "error_code": variants!(ErrorCode => ErrorCode::InvalidArgument, ErrorCode::NotFound,
+                    ErrorCode::NoScan, ErrorCode::Busy, ErrorCode::Rejected, ErrorCode::Cancelled,
+                    ErrorCode::ReadOnly, ErrorCode::Failed, ErrorCode::UnsupportedInPortable,
+                    ErrorCode::Internal),
+                "category": Category::BAR_ORDER.iter().map(to_value).collect::<Vec<_>>(),
+                "risk": variants!(Risk => Risk::Safe, Risk::Review, Risk::Dangerous),
+                "method": variants!(Method => Method::Command, Method::Delete, Method::Recycle),
+                "scan_outcome": variants!(Outcome => Outcome::Completed, Outcome::Cancelled,
+                    Outcome::Failed),
+                "update_status": variants!(UpdateStatus => UpdateStatus::Disabled,
+                    UpdateStatus::UpToDate, UpdateStatus::Available, UpdateStatus::Failed),
+                "weekday": variants!(WeekdayDto => WeekdayDto::Monday, WeekdayDto::Tuesday,
+                    WeekdayDto::Wednesday, WeekdayDto::Thursday, WeekdayDto::Friday,
+                    WeekdayDto::Saturday, WeekdayDto::Sunday),
+                "task_mode": variants!(TaskMode => TaskMode::ScanOnly, TaskMode::Clean),
+                "task_outcome": variants!(TaskOutcome => TaskOutcome::Scanned,
+                    TaskOutcome::Cleaned, TaskOutcome::Skipped, TaskOutcome::Invalid,
+                    TaskOutcome::Failed),
+            }),
+            minimal: None,
+        },
+    ]
+}
+
+/// Same rendering the files are written with: two-space JSON and a final newline.
+fn render(case: &Case) -> String {
+    let mut body = serde_json::Map::new();
+    body.insert("full".to_owned(), case.full.clone());
+    if let Some(minimal) = &case.minimal {
+        body.insert("minimal".to_owned(), minimal.clone());
+    }
+    let mut text = serde_json::to_string_pretty(&Value::Object(body)).expect("renders");
+    text.push('\n');
+    text
+}
+
+#[test]
+fn the_dto_fixtures_match_what_rust_serializes() {
+    let update = std::env::var_os(UPDATE_VAR).is_some_and(|v| v == "1");
+    let dir = dir();
+    let mut stale = Vec::new();
+    for case in cases() {
+        let path = dir.join(format!("{}.json", case.name));
+        let want = render(&case);
+        let have = std::fs::read_to_string(&path).ok();
+        if have.as_deref() == Some(want.as_str()) {
+            continue;
+        }
+        if update {
+            std::fs::create_dir_all(&dir).expect("fixture folder");
+            std::fs::write(&path, want).expect("fixture written");
+        } else {
+            stale.push(case.name);
+        }
+    }
+    assert!(
+        stale.is_empty(),
+        "the IPC contract fixtures are stale or missing: {stale:?}. A DTO changed: run \
+         `{UPDATE_VAR}=1 cargo test -p spacewise-app contract`, then update src/ipc/types.ts \
+         until `pnpm vitest run src/ipc/contract` passes"
+    );
+}
+
+#[test]
+fn no_fixture_is_left_without_a_dto() {
+    let names: Vec<String> = cases().iter().map(|c| format!("{}.json", c.name)).collect();
+    let Ok(read) = std::fs::read_dir(dir()) else {
+        return; // The other test reports the missing folder.
+    };
+    for entry in read.flatten() {
+        let file = entry.file_name().to_string_lossy().into_owned();
+        assert!(
+            names.contains(&file),
+            "{file} is in __contract__ but no DTO produces it: delete it"
+        );
+    }
+}

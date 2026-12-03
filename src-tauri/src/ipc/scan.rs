@@ -13,6 +13,7 @@ use serde::Serialize;
 use spacewise_rules::candidates::{CandidateInputs, CandidateReport, build_candidates};
 use spacewise_rules::load::load_embedded;
 use spacewise_rules::pattern::Marker;
+use spacewise_rules::protected::ProtectedSet;
 use spacewise_rules::resolve::{MarkerSettings, Resolver};
 use spacewise_scanner::cancel::CancelToken;
 use spacewise_scanner::progress::{Progress, SystemClock};
@@ -105,6 +106,10 @@ pub trait EventSink: Send + Sync {
 pub struct Loaded {
     pub scan_id: u64,
     pub tree: Tree,
+    /// Capacity of the scanned volume in bytes (0 when unknown).
+    pub capacity: u64,
+    /// Protected zones (REQ-030), to mark nodes and candidates (REQ-018).
+    pub protected: ProtectedSet,
     pub report: CandidateReport,
     /// Why the rules could not run, when they could not.
     pub rules_note: Option<String>,
@@ -133,6 +138,8 @@ struct HubShared {
 pub struct ScanRequest {
     pub root: PathBuf,
     pub volume: VolumeClass,
+    /// Capacity of the volume in bytes (REQ-012 threshold); 0 when unknown.
+    pub capacity: u64,
     pub config: ScanConfig,
     /// Settings snapshot (marker values for the rules).
     pub settings: Settings,
@@ -295,7 +302,10 @@ fn run_scan(
         return (event, None);
     }
     let tree = Tree::from_scan(scan);
-    let (report, rules_note) = build_report(platform, &tree, request.volume, &request.settings);
+    // One environment per scan: the `ProtectedSet` is built (and its cloud-root warnings logged)
+    // once and shared by the report and by `Loaded`.
+    let rule_env = platform.rule_env();
+    let (report, rules_note) = build_report(&rule_env, &tree, request.volume, &request.settings);
     let event = FinishedEvent {
         scan_id: id,
         outcome: Outcome::Completed,
@@ -305,6 +315,8 @@ fn run_scan(
     let loaded = Loaded {
         scan_id: id,
         tree,
+        capacity: request.capacity,
+        protected: rule_env.protected,
         report,
         rules_note,
         settings: request.settings,
@@ -319,7 +331,15 @@ pub fn with_rule_resolver<T>(
     settings: &Settings,
     body: impl FnOnce(&Resolver<'_>, &RuleEnv) -> T,
 ) -> T {
-    let rule_env = platform.rule_env();
+    with_rule_env(&platform.rule_env(), settings, body)
+}
+
+/// Like [`with_rule_resolver`] over an environment that is already built.
+pub fn with_rule_env<T>(
+    rule_env: &RuleEnv,
+    settings: &Settings,
+    body: impl FnOnce(&Resolver<'_>, &RuleEnv) -> T,
+) -> T {
     let mut markers = MarkerSettings::new();
     for (name, value) in &settings.markers {
         if let Some(marker) = Marker::from_name(name) {
@@ -334,11 +354,11 @@ pub fn with_rule_resolver<T>(
         (rule_env.upcase)(),
         (rule_env.short_names)(),
     );
-    body(&resolver, &rule_env)
+    body(&resolver, rule_env)
 }
 
 fn build_report(
-    platform: &dyn Platform,
+    rule_env: &RuleEnv,
     tree: &Tree,
     volume: VolumeClass,
     settings: &Settings,
@@ -352,7 +372,7 @@ fn build_report(
             );
         }
     };
-    let report = with_rule_resolver(platform, settings, |resolver, rule_env| {
+    let report = with_rule_env(rule_env, settings, |resolver, rule_env| {
         let upcase = (rule_env.upcase)();
         build_candidates(&CandidateInputs {
             rules: &rules,

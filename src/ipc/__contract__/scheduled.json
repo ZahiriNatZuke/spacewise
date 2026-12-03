@@ -1,0 +1,50 @@
+{
+  "full": {
+    "brake": {
+      "enabled": true,
+      "factor": 3,
+      "min_bytes": 1073741824,
+      "runs": 5
+    },
+    "id": "task1",
+    "mode": "clean",
+    "preview_bytes": {
+      "npm-cache": 4096
+    },
+    "rules": [
+      "npm-cache"
+    ],
+    "schedule": {
+      "days": [
+        "monday",
+        "sunday"
+      ],
+      "hour": 9,
+      "kind": "weekly",
+      "minute": 30
+    },
+    "target": "C:\\"
+  },
+  "minimal": {
+    "brake": {
+      "enabled": true,
+      "factor": 3,
+      "min_bytes": 1073741824,
+      "runs": 5
+    },
+    "id": "task1",
+    "mode": "clean",
+    "preview_bytes": {
+      "npm-cache": 4096
+    },
+    "rules": [
+      "npm-cache"
+    ],
+    "schedule": {
+      "hour": 9,
+      "kind": "daily",
+      "minute": 30
+    },
+    "target": "C:\\"
+  }
+}

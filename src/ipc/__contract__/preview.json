@@ -1,0 +1,38 @@
+{
+  "full": {
+    "items": [
+      {
+        "action": "command",
+        "candidate_id": 3,
+        "command": {
+          "command_line": "npm cache clean --force",
+          "reason": "first time",
+          "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+          "verification": "unknown"
+        },
+        "id": 1,
+        "path": "C:\\Users\\user\\AppData\\Local\\npm-cache",
+        "permanent_allowed": true,
+        "rule_id": "npm-cache",
+        "size_on_disk": 4096
+      }
+    ],
+    "plan_id": "plan1",
+    "total_bytes": 4096
+  },
+  "minimal": {
+    "items": [
+      {
+        "action": "recycle",
+        "candidate_id": 3,
+        "id": 1,
+        "path": "C:\\Users\\user\\AppData\\Local\\npm-cache",
+        "permanent_allowed": true,
+        "rule_id": "npm-cache",
+        "size_on_disk": 4096
+      }
+    ],
+    "plan_id": "plan1",
+    "total_bytes": 4096
+  }
+}

@@ -13,7 +13,7 @@ use std::sync::Arc;
 
 use serde::Serialize;
 use spacewise_cleaner::command::{Preview, VerificationStatus, tool_name};
-use spacewise_cleaner::dry_run::{CleanReport, ItemReport};
+use spacewise_cleaner::dry_run::{CleanReport, ItemReport, ItemResult};
 use spacewise_cleaner::engine::{
     CancelToken, Cleaner, ConfirmError, ConfirmRequest, EmptyBinError, RejectedRequest,
 };
@@ -93,6 +93,19 @@ pub struct CleanItemDto {
     pub command_line: Option<String>,
     /// Stable result token (`recycled`, `freed`, `dry_run`, `skipped:...`, ...).
     pub result: String,
+    /// The package changed after the check, found by a second pass once the command exited:
+    /// the run is untrusted a posteriori (REQ-074).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub untrusted_after: Option<String>,
+    /// Only for `contents_moved_to_recycle_bin`: entries sent to the Recycle Bin.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub contents_recycled: Option<u64>,
+    /// Only for `contents_moved_to_recycle_bin`: protected entries and cloud files left in place.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub contents_kept: Option<u64>,
+    /// Only for `contents_moved_to_recycle_bin`: entries the Recycle Bin did not take.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub contents_failed: Option<u64>,
 }
 
 /// Report of `dry_run` and `run_cleanup`.
@@ -152,14 +165,31 @@ fn verification_dto(status: &VerificationStatus) -> (&'static str, Option<String
 }
 
 fn clean_report_dto(report: &CleanReport) -> CleanReportDto {
-    let item = |i: &ItemReport| CleanItemDto {
-        id: i.candidate_id,
-        rule_id: i.rule_id.clone(),
-        path: i.path.clone(),
-        size_on_disk: i.size_on_disk,
-        action: action_token(i.action),
-        command_line: i.command_line.clone(),
-        result: i.result.token(),
+    let item = |i: &ItemReport| {
+        let (untrusted_after, contents) = match &i.result {
+            ItemResult::CommandRan {
+                untrusted_after, ..
+            } => (untrusted_after.clone(), None),
+            ItemResult::ContentsMovedToRecycleBin {
+                recycled,
+                kept,
+                failed,
+            } => (None, Some((*recycled, *kept, *failed))),
+            _ => (None, None),
+        };
+        CleanItemDto {
+            id: i.candidate_id,
+            rule_id: i.rule_id.clone(),
+            path: i.path.clone(),
+            size_on_disk: i.size_on_disk,
+            action: action_token(i.action),
+            command_line: i.command_line.clone(),
+            result: i.result.token(),
+            untrusted_after,
+            contents_recycled: contents.map(|c| c.0),
+            contents_kept: contents.map(|c| c.1),
+            contents_failed: contents.map(|c| c.2),
+        }
     };
     CleanReportDto {
         plan_id: report.plan_id.to_string(),
@@ -755,5 +785,69 @@ fn same_path(a: &Path, b: &Path) -> bool {
         _ => a
             .to_string_lossy()
             .eq_ignore_ascii_case(&b.to_string_lossy()),
+    }
+}
+
+#[cfg(test)]
+mod item_dto_tests {
+    use super::*;
+
+    fn report_of(results: Vec<ItemResult>) -> CleanReport {
+        let items = results
+            .into_iter()
+            .enumerate()
+            .map(|(i, result)| ItemReport {
+                candidate_id: u32::try_from(i).unwrap_or(0),
+                rule_id: "r".to_owned(),
+                path: r"C:\Users\user\x".to_owned(),
+                size_on_disk: 10,
+                action: PlannedAction::Command,
+                command_line: None,
+                result,
+            })
+            .collect();
+        CleanReport {
+            plan_id: PlanId::from_ui("p"),
+            dry_run: false,
+            items,
+            cancelled: false,
+            lock_was_abandoned: false,
+            log_errors: 0,
+        }
+    }
+
+    // REQ-074: the late untrusted flag and the recycle counts are fields of their own.
+    #[test]
+    fn req074_untrusted_after_and_recycle_counts_are_their_own_fields() {
+        let dto = clean_report_dto(&report_of(vec![
+            ItemResult::CommandRan {
+                exit_code: Some(0),
+                timed_out: false,
+                sha256: None,
+                approved_by_user: false,
+                untrusted_after: Some("hash changed".to_owned()),
+            },
+            ItemResult::ContentsMovedToRecycleBin {
+                recycled: 4,
+                kept: 2,
+                failed: 1,
+            },
+            ItemResult::DryRun,
+        ]));
+        assert_eq!(
+            dto.items[0].untrusted_after.as_deref(),
+            Some("hash changed")
+        );
+        assert_eq!(dto.items[0].contents_recycled, None);
+        assert_eq!(dto.items[1].result, "contents_moved_to_recycle_bin");
+        assert_eq!(
+            (
+                dto.items[1].contents_recycled,
+                dto.items[1].contents_kept,
+                dto.items[1].contents_failed
+            ),
+            (Some(4), Some(2), Some(1))
+        );
+        assert!(dto.items[2].untrusted_after.is_none() && dto.items[2].contents_failed.is_none());
     }
 }

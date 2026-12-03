@@ -1,0 +1,15 @@
+{
+  "full": {
+    "failed": [
+      "reason"
+    ],
+    "failed_count": 1,
+    "removed_dirs": 1,
+    "removed_files": 3,
+    "tasks_failed": [
+      "reason"
+    ],
+    "tasks_failed_count": 1,
+    "tasks_removed": 1
+  }
+}

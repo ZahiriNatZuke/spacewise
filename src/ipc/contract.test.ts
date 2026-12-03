@@ -1,0 +1,532 @@
+// Contract test, TypeScript side. The files in `__contract__/` are written by the Rust test
+// `ipc::tests::contract` from the real serde DTOs. Here each one is checked against a schema
+// whose keys are forced by the compiler to be exactly the keys of the type in `types.ts`
+// (missing, extra or wrongly optional keys do not compile), and the fixture must have exactly
+// those keys at runtime. So a DTO changed on one side only fails here or in `cargo test`.
+import { describe, expect, it } from 'vitest';
+
+import type {
+  ActionabilityDto,
+  BrakeDto,
+  CandidateDto,
+  CleanItemDto,
+  CleanReportDto,
+  DeleteLocalDataDto,
+  DisabledRuleDto,
+  DriveDto,
+  EmptiedBinDto,
+  ExplorerView,
+  ExportDto,
+  FinishedEvent,
+  IpcErrorPayload,
+  NodeView,
+  OplogPage,
+  OthersView,
+  PreviewCommandDto,
+  PreviewDto,
+  PreviewItemDto,
+  ProgressEvent,
+  RecommendationsPage,
+  ScanStarted,
+  ScheduledDto,
+  ScheduledInput,
+  ScheduleDto,
+  Settings,
+  SettingsDto,
+  TaskResultDto,
+  TopDto,
+  UpdateInfoDto,
+} from './types';
+import {
+  ERROR_CODES,
+  type Category,
+  type ErrorCode,
+  type InformativeReason,
+  type Method,
+  type NodeFlag,
+  type Risk,
+  type ScanOutcome,
+  type TaskMode,
+  type TaskOutcome,
+  type UpdateStatus,
+  type Verification,
+  type Weekday,
+} from './types';
+
+// ---- schema -------------------------------------------------------------------------------
+
+type Kind =
+  | { t: 'number' | 'string' | 'boolean' | 'any' }
+  | { t: 'enum'; values: readonly string[] }
+  | { t: 'array'; of: Field }
+  | { t: 'record'; of: Field }
+  | { t: 'object'; shape: Record<string, Field> }
+  | { t: 'union'; tag: string; variants: Record<string, Record<string, Field>> };
+type Field = Kind & { nullable?: true; optional?: true };
+type Req = Field & { optional?: undefined };
+type Opt = Field & { optional: true };
+
+/** Every key of `T`, optional ones as `Opt`, required ones as `Req`. */
+type Shape<T> = { [K in keyof T]-?: {} extends Pick<T, K> ? Opt : Req };
+
+const num: Req = { t: 'number' };
+const str: Req = { t: 'string' };
+const bool: Req = { t: 'boolean' };
+const any: Req = { t: 'any' };
+const en = <V extends string>(values: readonly V[]): Req => ({ t: 'enum', values });
+const arr = (of: Field): Req => ({ t: 'array', of });
+const record = (of: Field): Req => ({ t: 'record', of });
+const obj = <T>(shape: Shape<T>): Req => ({ t: 'object', shape: shape as Record<string, Field> });
+const nullable = (f: Req): Req => ({ ...f, nullable: true });
+const opt = (f: Req): Opt => ({ ...f, optional: true });
+
+// Enum lists. `satisfies` makes the compiler reject a value that is not in the type; the Rust
+// side checks the lists against the real enums (`enums.json`), and the test below compares both.
+const RISK = ['seguro', 'revisar', 'peligroso'] as const satisfies readonly Risk[];
+const METHOD = ['command', 'delete', 'recycle'] as const satisfies readonly Method[];
+const CATEGORY = [
+  'games',
+  'apps',
+  'system',
+  'dev',
+  'other',
+  'cache',
+  'personal',
+  'cloud',
+  'unaccounted',
+  'free',
+] as const satisfies readonly Category[];
+const FLAG = [
+  'hardlink',
+  'cloud_only',
+  'unreadable',
+  'not_entered',
+  'truncated',
+  'compressed',
+  'sparse',
+] as const satisfies readonly NodeFlag[];
+const REASON = [
+  'removable_volume',
+  'requires_admin',
+  'dangerous',
+] as const satisfies readonly InformativeReason[];
+const VERIFICATION = [
+  'verified',
+  'unknown',
+  'untrusted',
+  'not_verified',
+] as const satisfies readonly Verification[];
+const OUTCOME = ['completed', 'cancelled', 'failed'] as const satisfies readonly ScanOutcome[];
+const MODE = ['scan_only', 'clean'] as const satisfies readonly TaskMode[];
+const TASK_OUTCOME = [
+  'scanned',
+  'cleaned',
+  'skipped',
+  'invalid',
+  'failed',
+] as const satisfies readonly TaskOutcome[];
+const WEEKDAY = [
+  'monday',
+  'tuesday',
+  'wednesday',
+  'thursday',
+  'friday',
+  'saturday',
+  'sunday',
+] as const satisfies readonly Weekday[];
+const UPDATE = [
+  'disabled',
+  'up_to_date',
+  'available',
+  'failed',
+] as const satisfies readonly UpdateStatus[];
+const CLEAN_ACTION = ['recycle', 'permanent_delete', 'command'] as const;
+const PREVIEW_ACTION = ['recycle', 'command'] as const;
+const KIND = ['executable', 'guide', 'informative'] as const;
+
+const brake = obj<BrakeDto>({ enabled: bool, factor: num, min_bytes: num, runs: num });
+
+const schedule: Req = {
+  t: 'union',
+  tag: 'kind',
+  variants: {
+    daily: { hour: num, minute: num },
+    weekly: { days: arr(en(WEEKDAY)), hour: num, minute: num },
+  },
+};
+// Compile-time guard: the variants above are exactly those of `ScheduleDto`.
+const _scheduleKinds: ScheduleDto['kind'][] = ['daily', 'weekly'];
+void _scheduleKinds;
+
+const nodeShape: Shape<NodeView> = {
+  id: num,
+  name: str,
+  kind: en(['dir', 'file']),
+  category: en(CATEGORY),
+  logical: num,
+  on_disk: num,
+  flags: opt(arr(en(FLAG))),
+  // Children have the same shape: the validator resolves this marker by itself.
+  children: opt(arr({ t: 'any' })),
+  others: opt(obj<OthersView>({ count: num, logical: num, on_disk: num })),
+  more: opt(bool),
+  protected: bool,
+};
+
+const candidate = obj<CandidateDto>({
+  id: num,
+  rule_id: str,
+  name_es: opt(str),
+  name_en: opt(str),
+  guide_text: opt(str),
+  official_action: opt(str),
+  node_id: num,
+  path: str,
+  risk: en(RISK),
+  method: en(METHOD),
+  regenerates: bool,
+  actionability: obj<ActionabilityDto>({ kind: en(KIND), reason: opt(en(REASON)) }),
+  preselected: bool,
+  permanent_delete_allowed: bool,
+  freeable_bytes: num,
+  logical_bytes: num,
+  files: num,
+  shared_files: num,
+  cloud_files: num,
+  unreadable_files: num,
+  from_tree_only: bool,
+  protected: bool,
+  nested_in: opt(num),
+});
+
+const settings = obj<Settings>({
+  version: num,
+  markers: record(str),
+  updates_enabled: bool,
+});
+
+const cleanItem = obj<CleanItemDto>({
+  id: num,
+  rule_id: str,
+  path: str,
+  size_on_disk: num,
+  action: en(CLEAN_ACTION),
+  command_line: opt(str),
+  result: str,
+  untrusted_after: opt(str),
+  contents_recycled: opt(num),
+  contents_kept: opt(num),
+  contents_failed: opt(num),
+});
+
+const previewItem = obj<PreviewItemDto>({
+  id: num,
+  candidate_id: num,
+  rule_id: str,
+  path: str,
+  size_on_disk: num,
+  action: en(PREVIEW_ACTION),
+  permanent_allowed: bool,
+  command: opt(
+    obj<PreviewCommandDto>({
+      command_line: str,
+      verification: en(VERIFICATION),
+      reason: opt(str),
+      sha256: opt(str),
+    }),
+  ),
+});
+
+const SHAPES: Record<string, Req> = {
+  explorer_view: obj<ExplorerView>({
+    version: num,
+    root: { t: 'object', shape: nodeShape as Record<string, Field> },
+  }),
+  drive: obj<DriveDto>({
+    letter: str,
+    root: str,
+    class: en(['fixed', 'removable']),
+    total_bytes: num,
+    free_bytes: num,
+  }),
+  scan_started: obj<ScanStarted>({ scan_id: num }),
+  recommendations_page: obj<RecommendationsPage>({
+    scan_id: num,
+    total: num,
+    offset: num,
+    total_freeable_bytes: num,
+    items: arr(candidate),
+    disabled: arr(obj<DisabledRuleDto>({ id: str, reason: str })),
+    rules_note: opt(str),
+  }),
+  settings_dto: obj<SettingsDto>({
+    settings,
+    read_only: bool,
+    rejected: nullable(str),
+  }),
+  delete_local_data: obj<DeleteLocalDataDto>({
+    removed_files: num,
+    removed_dirs: num,
+    failed_count: num,
+    failed: arr(str),
+    tasks_removed: num,
+    tasks_failed_count: num,
+    tasks_failed: arr(str),
+  }),
+  preview: obj<PreviewDto>({ plan_id: str, items: arr(previewItem), total_bytes: num }),
+  clean_report: obj<CleanReportDto>({
+    plan_id: str,
+    dry_run: bool,
+    items: arr(cleanItem),
+    cancelled: bool,
+    lock_was_abandoned: bool,
+    log_errors: num,
+    freed_bytes: num,
+    moved_to_recycle_bin_bytes: num,
+  }),
+  emptied_bin: obj<EmptiedBinDto>({ bytes: num, items: num }),
+  oplog_page: obj<OplogPage>({ total: num, offset: num, items: arr(any) }),
+  export: obj<ExportDto>({ exported: bool, lines: num }),
+  progress_event: obj<ProgressEvent>({
+    scan_id: num,
+    entries: num,
+    directories: num,
+    logical_bytes: num,
+    allocated_bytes: num,
+    access_denied: num,
+    elapsed_ms: num,
+    top: arr(obj<TopDto>({ name: str, allocated_bytes: num })),
+    done: bool,
+    cancelled: bool,
+  }),
+  finished_event: obj<FinishedEvent>({
+    scan_id: num,
+    outcome: en(OUTCOME),
+    message: opt(str),
+    entries: num,
+  }),
+  ipc_error: obj<IpcErrorPayload>({ code: en(ERROR_CODES), message: str }),
+  scheduled: obj<ScheduledDto>({
+    id: str,
+    mode: en(MODE),
+    target: str,
+    rules: arr(str),
+    brake,
+    preview_bytes: record(num),
+    schedule: nullable(schedule),
+  }),
+  scheduled_without_schedule: obj<ScheduledDto>({
+    id: str,
+    mode: en(MODE),
+    target: str,
+    rules: arr(str),
+    brake,
+    preview_bytes: record(num),
+    schedule: nullable(schedule),
+  }),
+  scheduled_input: obj<ScheduledInput>({
+    drive: str,
+    mode: opt(en(MODE)),
+    rules: opt(arr(str)),
+    brake: opt(brake),
+    preview_bytes: opt(record(num)),
+    schedule,
+  }),
+  task_result: obj<TaskResultDto>({
+    task_id: str,
+    started_utc: str,
+    mode: en(MODE),
+    outcome: en(TASK_OUTCOME),
+    reason: nullable(str),
+    found_bytes: num,
+    moved_to_recycle_bin_bytes: num,
+    items_total: num,
+    items_done: num,
+    items_skipped: num,
+    rules: arr(obj<{ rule_id: string; bytes: number }>({ rule_id: str, bytes: num })),
+    braked: arr(
+      obj<TaskResultDto['braked'][number]>({
+        rule_id: str,
+        planned_bytes: num,
+        reference_bytes: num,
+      }),
+    ),
+    warnings: arr(str),
+    log_ref: nullable(str),
+    lock_was_abandoned: bool,
+  }),
+  update_info: obj<UpdateInfoDto>({
+    status: en(UPDATE),
+    version: nullable(str),
+    notes: nullable(str),
+    portable: bool,
+    releases_url: nullable(str),
+    message: nullable(str),
+  }),
+};
+
+// ---- validator ----------------------------------------------------------------------------
+
+/** Problems of `value` against `field`, as `path: reason` lines. Empty means it matches. */
+function check(field: Field, value: unknown, path: string, shapeOfNode?: boolean): string[] {
+  if (value === null) {
+    return field.nullable ? [] : [`${path}: null, but the type is not nullable`];
+  }
+  switch (field.t) {
+    case 'any':
+      return [];
+    case 'number':
+    case 'string':
+    case 'boolean':
+      return typeof value === field.t ? [] : [`${path}: expected ${field.t}`];
+    case 'enum':
+      return typeof value === 'string' && field.values.includes(value)
+        ? []
+        : [`${path}: ${JSON.stringify(value)} is not one of ${field.values.join('|')}`];
+    case 'array': {
+      if (!Array.isArray(value)) return [`${path}: expected an array`];
+      // `children` is typed `any` in the schema (it is recursive): it is the node shape.
+      const of: Field = shapeOfNode
+        ? { t: 'object', shape: nodeShape as Record<string, Field> }
+        : field.of;
+      return value.flatMap((v, i) => check(of, v, `${path}[${i}]`));
+    }
+    case 'record':
+      return typeof value === 'object' && !Array.isArray(value)
+        ? Object.entries(value).flatMap(([k, v]) => check(field.of, v, `${path}.${k}`))
+        : [`${path}: expected an object`];
+    case 'object':
+      return checkKeys(field.shape, value, path);
+    case 'union': {
+      if (typeof value !== 'object' || Array.isArray(value)) return [`${path}: expected an object`];
+      const tag = (value as Record<string, unknown>)[field.tag];
+      const variant = typeof tag === 'string' ? field.variants[tag] : undefined;
+      if (!variant) return [`${path}.${field.tag}: unknown variant ${JSON.stringify(tag)}`];
+      return checkKeys({ [field.tag]: str, ...variant }, value, path);
+    }
+  }
+}
+
+function checkKeys(shape: Record<string, Field>, value: unknown, path: string): string[] {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) {
+    return [`${path}: expected an object`];
+  }
+  const record = value as Record<string, unknown>;
+  const problems: string[] = [];
+  for (const key of Object.keys(record)) {
+    if (!(key in shape)) problems.push(`${path}.${key}: sent by Rust, missing in types.ts`);
+  }
+  for (const [key, field] of Object.entries(shape)) {
+    if (!(key in record)) {
+      if (!field.optional) problems.push(`${path}.${key}: required in types.ts, not sent by Rust`);
+      continue;
+    }
+    problems.push(...check(field, record[key], `${path}.${key}`, key === 'children'));
+  }
+  return problems;
+}
+
+/** Optional keys that the fixture does not carry: `full` must exercise all of them. */
+function missingOptional(field: Field, value: unknown, path: string): string[] {
+  if (value === null || typeof value !== 'object') return [];
+  if (Array.isArray(value)) {
+    const of =
+      field.t === 'array'
+        ? field.of
+        : ({ t: 'object', shape: nodeShape as Record<string, Field> } as Field);
+    return value.flatMap((v, i) => missingOptional(of, v, `${path}[${i}]`));
+  }
+  const record = value as Record<string, unknown>;
+  if (field.t === 'object') {
+    return Object.entries(field.shape).flatMap(([key, f]) => {
+      if (!(key in record)) return f.optional ? [`${path}.${key}`] : [];
+      const next = key === 'children' ? ({ t: 'array', of: f } as Field) : f;
+      return missingOptional(next, record[key], `${path}.${key}`);
+    });
+  }
+  return [];
+}
+
+// ---- tests --------------------------------------------------------------------------------
+
+type Fixture = { full: unknown; minimal?: unknown };
+const modules = import.meta.glob<Fixture>('./__contract__/*.json', {
+  eager: true,
+  import: 'default',
+});
+const fixtures = new Map(
+  Object.entries(modules).map(([file, body]) => [file.replace(/^.*\/(.*)\.json$/, '$1'), body]),
+);
+
+describe('IPC contract: Rust fixtures against types.ts', () => {
+  it('has a schema for every fixture and a fixture for every schema', () => {
+    const names = [...fixtures.keys()].filter((n) => n !== 'enums').sort();
+    expect(names).toEqual(Object.keys(SHAPES).sort());
+  });
+
+  for (const [name, shape] of Object.entries(SHAPES)) {
+    describe(name, () => {
+      const fixture = fixtures.get(name);
+      it('the full example has exactly the keys of the type', () => {
+        expect(fixture, `${name}.json is missing: run the cargo contract test`).toBeDefined();
+        expect(check(shape, fixture?.full, name)).toEqual([]);
+      });
+      it('the full example carries every optional key', () => {
+        // Only sample types that can hold optional fields (a union has per-variant fields).
+        expect(missingOptional(shape, fixture?.full, name)).toEqual([]);
+      });
+      it('the minimal example (optional fields empty) still matches', () => {
+        if (fixture?.minimal === undefined) return;
+        expect(check(shape, fixture.minimal, name)).toEqual([]);
+      });
+    });
+  }
+
+  it('the enum lists of Rust and of types.ts are the same', () => {
+    const rust = fixtures.get('enums')?.full as Record<string, string[]>;
+    expect(rust).toBeDefined();
+    const ts: Record<string, readonly string[]> = {
+      error_code: ERROR_CODES,
+      category: CATEGORY,
+      risk: RISK,
+      method: METHOD,
+      scan_outcome: OUTCOME,
+      update_status: UPDATE,
+      weekday: WEEKDAY,
+      task_mode: MODE,
+      task_outcome: TASK_OUTCOME,
+    };
+    expect(Object.keys(rust).sort()).toEqual(Object.keys(ts).sort());
+    for (const [key, values] of Object.entries(ts)) {
+      expect([...(rust[key] ?? [])].sort(), key).toEqual([...values].sort());
+    }
+  });
+
+  it('detects a field dropped or added on one side', () => {
+    const drive = SHAPES['drive'] as Req;
+    const good = fixtures.get('drive')?.full as Record<string, unknown>;
+    const { free_bytes: _dropped, ...without } = good;
+    void _dropped;
+    expect(check(drive, without, 'drive')).toEqual([
+      'drive.free_bytes: required in types.ts, not sent by Rust',
+    ]);
+    expect(check(drive, { ...good, extra: 1 }, 'drive')).toEqual([
+      'drive.extra: sent by Rust, missing in types.ts',
+    ]);
+  });
+});
+
+// Type-level checks, nothing at runtime: the schema above must cover `ErrorCode` fully.
+const _errorCodes: Record<ErrorCode, true> = {
+  InvalidArgument: true,
+  NotFound: true,
+  NoScan: true,
+  Busy: true,
+  Rejected: true,
+  Cancelled: true,
+  ReadOnly: true,
+  Failed: true,
+  UnsupportedInPortable: true,
+  Internal: true,
+};
+void _errorCodes;

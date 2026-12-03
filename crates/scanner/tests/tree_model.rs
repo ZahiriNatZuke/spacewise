@@ -71,6 +71,42 @@ fn req012_fraction_wins_on_huge_parents() {
 }
 
 #[test]
+fn req012_on_a_100_gib_disk_a_500_mib_child_is_grouped() {
+    // Parent 1 GiB: 0.5 % is about 5 MiB and the floor is 64 MiB, so only the
+    // 1 % of the 100 GiB disk (about 1 GiB) groups the 500 MiB child.
+    let t = flat(2, |i| if i == 0 { 500 * MIB } else { 524 * MIB });
+    let on_disk_big = prune(&t, 0, &PruneConfig::for_capacity(100 * GIB)).unwrap();
+    assert!(on_disk_big.children.is_empty());
+    assert_eq!(on_disk_big.others.unwrap().count, 2);
+    // Without disk capacity (0) the same children are detailed.
+    let plain = prune(&t, 0, &PruneConfig::default()).unwrap();
+    assert_eq!(plain.children.len(), 2);
+}
+
+#[test]
+fn req012_on_a_2_gib_disk_the_64_mib_floor_rules() {
+    // 1 % of 2 GiB is about 20 MiB: the 64 MiB floor decides.
+    let t = flat(2, |i| if i == 0 { 100 * MIB } else { 60 * MIB });
+    let p = prune(&t, 0, &PruneConfig::for_capacity(2 * GIB)).unwrap();
+    assert_eq!(p.children.len(), 1);
+    assert_eq!(p.others.unwrap().count, 1);
+}
+
+#[test]
+fn req012_the_parent_fraction_still_applies_on_a_small_disk() {
+    // 1 TiB parent on a 2 GiB disk (inconsistent but possible with sparse
+    // data): 0.5 % of the parent (about 5 GiB) groups a 1 GiB child.
+    let mut b = TreeBuilder::new();
+    let root = b.add(None, &w("r"), dir()).unwrap();
+    b.add(Some(root), &w("huge"), file(1000 * GIB)).unwrap();
+    b.add(Some(root), &w("mid"), file(GIB)).unwrap();
+    let t = b.finish();
+    let p = prune(&t, root, &PruneConfig::for_capacity(2 * GIB)).unwrap();
+    assert_eq!(p.children.len(), 1);
+    assert_eq!(p.others.unwrap().count, 1);
+}
+
+#[test]
 fn req013_500_large_children_give_40_plus_others_with_exact_sum() {
     // With 500 children no one can reach 0.5 % of the parent, so the 64 MiB
     // floor alone decides here (fraction off): all 500 are "large".
@@ -168,7 +204,7 @@ fn json_snapshot_of_the_explorer_and_volume_messages() {
 
     let msg = view::explorer(&t, 0, &PruneConfig::default()).unwrap();
     let json = serde_json::to_string(&msg).unwrap();
-    let expected = r#"{"version":1,"root":{"id":0,"name":"C:\\","kind":"dir","category":"other","logical":212860928,"on_disk":212860928,"children":[{"id":1,"name":"steamapps","kind":"dir","category":"games","logical":209715200,"on_disk":209715200,"children":[{"id":2,"name":"g.pak","kind":"file","category":"games","logical":209715200,"on_disk":209715200}]}],"others":{"count":3,"logical":3145728,"on_disk":3145728}}}"#;
+    let expected = r#"{"version":1,"root":{"id":0,"name":"C:\\","kind":"dir","category":"other","logical":212860928,"on_disk":212860928,"children":[{"id":1,"name":"steamapps","kind":"dir","category":"games","logical":209715200,"on_disk":209715200,"children":[{"id":2,"name":"g.pak","kind":"file","category":"games","logical":209715200,"on_disk":209715200,"protected":false}],"protected":false}],"others":{"count":3,"logical":3145728,"on_disk":3145728},"protected":false}}"#;
     assert_eq!(json, expected);
 
     let bar = VolumeBreakdown::compute(&t.category_totals(), 1000 * MIB, 500 * MIB);
@@ -233,4 +269,22 @@ fn one_million_synthetic_nodes_fit_in_under_200_mb() {
     let per_node = bytes / t.len();
     // Names are 13 UTF-16 units; the chunked arena adds under 1 B/node.
     assert!(per_node <= 40 + 2 * 13 + 1, "{per_node} B/node");
+}
+
+#[test]
+fn req018_explorer_with_marks_the_protected_nodes_and_explorer_marks_none() {
+    let t = flat(3, |_| 100 * MIB);
+    let cfg = PruneConfig::default();
+    let plain = view::explorer(&t, 0, &cfg).unwrap();
+    assert!(!plain.root.protected && plain.root.children.iter().all(|c| !c.protected));
+    let marked = view::explorer_with(&t, 0, &cfg, &|id| t.name_lossy(id) == "f1").unwrap();
+    assert!(!marked.root.protected);
+    let flags: Vec<(String, bool)> = marked
+        .root
+        .children
+        .iter()
+        .map(|c| (c.name.clone(), c.protected))
+        .collect();
+    assert_eq!(flags.len(), 3);
+    assert!(flags.iter().all(|(n, p)| *p == (n == "f1")), "{flags:?}");
 }

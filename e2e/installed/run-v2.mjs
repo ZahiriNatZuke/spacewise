@@ -460,6 +460,10 @@ await run(
   'Explorar: mosaico, entrar, subir, detalle, abrir en Explorador, anillos',
   115_000,
   async () => {
+    // Test 5 leaves G: selected (not scanned); only one analysed drive is kept, so pick D:.
+    await goView('Resumen');
+    await disk('D').first().click();
+    await sleep(500);
     await goView('Explorar');
     await page
       .getByRole('button', { name: 'Mosaico' })
@@ -637,7 +641,14 @@ await run(
 );
 
 // ---------- 8. real npm cache cleanup ----------
+// Only one analysed drive is kept (scanning D: discards C:), so scan it again when it has no result.
+async function ensureScanned(letter) {
+  if (await toSummaryScanned(letter)) return;
+  await scan(letter, 3 * 60_000);
+  check(await toSummaryScanned(letter), `drive ${letter} has no recommendations after scanning`);
+}
 async function onlyRule(letter, pattern) {
+  await ensureScanned(letter);
   const ok = await toSummaryScanned(letter);
   check(ok, `drive ${letter} has no scan results/recommendations`);
   const boxes = page.locator('.recs input[type=checkbox]');
@@ -647,7 +658,7 @@ async function onlyRule(letter, pattern) {
   const c = await box.count();
   return { box, c };
 }
-await run(8, 'Limpieza real de la cache de npm', 120_000, async () => {
+await run(8, 'Limpieza real de la cache de npm', 120_000 + 3 * 60_000, async () => {
   const { box, c } = await onlyRule('C', /^Elegir .*(npm|_cacache)/i);
   check(c >= 1, 'no npm cache row among recommendations (is the cache empty or not scanned?)');
   await box.first().check();
@@ -726,7 +737,7 @@ while((Get-Date) -lt $end){
 });
 
 // ---------- 9. recycle bin / temp files ----------
-await run(9, 'Papelera: ficheros propios en %TEMP%, simulacion', 115_000, async () => {
+await run(9, 'Papelera: ficheros propios en %TEMP%, simulacion', 115_000 + 3 * 60_000, async () => {
   const hhmm = ps(`Get-Date -Format 'HHmm'`);
   const dir = join(process.env.TEMP, `spacewise-e2e-${hhmm}`);
   mkdirSync(dir, { recursive: true });
@@ -844,82 +855,108 @@ await run(10, 'Ajustes: idioma, tema, tamano', 115_000, async () => {
 });
 
 // ---------- 11. scheduled task ----------
-await run(11, 'Tarea programada solo escanear y avisar', 8 * 60_000, async () => {
+await run(11, 'Tarea programada solo escanear y avisar', 11 * 60_000, async () => {
   const notes = [];
-  await goView('Resumen');
-  await disk('D').first().click();
-  await goView('Ajustes');
-  // remove tasks left by an earlier attempt so this run owns the only task
-  for (let i = 0; i < 5; i++) {
-    const del = page.getByRole('button', { name: 'Borrar', exact: true });
-    if (
-      !(await del
-        .first()
-        .isVisible()
-        .catch(() => false))
-    )
-      break;
-    await del.first().click();
-    await page.getByRole('button', { name: 'Sí, borrar' }).click();
-    await sleep(1500);
-  }
-  await page.getByRole('button', { name: 'Nueva tarea' }).click();
-  await page.getByRole('radio', { name: /Cada día/ }).check();
-  await page.getByRole('radio', { name: 'Solo escanear y avisar' }).check();
-  const when = ps(`(Get-Date).AddMinutes(2).ToString('HH:mm')`);
-  await page.locator('input[type=time]').fill(when);
-  const createdAt = Date.now();
-  await page.getByRole('button', { name: 'Guardar', exact: true }).click();
-  await page.getByText(/Próxima ejecución/).waitFor({ timeout: 20_000 });
-  notes.push(`task for ${when}`);
-  await shot('t11-created');
-  const task = ps(
-    `Get-ScheduledTask | Where-Object { $_.TaskPath -like '*Spacewise*' } | Select-Object -ExpandProperty TaskName`,
-  );
-  check(task !== '', 'no task under Spacewise after saving');
-  await killApp();
-  const procs0 = ps(`@(Get-Process Spacewise -ErrorAction SilentlyContinue).Count`);
-  check(procs0 === '0', `Spacewise alive after closing: ${procs0}`);
-  const resDir = join(DATA, 'scheduled', 'results');
-  const before = existsSync(resDir) ? ps(`@(Get-ChildItem '${resDir}').Count`) : '0';
-  let info = null;
-  const deadline = createdAt + 5 * 60_000;
-  while (Date.now() < deadline) {
-    await sleep(6000);
-    const j = ps(
-      `Get-ScheduledTask | Where-Object { $_.TaskPath -like '*Spacewise*' } | Get-ScheduledTaskInfo | Select-Object LastRunTime,LastTaskResult | ConvertTo-Json -Compress`,
+  try {
+    await goView('Resumen');
+    await disk('D').first().click();
+    await goView('Ajustes');
+    // remove tasks left by an earlier attempt so this run owns the only task
+    for (let i = 0; i < 5; i++) {
+      const del = page.getByRole('button', { name: 'Borrar', exact: true });
+      if (
+        !(await del
+          .first()
+          .isVisible()
+          .catch(() => false))
+      )
+        break;
+      await del.first().click();
+      await page.getByRole('button', { name: 'Sí, borrar' }).click();
+      await sleep(1500);
+    }
+    await page.getByRole('button', { name: 'Nueva tarea' }).click();
+    await page.getByRole('radio', { name: /Cada día/ }).check();
+    await page.getByRole('radio', { name: 'Solo escanear y avisar' }).check();
+    const when = ps(`(Get-Date).AddMinutes(2).ToString('HH:mm')`);
+    await page.locator('input[type=time]').fill(when);
+    const createdAt = Date.now();
+    await page.getByRole('button', { name: 'Guardar', exact: true }).click();
+    await page.getByText(/Próxima ejecución/).waitFor({ timeout: 20_000 });
+    notes.push(`task for ${when}`);
+    await shot('t11-created');
+    const task = ps(
+      `Get-ScheduledTask | Where-Object { $_.TaskPath -like '*Spacewise*' } | Select-Object -ExpandProperty TaskName`,
     );
-    const alive = ps(`@(Get-Process Spacewise -ErrorAction SilentlyContinue).Count`);
-    const nowFiles = existsSync(resDir) ? ps(`@(Get-ChildItem '${resDir}').Count`) : '0';
-    info = { j: JSON.parse(j), alive, nowFiles };
-    if (Number(nowFiles) > Number(before) && alive === '0') break;
+    check(task !== '', 'no task under Spacewise after saving');
+    await killApp();
+    const procs0 = ps(`@(Get-Process Spacewise -ErrorAction SilentlyContinue).Count`);
+    check(procs0 === '0', `Spacewise alive after closing: ${procs0}`);
+    const resDir = join(DATA, 'scheduled', 'results');
+    const before = existsSync(resDir) ? ps(`@(Get-ChildItem '${resDir}').Count`) : '0';
+    let info = null;
+    const deadline = createdAt + 5 * 60_000;
+    while (Date.now() < deadline) {
+      await sleep(6000);
+      const j = ps(
+        `Get-ScheduledTask | Where-Object { $_.TaskPath -like '*Spacewise*' } | Get-ScheduledTaskInfo | Select-Object LastRunTime,LastTaskResult | ConvertTo-Json -Compress`,
+      );
+      const alive = ps(`@(Get-Process Spacewise -ErrorAction SilentlyContinue).Count`);
+      const nowFiles = existsSync(resDir) ? ps(`@(Get-ChildItem '${resDir}').Count`) : '0';
+      info = { j: JSON.parse(j), alive, nowFiles };
+      if (Number(nowFiles) > Number(before) && alive === '0') break;
+    }
+    check(
+      info !== null && Number(info.nowFiles) > Number(before),
+      `no result file appeared (files ${before} -> ${info?.nowFiles}); task info ${JSON.stringify(info)}`,
+    );
+    check(info.alive === '0', `Spacewise process still alive after the run: ${info.alive}`);
+    // 267009 (0x41301) means "the task is running": wait until it stops, at most 3 minutes.
+    const stopBy = Date.now() + 3 * 60_000;
+    while (Date.now() < stopBy) {
+      const state = ps(
+        `Get-ScheduledTask | Where-Object { $_.TaskPath -like '*Spacewise*' } | Select-Object -ExpandProperty State`,
+      );
+      const again = JSON.parse(
+        ps(
+          `Get-ScheduledTask | Where-Object { $_.TaskPath -like '*Spacewise*' } | Get-ScheduledTaskInfo | Select-Object LastRunTime,LastTaskResult | ConvertTo-Json -Compress`,
+        ),
+      );
+      info.j = again;
+      if (state !== 'Running' && again.LastTaskResult !== 267009) break;
+      await sleep(5000);
+    }
+    check(info.j.LastTaskResult === 0, `LastTaskResult=${info.j.LastTaskResult}`);
+    notes.push(`ran ok (LastTaskResult 0, files ${before}->${info.nowFiles}, no process after)`);
+    await launch();
+    await goView('Ajustes');
+    const bannerText = await page
+      .locator('.sched-banner')
+      .first()
+      .innerText({ timeout: 15_000 })
+      .catch(() => '');
+    check(bannerText !== '', 'app does not show the last scheduled run banner');
+    check(/\d{1,2}:\d{2}/.test(bannerText), `banner without local time: ${bannerText}`);
+    notes.push(`banner: ${bannerText.replace(/\s+/g, ' ').slice(0, 140)}`);
+    await page.getByRole('button', { name: 'Borrar', exact: true }).first().click();
+    await page.getByRole('button', { name: 'Sí, borrar' }).click();
+    await sleep(2000);
+    const left = ps(
+      `@(Get-ScheduledTask | Where-Object { $_.TaskPath -like '*Spacewise*' } -ErrorAction SilentlyContinue).Count`,
+    );
+    check(left === '0', `task still present after deleting from Ajustes: ${left}`);
+    notes.push('task deleted from Ajustes');
+    return notes.join('; ');
+  } finally {
+    // Always remove the task, also when the test fails.
+    try {
+      ps(
+        `Get-ScheduledTask | Where-Object { $_.TaskPath -like '*Spacewise*' } | Unregister-ScheduledTask -Confirm:$false -ErrorAction SilentlyContinue`,
+      );
+    } catch {
+      /* best effort */
+    }
   }
-  check(
-    info !== null && Number(info.nowFiles) > Number(before),
-    `no result file appeared (files ${before} -> ${info?.nowFiles}); task info ${JSON.stringify(info)}`,
-  );
-  check(info.alive === '0', `Spacewise process still alive after the run: ${info.alive}`);
-  check(info.j.LastTaskResult === 0, `LastTaskResult=${info.j.LastTaskResult}`);
-  notes.push(`ran ok (LastTaskResult 0, files ${before}->${info.nowFiles}, no process after)`);
-  await launch();
-  await goView('Ajustes');
-  const bannerText = await page
-    .locator('.sched-banner')
-    .first()
-    .innerText({ timeout: 15_000 })
-    .catch(() => '');
-  check(bannerText !== '', 'app does not show the last scheduled run banner');
-  check(/\d{1,2}:\d{2}/.test(bannerText), `banner without local time: ${bannerText}`);
-  notes.push(`banner: ${bannerText.replace(/\s+/g, ' ').slice(0, 140)}`);
-  await page.getByRole('button', { name: 'Borrar', exact: true }).first().click();
-  await page.getByRole('button', { name: 'Sí, borrar' }).click();
-  await sleep(2000);
-  const left = ps(
-    `@(Get-ScheduledTask | Where-Object { $_.TaskPath -like '*Spacewise*' } -ErrorAction SilentlyContinue).Count`,
-  );
-  check(left === '0', `task still present after deleting from Ajustes: ${left}`);
-  notes.push('task deleted from Ajustes');
-  return notes.join('; ');
 });
 
 // ---------- 12. controls tour ----------

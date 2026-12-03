@@ -625,7 +625,9 @@ mod tests {
         let lib = b.add(Some(root), &w("SteamLibrary"), dir()).unwrap();
         let steam = b.add(Some(lib), &w("steamapps"), dir()).unwrap();
         let common = b.add(Some(steam), &w("common"), dir()).unwrap();
-        let game = b.add(Some(common), &w("The Legend Of Zelda"), dir()).unwrap();
+        let game = b
+            .add(Some(common), &w("The Legend Of Zelda"), dir())
+            .unwrap();
         b.add(Some(game), &w("data.bin"), file(1, 450)).unwrap();
         b.add(Some(lib), &w("note.dat"), file(1, 10)).unwrap();
         let other = b.add(Some(root), &w("Misc"), dir()).unwrap();

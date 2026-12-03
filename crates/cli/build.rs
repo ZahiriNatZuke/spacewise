@@ -8,7 +8,10 @@ fn main() {
     let manifest = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("app.manifest");
     println!("cargo:rerun-if-changed={}", manifest.display());
     println!("cargo:rustc-link-arg-bin=spacewise-cli=/MANIFEST:EMBED");
-    println!("cargo:rustc-link-arg-bin=spacewise-cli=/MANIFESTINPUT:{}", manifest.display());
+    println!(
+        "cargo:rustc-link-arg-bin=spacewise-cli=/MANIFESTINPUT:{}",
+        manifest.display()
+    );
     println!("cargo:rustc-link-arg-bin=spacewise-cli=delayimp.lib");
     for dll in ["bcrypt", "crypt32", "wintrust", "psapi"] {
         println!("cargo:rustc-link-arg-bin=spacewise-cli=/DELAYLOAD:{dll}.dll");

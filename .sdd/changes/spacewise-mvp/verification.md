@@ -11,7 +11,85 @@
 
 | Requirement | Check performed | Result | Evidence |
 | --- | --- | --- | --- |
-| REQ-001 | TBD | TBD | TBD |
+| REQ-001 | Test de unidad extraíble sin casilla ni botón + e2e instalada v2 prueba 4 (Discos) | pass | `CleanupView.test.tsx` «en una unidad extraíble no hay casilla ni botón de limpiar (REQ-001)»; e2e v2 (`4916735`): C: 464,9 GB, D: 931,5 GB, G: 200 GB, orden y tamaño = `DriveInfo` ±0,1 GB. La memoria USB real: skip, requiere hardware/admin/reinicio; prueba manual del usuario (sección C) |
+| REQ-002 | Tests del recorrido desde la raíz, solo metadatos | pass | `crates/scanner/tests/walk_access.rs`, `walk_review.rs`, `walk_limits.rs`, `tree_from_scan.rs`; bench C: 6,98 M entradas y D: 1,3 M entradas (sección «Puerta de rendimiento (T9)») |
+| REQ-003 | Tests de reparse points (junction, symlink, punto de montaje) | pass | `crates/scanner/tests/walk_reparse.rs`; `crates/scanner/src/reparse.rs` |
+| REQ-004 | Tests de carpeta sin permiso + bench real | pass | `crates/scanner/tests/walk_access.rs`; bench C: 143 denegados y D: 8 sin abortar (T9, T39) |
+| REQ-005 | Tests de progreso parcial y cancelación en Rust y UI; e2e instalada v2 pruebas 2 y 3 | skip | pending: e2e final. Con `4916735` FALLÓ: C: se quedó en 99 % congelado a los 6 min y «Cancelando…» tardó más de 10 s en D:. Los arreglos están en el árbol de trabajo sin probar en la app instalada (sección A, pruebas 2, 2b y 3). Pasan: `crates/scanner/tests/walk_progress.rs`, `summary.test.tsx` y `e2e/scan-progress.spec.ts` (simulador) |
+| REQ-006 | Tests de la estrategia de recorrido según `IncursSeekPenalty` | pass | `crates/scanner/src/strategy.rs` y `crates/scanner/tests/walk_progress.rs`; el modo HDD no se probó en un disco giratorio real (la máquina de referencia es SSD) |
+| REQ-007 | Tests de tamaño lógico y en disco, y del selector de modo | pass | `crates/scanner/tests/sizing_basic.rs`; `SettingsScreen.test.tsx` (tamaño en disco/lógico en el estado compartido); e2e v2 prueba 10 |
+| REQ-008 | Tests de hardlinks contados una sola vez | pass | `crates/scanner/tests/sizing_hardlinks.rs` (el fichero tiene cambios sin commit del arreglo de memoria; repetir en la corrida final) |
+| REQ-009 | Tests de archivos NTFS comprimidos y dispersos | pass | `crates/scanner/tests/sizing_compressed.rs` |
+| REQ-010 | Tests de archivos de nube sin copia local; OneDrive real | skip | requiere hardware/admin/reinicio; prueba manual del usuario (OneDrive «solo en línea», sección C). Cubierto por tests: `crates/scanner/tests/sizing_basic.rs`, `crates/cleaner/tests/decide.rs`, `recycle.rs` |
+| REQ-011 | Tests de suma de categorías + libre = capacidad | skip | pending: e2e final. Tests: `crates/scanner/tests/tree_model.rs`, `summary.test.tsx`; falta comparar la barra con «Usado» de Propiedades (el CLI no lo imprime, T39) |
+| REQ-012 | Tests del umbral relativo de «otros» | pass | `crates/scanner/tests/tree_model.rs`, `crates/scanner/src/prune.rs`; `summary.test.tsx` (umbral relativo); spec y `design/dataviz.md` actualizados |
+| REQ-013 | Tests del máximo de 40 hijos y nodo «otros» | pass | `crates/scanner/tests/tree_model.rs`, `src-tauri/src/ipc/read.rs`, `e2e/perf.spec.ts` (40 hijos, 4 niveles) |
+| REQ-014 | Tests de la barra por categorías, leyenda y tabla | pass | `summary.test.tsx` (un segmento y una entrada por categoría no vacía), `crates/scanner/src/categorize.rs`, `e2e/scan-progress.spec.ts`; comparación con maqueta: pending: e2e final (A, prueba 13) |
+| REQ-015 | Tests de recomendaciones ordenadas por espacio recuperable | pass | `crates/rules/tests/candidates.rs`, `summary.test.tsx` (6 recomendaciones del simulador en orden) |
+| REQ-016 | e2e del explorador contra el simulador: tres niveles, migas, Backspace, tooltip | pass | `Explorer.test.tsx` (7/7), `e2e/journey.spec.ts`, `e2e/keyboard.spec.ts` (T30, T34). Sobre la app real con datos reales: pending: e2e final (A, prueba 6) |
+| REQ-017 | axe en es/en y claro/oscuro; tema forzable | pass | `e2e/a11y.spec.ts`: cuatro pasadas, cero violaciones (T34); tests del tema (por defecto, forzado, vuelve atrás) y 5 de Rust (migración 3 a 4); e2e v2 prueba 10: Claro `rgb(233,236,234)`, Oscuro `rgb(18,22,23)`, Sistema sigue a Windows |
+| REQ-018 | Tests de zonas protegidas visibles y medidas como el resto | pass | `crates/rules/tests/protected_seed.rs`, `src-tauri/src/ipc/zones.rs`, `Explorer.test.tsx` (nodo protegido con candado y sin acciones) |
+| REQ-019 | Tests del seed de 47 reglas y esquema en compilación | pass | `crates/rules/tests/seed.rs`, `crates/rules/build.rs` |
+| REQ-020 | Tests de resolución de variables y marcadores | pass | `crates/rules/tests/resolve.rs`, `candidates.rs`, `CleanupView.test.tsx` «carpetas que faltan (REQ-020)»; hallazgos 10 y 11 de T39. El diálogo nativo de carpeta y la clave de Steam reales no tienen prueba automática |
+| REQ-021 | Tests del espacio realmente liberable | pass | `crates/rules/tests/candidates.rs`, `crates/rules/src/estimate.rs` (con cambios sin commit; repetir en la corrida final) |
+| REQ-022 | Tests de reglas accionables, informativas y de guía | pass | `crates/rules/tests/policy.rs`, `CleanupView.test.tsx` «las informativas y las de guía no tienen casilla ni botón de ejecutar (REQ-022)» |
+| REQ-023 | Tests de preselección solo de `seguro` | pass | `CleanupView.test.tsx` «solo preselecciona los seguro (REQ-023)», `crates/rules/tests/policy.rs`, `crates/cli/src/plan.rs` |
+| REQ-024 | Tests de la lista cerrada de herramientas permitidas | pass | `crates/cleaner/tests/command.rs`, `decide.rs`, `verify.rs`, `src-tauri/src/cleanup.rs` |
+| REQ-025 | Tests de reglas de proyectos y manifiesto | pass | `crates/rules/tests/candidates.rs`, `crates/rules/src/manifest.rs`; detección ampliada en hallazgo 10 de T39 |
+| REQ-026 | Tests de vista previa obligatoria y confirmación | pass | `CleanupView.test.tsx` y `ReviewScreen.test.tsx` (`run_cleanup` no se llama hasta continuar), `crates/cleaner/tests/decide.rs`, `plan.rs`, `e2e/journey.spec.ts` |
+| REQ-027 | Tests de dry-run con el mismo informe que la limpieza real | pass | `crates/cleaner/tests/plan.rs`, `revalidate.rs`; `CleanupView.test.tsx` (dry-run); `e2e/journey.spec.ts` (simulación sin tocar nada) |
+| REQ-028 | Tests de envío a la Papelera y `NotRecycled`; Papelera real | skip | pending: e2e final (A, prueba 9: limpieza `seguro` y restaurar). Cuota de Papelera en VHD: requiere hardware/admin/reinicio; prueba manual del usuario. Tests: `crates/cleaner/tests/recycle.rs`, `decide.rs` |
+| REQ-029 | Tests de «movido a la Papelera» frente a «liberado» y vaciar | pass | `CleanupView.test.tsx` (`contents_moved_to_recycle_bin`, vaciar la Papelera con confirmación), `crates/cleaner/tests/plan.rs`. Con la app real: pending: e2e final (A, prueba 9) |
+| REQ-030 | Tests de la lista protegida compilada | pass | `crates/rules/tests/protected_seed.rs`, `crates/cleaner/tests/protected_inside.rs`, `recycle.rs`, `decide.rs` |
+| REQ-031 | Tests de ruta final desde un handle abierto antes de borrar | pass | `crates/cleaner/tests/revalidate.rs`, `delete.rs`, `recycle.rs` |
+| REQ-032 | Tests de junction y symlink: se borra el enlace, no el destino | pass | `crates/cleaner/tests/delete.rs`, `revalidate.rs`, `decide.rs` |
+| REQ-033 | Tests de archivos de nube y carpetas con nube: no se tocan | pass | `crates/cleaner/tests/decide.rs`, `recycle.rs`, `protected_inside.rs` |
+| REQ-034 | Tests del registro de operaciones JSON Lines | pass | `crates/cleaner/src/oplog.rs` (tests del módulo), `CleanupView.test.tsx` (`export_oplog()` y ruta original), `src-tauri/src/state.rs` |
+| REQ-035 | Test de que el seed no tiene limpieza de registro ni WinSxS manual | pass | `crates/rules/tests/seed.rs`; `docs/security/threat-model.md` |
+| REQ-036 | `mt.exe` sobre el instalado + arranque sin UAC | skip | pending: e2e final (repetir con el instalador final, sección B). Pasó en T39: `mt.exe` muestra `asInvoker`, `uiAccess=false` en app y CLI; instalación `/S` sin elevar, código 0; e2e v2 prueba 1 (arranque) PASA |
+| REQ-037 | `check-i18n-keys` + tests de cambio de idioma | pass | `scripts/check-i18n-keys.mjs` (en `supply-chain`), `src/i18n/i18n.test.tsx`; e2e v2 prueba 10 (es/en al instante) |
+| REQ-038 | Tests de nombres y explicaciones de reglas por idioma | pass | `src/i18n/i18n.test.tsx` «formato por idioma (REQ-038)», `crates/rules/tests/seed.rs` |
+| REQ-039 | Revisión del repositorio (README y guía en es/en, identificadores en inglés) | pass | existen `README.md`, `README.es.md`, `docs/guide.es.md`, `docs/guide.en.md`, `docs/privacy.*`, `docs/signing.*`, `SECURITY.*`; commits y código en inglés. Sin una revisión formal registrada; la hace la puerta de conformidad |
+| REQ-040 | `spacewise-cli bench C:` + e2e del escaneo completo de C: | skip | pending: e2e final. Bench pasa (14,0 s caliente, 52,4 s tibia con otras apps, T9 y T39, < 5 min) pero el escaneo completo de C: en la app instalada FALLÓ con `4916735` (99 % congelado a los 6 min). La prueba en frío tras reiniciar: requiere hardware/admin/reinicio; prueba manual del usuario |
+| REQ-041 | Bench: pico de memoria del motor; `msedgewebview2` tras escanear | skip | pending: e2e final. Motor: 817-824 MiB < 1 GB en 3+3 pasadas de C: (T9, T39); falta la suma de `msedgewebview2` < 500 MB tras escanear en la app (A, prueba 2) |
+| REQ-042 | Primer progreso < 3 s y navegación < 200 ms | pass | bench: primer progreso 3-7 ms en C: y D:; `e2e/perf.spec.ts` 65,9 / 42,5 / 48,1 ms (umbral 200 ms, simulador) |
+| REQ-043 | Bench D: y escaneo de D: en la app instalada | pass | bench D: 1,3-1,6 s caliente (< 2 min); e2e v2 prueba 2b: 80 s. La barra marcaba 99 % fijo (se recoge en REQ-005); el bench en frío: requiere hardware/admin/reinicio; prueba manual del usuario |
+| REQ-044 | `signtool verify /pa` con certificado de prueba + `mt.exe` + revisión de `release.yml` | skip | pending: e2e final (instalador final, sección B). T39: instalador y `Spacewise.exe` firmados con `CN=Spacewise Local Test` (la raíz de prueba no es de confianza, no da `Valid`); `release.yml` revisado sin certificado de prueba |
+| REQ-045 | Firma de producción con Azure Artifact Signing | skip | no verificable en v0.1.0: la firma de producción con Azure no está configurada; la release se anuncia «sin firma Authenticode de producción» (`scripts/release/make-release-files.mjs`, `docs/signing.*`, T35) |
+| REQ-046 | Plugin `updater` y publicación en GitHub Releases | skip | pending: primera release (T24). `release.yml` no se ha ejecutado nunca (solo corre con un tag); `latest.json` real no probado. Revisado: `src-tauri/src/updater_ipc.rs`, `scripts/release/make-release-files.mjs` |
+| REQ-047 | `check-exact-versions` | pass | `scripts/check-exact-versions.mjs` (comando `supply-chain`), `pnpm-workspace.yaml`; repetir en la corrida final |
+| REQ-048 | Conexiones TCP/UDP de la app con actualizaciones apagadas | skip | pending: e2e final (repetir con el instalador final, sección B). T39: 0 conexiones TCP y 0 endpoints UDP por PID; tests en `src-tauri/src/updater_ipc.rs` y `updater.rs` |
+| REQ-049 | Tests de la carpeta de datos + comprobación en la instalada | skip | pending: e2e final (sección B). Tests: `src-tauri/src/data_dir.rs`, `src-tauri/src/ipc/tests.rs`; T39: portable todo en `data\`, instalada en `%LOCALAPPDATA%\Spacewise` |
+| REQ-050 | Tests del borrado definitivo solo en reglas permitidas | pass | `CleanupView.test.tsx` «borrado definitivo (REQ-050)» (no aparece en `revisar`, dos diálogos, `Cancelled` no borra), `crates/cleaner/tests/decide.rs`, `crates/rules/tests/policy.rs` |
+| REQ-051 | Revisión: licencia MIT, repo público, sin rutas personales | pass | `LICENSE` (MIT), `README.md`, `scripts/check-personal-paths.mjs`; repo público desde el 2026-12-03 (memoria del proyecto). `node scripts/check-personal-paths.mjs` en verde hoy (2026-12-03)
+| REQ-052 | Tests de la comprobación al arrancar y del interruptor | skip | pending: primera release (T24): petición real a `latest.json` e instalación passive sin probar. Tests: `src-tauri/src/updater.rs`, `updater_ipc.rs`, `UpdateDialog.test.tsx` y `SettingsScreen.test.tsx` (24 tests) |
+| REQ-053 | Revisión de la configuración NSIS + navegación en Windows 11 x64 | pass | `src-tauri/nsis/installer.nsi` y `hooks.nsh` (comprobación de la compilación 19045 y de x64); e2e v2 prueba 5 (20 navegaciones, Tab/Enter) en Windows 11 x64. Windows 10 22H2 no se probó (no hay máquina) |
+| REQ-054 | Revisión contra el contrato de dirección visual + comparación con maquetas | skip | pending: e2e final (A, prueba 13: comparar con `design/screens/`, 49 diferencias abiertas en `design/fidelity-audit-2026-12-03.md`). Contrato aprobado: `design/APPROVED`, `design/direction.md` |
+| REQ-055 | Revisión del modelo de amenazas en es y en | pass | `docs/security/threat-model.md` y `threat-model.en.md` existen, con IDs de hallazgo por amenaza y requisito/tarea; `security-review-t19.md` y `security-review-t23.md` |
+| REQ-056 | Tests de CSP y de nombres maliciosos en el WebView | pass | `e2e/hostile.spec.ts` (HTML con `onerror`, `<script>`, RLO, plantillas), `src/main.tsx`, `src-tauri/src/window.rs`, ESLint (sin `innerHTML` ni `react/no-danger`) |
+| REQ-057 | Tests de capabilities con solo los comandos propios | pass | `src-tauri/src/ipc/tests/contract.rs`, `ipc/open.rs`, `shell_open.rs`; `CleanupView.test.tsx`; `pick_marker_folder` solo envía el nombre del marcador |
+| REQ-058 | Tests de verificación de firma del updater | skip | pending: primera release (T24): el rechazo de un paquete con un byte alterado no se ha probado. Código: `src-tauri/src/updater_ipc.rs`, `scripts/release/make-release-files.mjs`; `scripts/check-signing-key.mjs` |
+| REQ-059 | Instalación por usuario con ACL; carga de DLL | skip | pending: T35/T39 (DLL canario `version.dll` no probado). T39: carpeta con ACL solo usuario, SYSTEM y Administradores; `/DEPENDENTLOADFLAG:0x800` y CFG en app y CLI (`dumpbin`); `crates/cleaner/src/ffi/acl.rs` |
+| REQ-060 | Tests de datos locales con ACL propia | pass | `crates/cleaner/src/oplog.rs`, `crates/cleaner/src/env.rs`, `src-tauri/src/data_dir.rs`; T39: DACL protegida en la portable |
+| REQ-061 | `check-unsafe` y revisión del módulo `ffi` | pass | `scripts/check-unsafe.mjs`, módulos `ffi` por crate (`crates/scanner/src/ffi`, `crates/cleaner/src/ffi`, `crates/rules/src/ffi`, `src-tauri/src/ffi`) |
+| REQ-062 | Tests de validación de entradas con límites | pass | `crates/rules/build.rs` (seed ≤ 1 MB), `crates/rules/tests/seed.rs`, `src-tauri/src/ipc/tests.rs`, `crates/scanner/tests/walk_limits.rs` |
+| REQ-063 | Revisión de `ci.yml` (cargo-deny, pnpm audit) | pass | `.github/workflows/ci.yml` líneas con `cargo deny check` y `pnpm audit --audit-level=moderate`, `known-tools.yml`, `scripts/check-workflows.mjs` en verde (T34, T35); el comando `supply-chain` va aparte en `## Commands` |
+| REQ-064 | Tests de argumentos de la segunda instancia | pass | `src-tauri/src/single_instance.rs` (tests del módulo) |
+| REQ-065 | Revisión de `SECURITY.md` en es y en + informes privados activos | pass | `SECURITY.md` y `SECURITY.es.md` existen; `gh api repos/ZahiriNatZuke/spacewise/private-vulnerability-reporting` devuelve `{"enabled":true}` (2026-12-03) |
+| REQ-066 | Tests del CLI sobre la librería compartida | pass | `crates/cli/tests/clean_cli.rs`, `scan_tasks.rs`, `bench.rs`; el CLI usa `scanner`, `rules`, `cleaner` |
+| REQ-067 | Tests del Programador de tareas real + CLI sin consola | pass | `crates/scheduler/tests/real_scheduler.rs`; manual 2026-12-02 15:27: `spacewise-cli.exe scan` imprime JSON sin redirección; e2e v2 prueba 11 PASA; T39 tarea a +2 min corrió con resultado 0 |
+| REQ-068 | Tests de modo por defecto «solo escanear y avisar» y freno | pass | `src/ipc/mock.test.ts`, `schedule.test.tsx` (18/18), `src-tauri/src/ipc/tests/scheduled.rs`; T39: `outcome: scanned`, `mode: scan_only` |
+| REQ-069 | Toast de Windows y resumen al abrir la app | skip | pending: e2e final (A, prueba 11) y prueba manual del usuario: el toast no se vio (T39, e2e v2). El resumen al abrir sí: «3 dic 2026, 11:43». Código: `crates/cli/src/scheduled.rs`, `LastResult.tsx` |
+| REQ-070 | Tests de la acción de la tarea con ruta absoluta | pass | `crates/scheduler/tests/real_scheduler.rs`, `double.rs`, `crates/scheduler/src/definition.rs`; T39: tarea `clean --task` en `\Spacewise\<SID>\` |
+| REQ-071 | Tests de crear, editar, ver y borrar tareas desde Ajustes | pass | `schedule.test.tsx` (18/18), `src-tauri/src/ipc/tests/scheduled.rs`; e2e v2 prueba 11 (creada y borrada desde Ajustes) |
+| REQ-072 | Sin autoarranque ni procesos residentes | skip | pending: e2e final (A, prueba 11 y B). Pasó en T39 y e2e v2: nada en `Run`, 0 procesos antes y después de la tarea; la desinstalación que quita `\Spacewise\`: requiere hardware/admin/reinicio; prueba manual del usuario. Tests: `crates/scheduler/tests/real_scheduler.rs` |
+| REQ-073 | Tests de hash/firma antes de lanzar un `.exe` externo | pass | `crates/cleaner/tests/verify.rs`, `command.rs`, `crates/cleaner/src/verify/hash.rs`; `node_zip_npm.rs`, `python_isolation.rs` |
+| REQ-074 | Tests de JS sin `.cmd` (node + script) | pass | `crates/cleaner/tests/verify.rs`, `node_zip_npm.rs`, `crates/cleaner/src/verify/corepack.rs`. Con `npm cache clean` real y sin `cmd.exe` en el árbol: pending: e2e final (A, prueba 8) |
+| REQ-075 | Tests de la tabla de hashes incrustada | pass | `scripts/known-tools/update.test.mjs`, `crates/cleaner/build_support/known_tools.rs`, `.github/workflows/known-tools.yml` |
+| REQ-076 | Tests de los tres estados de verificación | pass | `CleanupView.test.tsx` «herramientas de versión desconocida (REQ-076)», `crates/cleaner/tests/verify.rs`, `src-tauri/src/cleanup.rs`. «Verificada» para `node.exe` en la app real: pending: e2e final (A, prueba 8) |
+| REQ-077 | Tests de entorno y carpeta de trabajo del proceso hijo | pass | `crates/cleaner/tests/child_env.rs`, `verify.rs`, `crates/cleaner/src/child_env.rs` |
+| REQ-078 | Tests del cerrojo de una sola limpieza por usuario | pass | `crates/cleaner/src/ffi/mutex.rs`, `crates/cli/tests/cli_running.rs`, `CleanupView.test.tsx` «con otra limpieza en curso… desactivado (REQ-078)» |
+| REQ-079 | Zip portable, `check-signatures.ps1` y `test-portable.ps1` | skip | pending: e2e final (sección B, instalador y zip finales) y prueba manual del usuario con Procmon (requiere hardware/admin/reinicio). T39: `test-portable.ps1 -RunApp` pasa; huella igual a la del instalador (hallazgo 5) |
 
 ## Commands
 
@@ -20,7 +98,14 @@ Without a declaration, list what was run. Never invent a command. -->
 
 | Command | Run | Result | Evidence |
 | --- | --- | --- | --- |
-| TBD | TBD | TBD | TBD |
+| build | pending | skip | pending: e2e final; se ejecuta sobre la versión final. Comando exacto: `cargo build --workspace && pnpm vite build` |
+| package | pending | skip | pending: e2e final; T39 lo ejecutó (instalador 4 266 136 B, modo prueba) sobre una versión anterior. Comando exacto: `pnpm tauri build` |
+| test | pending | skip | pending: e2e final; últimas cifras conocidas: vitest 298 y cargo test -p spacewise-app 150 en verde. Comando exacto: `cargo test --workspace && pnpm vitest run --maxWorkers=2` |
+| e2e | pending | skip | pending: e2e final; T34 dio 8 de 8 sobre el simulador; la prueba contra la app instalada es pnpm e2e:installed (sección A). Comando exacto: `pnpm playwright test --workers=1` |
+| lint | pending | skip | pending: e2e final; clippy verde en T35 y en el arreglo del splash; ESLint tenía fallos ajenos en T28 y T34. Comando exacto: `cargo clippy --workspace --all-targets -- -D warnings && pnpm eslint . --max-warnings 0` |
+| format | pending | skip | pending: e2e final. Comando exacto: `cargo fmt --all -- --check && pnpm prettier --check .` |
+| typecheck | pending | skip | pending: e2e final; fallaba en e2e/scan-progress.spec.ts (process sin tipos, hallazgo 13). Comando exacto: `pnpm tsc -b --noEmit` |
+| supply-chain | pending | skip | pending: e2e final; check-personal-paths en verde el 2026-12-03. Comando exacto: `node scripts/check-exact-versions.mjs && node scripts/check-i18n-keys.mjs && node scripts/check-personal-paths.mjs && cargo deny check` |
 
 ## Quality checks
 

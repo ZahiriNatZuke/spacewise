@@ -73,3 +73,8 @@ export function buildSegments(root: NodeView, drive: DriveDto, mode: SizeMode): 
     return { key, bytes, fraction: bytes / capacity };
   });
 }
+
+/** Segmento de la barra que le corresponde a un candidato: su categoría, o «Otros» si no tiene color propio. */
+export function segmentKeyOf(category: Category | undefined): SegmentKey {
+  return category !== undefined && isColorCategory(category) ? category : 'other';
+}

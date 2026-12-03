@@ -17,6 +17,14 @@ export const SIZE_MODE_KEY = 'spacewise.sizeMode';
 export type DrivesState =
   { status: 'loading' } | { status: 'ready'; drives: DriveDto[] } | { status: 'error' };
 
+/** Datos del último análisis terminado (del evento `scan://finished`); faltan si no se conocen. */
+export interface ScanStats {
+  scanId: number;
+  files: number;
+  elapsedMs: number;
+  finishedAtMs: number;
+}
+
 export interface AppState {
   view: View;
   /** Letra del disco elegido (`C`), o `null` si no hay ninguno. */
@@ -26,12 +34,18 @@ export interface AppState {
   theme: ThemeChoice;
   /** Id del último escaneo completado de la unidad elegida, o `null` si no hay. */
   scanId: number | null;
+  /** Archivos, duración y hora del último análisis, para la cabecera del Resumen. */
+  scanStats: ScanStats | null;
   /** Escaneo en curso (unidad, porcentaje y tiempo) para el riel, o `null` si no hay. */
   scanLive: ScanLive | null;
   /** Candidatos que el usuario añadió a la limpieza desde Explorar (se suman a la selección). */
   queued: readonly number[];
   /** Candidato que Limpieza debe mostrar desplegado al entrar; `null` si ninguno. */
   focusCandidate: number | null;
+  /** Recomendaciones que el usuario marcó en el Resumen; `null` si no ha tocado nada (vale la preselección). */
+  picked: readonly number[] | null;
+  /** Selección del Resumen que Limpieza debe abrir directamente en la revisión; `null` si ninguna. */
+  reviewIds: readonly number[] | null;
 }
 
 type Action =
@@ -39,12 +53,15 @@ type Action =
   | { type: 'drive'; letter: string }
   | { type: 'drives-loaded'; drives: DriveDto[] }
   | { type: 'drives-failed' }
-  | { type: 'scan-done'; scanId: number }
+  | { type: 'scan-done'; scanId: number; stats?: ScanStats }
   | { type: 'scan-live'; live: ScanLive | null }
   | { type: 'size-mode'; mode: SizeMode }
   | { type: 'theme'; theme: ThemeChoice }
   | { type: 'queue-candidate'; id: number }
-  | { type: 'focus-handled' };
+  | { type: 'focus-handled' }
+  | { type: 'pick'; ids: readonly number[] }
+  | { type: 'review-selection'; ids: readonly number[] }
+  | { type: 'review-handled' };
 
 export function reducer(state: AppState, action: Action): AppState {
   switch (action.type) {
@@ -63,6 +80,9 @@ export function reducer(state: AppState, action: Action): AppState {
             scanId: null,
             queued: [],
             focusCandidate: null,
+            picked: null,
+            reviewIds: null,
+            scanStats: null,
           };
     case 'drives-loaded': {
       const keep = action.drives.some((d) => d.letter === state.drive);
@@ -74,14 +94,33 @@ export function reducer(state: AppState, action: Action): AppState {
         scanId: keep ? state.scanId : null,
         queued: keep ? state.queued : [],
         focusCandidate: keep ? state.focusCandidate : null,
+        picked: keep ? state.picked : null,
+        reviewIds: keep ? state.reviewIds : null,
+        scanStats: keep ? state.scanStats : null,
       };
     }
     case 'drives-failed':
       return { ...state, drives: { status: 'error' } };
     case 'scan-done':
       return action.scanId === state.scanId
-        ? state
-        : { ...state, scanId: action.scanId, queued: [], focusCandidate: null };
+        ? action.stats === undefined
+          ? state
+          : { ...state, scanStats: action.stats }
+        : {
+            ...state,
+            scanId: action.scanId,
+            scanStats: action.stats ?? null,
+            queued: [],
+            focusCandidate: null,
+            picked: null,
+            reviewIds: null,
+          };
+    case 'pick':
+      return { ...state, picked: action.ids };
+    case 'review-selection':
+      return { ...state, view: 'cleanup', picked: action.ids, reviewIds: action.ids };
+    case 'review-handled':
+      return state.reviewIds === null ? state : { ...state, reviewIds: null };
     case 'scan-live':
       return { ...state, scanLive: action.live };
     case 'queue-candidate':
@@ -107,9 +146,12 @@ export const INITIAL_STATE: AppState = {
   sizeMode: 'disk',
   theme: 'system',
   scanId: null,
+  scanStats: null,
   scanLive: null,
   queued: [],
   focusCandidate: null,
+  picked: null,
+  reviewIds: null,
 };
 
 function withSavedSizeMode(initial: AppState): AppState {
@@ -131,13 +173,19 @@ interface AppContextValue {
   /** Cambia el tema al momento; Ajustes lo guarda en el backend. */
   setTheme: (theme: ThemeChoice) => void;
   /** Un escaneo de la unidad elegida terminó bien: lo usan explorador, limpieza y programación. */
-  setScanId: (scanId: number) => void;
+  setScanId: (scanId: number, stats?: ScanStats) => void;
   /** El resumen publica el avance del escaneo en curso (o `null` al terminar) para el riel. */
   setScanLive: (live: ScanLive | null) => void;
   /** Explorar añade un candidato a la limpieza: queda marcado y se abre Limpieza con su fila visible. */
   queueCandidate: (id: number) => void;
   /** Limpieza ya mostró la fila pedida. */
   focusHandled: () => void;
+  /** El Resumen guarda lo que el usuario marcó. */
+  setPicked: (ids: readonly number[]) => void;
+  /** «Revisar limpieza» desde el Resumen: abre la revisión con esta selección. */
+  reviewSelection: (ids: readonly number[]) => void;
+  /** Limpieza ya abrió la revisión pedida. */
+  reviewHandled: () => void;
 }
 
 const AppContext = createContext<AppContextValue | null>(null);
@@ -181,7 +229,16 @@ export function AppProvider({ api, children }: { api: IpcApi; children: ReactNod
   const setTheme = useCallback((theme: ThemeChoice) => dispatch({ type: 'theme', theme }), []);
   const setView = useCallback((view: View) => dispatch({ type: 'view', view }), []);
   const selectDrive = useCallback((letter: string) => dispatch({ type: 'drive', letter }), []);
-  const setScanId = useCallback((scanId: number) => dispatch({ type: 'scan-done', scanId }), []);
+  const setScanId = useCallback(
+    (scanId: number, stats?: ScanStats) => dispatch({ type: 'scan-done', scanId, stats }),
+    [],
+  );
+  const setPicked = useCallback((ids: readonly number[]) => dispatch({ type: 'pick', ids }), []);
+  const reviewSelection = useCallback(
+    (ids: readonly number[]) => dispatch({ type: 'review-selection', ids }),
+    [],
+  );
+  const reviewHandled = useCallback(() => dispatch({ type: 'review-handled' }), []);
   const setScanLive = useCallback(
     (live: ScanLive | null) => dispatch({ type: 'scan-live', live }),
     [],
@@ -208,6 +265,9 @@ export function AppProvider({ api, children }: { api: IpcApi; children: ReactNod
       setScanLive,
       queueCandidate,
       focusHandled,
+      setPicked,
+      reviewSelection,
+      reviewHandled,
     }),
     [
       api,
@@ -220,6 +280,9 @@ export function AppProvider({ api, children }: { api: IpcApi; children: ReactNod
       setScanLive,
       queueCandidate,
       focusHandled,
+      setPicked,
+      reviewSelection,
+      reviewHandled,
     ],
   );
   return <AppContext.Provider value={value}>{children}</AppContext.Provider>;

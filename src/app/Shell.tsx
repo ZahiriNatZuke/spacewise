@@ -140,7 +140,8 @@ function ViewButton({ view, index }: { view: View; index: number }) {
 
 export function Shell() {
   const { t, bytes, number } = useI18n();
-  const { api, state, setView, selectDrive, queueCandidate, focusHandled } = useApp();
+  const { api, state, setView, selectDrive, queueCandidate, focusHandled, reviewHandled } =
+    useApp();
   const subtitleKey = SUBTITLE[state.view];
   const scheme = useColorScheme(state.theme);
   const reduced = useReducedMotion();
@@ -308,6 +309,8 @@ export function Shell() {
             queued={state.queued}
             focusId={state.focusCandidate}
             onFocusHandled={focusHandled}
+            reviewIds={state.reviewIds}
+            onReviewHandled={reviewHandled}
             onReviewChange={setReviewing}
           />
         ) : state.drive === null ? (

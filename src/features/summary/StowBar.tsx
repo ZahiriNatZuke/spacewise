@@ -1,4 +1,4 @@
-import { useState, type CSSProperties } from 'react';
+import { useEffect, useRef, useState, type CSSProperties } from 'react';
 
 import { useI18n, type MessageKey } from '../../i18n';
 import { SEGMENT_ORDER, type Segment, type SegmentKey } from './model';
@@ -17,8 +17,8 @@ export const LABEL: Record<SegmentKey, MessageKey> = {
 };
 
 const GIB = 1024 ** 3;
-/** Un segmento lleva su nombre dentro si ocupa más de esta parte de la barra (maqueta: 7 %). */
-const LABEL_MIN_FRACTION = 0.07;
+/** Un segmento lleva su nombre dentro si mide al menos esto, en píxeles (DESIGN.md: 96 px). */
+const LABEL_MIN_PX = 96;
 /** Una costilla cada 10 GiB (token `--size-rib-step-gb`); con menos de esto de separación, no hay. */
 const RIB_STEP = 10 * GIB;
 const RIB_MIN_PERCENT = 0.4;
@@ -61,51 +61,90 @@ export function ribStyle(capacity: number): CSSProperties {
   return { '--rib-w': ribPercent >= RIB_MIN_PERCENT ? `${ribPercent}%` : '100%' } as CSSProperties;
 }
 
+/** Ancho en píxeles de un elemento, al día con su tamaño (0 mientras no se pueda medir). */
+function useWidth<T extends HTMLElement>() {
+  const ref = useRef<T>(null);
+  const [width, setWidth] = useState(0);
+  useEffect(() => {
+    const el = ref.current;
+    if (el === null) return;
+    setWidth(el.getBoundingClientRect().width);
+    if (typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver(() => setWidth(el.getBoundingClientRect().width));
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, []);
+  return [ref, width] as const;
+}
+
+interface StowBarProps {
+  segments: Segment[];
+  capacity: number;
+  /** Categoría señalada (barra, leyenda o filas); el resto baja al 35 %. Sin esto, la barra lo lleva sola. */
+  active?: SegmentKey | null;
+  onActive?: (key: SegmentKey | null) => void;
+  /** Animación de estiba: los segmentos entran de izquierda a derecha y las costillas al final. */
+  animate?: boolean;
+}
+
 /**
  * Barra de estiba (REQ-014, REQ-018): regla fina con escala de 0 a la capacidad, segmentos por
- * categoría con su nombre dentro cuando cabe, leyenda sin las categorías vacías y vista de tabla.
+ * categoría con su nombre dentro cuando caben (≥ 96 px), costillas cada 10 GB, leyenda con las diez
+ * entradas (también las vacías, con «0 B»), nombre, cifra y porcentaje, y vista de tabla.
  */
-export function StowBar({ segments, capacity }: { segments: Segment[]; capacity: number }) {
+export function StowBar({
+  segments,
+  capacity,
+  active: activeProp,
+  onActive,
+  animate = false,
+}: StowBarProps) {
   const { t, bytes, number } = useI18n();
-  const [active, setActive] = useState<SegmentKey | null>(null);
+  const [own, setOwn] = useState<SegmentKey | null>(null);
+  const active = activeProp === undefined ? own : activeProp;
+  const setActive = (key: SegmentKey | null) => {
+    setOwn(key);
+    onActive?.(key);
+  };
   const [asTable, setAsTable] = useState(false);
+  const [barRef, barWidth] = useWidth<HTMLDivElement>();
   const byKey = new Map(segments.map((s) => [s.key, s]));
-  const ordered = SEGMENT_ORDER.map((key) => byKey.get(key)).filter(
-    (s): s is Segment => s !== undefined,
+  const ordered = SEGMENT_ORDER.map(
+    (key): Segment => byKey.get(key) ?? { key, bytes: 0, fraction: 0 },
   );
   const shown = ordered.filter((s) => s.bytes > 0);
   const percent = (fraction: number) => `${number(fraction * 100, 1)} %`;
   const barStyle = ribStyle(capacity);
   const free = byKey.get('free')?.bytes ?? 0;
   const used = Math.max(0, capacity - free);
+  const dim = (key: SegmentKey) => (active !== null && active !== key ? 'true' : 'false');
 
   return (
     <section className="stow" aria-labelledby="stow-title">
-      <div className="stow-h">
-        <h2 id="stow-title" className="stow-title">
-          {t('summary.barTitle')}
-        </h2>
-        <button
-          type="button"
-          className="btn-ghost btn-sm"
-          aria-pressed={asTable}
-          onClick={() => setAsTable((v) => !v)}
-        >
-          {t('summary.viewAsTable')}
-        </button>
-      </div>
+      <h2 id="stow-title" className="visually-hidden">
+        {t('summary.barTitle')}
+      </h2>
       <StowScale capacity={capacity} />
-      <div className="stow-bar" role="group" aria-label={t('summary.barTitle')} style={barStyle}>
-        {shown.map((s) => (
+      <div
+        ref={barRef}
+        className="stow-bar"
+        role="group"
+        aria-label={t('summary.barTitle')}
+        data-enter={animate ? 'true' : undefined}
+        style={barStyle}
+        onMouseLeave={() => setActive(null)}
+      >
+        {shown.map((s, i) => (
           <div
             key={s.key}
             className="stow-seg"
             data-category={s.key}
-            data-dim={active !== null && active !== s.key ? 'true' : 'false'}
-            style={{ flexGrow: s.bytes }}
+            data-dim={dim(s.key)}
+            style={{ flexGrow: s.bytes, '--i': i } as CSSProperties}
             title={`${t(LABEL[s.key])}: ${bytes(s.bytes)}`}
+            onMouseEnter={() => setActive(s.key)}
           >
-            {s.fraction > LABEL_MIN_FRACTION && s.key !== 'free' && (
+            {s.key !== 'free' && s.fraction * barWidth >= LABEL_MIN_PX && (
               <span className="stow-seg-label" aria-hidden="true">
                 {t(LABEL[s.key])}
               </span>
@@ -114,8 +153,22 @@ export function StowBar({ segments, capacity }: { segments: Segment[]; capacity:
         ))}
       </div>
       <p className="stow-foot">
-        <span>{t('summary.usedOf', { used: bytes(used), total: bytes(capacity) })}</span>
-        <span>{t('drives.free', { size: bytes(free) })}</span>
+        <span>
+          <b className="num">{bytes(used)}</b>{' '}
+          <span className="stow-muted">{t('summary.usedOf', { total: bytes(capacity) })}</span>
+        </span>
+        <button
+          type="button"
+          className="btn-ghost btn-sm stow-table-toggle"
+          aria-pressed={asTable}
+          onClick={() => setAsTable((v) => !v)}
+        >
+          {t('summary.viewAsTable')}
+        </button>
+        <span>
+          <b className="num">{bytes(free)}</b>{' '}
+          <span className="stow-muted">{t('summary.freeWord')}</span>
+        </span>
       </p>
       {asTable ? (
         <table className="stow-table" aria-labelledby="stow-title">
@@ -138,7 +191,7 @@ export function StowBar({ segments, capacity }: { segments: Segment[]; capacity:
         </table>
       ) : (
         <ul className="stow-legend">
-          {shown.map((s) => (
+          {ordered.map((s) => (
             <li key={s.key}>
               <button
                 type="button"
@@ -148,16 +201,47 @@ export function StowBar({ segments, capacity }: { segments: Segment[]; capacity:
                 onMouseLeave={() => setActive(null)}
                 onFocus={() => setActive(s.key)}
                 onBlur={() => setActive(null)}
-                title={percent(s.fraction)}
               >
                 <span className="swatch" data-category={s.key} aria-hidden="true" />
                 <span className="stow-legend-name">{t(LABEL[s.key])}</span>
                 <span className="stow-legend-value">{bytes(s.bytes)}</span>
+                <span className="stow-legend-pct">{percent(s.fraction)}</span>
               </button>
             </li>
           ))}
         </ul>
       )}
+    </section>
+  );
+}
+
+/** Barra vacía de un disco sin analizar: la escala y el canal, y lo que ya se sabe (usado y libre). */
+export function StowEmpty({ capacity, free }: { capacity: number; free: number }) {
+  const { t, bytes } = useI18n();
+  const used = Math.max(0, capacity - free);
+  return (
+    <section className="stow" aria-labelledby="stow-empty-title">
+      <h2 id="stow-empty-title" className="visually-hidden">
+        {t('summary.barTitle')}
+      </h2>
+      <StowScale capacity={capacity} />
+      <div
+        className="stow-bar"
+        data-empty="true"
+        role="img"
+        aria-label={t('summary.emptyTitle')}
+        style={ribStyle(capacity)}
+      />
+      <p className="stow-foot">
+        <span>
+          <b className="num">{bytes(used)}</b>{' '}
+          <span className="stow-muted">{t('summary.usedOf', { total: bytes(capacity) })}</span>
+        </span>
+        <span>
+          <b className="num">{bytes(free)}</b>{' '}
+          <span className="stow-muted">{t('summary.freeWord')}</span>
+        </span>
+      </p>
     </section>
   );
 }

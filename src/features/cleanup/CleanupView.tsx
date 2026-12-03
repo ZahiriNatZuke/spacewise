@@ -35,6 +35,10 @@ interface CleanupViewProps {
   focusId?: number | null;
   /** Avisa de que la fila pedida ya se mostró. */
   onFocusHandled?: () => void;
+  /** Selección hecha en el Resumen: se carga marcada y se abre directamente la revisión. */
+  reviewIds?: readonly number[] | null;
+  /** Avisa de que la revisión pedida desde el Resumen ya se abrió. */
+  onReviewHandled?: () => void;
 }
 
 function CopyButton({ text }: { text: string }) {
@@ -88,6 +92,8 @@ export function CleanupView({
   queued = [],
   focusId = null,
   onFocusHandled,
+  reviewIds = null,
+  onReviewHandled,
 }: CleanupViewProps) {
   const { t, bytes } = useI18n();
   const [items, setItems] = useState<CleanupCandidate[] | null>(null);
@@ -143,7 +149,22 @@ export function CleanupView({
         setDisabled(off);
         const start = defaultSelection(all);
         for (const c of all) if (queued.includes(c.id) && isExecutable(c)) start.add(c.id);
-        setSelected(start);
+        if (reviewIds !== null) {
+          // Viene del Resumen: lo que se marcó allí es la selección, y se abre la revisión sin más pasos.
+          const ids = all
+            .filter((c) => reviewIds.includes(c.id) && isExecutable(c))
+            .map((c) => c.id);
+          setSelected(new Set(ids));
+          onReviewHandled?.();
+          if (ids.length > 0) {
+            api.buildPreview(scanId, ids).then(
+              (built) => alive && setPreview(built),
+              (e: unknown) => alive && setError(e instanceof Error ? e.message : String(e)),
+            );
+          }
+        } else {
+          setSelected(start);
+        }
         setFailed(false);
       },
       () => {

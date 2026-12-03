@@ -22,7 +22,7 @@ export interface ScanControls {
 export function useScan(
   api: IpcApi,
   letter: string | null,
-  onDone?: (scanId: number) => void,
+  onDone?: (scanId: number, event: FinishedEvent) => void,
 ): ScanControls {
   const onDoneRef = useRef(onDone);
   useEffect(() => {
@@ -51,7 +51,7 @@ export function useScan(
     (event: FinishedEvent) => {
       if (event.outcome === 'completed') {
         setState({ status: 'done', scanId: event.scan_id });
-        onDoneRef.current?.(event.scan_id);
+        onDoneRef.current?.(event.scan_id, event);
       } else if (event.outcome === 'cancelled') setState({ status: 'cancelled' });
       else setState({ status: 'failed', busy: false });
     },

@@ -103,15 +103,29 @@ describe('resumen de una unidad', () => {
     return mock;
   }
 
-  it('la cabecera muestra el disco elegido con su tipo, capacidad y espacio libre', async () => {
+  it('sin analizar, la cabecera lleva nombre, tipo y sistema de archivos y «Escanear» es la acción principal', async () => {
     render(<App api={createMockIpc().api} language="es" />);
-    const title = await screen.findByRole('heading', { level: 2, name: 'C:' });
+    const title = await screen.findByRole('heading', { level: 2, name: 'Windows (C:)' });
     const head = title.closest('header')!;
-    expect(within(head).getByText('Disco fijo')).toBeTruthy();
-    expect(within(head).getByText(/120 GB libres de 476 GB/)).toBeTruthy();
-    // «Escanear» es un botón normal: el principal de la pantalla es otro.
+    expect(head.textContent).toContain('SSD NVMe · NTFS');
+    expect(within(head).queryByText(/Analizado/)).toBeNull();
     const scan = within(head).getByRole('button', { name: /Escanear este disco/ });
-    expect(scan.classList.contains('btn-primary')).toBe(false);
+    expect(scan.classList.contains('btn-primary')).toBe(true);
+    // Estado vacío: barra sin segmentos, con lo usado y lo libre, y un aviso de qué pasará.
+    expect(screen.getByText('Este disco aún no se ha analizado')).toBeTruthy();
+    expect(screen.getByRole('img', { name: 'Este disco aún no se ha analizado' })).toBeTruthy();
+    expect(screen.getAllByText('libres').length).toBeGreaterThan(0);
+  });
+
+  it('tras analizar, la cabecera añade hora, duración y archivos y ofrece «Volver a analizar»', async () => {
+    await scanned();
+    const title = await screen.findByRole('heading', { level: 2, name: 'Windows (C:)' });
+    const head = title.closest('header')!;
+    await waitFor(() =>
+      expect(within(head).getByText(/Analizado hoy a las .+, en 38 s/)).toBeTruthy(),
+    );
+    expect(within(head).getByText(/archivos/)).toBeTruthy();
+    expect(within(head).getByRole('button', { name: /Volver a analizar/ })).toBeTruthy();
   });
 
   it('el progreso se actualiza con eventos y «Cancelar análisis» llama a cancel_scan', async () => {
@@ -142,31 +156,60 @@ describe('resumen de una unidad', () => {
     expect(screen.queryByRole('group', { name: 'En qué se usa el disco' })).toBeNull();
   });
 
-  it('al terminar hay un segmento y una entrada de leyenda por categoría no vacía', async () => {
+  it('la leyenda trae las diez categorías, también las vacías con «0 B», y el porcentaje', async () => {
     await scanned();
     const bar = await screen.findByRole('group', { name: 'En qué se usa el disco' });
-    const legend = bar.closest('section')!.querySelector('.stow-legend')!;
-    const entries = within(legend as HTMLElement).getAllByRole('button');
-    // La leyenda solo muestra las categorías con algo: una entrada por segmento, ninguna vacía.
-    expect(entries.length).toBeGreaterThan(1);
-    expect(entries.length).toBeLessThanOrEqual(SEGMENT_ORDER.length);
-    expect(bar.children).toHaveLength(entries.length);
-    expect(within(legend as HTMLElement).queryByText(/^0 B$/)).toBeNull();
-    expect(within(legend as HTMLElement).getByText('Libre')).toBeTruthy();
+    const legend = bar.closest('section')!.querySelector('.stow-legend')! as HTMLElement;
+    const entries = within(legend).getAllByRole('button');
+    expect(entries).toHaveLength(SEGMENT_ORDER.length);
+    const empty = entries.filter(
+      (e) => e.querySelector('.stow-legend-value')!.textContent === '0 B',
+    );
+    expect(empty.length).toBeGreaterThan(0);
+    expect(within(legend).getByText('Libre')).toBeTruthy();
+    expect(within(legend).getAllByText(/ %$/)).toHaveLength(SEGMENT_ORDER.length);
     // La escala va de 0 a la capacidad.
     const ticks = bar.closest('section')!.querySelectorAll('.stow-tick');
     expect(ticks[0]!.textContent).toBe('0');
     expect(ticks[ticks.length - 1]!.textContent).toBe('476 GB');
   });
 
+  it('al terminar el análisis la barra entra con la animación de estiba y cada segmento lleva su orden', async () => {
+    await scanned();
+    const bar = await screen.findByRole('group', { name: 'En qué se usa el disco' });
+    expect(bar.getAttribute('data-enter')).toBe('true');
+    const segs = Array.from(bar.children) as HTMLElement[];
+    expect(segs.map((e) => e.style.getPropertyValue('--i'))).toEqual(segs.map((_, i) => String(i)));
+  });
+
+  it('señalar un segmento atenúa el resto de la barra y las filas de otras categorías', async () => {
+    await scanned();
+    const bar = await screen.findByRole('group', { name: 'En qué se usa el disco' });
+    await screen.findByRole('table', { name: 'Qué puedes recuperar' });
+    const segs = Array.from(bar.children) as HTMLElement[];
+    expect(segs.every((e) => e.dataset.dim === 'false')).toBe(true);
+    await userEvent.hover(segs[0]!);
+    expect(segs[0]!.dataset.dim).toBe('false');
+    expect(segs.slice(1).every((e) => e.dataset.dim === 'true')).toBe(true);
+    const rows = Array.from(document.querySelectorAll<HTMLElement>('tr.cand-row:not(.cand-zone)'));
+    const key = segs[0]!.dataset.category;
+    for (const row of rows) {
+      const own = row.querySelector('.cand-sw')!.getAttribute('data-category');
+      const mapped = own !== null && own !== 'unaccounted' ? own : 'other';
+      expect(row.dataset.dim === 'true').toBe(mapped !== key);
+    }
+    await userEvent.unhover(segs[0]!);
+    expect(segs.every((e) => e.dataset.dim === 'false')).toBe(true);
+  });
+
   it('muestra las recomendaciones de mayor a menor con sus campos', async () => {
     await scanned();
-    const section = (await screen.findByRole('heading', { name: 'Qué se puede liberar' })).closest(
+    const section = (await screen.findByRole('heading', { name: 'Qué puedes recuperar' })).closest(
       'section',
     )!;
-    const table = within(section).getByRole('table', { name: 'Qué se puede liberar' });
+    const table = within(section).getByRole('table', { name: 'Qué puedes recuperar' });
     const items = Array.from(table.querySelectorAll<HTMLElement>('tbody tr.cand-row'));
-    expect(items).toHaveLength(6);
+    expect(items.length).toBeGreaterThanOrEqual(6);
     const sizes = items.map((row) => row.querySelector('.cand-size')!.textContent);
     expect(sizes[0]).toBe('6 GB');
     expect(within(items[0]!).getByText('Archivo de hibernación')).toBeTruthy();
@@ -189,6 +232,43 @@ describe('resumen de una unidad', () => {
     const table = await screen.findByRole('table', { name: 'En qué se usa el disco' });
     expect(within(table).getAllByRole('row')).toHaveLength(SEGMENT_ORDER.length + 1);
     await waitFor(() => expect(within(table).getByText('Libre')).toBeTruthy());
+  });
+});
+
+describe('selección y barra de acción', () => {
+  async function scannedWithRecs() {
+    const mock = createMockIpc();
+    render(<App api={mock.api} language="es" />);
+    await userEvent.click(await screen.findByRole('button', { name: /Escanear este disco/ }));
+    await screen.findByRole('table', { name: 'Qué puedes recuperar' });
+    return mock;
+  }
+
+  it('las recomendaciones ejecutables llevan casilla, con lo seguro marcado, y la barra suma lo elegido', async () => {
+    await scannedWithRecs();
+    const boxes = screen.getAllByRole('checkbox') as HTMLInputElement[];
+    expect(boxes.length).toBeGreaterThan(0);
+    const dock = document.querySelector('.summary-dock') as HTMLElement;
+    const review = within(dock).getByRole('button', { name: /Revisar limpieza/ });
+    expect(review.classList.contains('btn-primary')).toBe(true);
+    const marked = boxes.filter((b) => b.checked).length;
+    expect(marked).toBeGreaterThan(0);
+    expect(within(dock).getByText(/seleccionados en/)).toBeTruthy();
+    // Desmarcar todo deja la barra sin acción.
+    for (const box of boxes.filter((b) => b.checked)) await userEvent.click(box);
+    expect(within(dock).getByText('Nada seleccionado. Marca lo que quieras limpiar.')).toBeTruthy();
+    expect((review as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it('«Revisar limpieza» abre la revisión con lo marcado en el Resumen', async () => {
+    await scannedWithRecs();
+    const boxes = screen.getAllByRole('checkbox') as HTMLInputElement[];
+    const marked = boxes.filter((b) => b.checked);
+    const dock = document.querySelector('.summary-dock') as HTMLElement;
+    await userEvent.click(within(dock).getByRole('button', { name: /Revisar limpieza/ }));
+    await screen.findByRole('heading', { level: 1, name: 'Revisar limpieza' });
+    const rows = document.querySelectorAll('.review-list > li');
+    expect(rows.length).toBe(marked.length);
   });
 });
 

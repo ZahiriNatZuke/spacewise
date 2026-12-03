@@ -475,3 +475,119 @@
 .recs {
   min-width: 0;
 }
+
+/* Pie de la barra: usado a la izquierda, libre a la derecha, «Ver como tabla» discreto en medio. */
+.stow-foot b {
+  font-weight: var(--font-weight-bold);
+  color: var(--color-ink);
+}
+
+.stow-muted {
+  color: var(--color-ink-2);
+}
+
+.stow-table-toggle {
+  margin-block: calc(var(--space-1) * -1);
+}
+
+.stow-bar[data-empty='true'] {
+  background: var(--color-track);
+}
+
+.stow-legend-pct {
+  font-size: var(--font-size-xs);
+  font-variant-numeric: tabular-nums;
+  color: var(--color-ink-3);
+}
+
+/* Animación de estiba al terminar el análisis (direction.md): segmentos de izquierda a derecha, costillas al final. */
+@media (prefers-reduced-motion: no-preference) {
+  .stow-bar[data-enter='true'] .stow-seg {
+    transform-origin: left center;
+    animation: stow var(--duration-stow) var(--ease-out) both;
+    animation-delay: calc(var(--i, 0) * var(--duration-stow-stagger));
+  }
+
+  .stow-bar[data-enter='true']::after {
+    animation: stow-ribs 240ms ease-out calc(var(--duration-stow) - 20ms) both;
+  }
+}
+
+@keyframes stow {
+  from {
+    transform: scaleX(0);
+  }
+  to {
+    transform: scaleX(1);
+  }
+}
+
+@keyframes stow-ribs {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: var(--dim-opacity);
+  }
+}
+
+/* Ruta que se está leyendo: lo último de la línea de estado, en gris y cortada por el final. */
+.scan-reading {
+  flex: 1 1 12rem;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--color-ink-3);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.disk-scan .btn-icon {
+  width: var(--size-icon, 16px);
+  height: var(--size-icon, 16px);
+  margin-inline-end: var(--space-2);
+  fill: none;
+  stroke: currentColor;
+  stroke-width: var(--stroke-icon, 1.5px);
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.disk-scan {
+  display: inline-flex;
+  align-items: center;
+}
+
+/* Barra de acción anclada abajo (maqueta base.css .dock): lo marcado y «Revisar limpieza». */
+.summary {
+  min-height: 100%;
+}
+
+.summary-dock {
+  position: sticky;
+  bottom: calc(var(--space-6) * -1);
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-4);
+  margin: auto calc(var(--space-6) * -1) calc(var(--space-6) * -1);
+  padding: var(--space-3) var(--space-6);
+  background: var(--color-surface);
+  border-top: var(--stroke-rule) solid var(--color-rule-strong);
+}
+
+.summary-dock-sum {
+  min-width: 0;
+  margin: 0;
+  font-size: var(--font-size-sm);
+  color: var(--color-ink-2);
+}
+
+.summary-dock-sum b {
+  font-size: var(--font-size-md);
+  color: var(--color-ink);
+}
+
+.disk-meta .num {
+  font-weight: var(--font-weight-regular);
+}

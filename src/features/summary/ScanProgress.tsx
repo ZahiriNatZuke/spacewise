@@ -90,6 +90,11 @@ export function ScanProgress({ drive, progress }: Props) {
           <span className="num">{`${number(percent, 0)} %`}</span>
           <span className="num">{t('summary.scanFiles', { count: number(files, 0) })}</span>
           <span className="num">{formatElapsed(progress?.elapsed_ms ?? 0)}</span>
+          {progress?.current_path !== undefined && progress.current_path !== '' && (
+            <span className="scan-reading" title={progress.current_path}>
+              <UntrustedText value={t('summary.reading', { path: progress.current_path })} />
+            </span>
+          )}
         </div>
         <p role="status" className="visually-hidden">
           {t('summary.scanAnnounce', { percent: number(announced, 0) })}

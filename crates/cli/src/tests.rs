@@ -503,6 +503,35 @@ fn a_task_without_mode_only_scans_and_warns() {
     assert!(got[0].1.contains("solo escaneo"), "{}", got[0].1);
 }
 
+/// REQ-068 / REQ-071: the UI only requires rules in clean mode, so a scan-only task saved with an
+/// empty rule list means every safe rule. It must report the same bytes as the plan, not 0 B.
+#[test]
+fn a_scan_only_task_with_no_rules_scans_every_safe_rule() {
+    let fx = Fx::new();
+    fx.local_file(r"CrashDumps\a.dmp", 40 * KB);
+    fs::create_dir_all(fx.store().dir()).unwrap();
+    fs::write(
+        fx.store().tasks_path(),
+        r#"{"tasks":[{"id":"nightly","mode":"scan_only","rules":[]}]}"#,
+    )
+    .unwrap();
+    let mut t = fx.store().load_task("nightly").unwrap();
+    t.target = fx.target();
+    fx.write_tasks(&[t]);
+    let scanned = scan_target(&fx.target()).unwrap();
+    let planned: u64 = build_items(&scanned, &fx.rules, None, None)
+        .unwrap()
+        .items
+        .iter()
+        .map(|i| i.size_on_disk)
+        .sum();
+    assert!(planned >= 40 * 1024);
+
+    let r = run_task("nightly", &fx.services(None));
+    assert_eq!(r.outcome, Outcome::Scanned);
+    assert_eq!(r.found_bytes, planned);
+}
+
 /// REQ-068: a `revisar` rule in the definition is refused: nothing runs, the result says why.
 #[test]
 fn a_task_with_a_review_rule_is_refused_and_nothing_runs() {

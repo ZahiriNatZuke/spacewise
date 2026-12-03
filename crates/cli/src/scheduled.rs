@@ -144,8 +144,12 @@ fn execute(
     result.warnings.extend(warning);
 
     let scanned = scan_target(&task.target)?;
+    // A scan-only task with no rules means every safe rule (the UI asks for rules only in clean
+    // mode); an empty set would filter everything out and report 0 B. A clean task with no
+    // rules stays empty: it never runs a rule the user did not choose (REQ-068).
     let only: BTreeSet<String> = task.rules.iter().cloned().collect();
-    let built = build_items(&scanned, svc.rules, svc.runner, Some(&only))?;
+    let filter = (task.mode != TaskMode::ScanOnly || !only.is_empty()).then_some(&only);
+    let built = build_items(&scanned, svc.rules, svc.runner, filter)?;
     result.warnings.extend(built.warnings.iter().cloned());
 
     if task.mode == TaskMode::ScanOnly {

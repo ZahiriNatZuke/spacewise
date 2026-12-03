@@ -39,6 +39,11 @@
   --radius-control: 4px;
   --radius-dialog: 6px;
   --size-titlebar: 32px;
+  --size-winctl-width: 46px;
+  --size-winctl-icon: 10px;
+  --size-mark: 14px;
+  --size-mark-bar: 3px;
+  --pattern-opacity: 0.55;
   --size-rail: 232px;
   --size-stow-bar: 56px;
   --size-mini-bar: 6px;

@@ -107,6 +107,34 @@ describe('Diálogo de actualización', () => {
   });
 });
 
+describe('Diálogo de actualización portable', () => {
+  it('«Abrir la página de descargas» llama a open_releases_page', async () => {
+    const { api, controls } = createMockIpc();
+    controls.setPortable(true);
+    const user = userEvent.setup();
+    renderWith(api, <UpdateDialog info={{ ...INFO, portable: true }} onClose={() => undefined} />);
+    await user.click(screen.getByRole('button', { name: 'Abrir la página de descargas' }));
+    expect(controls.calls().some((c) => c.command === 'open_releases_page')).toBe(true);
+  });
+
+  it('si la página no se puede abrir, muestra el error', async () => {
+    const { api } = createMockIpc();
+    const user = userEvent.setup();
+    renderWith(
+      withOverrides(api, { openReleasesPage: () => Promise.reject(new Error('sin navegador')) }),
+      <UpdateDialog info={{ ...INFO, portable: true }} onClose={() => undefined} />,
+    );
+    await user.click(screen.getByRole('button', { name: 'Abrir la página de descargas' }));
+    expect(await screen.findByRole('alert')).toBeTruthy();
+  });
+
+  it('la versión instalada no ofrece el botón de descargas', () => {
+    const { api } = createMockIpc();
+    renderWith(api, <UpdateDialog info={INFO} onClose={() => undefined} />);
+    expect(screen.queryByRole('button', { name: 'Abrir la página de descargas' })).toBeNull();
+  });
+});
+
 describe('Comprobación al abrir', () => {
   it('con versión nueva abre el diálogo', async () => {
     const { api, controls } = createMockIpc();
@@ -139,7 +167,12 @@ describe('Comprobación al abrir', () => {
   it('con las actualizaciones apagadas no abre nada', async () => {
     const { api, controls } = createMockIpc();
     controls.setAvailableUpdate('2.0.0');
-    await api.setSettings({ version: 2, markers: {}, updates_enabled: false });
+    await api.setSettings({
+      version: 3,
+      markers: {},
+      updates_enabled: false,
+      language: 'es',
+    });
     renderWith(withOverrides(api, {}), <UpdateGate />);
     await waitFor(() =>
       expect(controls.calls().some((c) => c.command === 'check_for_update')).toBe(true),

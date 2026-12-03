@@ -4,6 +4,7 @@ import { useApp, type SizeMode } from '../../app/state';
 import { useI18n, type Language, type MessageKey } from '../../i18n';
 import type { DeleteLocalDataDto, Settings, SettingsDto, UpdateInfoDto } from '../../ipc/types';
 import { UntrustedText } from '../../lib/UntrustedText';
+import { useColorPatterns } from '../../lib/color-patterns';
 import { SchedulePanel } from '../schedule';
 import { UpdateDialog } from '../update/UpdateDialog';
 import { reasonOf } from './errors';
@@ -25,6 +26,7 @@ type CheckResult = 'idle' | 'checking' | 'upToDate' | 'disabled' | 'failed';
 export function SettingsScreen() {
   const { api, state, setSizeMode } = useApp();
   const { t, lang, setLang } = useI18n();
+  const [patterns, setPatterns] = useColorPatterns();
   const [load, setLoad] = useState<Load>({ status: 'loading' });
   const [saveError, setSaveError] = useState<string | null>(null);
   const [markerDraft, setMarkerDraft] = useState<Record<string, string>>({});
@@ -60,7 +62,7 @@ export function SettingsScreen() {
   const save = async (settings: Settings): Promise<boolean> => {
     setSaveError(null);
     try {
-      adopt(await api.setSettings(settings));
+      adopt(await api.setSettings({ ...settings, language: lang }));
       return true;
     } catch (e) {
       setSaveError(reasonOf(e));
@@ -109,7 +111,7 @@ export function SettingsScreen() {
 
   if (load.status === 'loading') return <p>{t('settings.loading')}</p>;
   if (load.status === 'error') return <p role="alert">{t('settings.loadError')}</p>;
-  const { settings, read_only, rejected } = load.dto;
+  const { settings, read_only, rejected, portable, keeps_scheduled } = load.dto;
   const checkMessage: Partial<Record<CheckResult, MessageKey>> = {
     checking: 'settings.updates.checking',
     upToDate: 'settings.updates.upToDate',
@@ -176,6 +178,19 @@ export function SettingsScreen() {
             </button>
           ))}
         </div>
+      </section>
+
+      <section className="settings-section" aria-labelledby="settings-patterns">
+        <h2 id="settings-patterns">{t('settings.patterns.heading')}</h2>
+        <label className="settings-check">
+          <input
+            type="checkbox"
+            checked={patterns}
+            onChange={(event) => setPatterns(event.target.checked)}
+          />
+          {t('settings.patterns.label')}
+        </label>
+        <p className="settings-hint">{t('settings.patterns.hint')}</p>
       </section>
 
       <section className="settings-section" aria-labelledby="settings-markers">
@@ -279,7 +294,9 @@ export function SettingsScreen() {
           }
         >
           <p>{t('settings.data.confirmBody')}</p>
-          <p>{t('settings.data.confirmTasks')}</p>
+          <p>
+            {t(keeps_scheduled ? 'settings.data.confirmTasksKept' : 'settings.data.confirmTasks')}
+          </p>
           {deleteError !== null && (
             <p role="alert" className="settings-error">
               <UntrustedText value={t('settings.data.error', { reason: deleteError })} />
@@ -306,7 +323,11 @@ export function SettingsScreen() {
               items={deleted.failed}
             />
           )}
-          <p>{t('settings.data.tasksRemoved', { count: deleted.tasks_removed })}</p>
+          {keeps_scheduled ? (
+            <p>{t('settings.data.tasksKept')}</p>
+          ) : (
+            <p>{t('settings.data.tasksRemoved', { count: deleted.tasks_removed })}</p>
+          )}
           {deleted.tasks_failed_count > 0 && (
             <FailedList
               heading={t('settings.data.tasksFailed', { count: deleted.tasks_failed_count })}
@@ -316,7 +337,7 @@ export function SettingsScreen() {
         </ModalDialog>
       )}
 
-      <SchedulePanel api={api} drive={state.drive} scanId={state.scanId} />
+      {!portable && <SchedulePanel api={api} drive={state.drive} scanId={state.scanId} />}
 
       {update !== null && <UpdateDialog info={update} onClose={() => setUpdate(null)} />}
     </div>

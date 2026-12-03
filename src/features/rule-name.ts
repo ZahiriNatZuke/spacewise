@@ -7,7 +7,7 @@ interface RuleText {
   loses: MessageKey;
 }
 
-// TODO: «qué se pierde» sigue saliendo del i18n por rule_id (el backend no lo trae todavía).
+// Respaldo por rule_id cuando el contrato no trae nombre o «qué se pierde» en los dos idiomas.
 export const RULES: Record<string, RuleText> = {
   'temp-usuario': { name: 'summary.rule.tempUser', loses: 'summary.loses.tempUser' },
   'cache-npm': { name: 'summary.rule.cacheNpm', loses: 'summary.loses.cacheNpm' },
@@ -31,4 +31,21 @@ export function ruleName(
   }
   const text = RULES[c.rule_id];
   return text === undefined ? c.rule_id : t(text.name);
+}
+
+/**
+ * Qué se pierde al limpiar: el del contrato si viene en los dos idiomas; si no, el i18n por
+ * `rule_id`; `null` si no hay nada (el llamador pone el texto de «desconocido»). Texto no
+ * confiable: se pinta con `UntrustedText`.
+ */
+export function ruleLoses(
+  c: Pick<CandidateDto, 'rule_id' | 'loss_es' | 'loss_en'>,
+  lang: Language,
+  t: (key: MessageKey) => string,
+): string | null {
+  if (c.loss_es !== undefined && c.loss_en !== undefined) {
+    return pickLocalized({ es: c.loss_es, en: c.loss_en }, lang);
+  }
+  const text = RULES[c.rule_id];
+  return text === undefined ? null : t(text.loses);
 }

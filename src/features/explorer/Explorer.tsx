@@ -5,6 +5,7 @@ import type { HierarchyNode } from 'd3-hierarchy';
 import { useI18n, type MessageKey } from '../../i18n';
 import type { Category, IpcApi, NodeId, NodeView } from '../../ipc/types';
 import { UntrustedText } from '../../lib/UntrustedText';
+import { useColorPatterns } from '../../lib/color-patterns';
 import { untrustedLabel } from '../../lib/untrusted-text';
 import {
   SUNBURST_SIZE,
@@ -76,6 +77,20 @@ function percentOf(part: number, whole: number): number {
 }
 
 /** Al cambiar de escaneo o de raíz se rehace el estado interno (miga, nodo cargado) con `key`. */
+/** Patrón por categoría (modo daltonismo): ángulo y separación distintos, o puntos. */
+const CATEGORY_PATTERN: Partial<
+  Record<Category, { size: number; rotate: number; kind: 'line' | 'cross' | 'dot' }>
+> = {
+  games: { size: 6, rotate: 45, kind: 'line' },
+  apps: { size: 6, rotate: 135, kind: 'line' },
+  system: { size: 6, rotate: 90, kind: 'line' },
+  dev: { size: 6, rotate: 0, kind: 'line' },
+  cache: { size: 8, rotate: 45, kind: 'cross' },
+  personal: { size: 12, rotate: 45, kind: 'line' },
+  other: { size: 6, rotate: 0, kind: 'dot' },
+  cloud: { size: 12, rotate: 0, kind: 'dot' },
+};
+
 export function Explorer(props: ExplorerProps) {
   return <ExplorerView key={`${props.scanId}:${props.rootId}`} {...props} />;
 }
@@ -83,6 +98,7 @@ export function Explorer(props: ExplorerProps) {
 function ExplorerView({ api, scanId, rootId, sizeMode = 'disk' }: ExplorerProps) {
   const { t, bytes, number } = useI18n();
   const patternId = useId();
+  const [colorPatterns] = useColorPatterns();
   const [mode, setMode] = useState<Mode>('sunburst');
   const [trail, setTrail] = useState<Crumb[]>([{ id: rootId, name: null }]);
   const [held, setHeld] = useState<Held | null>(null);
@@ -336,10 +352,57 @@ function ExplorerView({ api, scanId, rootId, sizeMode = 'disk' }: ExplorerProps)
               >
                 <line x1="0" y1="0" x2="0" y2="6" className="explorer-hatch" />
               </pattern>
+              {colorPatterns &&
+                Object.entries(CATEGORY_PATTERN).map(([category, spec]) => (
+                  <pattern
+                    key={category}
+                    id={`${patternId}-cat-${category}`}
+                    width={spec.size}
+                    height={spec.size}
+                    patternUnits="userSpaceOnUse"
+                    patternTransform={`rotate(${spec.rotate})`}
+                  >
+                    {spec.kind === 'dot' ? (
+                      <circle
+                        cx={spec.size / 2}
+                        cy={spec.size / 2}
+                        r="1.2"
+                        className="explorer-pattern-dot"
+                      />
+                    ) : (
+                      <>
+                        <line
+                          x1="0"
+                          y1="0"
+                          x2="0"
+                          y2={spec.size}
+                          className="explorer-pattern-line"
+                        />
+                        {spec.kind === 'cross' && (
+                          <line
+                            x1="0"
+                            y1="0"
+                            x2={spec.size}
+                            y2="0"
+                            className="explorer-pattern-line"
+                          />
+                        )}
+                      </>
+                    )}
+                  </pattern>
+                ))}
             </defs>
             {sunburst?.arcs.map((arc) => (
               <g key={arc.key}>
                 <path d={arc.path} {...blockProps(arc.item)} />
+                {colorPatterns && CATEGORY_PATTERN[arc.item.data.category] !== undefined && (
+                  <path
+                    d={arc.path}
+                    fill={`url(#${patternId}-cat-${arc.item.data.category})`}
+                    className="explorer-overlay"
+                    aria-hidden="true"
+                  />
+                )}
                 {arc.item.data.protectedZone && (
                   <path
                     d={arc.path}
@@ -368,6 +431,17 @@ function ExplorerView({ api, scanId, rootId, sizeMode = 'disk' }: ExplorerProps)
                     height={tile.height}
                     {...blockProps(tile.item)}
                   />
+                  {colorPatterns && CATEGORY_PATTERN[d.category] !== undefined && (
+                    <rect
+                      x={tile.x}
+                      y={tile.y}
+                      width={tile.width}
+                      height={tile.height}
+                      fill={`url(#${patternId}-cat-${d.category})`}
+                      className="explorer-overlay"
+                      aria-hidden="true"
+                    />
+                  )}
                   {d.protectedZone && (
                     <rect
                       x={tile.x}

@@ -5,6 +5,7 @@ import { IpcError } from '../../ipc/types';
 import type { CandidateDto, CleanReportDto, IpcApi, PreviewDto } from '../../ipc/types';
 import { UntrustedText } from '../../lib/UntrustedText';
 import { isBlocked, needsApproval, permanentOffered } from './cleanup-model';
+import { ruleLoses } from '../rule-name';
 import { Modal } from './Modal';
 
 interface PreviewDialogProps {
@@ -21,7 +22,7 @@ interface PreviewDialogProps {
  * confirmación del borrado definitivo la hace el diálogo nativo del backend.
  */
 export function PreviewDialog({ api, preview, candidates, onClose, onDone }: PreviewDialogProps) {
-  const { t, bytes } = useI18n();
+  const { t, lang, bytes } = useI18n();
   const [permanent, setPermanent] = useState<ReadonlySet<number>>(new Set());
   const [approved, setApproved] = useState<ReadonlySet<number>>(new Set());
   const [busy, setBusy] = useState(false);
@@ -141,6 +142,7 @@ export function PreviewDialog({ api, preview, candidates, onClose, onDone }: Pre
         {preview.items.map((item) => {
           const command = item.command;
           const candidate = candidates.get(item.candidate_id);
+          const loses = candidate === undefined ? null : ruleLoses(candidate, lang, t);
           return (
             <li key={item.id} className="preview-item">
               <div>
@@ -151,6 +153,10 @@ export function PreviewDialog({ api, preview, candidates, onClose, onDone }: Pre
                   )}
                 </span>
               </div>
+              <p className="preview-loses">
+                {t('cleanup.loses')}
+                {':'} {loses === null ? t('summary.losesUnknown') : <UntrustedText value={loses} />}
+              </p>
               {command !== undefined && (
                 <div className="preview-command">
                   <p>

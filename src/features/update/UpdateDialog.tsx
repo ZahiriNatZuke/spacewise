@@ -19,6 +19,17 @@ export function UpdateDialog({ info, onClose }: { info: UpdateInfoDto; onClose: 
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  const openReleases = () => {
+    setError(null);
+    void (async () => {
+      try {
+        await api.openReleasesPage();
+      } catch (e) {
+        setError(reasonOf(e));
+      }
+    })();
+  };
+
   const install = () => {
     setBusy(true);
     setError(null);
@@ -39,9 +50,18 @@ export function UpdateDialog({ info, onClose }: { info: UpdateInfoDto; onClose: 
       onDismiss={busy ? undefined : onClose}
       actions={
         info.portable ? (
-          <button type="button" className="settings-button" onClick={onClose}>
-            {t('update.close')}
-          </button>
+          <>
+            <button type="button" className="settings-button" onClick={onClose}>
+              {t('update.close')}
+            </button>
+            <button
+              type="button"
+              className="settings-button settings-button-primary"
+              onClick={openReleases}
+            >
+              {t('update.openReleases')}
+            </button>
+          </>
         ) : (
           <>
             <button type="button" className="settings-button" disabled={busy} onClick={onClose}>

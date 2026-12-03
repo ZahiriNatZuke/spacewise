@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
 
 import { useI18n, type MessageKey } from '../../i18n';
@@ -111,6 +111,15 @@ async function loadRuleOptions(api: IpcApi, scanId: number): Promise<RuleOption[
   return [...byRule.values()];
 }
 
+/** Próxima ejecución: la del backend; si no la trae, se calcula con la frecuencia y la hora. */
+function upcoming(task: ScheduledDto): Date {
+  if (task.next_run !== null) {
+    const parsed = new Date(task.next_run);
+    if (!Number.isNaN(parsed.getTime())) return parsed;
+  }
+  return task.schedule === null ? new Date() : nextRun(task.schedule, new Date());
+}
+
 async function loadTasks(api: IpcApi): Promise<Load> {
   try {
     const tasks = await api.listScheduled();
@@ -152,6 +161,7 @@ export function SchedulePanel({ api, drive, scanId }: SchedulePanelProps) {
   const [busy, setBusy] = useState(false);
   const [confirmId, setConfirmId] = useState<string | null>(null);
   const [bannerOff, setBannerOff] = useState(false);
+  const marked = useRef(new Set<string>());
   const cancelRef = useRef<HTMLButtonElement>(null);
 
   const refresh = useCallback(async () => setLoad(await loadTasks(api)), [api]);
@@ -186,6 +196,24 @@ export function SchedulePanel({ api, drive, scanId }: SchedulePanelProps) {
     if (confirmId !== null) cancelRef.current?.focus();
   }, [confirmId]);
 
+  const results = useMemo(() => (load.status === 'ready' ? load.results : {}), [load]);
+
+  // Ver el resultado en pantalla lo marca como visto en el backend; aquí sigue con su distintivo
+  // «sin ver» hasta que se vuelva a cargar el panel.
+  useEffect(() => {
+    for (const result of Object.values(results)) {
+      if (result === null || result.seen || marked.current.has(result.task_id)) continue;
+      marked.current.add(result.task_id);
+      void (async () => {
+        try {
+          await api.markScheduledResultSeen(result.task_id);
+        } catch {
+          // Marcar como visto no es crítico: se reintenta en la próxima carga.
+        }
+      })();
+    }
+  }, [api, results]);
+
   if (load.status === 'portable') {
     return (
       <section className="sched" aria-labelledby="sched-title">
@@ -196,7 +224,7 @@ export function SchedulePanel({ api, drive, scanId }: SchedulePanelProps) {
   }
 
   const tasks = load.status === 'ready' ? load.tasks : [];
-  const results = load.status === 'ready' ? load.results : {};
+
   const latest = Object.values(results)
     .filter((r): r is TaskResultDto => r !== null)
     .sort((a, b) => b.started_utc.localeCompare(a.started_utc))[0];
@@ -321,7 +349,7 @@ export function SchedulePanel({ api, drive, scanId }: SchedulePanelProps) {
                   ? t('schedule.missingTask')
                   : t('schedule.when', {
                       frequency: describe(task, t),
-                      next: dateTime(nextRun(task.schedule, new Date())),
+                      next: dateTime(upcoming(task)),
                     })}
               </p>
               {task.rules.length > 0 && (

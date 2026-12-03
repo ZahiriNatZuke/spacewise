@@ -3,6 +3,7 @@ import { createRoot } from 'react-dom/client';
 
 import { App } from './app/App';
 import { ipc } from './ipc/client';
+import { initColorPatterns } from './lib/color-patterns';
 import type { IpcApi } from './ipc/types';
 import './styles/tokens.css';
 import './styles/global.css';
@@ -19,6 +20,8 @@ async function pickApi(): Promise<IpcApi> {
     // Solo para las pruebas de navegador de T34: `?update=1.2.3` simula una versión nueva.
     const update = params.get('update');
     if (update !== null) controls.setAvailableUpdate(update);
+    // Solo para las pruebas de navegador: `?portable=1` simula la versión portable.
+    if (params.has('portable')) controls.setPortable(true);
     // Solo para las pruebas de navegador de T34 (REQ-056): `?hostile=1` carga nombres hostiles.
     if (params.has('hostile')) {
       const { hostileApi } = await import('./ipc/hostile');
@@ -28,6 +31,8 @@ async function pickApi(): Promise<IpcApi> {
   }
   return ipc;
 }
+
+initColorPatterns();
 
 const container = document.getElementById('root');
 if (container === null) {

@@ -12,13 +12,24 @@ declare global {
 /** Abre la app con el simulador, en el idioma y tema pedidos, y espera a que carguen las unidades. */
 export async function openApp(
   page: Page,
-  options: { lang?: Lang; scheme?: 'light' | 'dark'; hostile?: boolean; update?: string } = {},
+  options: {
+    lang?: Lang;
+    scheme?: 'light' | 'dark';
+    hostile?: boolean;
+    update?: string;
+    portable?: boolean;
+    patterns?: boolean;
+  } = {},
 ) {
-  const { lang = 'en', scheme = 'light', hostile = false, update } = options;
+  const { lang = 'en', scheme = 'light', hostile = false, update, portable = false } = options;
   const query = new URLSearchParams();
   if (hostile) query.set('hostile', '1');
   if (update !== undefined) query.set('update', update);
+  if (portable) query.set('portable', '1');
   await page.addInitScript((code) => window.localStorage.setItem('spacewise.language', code), lang);
+  if (options.patterns === true) {
+    await page.addInitScript(() => window.localStorage.setItem('spacewise.colorPatterns', 'on'));
+  }
   await page.emulateMedia({ colorScheme: scheme, reducedMotion: 'reduce' });
   await page.goto(`/?${query.toString()}`);
   await expect(page.locator('.rail-item[aria-pressed]').first()).toBeVisible();

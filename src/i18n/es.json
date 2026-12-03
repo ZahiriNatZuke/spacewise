@@ -51,6 +51,12 @@
       "free": "Libre"
     }
   },
+  "titlebar": {
+    "minimize": "Minimizar",
+    "maximize": "Maximizar",
+    "restore": "Restaurar",
+    "close": "Cerrar"
+  },
   "language": { "label": "Idioma", "es": "Español", "en": "English" },
   "settings": {
     "loading": "Leyendo los ajustes…",
@@ -59,6 +65,11 @@
     "fileRejected": "El archivo de ajustes tenía un valor no válido y se usan los de fábrica: {reason}",
     "saveError": "No se guardó el cambio: {reason}",
     "language": { "heading": "Idioma" },
+    "patterns": {
+      "heading": "Accesibilidad",
+      "label": "Usar patrones además del color",
+      "hint": "Añade rayas y puntos a las barras, al mapa del explorador y a los distintivos de riesgo, para distinguirlos sin depender del color."
+    },
     "size": {
       "heading": "Tamaño que se muestra",
       "hint": "En disco es lo que ocupa de verdad en el volumen; lógico es la suma de los bytes de cada archivo.",
@@ -94,6 +105,8 @@
       "confirmTitle": "¿Borrar los datos locales?",
       "confirmBody": "Se borran las preferencias, el último escaneo y el registro de operaciones. Los ajustes vuelven a los de fábrica.",
       "confirmTasks": "También se quitan las tareas programadas de Spacewise en Windows.",
+      "confirmTasksKept": "No se tocan las tareas programadas de Windows: esta versión portable no crea ninguna.",
+      "tasksKept": "Las tareas programadas no se han tocado.",
       "confirm": "Borrar",
       "cancel": "Cancelar",
       "working": "Borrando…",
@@ -116,7 +129,8 @@
     "installing": "Instalando…",
     "error": "No se pudo instalar: {reason}",
     "portable": "La versión portable no se actualiza sola. Descarga la nueva desde la página de versiones:",
-    "close": "Cerrar"
+    "close": "Cerrar",
+    "openReleases": "Abrir la página de descargas"
   },
   "cleanup": {
     "loading": "Cargando recomendaciones…",
@@ -145,6 +159,8 @@
     "copy": "Copiar",
     "copied": "Copiado",
     "copyFailed": "No se pudo copiar",
+    "loses": "Qué se pierde",
+    "openSettings": "Abrir Configuración",
     "preview": {
       "title": "Vista previa de la limpieza",
       "intro": "Nada se toca hasta que confirmes. Revisa la lista.",
@@ -289,6 +305,7 @@
     "result": {
       "title": "Última ejecución",
       "none": "Todavía no se ha ejecutado.",
+      "unseen": "Sin ver",
       "scanned": "Escaneo hecho",
       "cleaned": "Limpieza hecha",
       "skipped": "No se ejecutó",

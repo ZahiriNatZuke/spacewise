@@ -8,6 +8,7 @@ import { CleanupView } from '../features/cleanup/CleanupView';
 import { Explorer } from '../features/explorer/Explorer';
 import { SummaryScreen } from '../features/summary/SummaryScreen';
 import { UntrustedText } from '../lib/UntrustedText';
+import { TitleBar } from './TitleBar';
 import { useColorScheme, useReducedMotion } from './media';
 import { useApp, VIEWS, type View } from './state';
 
@@ -98,8 +99,8 @@ export function Shell() {
       >
         {t('app.skipToContent')}
       </a>
+      <TitleBar />
       <nav className="rail" aria-label={t('nav.label')}>
-        <p className="rail-brand">{t('app.name')}</p>
         <h2 className="rail-heading">{t('nav.drives')}</h2>
         <ButtonGroup>
           {state.drives.status === 'loading' && <p className="rail-note">{t('drives.loading')}</p>}

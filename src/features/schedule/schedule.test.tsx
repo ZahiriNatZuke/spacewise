@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it } from 'vitest';
 
 import { I18nProvider } from '../../i18n';
+import { formatDateTime } from '../../i18n/format';
 import { createMockIpc, type MockIpc } from '../../ipc/mock';
 import type { ScheduledInput, TaskResultDto } from '../../ipc/types';
 import { SchedulePanel } from './SchedulePanel';
@@ -41,6 +42,7 @@ const RESULT: TaskResultDto = {
   warnings: ['<b>aviso</b> \u202Eoculto'],
   log_ref: null,
   lock_was_abandoned: false,
+  seen: true,
 };
 
 async function openNew(user: ReturnType<typeof userEvent.setup>) {
@@ -298,5 +300,69 @@ describe('próxima ejecución', () => {
     expect(
       nextRun({ kind: 'weekly', days: ['friday', 'monday'], hour: 8, minute: 0 }, now),
     ).toEqual(new Date(2026, 11, 4, 8, 0));
+  });
+});
+
+describe('resultado sin ver y próxima ejecución', () => {
+  async function open(seen: boolean) {
+    const mock = createMockIpc();
+    await mock.api.createScheduled({
+      drive: 'C',
+      schedule: { kind: 'daily', hour: 9, minute: 30 },
+    });
+    mock.controls.setScheduledResult('tarea-1', RESULT);
+    const api = {
+      ...mock.api,
+      getScheduledResult: async (id: string) => {
+        const found = await mock.api.getScheduledResult(id);
+        return found === null ? null : { ...found, seen };
+      },
+    };
+    render(
+      <I18nProvider initial="es">
+        <SchedulePanel api={api} drive="C" scanId={null} />
+      </I18nProvider>,
+    );
+    return mock;
+  }
+
+  it('un resultado sin ver lleva su distintivo y se marca como visto una sola vez', async () => {
+    const mock = await open(false);
+    expect((await screen.findAllByText('Sin ver')).length).toBeGreaterThanOrEqual(1);
+    await waitFor(() =>
+      expect(
+        mock.controls.calls().filter((c) => c.command === 'mark_scheduled_result_seen'),
+      ).toHaveLength(1),
+    );
+  });
+
+  it('un resultado ya visto no lleva distintivo ni vuelve a marcarse', async () => {
+    const mock = await open(true);
+    await screen.findAllByText(/Limpieza hecha/);
+    expect(screen.queryByText('Sin ver')).toBeNull();
+    expect(mock.controls.calls().some((c) => c.command === 'mark_scheduled_result_seen')).toBe(
+      false,
+    );
+  });
+
+  it('la próxima ejecución sale del next_run del backend, en hora local', async () => {
+    const mock = createMockIpc();
+    await mock.api.createScheduled({
+      drive: 'C',
+      schedule: { kind: 'daily', hour: 9, minute: 30 },
+    });
+    const nextRunUtc = '2030-05-06T12:00:00Z';
+    const api = {
+      ...mock.api,
+      listScheduled: async () =>
+        (await mock.api.listScheduled()).map((task) => ({ ...task, next_run: nextRunUtc })),
+    };
+    render(
+      <I18nProvider initial="es">
+        <SchedulePanel api={api} drive="C" scanId={null} />
+      </I18nProvider>,
+    );
+    const shown = formatDateTime(new Date(nextRunUtc), 'es');
+    expect(await screen.findByText(new RegExp(`Próxima ejecución: ${shown}`))).toBeTruthy();
   });
 });

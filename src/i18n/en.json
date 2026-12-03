@@ -51,6 +51,12 @@
       "free": "Free"
     }
   },
+  "titlebar": {
+    "minimize": "Minimize",
+    "maximize": "Maximize",
+    "restore": "Restore",
+    "close": "Close"
+  },
   "language": { "label": "Language", "es": "Español", "en": "English" },
   "settings": {
     "loading": "Reading settings…",
@@ -59,6 +65,11 @@
     "fileRejected": "The settings file had an invalid value and the defaults are in use: {reason}",
     "saveError": "The change was not saved: {reason}",
     "language": { "heading": "Language" },
+    "patterns": {
+      "heading": "Accessibility",
+      "label": "Use patterns as well as color",
+      "hint": "Adds stripes and dots to the bars, the explorer map and the risk badges, so they can be told apart without relying on color."
+    },
     "size": {
       "heading": "Size shown",
       "hint": "On disk is what the volume really spends; logical is the sum of each file's bytes.",
@@ -94,6 +105,8 @@
       "confirmTitle": "Delete local data?",
       "confirmBody": "Preferences, the last scan and the operations log are deleted. Settings go back to the defaults.",
       "confirmTasks": "The Spacewise scheduled tasks in Windows are removed as well.",
+      "confirmTasksKept": "The Windows scheduled tasks are left alone: this portable build does not create any.",
+      "tasksKept": "Scheduled tasks were not touched.",
       "confirm": "Delete",
       "cancel": "Cancel",
       "working": "Deleting…",
@@ -116,7 +129,8 @@
     "installing": "Installing…",
     "error": "The update could not be installed: {reason}",
     "portable": "The portable build does not update itself. Download the new one from the releases page:",
-    "close": "Close"
+    "close": "Close",
+    "openReleases": "Open the downloads page"
   },
   "cleanup": {
     "loading": "Loading recommendations…",
@@ -141,6 +155,8 @@
     "copy": "Copy",
     "copied": "Copied",
     "copyFailed": "Could not copy",
+    "loses": "What you lose",
+    "openSettings": "Open Settings",
     "preview": {
       "title": "Cleanup preview",
       "intro": "Nothing is touched until you confirm. Review the list.",
@@ -285,6 +301,7 @@
     "result": {
       "title": "Last run",
       "none": "It has not run yet.",
+      "unseen": "Unseen",
       "scanned": "Scan done",
       "cleaned": "Cleanup done",
       "skipped": "Did not run",

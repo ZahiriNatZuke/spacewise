@@ -40,6 +40,7 @@ export function LastResult({ result }: { result: TaskResultDto | null }) {
   return (
     <div className="sched-result" data-outcome={result.outcome}>
       <p className={problem ? 'sched-problem' : undefined} role={problem ? 'alert' : undefined}>
+        {!result.seen && <span className="sched-unseen">{t('schedule.result.unseen')}</span>}
         {summarize(result)}
       </p>
       {result.reason !== null && (

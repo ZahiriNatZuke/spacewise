@@ -83,3 +83,13 @@
   border-color: var(--color-action);
   font-weight: var(--font-weight-semibold);
 }
+.sched-unseen {
+  margin-inline-end: var(--space-2);
+  padding: 0 var(--space-2);
+  font-size: var(--font-size-sm);
+  font-weight: var(--font-weight-semibold);
+  color: var(--color-ink);
+  background: var(--color-surface);
+  border: var(--stroke-rule) solid var(--color-warn);
+  border-radius: var(--radius-control);
+}

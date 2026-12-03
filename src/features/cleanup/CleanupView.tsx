@@ -4,7 +4,7 @@ import { useI18n } from '../../i18n';
 import type { CleanReportDto, IpcApi, PreviewDto } from '../../ipc/types';
 import { UntrustedText } from '../../lib/UntrustedText';
 import { untrustedLabel } from '../../lib/untrusted-text';
-import { ruleName } from '../rule-name';
+import { ruleLoses, ruleName } from '../rule-name';
 import { copyText, defaultSelection, isExecutable, type CleanupCandidate } from './cleanup-model';
 import { OplogPanel } from './OplogPanel';
 import { PreviewDialog } from './PreviewDialog';
@@ -33,6 +33,31 @@ function CopyButton({ text }: { text: string }) {
       {state !== 'idle' && (
         <span role="status">{t(state === 'copied' ? 'cleanup.copied' : 'cleanup.copyFailed')}</span>
       )}
+    </>
+  );
+}
+
+function SettingsButton({ api, id }: { api: IpcApi; id: number }) {
+  const { t } = useI18n();
+  const [error, setError] = useState<string | null>(null);
+  return (
+    <>
+      <button
+        type="button"
+        onClick={() => {
+          setError(null);
+          void (async () => {
+            try {
+              await api.openSettings(id);
+            } catch (e) {
+              setError(e instanceof Error ? e.message : String(e));
+            }
+          })();
+        }}
+      >
+        {t('cleanup.openSettings')}
+      </button>
+      {error !== null && <span role="alert">{error}</span>}
     </>
   );
 }
@@ -141,8 +166,23 @@ export function CleanupView({ api, scanId }: CleanupViewProps) {
                   <UntrustedText value={ruleName(c, lang, t)} />
                 </strong>{' '}
                 <UntrustedText value={c.path} /> <span>{bytes(c.freeable_bytes)}</span>{' '}
-                <span>{t(`cleanup.risk.${c.risk}`)}</span>
+                <span className="risk" data-risk={c.risk}>
+                  {t(`cleanup.risk.${c.risk}`)}
+                </span>
                 {c.regenerates && <span> {t('cleanup.regenerates')}</span>}
+                <p className="candidate-loses">
+                  {t('cleanup.loses')}
+                  {':'}{' '}
+                  {(() => {
+                    const loses = ruleLoses(c, lang, t);
+                    return loses === null ? (
+                      t('summary.losesUnknown')
+                    ) : (
+                      <UntrustedText value={loses} />
+                    );
+                  })()}
+                </p>
+                {c.has_settings_action && <SettingsButton api={api} id={c.id} />}
                 {c.actionability.kind === 'guide' && (
                   <div>
                     <p>{t('cleanup.guideTitle')}</p>

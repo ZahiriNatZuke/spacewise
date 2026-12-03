@@ -137,7 +137,7 @@ describe('resumen de una unidad', () => {
     expect(within(items[1]!).getByText('Imágenes y contenedores de Docker')).toBeTruthy();
     expect(within(items[2]!).getByText('Archivos temporales del usuario')).toBeTruthy();
     expect(within(items[2]!).getByText('Se vuelve a generar solo')).toBeTruthy();
-    expect(within(items[2]!).getByText(/Se pierde solo lo que un programa/)).toBeTruthy();
+    expect(within(items[2]!).getByText(/Se pierden archivos temporales sin usar/)).toBeTruthy();
   });
 
   it('«Ver como tabla» cambia la leyenda por una tabla con porcentajes', async () => {
@@ -159,6 +159,7 @@ describe('recomendaciones protegidas', () => {
             {
               id: 1,
               rule_id: 'temp-usuario',
+              has_settings_action: false,
               node_id: 2,
               path: 'C:\\Windows\\Temp',
               risk: 'revisar',

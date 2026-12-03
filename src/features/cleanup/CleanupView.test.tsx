@@ -34,6 +34,7 @@ function candidate(id: number, fields: Partial<CleanupCandidate>): CleanupCandid
   return {
     id,
     rule_id: `regla-${id}`,
+    has_settings_action: false,
     node_id: id + 1,
     path: `C:\\Users\\user\\dato-${id}`,
     risk: 'seguro',
@@ -439,5 +440,51 @@ describe('registro', () => {
     await user.click(screen.getByRole('button', { name: /Exportar registro/ }));
     expect(await screen.findByText(/Registro exportado: 25 líneas/)).toBeTruthy();
     expect(controls.calls().find((c) => c.command === 'export_oplog')?.args).toEqual({});
+  });
+});
+
+describe('qué se pierde y Configuración', () => {
+  it('cada candidato muestra su «qué se pierde» del contrato, en el idioma activo', async () => {
+    await setup();
+    expect(
+      screen.getAllByText(/Se pierden archivos temporales sin usar/).length,
+    ).toBeGreaterThanOrEqual(1);
+  });
+
+  it('el texto de «qué se pierde» es texto plano, no se interpreta', async () => {
+    const mock = createMockIpc();
+    const { scan_id } = await mock.api.startScan('C');
+    await Promise.resolve();
+    const hostile = candidate(1, {
+      loss_es: '<img src=x onerror=alert(1)> ‮oculto',
+      loss_en: '<img src=x onerror=alert(1)>',
+    });
+    render(
+      <I18nProvider initial="es">
+        <CleanupView
+          api={{ ...mock.api, getRecommendations: pageOf([hostile]) }}
+          scanId={scan_id}
+        />
+      </I18nProvider>,
+    );
+    await screen.findByText(/<img src=x onerror=alert\(1\)>/);
+    expect(document.querySelector('img')).toBeNull();
+  });
+
+  it('«Abrir Configuración» solo sale con has_settings_action y llama a open_settings', async () => {
+    const { controls, user } = await setup();
+    const buttons = screen.getAllByRole('button', { name: 'Abrir Configuración' });
+    expect(buttons).toHaveLength(1);
+    await user.click(buttons[0]!);
+    expect(controls.calls().some((c) => c.command === 'open_settings')).toBe(true);
+  });
+
+  it('si open_settings falla, muestra el error', async () => {
+    const { user } = await setup({
+      openSettings: () => Promise.reject(new IpcError('Rejected', 'no hay página')),
+    });
+    await user.click(screen.getByRole('button', { name: 'Abrir Configuración' }));
+    expect(await screen.findByRole('alert')).toBeTruthy();
+    expect(screen.getByText('no hay página')).toBeTruthy();
   });
 });

@@ -1,7 +1,7 @@
 import { useI18n, type MessageKey } from '../../i18n';
 import { UntrustedText } from '../../lib/UntrustedText';
 import type { CandidateDto, Risk } from '../../ipc/types';
-import { RULES, ruleName } from '../rule-name';
+import { ruleLoses, ruleName } from '../rule-name';
 
 const RISK: Record<Risk, MessageKey> = {
   seguro: 'summary.risk.safe',
@@ -23,7 +23,7 @@ export function Recommendations({ items }: { items: CandidateDto[] }) {
       ) : (
         <ol className="recs-list">
           {sorted.map((c) => {
-            const text = RULES[c.rule_id];
+            const loses = ruleLoses(c, lang, t);
             return (
               <li key={c.id} className="rec" data-risk={c.risk}>
                 <div className="rec-head">
@@ -47,7 +47,7 @@ export function Recommendations({ items }: { items: CandidateDto[] }) {
                   </span>
                 </p>
                 <p className="rec-loses">
-                  {text === undefined ? t('summary.losesUnknown') : t(text.loses)}
+                  {loses === null ? t('summary.losesUnknown') : <UntrustedText value={loses} />}
                 </p>
               </li>
             );

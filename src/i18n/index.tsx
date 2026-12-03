@@ -15,6 +15,7 @@ type Paths<T> = {
 export type MessageKey = Paths<Catalog>;
 
 const CATALOGS: Record<Language, Catalog> = { es, en };
+/** Clave vieja: el idioma ahora vive en los ajustes del backend; solo se lee para migrarlo una vez. */
 export const STORAGE_KEY = 'spacewise.language';
 
 /** `es`, `es-UY`, `es_419` → español; todo lo demás → inglés (REQ-037). */
@@ -65,21 +66,29 @@ export interface I18n {
 
 const I18nContext = createContext<I18n | null>(null);
 
-export function I18nProvider({ children, initial }: { children: ReactNode; initial?: Language }) {
+export function I18nProvider({
+  children,
+  initial,
+  onChange,
+}: {
+  children: ReactNode;
+  initial?: Language;
+  /** Se llama al elegir otro idioma: quien monta el proveedor lo guarda en el backend. */
+  onChange?: (lang: Language) => void;
+}) {
   const [lang, setLangState] = useState<Language>(initial ?? initialLanguage);
 
   useEffect(() => {
     document.documentElement.lang = lang;
   }, [lang]);
 
-  const setLang = useCallback((next: Language) => {
-    setLangState(next);
-    try {
-      window.localStorage.setItem(STORAGE_KEY, next);
-    } catch {
-      // Se aplica igual en esta sesión.
-    }
-  }, []);
+  const setLang = useCallback(
+    (next: Language) => {
+      setLangState(next);
+      onChange?.(next);
+    },
+    [onChange],
+  );
 
   const value = useMemo<I18n>(
     () => ({

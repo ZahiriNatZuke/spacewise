@@ -82,6 +82,15 @@
   stroke: var(--color-ink-2);
   stroke-width: var(--stroke-rule);
 }
+.explorer-pattern-line {
+  stroke: var(--color-ink);
+  stroke-width: var(--stroke-rule);
+  stroke-opacity: var(--pattern-opacity);
+}
+.explorer-pattern-dot {
+  fill: var(--color-ink);
+  fill-opacity: var(--pattern-opacity);
+}
 .explorer-lock rect {
   fill: var(--color-ink);
 }

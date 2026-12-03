@@ -73,9 +73,10 @@ describe('Ajustes: marcadores', () => {
     const call = controls.calls().find((c) => c.command === 'set_settings');
     expect(call?.args).toEqual({
       settings: {
-        version: 2,
+        version: 3,
         markers: { SteamLibrary: 'D:\\Juegos\\Steam' },
         updates_enabled: true,
+        language: 'es',
       },
     });
   });
@@ -84,9 +85,10 @@ describe('Ajustes: marcadores', () => {
     const { api, controls } = createMockIpc();
     const user = userEvent.setup();
     await api.setSettings({
-      version: 2,
+      version: 3,
       markers: { Projects: 'D:\\Proyectos' },
       updates_enabled: true,
+      language: 'es',
     });
     setup(api);
     const input = await screen.findByLabelText('Ruta de {Projects}');
@@ -95,7 +97,7 @@ describe('Ajustes: marcadores', () => {
     await screen.findByText('Rutas guardadas.');
     const calls = controls.calls().filter((c) => c.command === 'set_settings');
     expect(calls.at(-1)?.args).toEqual({
-      settings: { version: 2, markers: {}, updates_enabled: true },
+      settings: { version: 3, markers: {}, updates_enabled: true, language: 'es' },
     });
   });
 
@@ -133,7 +135,7 @@ describe('Ajustes: actualizaciones', () => {
     expect((toggle as HTMLInputElement).checked).toBe(false);
     const sets = controls.calls().filter((c) => c.command === 'set_settings');
     expect(sets.at(-1)?.args).toEqual({
-      settings: { version: 2, markers: {}, updates_enabled: false },
+      settings: { version: 3, markers: {}, updates_enabled: false, language: 'es' },
     });
 
     await user.click(screen.getByRole('button', { name: 'Buscar ahora' }));
@@ -253,5 +255,45 @@ describe('Ajustes: borrar datos locales', () => {
       'hay una limpieza en curso',
     );
     expect(screen.getByRole('dialog', { name: '¿Borrar los datos locales?' })).toBeTruthy();
+  });
+});
+
+describe('Ajustes: versión portable', () => {
+  it('oculta la programación y avisa de que las tareas programadas no se tocan', async () => {
+    const mock = createMockIpc();
+    mock.controls.setPortable(true);
+    const user = userEvent.setup();
+    setup(mock.api);
+    await screen.findByRole('heading', { name: 'Tamaño que se muestra' });
+    expect(screen.queryByRole('heading', { name: 'Limpieza programada' })).toBeNull();
+    await user.click(await screen.findByRole('button', { name: 'Borrar datos locales…' }));
+    expect(screen.getByText(/No se tocan las tareas programadas de Windows/)).toBeTruthy();
+    expect(screen.queryByText(/También se quitan las tareas programadas/)).toBeNull();
+  });
+
+  it('en la versión instalada sigue la programación y se avisa de que se quitan las tareas', async () => {
+    const mock = createMockIpc();
+    const user = userEvent.setup();
+    setup(mock.api);
+    expect(await screen.findByRole('heading', { name: 'Limpieza programada' })).toBeTruthy();
+    await user.click(await screen.findByRole('button', { name: 'Borrar datos locales…' }));
+    expect(screen.getByText(/También se quitan las tareas programadas/)).toBeTruthy();
+  });
+});
+
+describe('Ajustes: patrones para daltonismo', () => {
+  it('empieza apagado; al activarlo marca <html> y lo guarda', async () => {
+    const mock = createMockIpc();
+    const user = userEvent.setup();
+    setup(mock.api);
+    const toggle = await screen.findByRole('checkbox', { name: 'Usar patrones además del color' });
+    expect((toggle as HTMLInputElement).checked).toBe(false);
+    expect(document.documentElement.hasAttribute('data-patterns')).toBe(false);
+    await user.click(toggle);
+    expect(document.documentElement.getAttribute('data-patterns')).toBe('on');
+    expect(window.localStorage.getItem('spacewise.colorPatterns')).toBe('on');
+    await user.click(toggle);
+    expect(document.documentElement.hasAttribute('data-patterns')).toBe(false);
+    expect(window.localStorage.getItem('spacewise.colorPatterns')).toBeNull();
   });
 });

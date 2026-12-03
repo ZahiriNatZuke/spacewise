@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react';
+import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it } from 'vitest';
 
@@ -30,7 +30,8 @@ describe('idioma de arranque', () => {
 describe('cambio de idioma sin reiniciar', () => {
   it('cambia los textos, el atributo lang y lo recuerda', async () => {
     const user = userEvent.setup();
-    render(<App api={createMockIpc().api} language="es" />);
+    const { api } = createMockIpc();
+    render(<App api={api} language="es" />);
     expect(await screen.findByRole('heading', { level: 1, name: 'Resumen' })).toBeTruthy();
     expect(document.documentElement.lang).toBe('es');
 
@@ -38,7 +39,25 @@ describe('cambio de idioma sin reiniciar', () => {
     expect(screen.getByRole('heading', { level: 1, name: 'Summary' })).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Explore' })).toBeTruthy();
     expect(document.documentElement.lang).toBe('en');
-    expect(window.localStorage.getItem(STORAGE_KEY)).toBe('en');
+    await waitFor(async () => expect((await api.getSettings()).settings.language).toBe('en'));
+  });
+});
+
+describe('idioma en el backend', () => {
+  it('lee el idioma de los ajustes', async () => {
+    const { api } = createMockIpc();
+    await api.setSettings({ ...(await api.getSettings()).settings, language: 'en' });
+    render(<App api={api} />);
+    expect(await screen.findByRole('heading', { level: 1, name: 'Summary' })).toBeTruthy();
+  });
+
+  it('migra una vez el valor viejo de localStorage y lo borra', async () => {
+    const { api } = createMockIpc();
+    window.localStorage.setItem(STORAGE_KEY, 'en');
+    render(<App api={api} />);
+    expect(await screen.findByRole('heading', { level: 1, name: 'Summary' })).toBeTruthy();
+    expect((await api.getSettings()).settings.language).toBe('en');
+    expect(window.localStorage.getItem(STORAGE_KEY)).toBeNull();
   });
 });
 

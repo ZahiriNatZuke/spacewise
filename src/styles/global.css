@@ -28,6 +28,7 @@ body {
 .app-shell {
   display: grid;
   grid-template-columns: var(--size-rail) 1fr;
+  grid-template-rows: var(--size-titlebar) minmax(0, 1fr);
   height: 100%;
 }
 
@@ -54,12 +55,6 @@ body {
   background: var(--color-rail);
   color: var(--color-rail-ink);
   overflow-y: auto;
-}
-
-.rail-brand {
-  margin: 0 0 var(--space-4);
-  font-size: var(--font-size-lg);
-  font-weight: var(--font-weight-heavy);
 }
 
 .rail-heading {
@@ -153,4 +148,183 @@ body {
 .untrusted {
   unicode-bidi: isolate;
   overflow-wrap: anywhere;
+}
+
+.titlebar {
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-width: 0;
+  background: var(--color-rail);
+  color: var(--color-rail-ink);
+  user-select: none;
+}
+
+.titlebar-drag {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: var(--space-2);
+  height: 100%;
+  padding-inline-start: var(--space-3);
+  font-size: var(--font-size-xs);
+}
+
+.titlebar-mark {
+  display: grid;
+  gap: calc(var(--space-1) / 2);
+  width: var(--size-mark);
+}
+
+.titlebar-mark i {
+  display: block;
+  height: var(--size-mark-bar);
+  background: var(--color-rail-ink-2);
+}
+
+.titlebar-mark i:first-child {
+  background: var(--color-action);
+}
+
+.titlebar-mark i:nth-child(2) {
+  width: 70%;
+}
+
+.titlebar-mark i:nth-child(3) {
+  width: 45%;
+}
+
+.titlebar-name {
+  font-weight: var(--font-weight-semibold);
+}
+
+.titlebar-controls {
+  display: flex;
+  height: 100%;
+}
+
+.titlebar-button {
+  display: grid;
+  place-items: center;
+  width: var(--size-winctl-width);
+  height: 100%;
+  padding: 0;
+  color: var(--color-rail-ink-2);
+  background: transparent;
+  border: 0;
+  border-radius: var(--radius-none);
+  cursor: default;
+}
+
+.titlebar-button:hover {
+  color: var(--color-rail-ink);
+  background: var(--color-rail-hover);
+}
+
+.titlebar-button:focus-visible {
+  outline-offset: calc(-1 * var(--stroke-focus));
+}
+
+.titlebar-close:hover {
+  color: var(--color-danger-ink);
+  background: var(--color-win-close-hover);
+}
+
+.titlebar-button svg {
+  width: var(--size-winctl-icon);
+  height: var(--size-winctl-icon);
+  fill: none;
+  stroke: currentColor;
+  stroke-width: var(--stroke-rule);
+}
+
+/* Modo daltonismo (Ajustes): rayas y puntos sobre las zonas que distinguen categoría y riesgo. */
+:root[data-patterns='on'] {
+  --pat-ink: color-mix(in srgb, var(--color-ink) calc(var(--pattern-opacity) * 100%), transparent);
+  --pat-line: var(--stroke-rule);
+  --pat-gap: var(--space-1);
+}
+
+:root[data-patterns='on'] :is(.stow-seg, .swatch, .explorer-swatch)[data-category='games'] {
+  background-image: repeating-linear-gradient(
+    45deg,
+    var(--pat-ink) 0 var(--pat-line),
+    transparent var(--pat-line) var(--pat-gap)
+  );
+}
+
+:root[data-patterns='on'] :is(.stow-seg, .swatch, .explorer-swatch)[data-category='apps'] {
+  background-image: repeating-linear-gradient(
+    135deg,
+    var(--pat-ink) 0 var(--pat-line),
+    transparent var(--pat-line) var(--pat-gap)
+  );
+}
+
+:root[data-patterns='on'] :is(.stow-seg, .swatch, .explorer-swatch)[data-category='system'] {
+  background-image: repeating-linear-gradient(
+    0deg,
+    var(--pat-ink) 0 var(--pat-line),
+    transparent var(--pat-line) var(--pat-gap)
+  );
+}
+
+:root[data-patterns='on'] :is(.stow-seg, .swatch, .explorer-swatch)[data-category='dev'] {
+  background-image: repeating-linear-gradient(
+    90deg,
+    var(--pat-ink) 0 var(--pat-line),
+    transparent var(--pat-line) var(--pat-gap)
+  );
+}
+
+:root[data-patterns='on'] :is(.stow-seg, .swatch, .explorer-swatch)[data-category='cache'] {
+  background-image:
+    repeating-linear-gradient(
+      45deg,
+      var(--pat-ink) 0 var(--pat-line),
+      transparent var(--pat-line) var(--pat-gap)
+    ),
+    repeating-linear-gradient(
+      135deg,
+      var(--pat-ink) 0 var(--pat-line),
+      transparent var(--pat-line) var(--pat-gap)
+    );
+}
+
+:root[data-patterns='on'] :is(.stow-seg, .swatch, .explorer-swatch)[data-category='personal'] {
+  background-image: repeating-linear-gradient(
+    45deg,
+    var(--pat-ink) 0 var(--pat-line),
+    transparent var(--pat-line) calc(var(--pat-gap) * 2)
+  );
+}
+
+:root[data-patterns='on'] :is(.stow-seg, .swatch, .explorer-swatch)[data-category='other'] {
+  background-image: radial-gradient(circle, var(--pat-ink) var(--pat-line), transparent 0);
+  background-size: var(--pat-gap) var(--pat-gap);
+}
+
+:root[data-patterns='on'] :is(.stow-seg, .swatch, .explorer-swatch)[data-category='cloud'] {
+  background-image: radial-gradient(circle, var(--pat-ink) var(--pat-line), transparent 0);
+  background-size: calc(var(--pat-gap) * 2) calc(var(--pat-gap) * 2);
+}
+
+/* Riesgo: además del color y la marca, un subrayado distinto por nivel. */
+:root[data-patterns='on'] .risk {
+  text-decoration-line: underline;
+  text-decoration-thickness: var(--stroke-focus);
+  text-underline-offset: var(--stroke-focus);
+}
+
+:root[data-patterns='on'] .risk[data-risk='seguro'] {
+  text-decoration-style: solid;
+}
+
+:root[data-patterns='on'] .risk[data-risk='revisar'] {
+  text-decoration-style: dashed;
+}
+
+:root[data-patterns='on'] .risk[data-risk='peligroso'] {
+  text-decoration-style: dotted;
 }

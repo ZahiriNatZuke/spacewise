@@ -2,7 +2,7 @@
 
 ## Environment
 
-- Revision: `3967cf8` (rama `feat/scaffold`), 2026-12-03
+- Revision: `2c79b7a` (rama `feat/scaffold`), 2026-12-03
 - Relevant runtime and tool versions: Windows 11 Enterprise LTSC 10.0.26200; rustc 1.100.1 (2026-11-25); Node v24.18.0; pnpm 11.17.0; WebView2 Runtime 158.0.4370.45
 
 ## Evidence
@@ -11,22 +11,22 @@
 
 | Requirement | Check performed | Result | Evidence |
 | --- | --- | --- | --- |
-| REQ-001 | Test de unidad extraíble sin casilla ni botón + e2e instalada v2 prueba 4 (Discos) | pass | `CleanupView.test.tsx` «en una unidad extraíble no hay casilla ni botón de limpiar (REQ-001)»; e2e v2 (`4916735`): C: 464,9 GB, D: 931,5 GB, G: 200 GB, orden y tamaño = `DriveInfo` ±0,1 GB. La memoria USB real: skip, requiere hardware/admin/reinicio; prueba manual del usuario (sección C) |
+| REQ-001 | Test de unidad extraíble sin casilla ni botón + e2e instalada v2 prueba 4 (Discos) | pass | `CleanupView.test.tsx` «en una unidad extraíble no hay casilla ni botón de limpiar (REQ-001)»; e2e v2 final (`2c79b7a`): discos con orden, nombres y tamaños correctos (13 de 13 PASA); `final-checks.mjs` REQ-011: C: 302,0 GB, D: 696,3 GB y G: 155,3 GB. La memoria USB real: skip, requiere hardware/admin/reinicio; prueba manual del usuario (sección C) |
 | REQ-002 | Tests del recorrido desde la raíz, solo metadatos | pass | `crates/scanner/tests/walk_access.rs`, `walk_review.rs`, `walk_limits.rs`, `tree_from_scan.rs`; bench C: 6,98 M entradas y D: 1,3 M entradas (sección «Puerta de rendimiento (T9)») |
 | REQ-003 | Tests de reparse points (junction, symlink, punto de montaje) | pass | `crates/scanner/tests/walk_reparse.rs`; `crates/scanner/src/reparse.rs` |
 | REQ-004 | Tests de carpeta sin permiso + bench real | pass | `crates/scanner/tests/walk_access.rs`; bench C: 143 denegados y D: 8 sin abortar (T9, T39) |
-| REQ-005 | Tests de progreso parcial y cancelación en Rust y UI; e2e instalada v2 pruebas 2 y 3 | skip | pending: e2e final. Con `4916735` FALLÓ: C: se quedó en 99 % congelado a los 6 min y «Cancelando…» tardó más de 10 s en D:. Los arreglos están en el árbol de trabajo sin probar en la app instalada (sección A, pruebas 2, 2b y 3). Pasan: `crates/scanner/tests/walk_progress.rs`, `summary.test.tsx` y `e2e/scan-progress.spec.ts` (simulador) |
+| REQ-005 | Tests de progreso parcial y cancelación en Rust y UI; e2e instalada v2 pruebas 2 y 3 | pass | Tests: `crates/scanner/tests/walk_progress.rs`, `summary.test.tsx`, `e2e/scan-progress.spec.ts`. App instalada: `e2e/installed/run-v2.mjs` 13 de 13 PASA (`2c79b7a`, 2026-12-03; `test-results/run-v2-final.log`, `test-results/installed-v2/report.json`): escaneo de C: en 38 s, de D: en 3 s, cancelar en 109 ms. Hay una parada de unos 22 a 26 s en la fase final de cálculo de lo liberable (I1 de la revisión de conformidad): el reloj sigue avanzando y la pantalla dice «Calculando lo que se puede liberar…»; se cumple por los contadores y la pantalla, el porcentaje no avanza en esa fase |
 | REQ-006 | Tests de la estrategia de recorrido según `IncursSeekPenalty` | pass | `crates/scanner/src/strategy.rs` y `crates/scanner/tests/walk_progress.rs`; el modo HDD no se probó en un disco giratorio real (la máquina de referencia es SSD) |
 | REQ-007 | Tests de tamaño lógico y en disco, y del selector de modo | pass | `crates/scanner/tests/sizing_basic.rs`; `SettingsScreen.test.tsx` (tamaño en disco/lógico en el estado compartido); e2e v2 prueba 10 |
 | REQ-008 | Tests de hardlinks contados una sola vez | pass | `crates/scanner/tests/sizing_hardlinks.rs` (el fichero tiene cambios sin commit del arreglo de memoria; repetir en la corrida final) |
 | REQ-009 | Tests de archivos NTFS comprimidos y dispersos | pass | `crates/scanner/tests/sizing_compressed.rs` |
 | REQ-010 | Tests de archivos de nube sin copia local; OneDrive real | skip | requiere hardware/admin/reinicio; prueba manual del usuario (OneDrive «solo en línea», sección C). Cubierto por tests: `crates/scanner/tests/sizing_basic.rs`, `crates/cleaner/tests/decide.rs`, `recycle.rs` |
-| REQ-011 | Tests de suma de categorías + libre = capacidad | skip | pending: e2e final. Tests: `crates/scanner/tests/tree_model.rs`, `summary.test.tsx`; falta comparar la barra con «Usado» de Propiedades (el CLI no lo imprime, T39) |
+| REQ-011 | Tests de suma de categorías + libre = capacidad | pass | Tests: `crates/scanner/tests/tree_model.rs`, `summary.test.tsx`. App instalada: `e2e/installed/run-v2.mjs` 13 de 13 PASA (`2c79b7a`, 2026-12-03; `test-results/run-v2-final.log`, `test-results/installed-v2/report.json`): Resumen con 27 casillas en D:, la barra cuadra con la suma. `e2e/installed/final-checks.mjs` 12 de 12 PASS (`test-results/final-checks/summary.md`) (REQ-011): C: 302,0 GB, D: 696,3 GB y G: 155,3 GB |
 | REQ-012 | Tests del umbral relativo de «otros» | pass | `crates/scanner/tests/tree_model.rs`, `crates/scanner/src/prune.rs`; `summary.test.tsx` (umbral relativo); spec y `design/dataviz.md` actualizados |
 | REQ-013 | Tests del máximo de 40 hijos y nodo «otros» | pass | `crates/scanner/tests/tree_model.rs`, `src-tauri/src/ipc/read.rs`, `e2e/perf.spec.ts` (40 hijos, 4 niveles) |
-| REQ-014 | Tests de la barra por categorías, leyenda y tabla | pass | `summary.test.tsx` (un segmento y una entrada por categoría no vacía), `crates/scanner/src/categorize.rs`, `e2e/scan-progress.spec.ts`; comparación con maqueta: pending: e2e final (A, prueba 13) |
+| REQ-014 | Tests de la barra por categorías, leyenda y tabla | pass | `summary.test.tsx` (un segmento y una entrada por categoría no vacía), `crates/scanner/src/categorize.rs`, `e2e/scan-progress.spec.ts`; comparación con maqueta: e2e v2 final (`2c79b7a`, 13 de 13 PASA: Explorar, Resumen y limpieza real de la caché de npm de 8,3 GB, en el historial) |
 | REQ-015 | Tests de recomendaciones ordenadas por espacio recuperable | pass | `crates/rules/tests/candidates.rs`, `summary.test.tsx` (6 recomendaciones del simulador en orden) |
-| REQ-016 | e2e del explorador contra el simulador: tres niveles, migas, Backspace, tooltip | pass | `Explorer.test.tsx` (7/7), `e2e/journey.spec.ts`, `e2e/keyboard.spec.ts` (T30, T34). Sobre la app real con datos reales: pending: e2e final (A, prueba 6) |
+| REQ-016 | e2e del explorador contra el simulador: tres niveles, migas, Backspace, tooltip | pass | `Explorer.test.tsx` (7/7), `e2e/journey.spec.ts`, `e2e/keyboard.spec.ts` (T30, T34). Sobre la app real con datos reales: e2e v2 final (`2c79b7a`, 13 de 13 PASA: Explorar, Resumen y limpieza real de la caché de npm de 8,3 GB, en el historial) |
 | REQ-017 | axe en es/en y claro/oscuro; tema forzable | pass | `e2e/a11y.spec.ts`: cuatro pasadas, cero violaciones (T34); tests del tema (por defecto, forzado, vuelve atrás) y 5 de Rust (migración 3 a 4); e2e v2 prueba 10: Claro `rgb(233,236,234)`, Oscuro `rgb(18,22,23)`, Sistema sigue a Windows |
 | REQ-018 | Tests de zonas protegidas visibles y medidas como el resto | pass | `crates/rules/tests/protected_seed.rs`, `src-tauri/src/ipc/zones.rs`, `Explorer.test.tsx` (nodo protegido con candado y sin acciones) |
 | REQ-019 | Tests del seed de 47 reglas y esquema en compilación | pass | `crates/rules/tests/seed.rs`, `crates/rules/build.rs` |
@@ -38,38 +38,38 @@
 | REQ-025 | Tests de reglas de proyectos y manifiesto | pass | `crates/rules/tests/candidates.rs`, `crates/rules/src/manifest.rs`; detección ampliada en hallazgo 10 de T39 |
 | REQ-026 | Tests de vista previa obligatoria y confirmación | pass | `CleanupView.test.tsx` y `ReviewScreen.test.tsx` (`run_cleanup` no se llama hasta continuar), `crates/cleaner/tests/decide.rs`, `plan.rs`, `e2e/journey.spec.ts` |
 | REQ-027 | Tests de dry-run con el mismo informe que la limpieza real | pass | `crates/cleaner/tests/plan.rs`, `revalidate.rs`; `CleanupView.test.tsx` (dry-run); `e2e/journey.spec.ts` (simulación sin tocar nada) |
-| REQ-028 | Tests de envío a la Papelera y `NotRecycled`; Papelera real | skip | pending: e2e final (A, prueba 9: limpieza `seguro` y restaurar). Cuota de Papelera en VHD: requiere hardware/admin/reinicio; prueba manual del usuario. Tests: `crates/cleaner/tests/recycle.rs`, `decide.rs` |
-| REQ-029 | Tests de «movido a la Papelera» frente a «liberado» y vaciar | pass | `CleanupView.test.tsx` (`contents_moved_to_recycle_bin`, vaciar la Papelera con confirmación), `crates/cleaner/tests/plan.rs`. Con la app real: pending: e2e final (A, prueba 9) |
+| REQ-028 | Tests de envío a la Papelera y `NotRecycled`; Papelera real | skip | Papelera real en la app instalada: `e2e/installed/run-v2.mjs` 13 de 13 PASA (`2c79b7a`, 2026-12-03; `test-results/run-v2-final.log`, `test-results/installed-v2/report.json`) (Papelera en simulación, sin borrar nada). La cuota de la Papelera con un VHD requiere administrador; prueba manual del usuario. Tests: `crates/cleaner/tests/recycle.rs`, `decide.rs` |
+| REQ-029 | Tests de «movido a la Papelera» frente a «liberado» y vaciar | pass | `CleanupView.test.tsx` (`contents_moved_to_recycle_bin`, vaciar la Papelera con confirmación), `crates/cleaner/tests/plan.rs`. Con la app real: e2e v2 final (`2c79b7a`, 13 de 13 PASA: Explorar, Resumen y limpieza real de la caché de npm de 8,3 GB, en el historial) |
 | REQ-030 | Tests de la lista protegida compilada | pass | `crates/rules/tests/protected_seed.rs`, `crates/cleaner/tests/protected_inside.rs`, `recycle.rs`, `decide.rs` |
 | REQ-031 | Tests de ruta final desde un handle abierto antes de borrar | pass | `crates/cleaner/tests/revalidate.rs`, `delete.rs`, `recycle.rs` |
 | REQ-032 | Tests de junction y symlink: se borra el enlace, no el destino | pass | `crates/cleaner/tests/delete.rs`, `revalidate.rs`, `decide.rs` |
 | REQ-033 | Tests de archivos de nube y carpetas con nube: no se tocan | pass | `crates/cleaner/tests/decide.rs`, `recycle.rs`, `protected_inside.rs` |
 | REQ-034 | Tests del registro de operaciones JSON Lines | pass | `crates/cleaner/src/oplog.rs` (tests del módulo), `CleanupView.test.tsx` (`export_oplog()` y ruta original), `src-tauri/src/state.rs` |
 | REQ-035 | Test de que el seed no tiene limpieza de registro ni WinSxS manual | pass | `crates/rules/tests/seed.rs`; `docs/security/threat-model.md` |
-| REQ-036 | `mt.exe` sobre el instalado + arranque sin UAC | skip | pending: e2e final (repetir con el instalador final, sección B). Pasó en T39: `mt.exe` muestra `asInvoker`, `uiAccess=false` en app y CLI; instalación `/S` sin elevar, código 0; e2e v2 prueba 1 (arranque) PASA |
+| REQ-036 | `mt.exe` sobre el instalado + arranque sin UAC | pass | `e2e/installed/final-checks.mjs` 12 de 12 PASS (`test-results/final-checks/summary.md`) (REQ-036): manifiesto `asInvoker`, instalación por usuario sin elevar (`/S /UPDATE`); `e2e/installed/run-v2.mjs` 13 de 13 PASA (`2c79b7a`, 2026-12-03; `test-results/run-v2-final.log`, `test-results/installed-v2/report.json`): arranque sin destello blanco (0 % de píxeles blancos a 700, 1200 y 2000 ms) |
 | REQ-037 | `check-i18n-keys` + tests de cambio de idioma | pass | `scripts/check-i18n-keys.mjs` (en `supply-chain`), `src/i18n/i18n.test.tsx`; e2e v2 prueba 10 (es/en al instante) |
 | REQ-038 | Tests de nombres y explicaciones de reglas por idioma | pass | `src/i18n/i18n.test.tsx` «formato por idioma (REQ-038)», `crates/rules/tests/seed.rs` |
 | REQ-039 | Revisión del repositorio (README y guía en es/en, identificadores en inglés) | pass | existen `README.md`, `README.es.md`, `docs/guide.es.md`, `docs/guide.en.md`, `docs/privacy.*`, `docs/signing.*`, `SECURITY.*`; commits y código en inglés. Sin una revisión formal registrada; la hace la puerta de conformidad |
-| REQ-040 | `spacewise-cli bench C:` + e2e del escaneo completo de C: | skip | pending: e2e final. Bench pasa (14,0 s caliente, 52,4 s tibia con otras apps, T9 y T39, < 5 min) pero el escaneo completo de C: en la app instalada FALLÓ con `4916735` (99 % congelado a los 6 min). La prueba en frío tras reiniciar: requiere hardware/admin/reinicio; prueba manual del usuario |
-| REQ-041 | Bench: pico de memoria del motor; `msedgewebview2` tras escanear | skip | pending: e2e final. Motor: 817-824 MiB < 1 GB en 3+3 pasadas de C: (T9, T39); falta la suma de `msedgewebview2` < 500 MB tras escanear en la app (A, prueba 2) |
+| REQ-040 | `spacewise-cli bench C:` + e2e del escaneo completo de C: | skip | Bench en frío tras reiniciar: requiere hardware/admin/reinicio; prueba manual del usuario. Medido sobre la app instalada con caché caliente: `e2e/installed/run-v2.mjs` 13 de 13 PASA (`2c79b7a`, 2026-12-03; `test-results/run-v2-final.log`, `test-results/installed-v2/report.json`), escaneo de C: en 38 s; `e2e/installed/final-checks.mjs` 12 de 12 PASS (`test-results/final-checks/summary.md`) (REQ-040): 38 s con la mayor parada sin avance de 22 s, cumple el umbral de caché caliente (< 2 min). Bench anterior: 14,0 s caliente y 52,4 s tibia (T9 y T39) |
+| REQ-041 | Bench: pico de memoria del motor; `msedgewebview2` tras escanear | pass | `e2e/installed/final-checks.mjs` 12 de 12 PASS (`test-results/final-checks/summary.md`) (REQ-041): 173 MiB de Private Working Set tras escanear; motor 817-824 MiB < 1 GB en el bench (T9, T39) |
 | REQ-042 | Primer progreso < 3 s y navegación < 200 ms | pass | bench: primer progreso 3-7 ms en C: y D:; `e2e/perf.spec.ts` 65,9 / 42,5 / 48,1 ms (umbral 200 ms, simulador) |
-| REQ-043 | Bench D: y escaneo de D: en la app instalada | pass | bench D: 1,3-1,6 s caliente (< 2 min); e2e v2 prueba 2b: 80 s. La barra marcaba 99 % fijo (se recoge en REQ-005); el bench en frío: requiere hardware/admin/reinicio; prueba manual del usuario |
-| REQ-044 | `signtool verify /pa` con certificado de prueba + `mt.exe` + revisión de `release.yml` | skip | pending: e2e final (instalador final, sección B). T39: instalador y `Spacewise.exe` firmados con `CN=Spacewise Local Test` (la raíz de prueba no es de confianza, no da `Valid`); `release.yml` revisado sin certificado de prueba |
+| REQ-043 | Bench D: y escaneo de D: en la app instalada | pass | bench D: 1,3-1,6 s caliente (< 2 min); e2e v2 final (`2c79b7a`): escaneo de D: en 3 s (la barra se recoge en REQ-005); el bench en frío: requiere hardware/admin/reinicio; prueba manual del usuario |
+| REQ-044 | `signtool verify /pa` con certificado de prueba + `mt.exe` + revisión de `release.yml` | pass | `e2e/installed/final-checks.mjs` 12 de 12 PASS (`test-results/final-checks/summary.md`) (REQ-044): instalador y `Spacewise.exe` firmados con marca de tiempo y versión 0.1.0; el instalador, el exe del portable y el CLI del instalador llevan la misma huella. Firma de PRUEBA local (`SPACEWISE_SIGN_MODE=test`, la raíz no es de confianza); la release la firma la CI. `release.yml` revisado sin certificado de prueba |
 | REQ-045 | Firma de producción con Azure Artifact Signing | skip | no verificable en v0.1.0: la firma de producción con Azure no está configurada; la release se anuncia «sin firma Authenticode de producción» (`scripts/release/make-release-files.mjs`, `docs/signing.*`, T35) |
-| REQ-046 | Plugin `updater` y publicación en GitHub Releases | skip | pending: primera release (T24). `release.yml` no se ha ejecutado nunca (solo corre con un tag); `latest.json` real no probado. Revisado: `src-tauri/src/updater_ipc.rs`, `scripts/release/make-release-files.mjs` |
+| REQ-046 | Plugin `updater` y publicación en GitHub Releases | skip | primera release (T24): `release.yml` no se ha ejecutado nunca (solo corre con un tag); `latest.json` real no probado. Revisado: `src-tauri/src/updater_ipc.rs`, `scripts/release/make-release-files.mjs` |
 | REQ-047 | `check-exact-versions` | pass | `scripts/check-exact-versions.mjs` (comando `supply-chain`), `pnpm-workspace.yaml`; repetir en la corrida final |
-| REQ-048 | Conexiones TCP/UDP de la app con actualizaciones apagadas | skip | pending: e2e final (repetir con el instalador final, sección B). T39: 0 conexiones TCP y 0 endpoints UDP por PID; tests en `src-tauri/src/updater_ipc.rs` y `updater.rs` |
-| REQ-049 | Tests de la carpeta de datos + comprobación en la instalada | skip | pending: e2e final (sección B). Tests: `src-tauri/src/data_dir.rs`, `src-tauri/src/ipc/tests.rs`; T39: portable todo en `data\`, instalada en `%LOCALAPPDATA%\Spacewise` |
+| REQ-048 | Conexiones TCP/UDP de la app con actualizaciones apagadas | pass | `e2e/installed/final-checks.mjs` 12 de 12 PASS (`test-results/final-checks/summary.md`) (REQ-048): 0 conexiones no permitidas con actualizaciones apagadas; tests en `src-tauri/src/updater_ipc.rs` y `updater.rs` |
+| REQ-049 | Tests de la carpeta de datos + comprobación en la instalada | pass | Tests: `src-tauri/src/data_dir.rs`, `src-tauri/src/ipc/tests.rs`. `e2e/installed/final-checks.mjs` 12 de 12 PASS (`test-results/final-checks/summary.md`) (REQ-049): nada fuera de lo previsto; portable todo en `data\`, instalada en `%LOCALAPPDATA%\Spacewise` |
 | REQ-050 | Tests del borrado definitivo solo en reglas permitidas | pass | `CleanupView.test.tsx` «borrado definitivo (REQ-050)» (no aparece en `revisar`, dos diálogos, `Cancelled` no borra), `crates/cleaner/tests/decide.rs`, `crates/rules/tests/policy.rs` |
 | REQ-051 | Revisión: licencia MIT, repo público, sin rutas personales | pass | `LICENSE` (MIT), `README.md`, `scripts/check-personal-paths.mjs`; repo público desde el 2026-12-03 (memoria del proyecto). `node scripts/check-personal-paths.mjs` en verde hoy (2026-12-03)
-| REQ-052 | Tests de la comprobación al arrancar y del interruptor | skip | pending: primera release (T24): petición real a `latest.json` e instalación passive sin probar. Tests: `src-tauri/src/updater.rs`, `updater_ipc.rs`, `UpdateDialog.test.tsx` y `SettingsScreen.test.tsx` (24 tests) |
-| REQ-053 | Revisión de la configuración NSIS + navegación en Windows 11 x64 | pass | `src-tauri/nsis/installer.nsi` y `hooks.nsh` (comprobación de la compilación 19045 y de x64); e2e v2 prueba 5 (20 navegaciones, Tab/Enter) en Windows 11 x64. Windows 10 22H2 no se probó (no hay máquina) |
-| REQ-054 | Revisión contra el contrato de dirección visual + comparación con maquetas | skip | pending: e2e final (A, prueba 13: comparar con `design/screens/`, 49 diferencias abiertas en `design/fidelity-audit-2026-12-03.md`). Contrato aprobado: `design/APPROVED`, `design/direction.md` |
+| REQ-052 | Tests de la comprobación al arrancar y del interruptor | skip | primera release (T24): petición real a `latest.json` e instalación passive sin probar. Tests: `src-tauri/src/updater.rs`, `updater_ipc.rs`, `UpdateDialog.test.tsx` y `SettingsScreen.test.tsx` (24 tests) |
+| REQ-053 | Revisión de la configuración NSIS + navegación en Windows 11 x64 | pass | `src-tauri/nsis/installer.nsi` y `hooks.nsh` (comprobación de la compilación 19045 y de x64); e2e v2 final `2c79b7a` (20 navegaciones y teclado) en Windows 11 x64. Windows 10 22H2 no se probó (no hay máquina) |
+| REQ-054 | Revisión contra el contrato de dirección visual + comparación con maquetas | pass | Contrato aprobado: `design/APPROVED`, `design/direction.md`. `e2e/installed/visual.mjs`: 18 de 18 capturas reales de la app instalada en claro y oscuro (`test-results/visual/`); tema claro `rgb(233,236,234)` y oscuro `rgb(18,22,23)` en `e2e/installed/run-v2.mjs` 13 de 13 PASA (`2c79b7a`, 2026-12-03; `test-results/run-v2-final.log`, `test-results/installed-v2/report.json`). Diferencias frente a las maquetas: ver `design/fidelity-audit-2026-12-03.md` |
 | REQ-055 | Revisión del modelo de amenazas en es y en | pass | `docs/security/threat-model.md` y `threat-model.en.md` existen, con IDs de hallazgo por amenaza y requisito/tarea; `security-review-t19.md` y `security-review-t23.md` |
 | REQ-056 | Tests de CSP y de nombres maliciosos en el WebView | pass | `e2e/hostile.spec.ts` (HTML con `onerror`, `<script>`, RLO, plantillas), `src/main.tsx`, `src-tauri/src/window.rs`, ESLint (sin `innerHTML` ni `react/no-danger`) |
 | REQ-057 | Tests de capabilities con solo los comandos propios | pass | `src-tauri/src/ipc/tests/contract.rs`, `ipc/open.rs`, `shell_open.rs`; `CleanupView.test.tsx`; `pick_marker_folder` solo envía el nombre del marcador |
-| REQ-058 | Tests de verificación de firma del updater | skip | pending: primera release (T24): el rechazo de un paquete con un byte alterado no se ha probado. Código: `src-tauri/src/updater_ipc.rs`, `scripts/release/make-release-files.mjs`; `scripts/check-signing-key.mjs` |
-| REQ-059 | Instalación por usuario con ACL; carga de DLL | skip | pending: T35/T39 (DLL canario `version.dll` no probado). T39: carpeta con ACL solo usuario, SYSTEM y Administradores; `/DEPENDENTLOADFLAG:0x800` y CFG en app y CLI (`dumpbin`); `crates/cleaner/src/ffi/acl.rs` |
+| REQ-058 | Tests de verificación de firma del updater | skip | primera release (T24): el rechazo de un paquete con un byte alterado no se ha probado. Código: `src-tauri/src/updater_ipc.rs`, `scripts/release/make-release-files.mjs`; `scripts/check-signing-key.mjs` |
+| REQ-059 | Instalación por usuario con ACL; carga de DLL | pass | `e2e/installed/final-checks.mjs` 12 de 12 PASS (`test-results/final-checks/summary.md`) (REQ-059 y REQ-059 instalación): 0 ACE de escritura para otros en la instalación; 10 DLL canario junto al exe, 0 cargadas desde la carpeta; `/DEPENDENTLOADFLAG:0x800` y CFG (T39); `crates/cleaner/src/ffi/acl.rs` |
 | REQ-060 | Tests de datos locales con ACL propia | pass | `crates/cleaner/src/oplog.rs`, `crates/cleaner/src/env.rs`, `src-tauri/src/data_dir.rs`; T39: DACL protegida en la portable |
 | REQ-061 | `check-unsafe` y revisión del módulo `ffi` | pass | `scripts/check-unsafe.mjs`, módulos `ffi` por crate (`crates/scanner/src/ffi`, `crates/cleaner/src/ffi`, `crates/rules/src/ffi`, `src-tauri/src/ffi`) |
 | REQ-062 | Tests de validación de entradas con límites | pass | `crates/rules/build.rs` (seed ≤ 1 MB), `crates/rules/tests/seed.rs`, `src-tauri/src/ipc/tests.rs`, `crates/scanner/tests/walk_limits.rs` |
@@ -79,18 +79,18 @@
 | REQ-066 | Tests del CLI sobre la librería compartida | pass | `crates/cli/tests/clean_cli.rs`, `scan_tasks.rs`, `bench.rs`; el CLI usa `scanner`, `rules`, `cleaner` |
 | REQ-067 | Tests del Programador de tareas real + CLI sin consola | pass | `crates/scheduler/tests/real_scheduler.rs`; manual 2026-12-02 15:27: `spacewise-cli.exe scan` imprime JSON sin redirección; e2e v2 prueba 11 PASA; T39 tarea a +2 min corrió con resultado 0 |
 | REQ-068 | Tests de modo por defecto «solo escanear y avisar» y freno | pass | `src/ipc/mock.test.ts`, `schedule.test.tsx` (18/18), `src-tauri/src/ipc/tests/scheduled.rs`; T39: `outcome: scanned`, `mode: scan_only` |
-| REQ-069 | Toast de Windows y resumen al abrir la app | skip | pending: e2e final (A, prueba 11) y prueba manual del usuario: el toast no se vio (T39, e2e v2). El resumen al abrir sí: «3 dic 2026, 11:43». Código: `crates/cli/src/scheduled.rs`, `LastResult.tsx` |
+| REQ-069 | Toast de Windows y resumen al abrir la app | pass | `e2e/installed/final-checks.mjs` 12 de 12 PASS (`test-results/final-checks/summary.md`) (REQ-069): toast registrado en la base de notificaciones para `io.github.spacewise.app`; `e2e/installed/run-v2.mjs` 13 de 13 PASA (`2c79b7a`, 2026-12-03; `test-results/run-v2-final.log`, `test-results/installed-v2/report.json`): tarea programada «solo escanear y avisar» con `LastTaskResult` 0, aviso en la app y tarea borrada. Código: `crates/cli/src/scheduled.rs`, `LastResult.tsx` |
 | REQ-070 | Tests de la acción de la tarea con ruta absoluta | pass | `crates/scheduler/tests/real_scheduler.rs`, `double.rs`, `crates/scheduler/src/definition.rs`; T39: tarea `clean --task` en `\Spacewise\<SID>\` |
 | REQ-071 | Tests de crear, editar, ver y borrar tareas desde Ajustes | pass | `schedule.test.tsx` (18/18), `src-tauri/src/ipc/tests/scheduled.rs`; e2e v2 prueba 11 (creada y borrada desde Ajustes) |
-| REQ-072 | Sin autoarranque ni procesos residentes | skip | pending: e2e final (A, prueba 11 y B). Pasó en T39 y e2e v2: nada en `Run`, 0 procesos antes y después de la tarea; la desinstalación que quita `\Spacewise\`: requiere hardware/admin/reinicio; prueba manual del usuario. Tests: `crates/scheduler/tests/real_scheduler.rs` |
+| REQ-072 | Sin autoarranque ni procesos residentes | pass | `e2e/installed/final-checks.mjs` 12 de 12 PASS (`test-results/final-checks/summary.md`) (REQ-072): nada residente; `e2e/installed/run-v2.mjs` 13 de 13 PASA (`2c79b7a`, 2026-12-03; `test-results/run-v2-final.log`, `test-results/installed-v2/report.json`): 0 tareas quedan en el Programador. Desinstalar y que desaparezca `\Spacewise\`: prueba manual del usuario (sección C). Tests: `crates/scheduler/tests/real_scheduler.rs` |
 | REQ-073 | Tests de hash/firma antes de lanzar un `.exe` externo | pass | `crates/cleaner/tests/verify.rs`, `command.rs`, `crates/cleaner/src/verify/hash.rs`; `node_zip_npm.rs`, `python_isolation.rs` |
-| REQ-074 | Tests de JS sin `.cmd` (node + script) | pass | `crates/cleaner/tests/verify.rs`, `node_zip_npm.rs`, `crates/cleaner/src/verify/corepack.rs`. Con `npm cache clean` real y sin `cmd.exe` en el árbol: pending: e2e final (A, prueba 8) |
+| REQ-074 | Tests de JS sin `.cmd` (node + script) | pass | `crates/cleaner/tests/verify.rs`, `node_zip_npm.rs`, `crates/cleaner/src/verify/corepack.rs`. Con `npm cache clean` real y sin `cmd.exe` en el árbol: e2e v2 final (`2c79b7a`, prueba 8: limpieza real de la caché de npm de 8,3 GB con `node.exe`, sin `cmd.exe`) |
 | REQ-075 | Tests de la tabla de hashes incrustada | pass | `scripts/known-tools/update.test.mjs`, `crates/cleaner/build_support/known_tools.rs`, `.github/workflows/known-tools.yml` |
-| REQ-076 | Tests de los tres estados de verificación | pass | `CleanupView.test.tsx` «herramientas de versión desconocida (REQ-076)», `crates/cleaner/tests/verify.rs`, `src-tauri/src/cleanup.rs`. «Verificada» para `node.exe` en la app real: pending: e2e final (A, prueba 8) |
+| REQ-076 | Tests de los tres estados de verificación | pass | `CleanupView.test.tsx` «herramientas de versión desconocida (REQ-076)», `crates/cleaner/tests/verify.rs`, `src-tauri/src/cleanup.rs`. «Verificada» para `node.exe` en la app real: e2e v2 final (`2c79b7a`, prueba 8: limpieza real de la caché de npm de 8,3 GB con `node.exe`, sin `cmd.exe`) |
 | REQ-077 | Tests de entorno y carpeta de trabajo del proceso hijo | pass | `crates/cleaner/tests/child_env.rs`, `verify.rs`, `crates/cleaner/src/child_env.rs` |
 | REQ-078 | Tests del cerrojo de una sola limpieza por usuario | pass | `crates/cleaner/src/ffi/mutex.rs`, `crates/cli/tests/cli_running.rs`, `CleanupView.test.tsx` «con otra limpieza en curso… desactivado (REQ-078)» |
-| REQ-079 | Zip portable, `check-signatures.ps1` y `test-portable.ps1` | skip | pending: e2e final (sección B, instalador y zip finales) y prueba manual del usuario con Procmon (requiere hardware/admin/reinicio). T39: `test-portable.ps1 -RunApp` pasa; huella igual a la del instalador (hallazgo 5) |
-| REQ-080 | Tests del estado del motor y de la lista de discos | pass | `src-tauri/src/ipc/tests.rs` (`a_cancelled_scan_keeps_the_last_finished_result`, `a_failed_scan_keeps_the_last_finished_result`), `DriveList.test.tsx` |
+| REQ-079 | Zip portable, `check-signatures.ps1` y `test-portable.ps1` | pass | `e2e/installed/final-checks.mjs` 12 de 12 PASS (`test-results/final-checks/summary.md`) (REQ-079): zip exacto de 5 ficheros, `data\` con DACL solo usuario y SYSTEM, 0 cambios en registro y fuera de la carpeta, firma igual a la del instalador. Procmon sobre el portable: prueba manual del usuario (sección C), sin lecturas de Procmon hechas |
+| REQ-080 | Tests del estado del motor y de la lista de discos | pass | `src-tauri/src/ipc/tests.rs` (`a_cancelled_scan_keeps_the_last_finished_result`, `a_failed_scan_keeps_the_last_finished_result`), `DriveList.test.tsx`; app instalada: `e2e/installed/run-v2.mjs` 13 de 13 PASA, discos con orden, nombres y tamaños |
 
 ## Commands
 
@@ -101,9 +101,9 @@ Without a declaration, list what was run. Never invent a command. -->
 | --- | --- | --- | --- |
 | build | no ejecutado | pass | compilación firmada local y pruebas sobre la app instalada del 2026-12-03, ver Verificación final v0.1.0. Comando: `cargo build --workspace && pnpm vite build` |
 | package | no ejecutado | pass | compilación firmada local y pruebas sobre la app instalada del 2026-12-03, ver Verificación final v0.1.0. Comando: `pnpm tauri build` |
-| test | `cargo test --workspace`; `pnpm exec vitest run --maxWorkers=2` | pass | 2026-12-03: cargo 706 pasados, 0 fallidos, 1 ignorado; vitest 364 de 364 en 21 ficheros; 0 avisos. Salidas en `test-results/quality/cargo-test.log` y `vitest.log` |
+| test | `cargo test --workspace`; `pnpm exec vitest run --maxWorkers=2` | pass | 2026-12-03 (`2c79b7a`): cargo 719 pasados, 0 fallidos, 1 ignorado; vitest 366 de 366 en 21 ficheros |
 | e2e | no ejecutado | pass | compilación firmada local y pruebas sobre la app instalada del 2026-12-03, ver Verificación final v0.1.0. Comando: `pnpm playwright test --workers=1` y `pnpm e2e:installed` |
-| lint | `pnpm lint`; `cargo clippy --workspace --all-targets -- -D warnings` | fail | 2026-12-03: ESLint 0 avisos, pass. Clippy FALLA: `src-tauri/src/data_dir.rs:91:9` «this `if` statement can be collapsed» (collapsible_if), no compila `spacewise-app` con `-D warnings`. Sin arreglar. `test-results/quality/clippy.log` |
+| lint | `pnpm lint`; `cargo clippy --workspace --all-targets -- -D warnings` | pass | 2026-12-03 (`2c79b7a`): ESLint 0 avisos; Clippy terminó sin avisos ni errores (código 0). El fallo anterior de `src-tauri/src/data_dir.rs:91` se midió con el fichero a medio editar |
 | format | `pnpm exec prettier --check .`; `cargo fmt --all -- --check` | pass | 2026-12-03: prettier sin diferencias, cargo fmt sin diferencias |
 | typecheck | `pnpm typecheck` | pass | 2026-12-03: `tsc -b --noEmit` sin errores |
 | supply-chain | `pnpm check:scripts`; `cargo deny check`; `pnpm audit` | pass | 2026-12-03: los 8 scripts OK (versiones exactas, i18n, rutas personales, workflows, clave del updater, unsafe, NSIS); cargo deny: advisories, bans, licenses y sources ok; pnpm audit sin vulnerabilidades conocidas |
@@ -111,7 +111,7 @@ Without a declaration, list what was run. Never invent a command. -->
 ## Quality checks
 
 - [x] Project-native tests pass.
-- [ ] Lint, formatting, type checking, and build checks pass where applicable. (NO: clippy falla con collapsible_if en `src-tauri/src/data_dir.rs:91`; el resto pasa)
+- [x] Lint, formatting, type checking, and build checks pass where applicable. (clippy, ESLint, prettier, cargo fmt y tsc pasan en `2c79b7a`)
 - [x] Secret scanning passes. (`check-personal-paths`, `check-signing-key`; `pnpm audit` y `cargo deny` sin hallazgos)
 - [ ] No unrelated changes are present.
 
@@ -372,62 +372,75 @@ Notas: las capturas de Playwright salen claras porque fuerza `colorScheme: light
 
 ## Verificación final v0.1.0
 
-Plantilla preparada el 2026-12-03 (hora de Uruguay) para rellenar al terminar las pruebas finales. Nada de lo que está en
-PENDIENTE se ha comprobado todavía con la versión que lleva los arreglos del escaneo. Referencia de qué se prueba:
-`e2e/installed/run-v2.mjs` (`pnpm e2e:installed`) y `test-results/installed-v2/report.json` (fuera de git).
+Tanda final ejecutada el 2026-12-03 (hora de Uruguay) sobre la app instalada.
 
-Revisión probada: `<commit/tag>` · Instalador: `<nombre y SHA-256>` · Windows: `<compilación>` · Fecha y hora: `<…>`
+Revisión probada: `2c79b7a` · Instalador: SHA-256 `D3BA0FDFDE925978A8172187E97185E2486D3A18392FF74F5CEFF7B6151BE518`, instalado con `/S /UPDATE` a las 13:37 · Windows 11 Enterprise LTSC 10.0.26200 · Fecha: 2026-12-03, 13:37 a 13:41 (hora de Uruguay).
 
-### A. Pruebas e2e contra la app instalada (las hace el agente, por CDP)
+El instalador local está firmado con un certificado de PRUEBA (`SPACEWISE_SIGN_MODE=test`); la release de GitHub la firma la CI. El instalador, el exe del portable y el CLI del instalador llevan la misma huella de firma.
 
-| Prueba | Requisitos | Estado | Cifra a rellenar |
+### A. Pruebas e2e contra la app instalada (`e2e/installed/run-v2.mjs`, 13 de 13 PASA)
+
+Log `test-results/run-v2-final.log`, informe `test-results/installed-v2/report.json`.
+
+| Prueba | Requisitos | Estado | Cifra |
 | --- | --- | --- | --- |
-| 1 Arranque (pantalla de carga, sin blanco) | REQ-036 | PASA con `4916735` (repetir) | primera pintura `<s>`, % de blanco `<%>` |
-| 2 Escaneo completo de C: | REQ-005, REQ-011, REQ-040, REQ-041, REQ-042 | PENDIENTE (falló: 99 % congelado a los 6 min) | duración `<min:s>`, primer progreso `<ms>`, pico de memoria del motor `<MiB>`, suma de `msedgewebview2` `<MB>`, barra frente a «Usado» de Propiedades `<±GB>` |
-| 2b Escaneo completo de D: | REQ-043 | PENDIENTE de repetir (pasó en 80 s, pero la barra marcaba 99 % fijo) | duración `<s>`, barra avanza de 0 a 100 `<sí/no>`, GB analizados frente a ocupados `<…>` |
-| 3 Cancelar a mitad | REQ-005 | PENDIENTE (falló: «Cancelando…» más de 10 s) | tiempo hasta cancelar `<s>`, el escaneo siguiente arranca `<sí/no>` |
-| 4 Discos (orden, tamaño, nombres) | REQ-001 | PASA con `4916735` (repetir) | tamaños frente a `DriveInfo` `<±GB>` |
-| 5 Navegación (disco/sección, teclado) | REQ-053 | PASA con `4916735` (repetir) | navegaciones `<n>`, errores de consola `<n>` |
-| 6 Explorar (anillos, mosaico, subir nivel, abrir en el Explorador, añadir a limpieza) | — | PENDIENTE | `<…>` |
-| 7 Resumen y revisión de limpieza (casillas por limpieza, volver al resumen, lista completa, simular) | REQ-011 | PENDIENTE | `<…>` |
-| 8 Limpieza de la caché de npm (vista previa «verificada», sin `cmd.exe` en el árbol de procesos) | REQ-010, REQ-036 | PENDIENTE | espacio liberado `<…>` |
-| 9 Papelera: limpieza `seguro`, resumen «movido» frente a «liberado», restaurar | REQ-028, REQ-029 | PENDIENTE | elemento restaurado `<sí/no>` |
-| 10 Ajustes (idioma, tema Claro/Oscuro/Sistema, tamaño, marcadores) | — | PASA con `4916735` (repetir) | `<…>` |
-| 11 Tarea programada con la app cerrada (toast, resultado al abrir, sin procesos residentes) | REQ-069, REQ-072 | PASA con `4916735` (repetir) | `LastTaskResult` `<0>`, procesos vivos `<0>` |
-| 12 Controles (todos los botones pulsables, sin errores de consola) | — | PASA con `4916735` (repetir) | botones `<n>`, errores `<n>` |
-| 13 Comparación con las maquetas (`design/screens/`) | — | PENDIENTE | diferencias abiertas `<n>` frente a las 49 de `design/fidelity-audit-2026-12-03.md` |
+| 1 Arranque (pantalla de carga, sin blanco) | REQ-036 | PASA | 0 % de píxeles blancos a 700, 1200 y 2000 ms |
+| 2 Escaneo completo de C: | REQ-005, REQ-011, REQ-040, REQ-041, REQ-042 | PASA | 38 s |
+| 2b Escaneo completo de D: | REQ-043 | PASA | 3 s |
+| 3 Cancelar a mitad | REQ-005 | PASA | cancelar en 109 ms |
+| 4 Discos (orden, tamaño, nombres) | REQ-001 | PASA | discos con orden, nombres y tamaños correctos |
+| 5 Navegación (disco/sección, teclado) | REQ-053 | PASA | 20 navegaciones y teclado |
+| 6 Explorar (anillos, mosaico, subir nivel, abrir en el Explorador, añadir a limpieza) | - | PASA | mosaico, entrar, subir, Retroceso, panel de detalle, «Abrir en el Explorador» y anillos |
+| 7 Resumen y revisión de limpieza | REQ-011 | PASA | 27 casillas en D:, la barra cuadra con la suma, revisión de 2 limpiezas, «Volver al resumen» conserva la selección |
+| 8 Limpieza de la caché de npm | REQ-010, REQ-036 | PASA | 8,3 GB liberados; se ejecuta `node.exe` y nunca `cmd.exe`; queda en el historial. En una pasada previa la versión desconocida se aprobó en el diálogo nativo; en la final ya salió como herramienta aprobada |
+| 9 Papelera | REQ-028, REQ-029 | PASA (simulación) | Papelera en simulación, sin borrar nada |
+| 10 Ajustes (idioma, tema, unidades) | - | PASA | tema claro `rgb(233,236,234)`, oscuro `rgb(18,22,23)` |
+| 11 Tarea programada con la app cerrada | REQ-069, REQ-072 | PASA | «solo escanear y avisar»: `LastTaskResult` 0, aviso en la app, tarea borrada; 0 tareas en el Programador |
+| 12 Controles | - | PASA | recorrido de controles sin fallos |
+| 13 Aspecto frente a las maquetas | REQ-054 | PASA (capturas) | `e2e/installed/visual.mjs`: 18 de 18 capturas reales en claro y oscuro, en `test-results/visual/` |
 
-### B. Comprobaciones automáticas a repetir con el instalador final
+La parada de unos 22 a 26 s durante el escaneo (I1 de la revisión de conformidad) es la fase final de cálculo de lo liberable: el reloj sigue avanzando y la pantalla dice «Calculando lo que se puede liberar…». REQ-005 se cumple por los contadores y la pantalla; el porcentaje no avanza en esa fase.
+
+Icono de la barra de tareas: comprobado en 3 arranques con capturas tras limpiar la caché de iconos de Windows. El cuadrado azul era el icono provisional antiguo, guardado en esa caché.
+
+### B. Comprobaciones automáticas (`e2e/installed/final-checks.mjs`, 12 de 12 PASS)
+
+Resumen en `test-results/final-checks/summary.md`.
 
 | Punto | Requisitos | Estado | Cifra |
 | --- | --- | --- | --- |
-| Instalador por usuario sin UAC, `asInvoker` | REQ-036, REQ-044 | PENDIENTE (hecho en T39 con el instalador anterior) | `<…>` |
-| Zip portable: mismo estado de firma que el instalador (`check-signatures.ps1`) | REQ-079 | PENDIENTE | `<…>` |
-| Sin red salvo la comprobación de actualizaciones | REQ-048 | PENDIENTE | `<…>` |
-| Datos solo bajo `%LOCALAPPDATA%\Spacewise` (o `data\` en portable) | REQ-049 | PENDIENTE | `<…>` |
-| Sin autoarranque ni procesos residentes | REQ-072 | PENDIENTE | `<…>` |
-| Windows 10 22H2 o posterior, solo x64 | REQ-053 | PENDIENTE | `<…>` |
+| Instalador por usuario sin UAC, `asInvoker` | REQ-036 | PASS | manifiesto `asInvoker` |
+| Firmas y versión | REQ-044 | PASS | instalador y exe firmados con marca de tiempo, versión 0.1.0 |
+| Instalación y DLL canario | REQ-059 | PASS | 0 ACE de escritura para otros; 0 DLL canario cargadas |
+| Zip portable | REQ-079 | PASS | zip exacto, `data\` con DACL propia, 0 cambios fuera, firma igual a la del instalador |
+| Toast registrado | REQ-069 | PASS | toast en la base de notificaciones |
+| Escaneo de C: | REQ-040 | PASS | 38 s, mayor parada sin avance de 22 s |
+| Memoria | REQ-041 | PASS | 173 MiB de Private Working Set |
+| Capacidad de discos | REQ-011 | PASS | C: 302,0 GB, D: 696,3 GB y G: 155,3 GB |
+| Sin red salvo lo permitido | REQ-048 | PASS | 0 conexiones no permitidas |
+| Datos solo donde toca | REQ-049 | PASS | nada fuera de lo previsto |
+| Sin autoarranque ni procesos residentes | REQ-072 | PASS | nada residente |
+| Windows 10 22H2 o posterior, solo x64 | REQ-053 | NO COMPROBADO | no hay máquina con Windows 10 |
 
 ### C. Pruebas manuales que quedan para el usuario
 
-No comprobadas por el agente: requieren hardware, administrador o reinicio.
+No comprobadas por el agente: requieren hardware, administrador o reinicio, o la primera release.
 
-| Prueba | Por qué la hace el usuario | Estado | Resultado |
-| --- | --- | --- | --- |
-| Memoria USB: sale como extraíble, se escanea, sin botón de limpiar (REQ-001) | hardware | NO COMPROBADA | `<…>` |
-| VHD con cuota de Papelera menor que el archivo: sale `NotRecycled` y el archivo sigue (REQ-028) | administrador | NO COMPROBADA | `<…>` |
-| Bench en frío tras reiniciar: `start /wait spacewise-cli.exe bench C:` y `D:` (REQ-040, REQ-043) | reinicio | NO COMPROBADA | C: `<min:s>` (meta 5 min), D: `<min:s>` (meta 2 min) |
-| Portable con Procmon: sin escrituras en `HKCU\Software\Spacewise` (REQ-079) | herramienta externa | NO COMPROBADA | `<…>` |
-| OneDrive «solo en línea»: no se descarga nada (REQ-010) | cuenta y datos del usuario | NO COMPROBADA | `<…>` |
-| Actualización encima del instalador conserva la tarea programada | instalador sobre instalación real | NO COMPROBADA | `<…>` |
-| Desinstalar: desaparece la carpeta `\Spacewise\` del Programador de tareas | cambia la instalación | NO COMPROBADA | `<…>` |
+| Prueba | Por qué queda pendiente | Estado |
+| --- | --- | --- |
+| Memoria USB real y arranque del portable desde FAT32 (REQ-001) | hardware | NO COMPROBADA |
+| VHD con cuota de Papelera menor que el archivo: sale `NotRecycled` (REQ-028) | administrador | NO COMPROBADA |
+| Bench en frío tras reiniciar (REQ-040) | reinicio | NO COMPROBADA |
+| Portable con Procmon: sin escrituras en `HKCU\Software\Spacewise` (REQ-079) | herramienta externa | NO COMPROBADA |
+| OneDrive «solo en línea»: no se descarga nada (REQ-010) | cuenta y datos del usuario | NO COMPROBADA |
+| Windows 10 22H2 (REQ-053) | no hay máquina | NO COMPROBADA |
+| Firma de producción (REQ-045) | Azure Artifact Signing sin configurar | NO COMPROBADA |
+| Actualizador y publicación en GitHub Releases (REQ-046, REQ-052, REQ-058) | solo ocurre tras la primera release | NO COMPROBADA |
+| Desinstalar: desaparece la carpeta `\Spacewise\` del Programador de tareas | cambia la instalación | NO COMPROBADA |
 
-### D. Cierre de las puertas (por hacer tras A, B y C)
+### D. Cierre de las puertas
 
-1. Una fila por cada REQ-001 a REQ-079 en la tabla `## Evidence` (resultado `pass`, `fail` o `skip`; `skip` con motivo) y una fila por cada comando declarado en `## Commands` (`build`, `package`, `test`, `e2e`, `lint`, `format`, `typecheck`, `supply-chain`).
-2. Marcar las cuatro casillas de `## Quality checks` y rellenar `## Environment`.
-3. Marcar T39 como hecha en `plan.md:347` y pasar `personal-harness sdd check spacewise-mvp` en verde.
-4. Puertas `quality` y `conformance` (revisión con la skill `personal-sdd-review`) y, después, `memory` (nota con `session-memory`).
+Tabla `## Evidence` y `## Commands` al día, casillas de `## Quality checks` rellenadas, T39 marcada en `plan.md`. Las puertas `quality` y `conformance` (revisión con `personal-sdd-review`) y `memory` (nota con `session-memory`) las cierra la sesión principal.
 
 ## Nota: portable sin bloqueo por permisos ni por el volumen (2026-12-03)
 

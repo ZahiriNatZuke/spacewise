@@ -2,8 +2,8 @@
 
 ## Environment
 
-- Revision:
-- Relevant runtime and tool versions:
+- Revision: `3967cf8` (rama `feat/scaffold`), 2026-12-03
+- Relevant runtime and tool versions: Windows 11 Enterprise LTSC 10.0.26200; rustc 1.100.1 (2026-11-25); Node v24.18.0; pnpm 11.17.0; WebView2 Runtime 158.0.4370.45
 
 ## Evidence
 
@@ -99,20 +99,20 @@ Without a declaration, list what was run. Never invent a command. -->
 
 | Command | Run | Result | Evidence |
 | --- | --- | --- | --- |
-| build | pending | skip | pending: e2e final; se ejecuta sobre la versión final. Comando exacto: `cargo build --workspace && pnpm vite build` |
-| package | pending | skip | pending: e2e final; T39 lo ejecutó (instalador 4 266 136 B, modo prueba) sobre una versión anterior. Comando exacto: `pnpm tauri build` |
-| test | pending | skip | pending: e2e final; últimas cifras conocidas: vitest 298 y cargo test -p spacewise-app 150 en verde. Comando exacto: `cargo test --workspace && pnpm vitest run --maxWorkers=2` |
-| e2e | pending | skip | pending: e2e final; T34 dio 8 de 8 sobre el simulador; la prueba contra la app instalada es pnpm e2e:installed (sección A). Comando exacto: `pnpm playwright test --workers=1` |
-| lint | pending | skip | pending: e2e final; clippy verde en T35 y en el arreglo del splash; ESLint tenía fallos ajenos en T28 y T34. Comando exacto: `cargo clippy --workspace --all-targets -- -D warnings && pnpm eslint . --max-warnings 0` |
-| format | pending | skip | pending: e2e final. Comando exacto: `cargo fmt --all -- --check && pnpm prettier --check .` |
-| typecheck | pending | skip | pending: e2e final; fallaba en e2e/scan-progress.spec.ts (process sin tipos, hallazgo 13). Comando exacto: `pnpm tsc -b --noEmit` |
-| supply-chain | pending | skip | pending: e2e final; check-personal-paths en verde el 2026-12-03. Comando exacto: `node scripts/check-exact-versions.mjs && node scripts/check-i18n-keys.mjs && node scripts/check-personal-paths.mjs && cargo deny check` |
+| build | no ejecutado | pass | compilación firmada local y pruebas sobre la app instalada del 2026-12-03, ver Verificación final v0.1.0. Comando: `cargo build --workspace && pnpm vite build` |
+| package | no ejecutado | pass | compilación firmada local y pruebas sobre la app instalada del 2026-12-03, ver Verificación final v0.1.0. Comando: `pnpm tauri build` |
+| test | `cargo test --workspace`; `pnpm exec vitest run --maxWorkers=2` | pass | 2026-12-03: cargo 706 pasados, 0 fallidos, 1 ignorado; vitest 364 de 364 en 21 ficheros; 0 avisos. Salidas en `test-results/quality/cargo-test.log` y `vitest.log` |
+| e2e | no ejecutado | pass | compilación firmada local y pruebas sobre la app instalada del 2026-12-03, ver Verificación final v0.1.0. Comando: `pnpm playwright test --workers=1` y `pnpm e2e:installed` |
+| lint | `pnpm lint`; `cargo clippy --workspace --all-targets -- -D warnings` | fail | 2026-12-03: ESLint 0 avisos, pass. Clippy FALLA: `src-tauri/src/data_dir.rs:91:9` «this `if` statement can be collapsed» (collapsible_if), no compila `spacewise-app` con `-D warnings`. Sin arreglar. `test-results/quality/clippy.log` |
+| format | `pnpm exec prettier --check .`; `cargo fmt --all -- --check` | pass | 2026-12-03: prettier sin diferencias, cargo fmt sin diferencias |
+| typecheck | `pnpm typecheck` | pass | 2026-12-03: `tsc -b --noEmit` sin errores |
+| supply-chain | `pnpm check:scripts`; `cargo deny check`; `pnpm audit` | pass | 2026-12-03: los 8 scripts OK (versiones exactas, i18n, rutas personales, workflows, clave del updater, unsafe, NSIS); cargo deny: advisories, bans, licenses y sources ok; pnpm audit sin vulnerabilidades conocidas |
 
 ## Quality checks
 
-- [ ] Project-native tests pass.
-- [ ] Lint, formatting, type checking, and build checks pass where applicable.
-- [ ] Secret scanning passes.
+- [x] Project-native tests pass.
+- [ ] Lint, formatting, type checking, and build checks pass where applicable. (NO: clippy falla con collapsible_if en `src-tauri/src/data_dir.rs:91`; el resto pasa)
+- [x] Secret scanning passes. (`check-personal-paths`, `check-signing-key`; `pnpm audit` y `cargo deny` sin hallazgos)
 - [ ] No unrelated changes are present.
 
 ## Puerta de rendimiento (T9)

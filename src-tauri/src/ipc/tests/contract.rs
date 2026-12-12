@@ -25,13 +25,16 @@ use crate::ipc::clean::{
     CleanItemDto, CleanReportDto, EmptiedBinDto, ExportDto, OplogPage, PreviewCommandDto,
     PreviewDto, PreviewItemDto, ReasonDto,
 };
+use crate::ipc::cloud::{
+    CloudStorageDto, DriveFsDto, FreeUpDto, FreeUpGroupDto, FreeUpReportDto, SyncRootDto,
+};
 use crate::ipc::error::{ErrorCode, IpcError};
 use crate::ipc::read::{
     ActionabilityDto, CandidateDto, DisabledRuleDto, DriveDto, RecommendationsPage, ScanStarted,
 };
 use crate::ipc::scan::{FinishedEvent, Outcome, ProgressEvent, TopDto};
 use crate::ipc::zones::ProtectedZoneDto;
-use crate::scheduled_ipc::{ScheduleDto, ScheduledDto, ScheduledInput, WeekdayDto};
+use crate::scheduled_ipc::{ScheduleDto, ScheduledDto, ScheduledInput, StaleTasksDto, WeekdayDto};
 use crate::settings::Settings;
 use crate::updater_ipc::{UpdateInfoDto, UpdateStatus};
 
@@ -536,6 +539,62 @@ fn cases() -> Vec<Case> {
                 message: None,
             }),
         ),
+        case(
+            "cloud_storage",
+            &CloudStorageDto {
+                roots: vec![SyncRootDto {
+                    id: 0,
+                    provider: "onedrive",
+                    name: "OneDrive - Personal".to_owned(),
+                    path: format!(r"{HOME}\OneDrive"),
+                    measured: true,
+                    local_bytes: 4096,
+                    online_only_bytes: 8192,
+                    pinned_bytes: 1024,
+                    files: 3,
+                    online_only_files: 1,
+                    can_free_up: true,
+                }],
+                drivefs: Some(DriveFsDto {
+                    drive: "C".to_owned(),
+                    content_cache_bytes: 2048,
+                    total_bytes: 4096,
+                    accounts: 1,
+                }),
+            },
+            Some(&CloudStorageDto {
+                roots: Vec::new(),
+                drivefs: None,
+            }),
+        ),
+        plain(
+            "free_up",
+            &FreeUpDto {
+                scan_id: 7,
+                groups: vec![FreeUpGroupDto {
+                    id: 0,
+                    root: "OneDrive - Personal".to_owned(),
+                    folder: format!(r"{HOME}\OneDrive\Fotos"),
+                    bytes: 4096,
+                    files: 2,
+                }],
+                total_bytes: 4096,
+                total_files: 2,
+                truncated: false,
+            },
+        ),
+        plain(
+            "free_up_report",
+            &FreeUpReportDto {
+                requested: 2,
+                requested_bytes: 4096,
+                freed_bytes: 4096,
+                pending: 0,
+                skipped: 1,
+                failed: 0,
+            },
+        ),
+        plain("stale_tasks", &StaleTasksDto { count: 1 }),
         Case {
             name: "enums",
             full: json!({

@@ -50,8 +50,10 @@ pub struct SyncRootDto {
 }
 
 /// The content cache of Google Drive for desktop.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct DriveFsDto {
+    /// Letter of the drive the cache is on (`C`); empty when the path has none.
+    pub drive: String,
     pub content_cache_bytes: u64,
     pub total_bytes: u64,
     pub accounts: u32,
@@ -145,6 +147,9 @@ pub fn get_cloud_storage(state: &AppState) -> CloudStorageDto {
         .map(|(i, r)| root_dto(i, r, state.cloud.measure(r, &cancel)))
         .collect();
     let drivefs = state.cloud.drivefs(&cancel).map(|c| DriveFsDto {
+        drive: scan_drive(&c.path.to_string_lossy())
+            .map(String::from)
+            .unwrap_or_default(),
         content_cache_bytes: c.content_cache_bytes,
         total_bytes: c.total_bytes,
         accounts: c.accounts,
@@ -314,7 +319,11 @@ pub fn run_free_up(
                 path: r.path.clone(),
                 size: r.bytes,
                 action: OpAction::Dehydrate,
-                result: r.outcome.token().to_owned(),
+                // `skipped:<why>` like the cleanup results, so the history reads the reason.
+                result: match &r.outcome {
+                    Outcome::Skipped(why) => format!("skipped:{why}"),
+                    other => other.token().to_owned(),
+                },
                 dry_run: false,
                 detail: match &r.outcome {
                     Outcome::Failed(e) => Some(e.clone()),

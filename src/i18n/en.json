@@ -1,7 +1,9 @@
 {
   "app": {
     "name": "spacewise",
-    "skipToContent": "Skip to content"
+    "skipToContent": "Skip to content",
+    "staleTasks": "{count} scheduled tasks no longer find spacewise-cli.exe: the portable folder was moved and those tasks do nothing. Create them again in Settings.",
+    "staleDismiss": "Got it"
   },
   "state": {
     "retry": "Retry"
@@ -26,7 +28,13 @@
     "unsupportedFormat": "Unsupported format ({fs})",
     "unsupportedText": "Spacewise only scans NTFS drives. This drive is {fs}, so it is listed here but cannot be scanned.",
     "scanning": "Scanning… {percent} %",
-    "scanningIndeterminate": "Scanning…"
+    "scanningIndeterminate": "Scanning…",
+    "network": "Network",
+    "cloud": "Cloud ({provider})",
+    "recycleBin": "Recycle Bin on",
+    "networkText": "Network drive: it can be scanned to see what takes up space, but Spacewise never cleans anything on it.",
+    "cloudText": "This is the virtual drive of {provider}: its files live in the cloud and Spacewise does not scan it. What does take up space on this computer is the cache, measured below.",
+    "removableBinText": "Removable drive with the Recycle Bin on: the safe and review file rules can act, after a confirmation that names the drive. Nothing is ever deleted permanently."
   },
   "view": {
     "summaryTitle": "Summary",
@@ -166,7 +174,11 @@
     "error": "The update could not be installed: {reason}",
     "portable": "The portable build does not update itself. Download the new one from the releases page:",
     "close": "Close",
-    "openReleases": "Open the downloads page"
+    "openReleases": "Open the downloads page",
+    "portableStage": "This portable copy can download the new one, check its signature and swap its programs the next time you open Spacewise.",
+    "stage": "Download",
+    "staging": "Downloading…",
+    "staged": "Ready: version {version} will be applied the next time you open Spacewise."
   },
   "cleanup": {
     "loading": "Loading recommendations…",
@@ -191,7 +203,8 @@
     "informative": {
       "removable_volume": "Removable drive: informational only, it is not cleaned from here.",
       "requires_admin": "Needs administrator rights: informational only.",
-      "dangerous": "Dangerous to touch: informational only."
+      "dangerous": "Dangerous to touch: informational only.",
+      "network_volume": "Network drive: informative only, never cleaned."
     },
     "official": "Official action",
     "guideTitle": "Manual guide: Spacewise does not run it. Copy the command and paste it yourself.",
@@ -390,7 +403,7 @@
   "schedule": {
     "title": "Scheduled cleanup",
     "intro": "Spacewise does not stay open: Windows runs the cleanup at the chosen time, only as your user and without administrator privileges.",
-    "portable": "Scheduling tasks is only available in the installed version.",
+    "portable": "Scheduling needs the installed build, or this portable copy with the «portable» file, on a fixed drive and in a folder only you can write to.",
     "loading": "Loading tasks…",
     "loadError": "Scheduled tasks could not be read.",
     "empty": "There are no scheduled tasks yet.",
@@ -617,11 +630,13 @@
       "permanent": "Deleted for good",
       "tool": "By the tool itself",
       "bin": "Recycle Bin emptied",
-      "note": "Notice"
+      "note": "Notice",
+      "cloud": "Freed up, stays in the cloud"
     },
     "what": {
       "bin": "The Recycle Bin was emptied",
-      "note": "Notice from the cleanup"
+      "note": "Notice from the cleanup",
+      "cloud": "Cloud space freed up"
     },
     "unknownRule": "Another cleanup",
     "itemsOne": "{count} item",
@@ -646,5 +661,50 @@
     "previous": "Previous",
     "next": "Next",
     "partial": "Partial: some items were not cleaned"
+  },
+  "cloud": {
+    "title": "Cloud",
+    "loading": "Measuring the cloud folders…",
+    "error": "The cloud folders could not be measured: {reason}",
+    "none": "No sync folders are registered for your user.",
+    "remeasure": "Measure again",
+    "local": "On this computer",
+    "online": "Online only",
+    "pinned": "Always on this computer",
+    "files": "{count} files, {online} online only",
+    "notMeasured": "This folder could not be walked.",
+    "measureOnly": "This provider does not free up space on request: it is only measured.",
+    "freeUp": "Free up space (stays in the cloud)",
+    "freeUpNeedsScan": "Scan this drive to see which files can be freed up.",
+    "drivefsTitle": "Google Drive cache",
+    "drivefsText": "Google Drive for desktop keeps local copies of what you open here: {cache} of cache ({total} in total, {accounts} accounts).",
+    "drivefsGuidance": "To make it smaller, choose «Stream files» instead of «Mirror files» in the Google Drive preferences, and change the cache location or limit in Advanced settings. Spacewise does not touch this folder.",
+    "freeUpTitle": "Free up cloud space",
+    "freeUpLoading": "Looking for files that can be freed up…",
+    "freeUpIntro": "The files in these folders are already synced. Freeing them up leaves their content only in the cloud: they still show in the folder and download when opened. Nothing is deleted.",
+    "freeUpEmpty": "There are no files to free up: they are already online only or marked to stay on this computer.",
+    "freeUpTruncated": "Only the largest folders are shown.",
+    "freeUpFolder": "{files} files · {size}",
+    "freeUpSelected": "{size} in {count} folders",
+    "freeUpRun": "Free up",
+    "freeUpWorking": "Freeing up…",
+    "cancel": "Cancel",
+    "close": "Close",
+    "selectAll": "Select all",
+    "freeUpError": "Could not free up: {reason}",
+    "reportTitle": "Space freed up",
+    "reportFreed": "Freed on the disk: {size} of {requested} requested.",
+    "reportRequested": "Files handed to the sync client: {count}",
+    "reportPending": "{count} files are not freed yet: the sync client will do it shortly.",
+    "reportSkipped": "{count} files were left as they were because they changed since the list.",
+    "reportFailed": "{count} files could not be freed up.",
+    "provider": {
+      "onedrive": "OneDrive",
+      "google_drive": "Google Drive",
+      "dropbox": "Dropbox",
+      "icloud": "iCloud",
+      "box": "Box",
+      "other": "Other provider"
+    }
   }
 }

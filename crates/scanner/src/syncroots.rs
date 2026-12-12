@@ -241,7 +241,7 @@ mod tests {
             root(&format!("OneDrive!{ME}!Personal|1"), r"D:\OneDrive"),
             root(
                 "OneDrive!S-1-5-21-9-9-9-1002!Personal|1",
-                r"C:\Users\otro\OneDrive",
+                r"C:\Users\usuario\OneDrive",
             ),
             root(&format!("OneDrive!{ME}!Business1|2"), r"\\server\share"),
             root(&format!("Dropbox!{ME}!x"), r"C:\Dropbox"),
@@ -254,11 +254,17 @@ mod tests {
 
     #[test]
     fn within_a_root() {
-        assert!(is_within(r"C:\Users\a\OneDrive\x", r"C:\Users\a\OneDrive"));
-        assert!(is_within(r"c:\users\a\onedrive", r"C:\Users\a\OneDrive\"));
+        assert!(is_within(
+            r"C:\Users\user\OneDrive\x",
+            r"C:\Users\user\OneDrive"
+        ));
+        assert!(is_within(
+            r"c:\users\user\onedrive",
+            r"C:\Users\user\OneDrive\"
+        ));
         assert!(!is_within(
-            r"C:\Users\a\OneDriveX\x",
-            r"C:\Users\a\OneDrive"
+            r"C:\Users\user\OneDriveX\x",
+            r"C:\Users\user\OneDrive"
         ));
         assert!(!is_within(r"D:\x", r"C:\x"));
     }

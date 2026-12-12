@@ -37,7 +37,7 @@ describe('command names', () => {
       .map((m) => m[1])
       .filter((n) => n !== 'splash_painted');
     expect(commandsRs).toContain('"splash_painted"');
-    expect(names).toHaveLength(30);
+    expect(names).toHaveLength(34);
     expect([...COMMANDS]).toEqual(names);
   });
 });
@@ -113,6 +113,10 @@ describe('client calls invoke with the exact name and arguments', () => {
     ['openReleasesPage', (c) => c.openReleasesPage(), 'open_releases_page', undefined],
     ['openInExplorer', (c) => c.openInExplorer(3, 7), 'open_in_explorer', { scanId: 3, nodeId: 7 }],
     ['appReady', (c) => c.appReady(), 'app_ready', undefined],
+    ['getCloudStorage', (c) => c.getCloudStorage(), 'get_cloud_storage', undefined],
+    ['getFreeUp', (c) => c.getFreeUp(3), 'get_free_up', { scanId: 3 }],
+    ['runFreeUp', (c) => c.runFreeUp(3, [0, 2]), 'run_free_up', { scanId: 3, groupIds: [0, 2] }],
+    ['getStaleTasks', (c) => c.getStaleTasks(), 'get_stale_tasks', undefined],
     ['listScheduled', (c) => c.listScheduled(), 'list_scheduled', undefined],
     [
       'createScheduled',

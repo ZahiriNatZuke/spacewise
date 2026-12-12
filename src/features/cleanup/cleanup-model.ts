@@ -109,6 +109,8 @@ const RESULT_KINDS: Record<string, ResultKind> = {
   rejected: 'failed',
   failed: 'failed',
   command_ran: 'commandRan',
+  // «Liberar espacio» de la nube (REQ-088): el cliente de sincronización recibió el archivo.
+  requested: 'freed',
 };
 
 /** El token estable puede llevar un motivo tras `:` (`skipped:in_use`). */

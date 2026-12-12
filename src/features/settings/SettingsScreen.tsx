@@ -126,7 +126,7 @@ export function SettingsScreen() {
       />
     );
   }
-  const { settings, read_only, rejected, portable, keeps_scheduled } = load.dto;
+  const { settings, read_only, rejected, portable, keeps_scheduled, scheduling } = load.dto;
   const checkMessage: Partial<Record<CheckResult, MessageKey>> = {
     checking: 'settings.updates.checking',
     upToDate: 'settings.updates.upToDate',
@@ -321,7 +321,9 @@ export function SettingsScreen() {
         </ModalDialog>
       )}
 
-      {!portable && <SchedulePanel api={api} drive={state.drive} scanId={state.scanId} />}
+      {(!portable || scheduling) && (
+        <SchedulePanel api={api} drive={state.drive} scanId={state.scanId} />
+      )}
 
       {update !== null && <UpdateDialog info={update} onClose={() => setUpdate(null)} />}
     </div>

@@ -178,7 +178,7 @@ mod tests {
     /// build's.
     #[test]
     fn req100_which_cli_the_tasks_use() {
-        let installed = r"C:\Users\u\AppData\Local\Programs\Spacewise\spacewise-cli.exe";
+        let installed = r"C:\Users\user\AppData\Local\Programs\Spacewise\spacewise-cli.exe";
         let portable = r"D:\Spacewise\spacewise-cli.exe";
         assert_eq!(
             portable_aware_cli(false, false, some(installed), some(portable)),

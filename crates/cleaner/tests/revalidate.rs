@@ -714,17 +714,9 @@ fn req099_network_volume_is_rejected() {
         file_id: 42,
     };
     let exp = expected(r"Z:\datos\cache\x.bin", r"Z:\datos\cache", id);
-    let pre = precheck(&c, &exp).unwrap();
-    let seen = Observed {
-        attributes: 0x20,
-        reparse_tag: 0,
-        identity: id,
-        root_volume_serial: 0xABCD,
-        root_final: r"\\?\Z:\datos\cache",
-        item_final: r"\\?\Z:\datos\cache\x.bin",
-    };
+    // Refused before anything is opened: the class of the drive is read first.
     assert_eq!(
-        check_observed(&c, &exp, &pre, &seen),
+        precheck(&c, &exp).map(|_| ()),
         Err(Refusal::Reject(RejectReason::NetworkVolume))
     );
 }

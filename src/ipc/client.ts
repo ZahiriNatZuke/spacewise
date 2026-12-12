@@ -2,14 +2,18 @@ import { invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
 
 import {
+  DUPLICATES_PROGRESS_EVENT,
   ERROR_CODES,
   FINISHED_EVENT,
   IpcError,
   PROGRESS_EVENT,
+  SAVED_EVENT,
+  type DuplicatesProgressEvent,
   type ErrorCode,
   type FinishedEvent,
   type IpcApi,
   type ProgressEvent,
+  type SavedEvent,
 } from './types';
 
 /** Command names, in step with `COMMAND_NAMES` in src-tauri/src/ipc/commands.rs. */
@@ -19,6 +23,10 @@ export const COMMANDS = [
   'cancel_scan',
   'get_node',
   'get_recommendations',
+  'list_saved_scans',
+  'load_saved_scan',
+  'get_saved_scans_size',
+  'delete_saved_scans',
   'get_settings',
   'set_settings',
   'pick_marker_folder',
@@ -36,6 +44,10 @@ export const COMMANDS = [
   'open_releases_page',
   'open_in_explorer',
   'app_ready',
+  'get_cloud_storage',
+  'get_free_up',
+  'run_free_up',
+  'get_stale_tasks',
   'list_scheduled',
   'create_scheduled',
   'update_scheduled',
@@ -44,6 +56,16 @@ export const COMMANDS = [
   'mark_scheduled_result_seen',
   'check_for_update',
   'install_update',
+  'get_scan_history',
+  'get_expert_mode',
+  'set_expert_mode',
+  'expert_recycle',
+  'find_duplicates',
+  'cancel_duplicates',
+  'recycle_duplicates',
+  'elevation_available',
+  'run_elevated_rules',
+  'start_scan_elevated',
 ] as const;
 
 export type CommandName = (typeof COMMANDS)[number];
@@ -75,6 +97,10 @@ export function createClient(): IpcApi {
   return {
     listDrives: () => call('list_drives'),
     startScan: (letter) => call('start_scan', { letter }),
+    startScanElevated: (letter) => call('start_scan_elevated', { letter }),
+    elevationAvailable: () => call('elevation_available'),
+    runElevatedRules: (scanId, candidateIds) =>
+      call('run_elevated_rules', { scanId, candidateIds }),
     cancelScan: (scanId) => call('cancel_scan', { scanId }),
     getNode: (scanId, nodeId, depth) => call('get_node', { scanId, nodeId, depth }),
     getRecommendations: (scanId, offset, limit) =>
@@ -105,12 +131,36 @@ export function createClient(): IpcApi {
     markScheduledResultSeen: (taskId) => call('mark_scheduled_result_seen', { taskId }),
     checkForUpdate: () => call('check_for_update'),
     installUpdate: () => call('install_update'),
+    listSavedScans: () => call('list_saved_scans'),
+    loadSavedScan: (letter) => call('load_saved_scan', { letter }),
+    getSavedScansSize: () => call('get_saved_scans_size'),
+    deleteSavedScans: () => call('delete_saved_scans'),
+    getScanHistory: () => call('get_scan_history'),
+    getExpertMode: () => call('get_expert_mode'),
+    setExpertMode: (on) => call('set_expert_mode', { on }),
+    expertRecycle: (scanId, nodeIds) => call('expert_recycle', { scanId, nodeIds }),
+    findDuplicates: (scanId, minSize) => call('find_duplicates', { scanId, minSize }),
+    cancelDuplicates: () => call('cancel_duplicates'),
+    recycleDuplicates: (scanId, searchId, selections) =>
+      call('recycle_duplicates', { scanId, searchId, selections }),
+    onDuplicatesProgress: (handler) =>
+      listen<DuplicatesProgressEvent>(DUPLICATES_PROGRESS_EVENT, (e) => {
+        handler(e.payload);
+      }),
+    getCloudStorage: () => call('get_cloud_storage'),
+    getFreeUp: (scanId) => call('get_free_up', { scanId }),
+    runFreeUp: (scanId, groupIds) => call('run_free_up', { scanId, groupIds }),
+    getStaleTasks: () => call('get_stale_tasks'),
     onScanProgress: (handler) =>
       listen<ProgressEvent>(PROGRESS_EVENT, (e) => {
         handler(e.payload);
       }),
     onScanFinished: (handler) =>
       listen<FinishedEvent>(FINISHED_EVENT, (e) => {
+        handler(e.payload);
+      }),
+    onScanSaved: (handler) =>
+      listen<SavedEvent>(SAVED_EVENT, (e) => {
         handler(e.payload);
       }),
   };

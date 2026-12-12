@@ -1,7 +1,13 @@
 import { describe, expect, it, vi } from 'vitest';
 
 import { createMockIpc } from './mock';
-import { IpcError, type FinishedEvent, type NodeView, type ScheduledInput } from './types';
+import {
+  IpcError,
+  type FinishedEvent,
+  type NodeView,
+  type SavedEvent,
+  type ScheduledInput,
+} from './types';
 
 async function scanned() {
   const mock = createMockIpc();
@@ -95,6 +101,26 @@ describe('mock scan flow and events', () => {
       elapsed_ms: expect.any(Number),
       finished_at_ms: expect.any(Number),
     });
+  });
+
+  it('emits saved after finished, with the save error only when the save failed', async () => {
+    const mock = createMockIpc();
+    const order: string[] = [];
+    const saved = vi.fn<(e: SavedEvent) => void>(() => order.push('saved'));
+    await mock.api.onScanFinished(() => order.push('finished'));
+    await mock.api.onScanSaved(saved);
+    const first = await mock.api.startScan('C');
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(order).toEqual(['finished', 'saved']);
+    expect(saved).toHaveBeenLastCalledWith({ scan_id: first.scan_id });
+    expect((await mock.api.listSavedScans()).map((s) => s.letter)).toEqual(['C']);
+
+    mock.controls.failNextSave('disk_full');
+    const second = await mock.api.startScan('C');
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(saved).toHaveBeenLastCalledWith({ scan_id: second.scan_id, save_error: 'disk_full' });
   });
 
   it('offers a permanent-delete candidate only when asked, with the new backend data', async () => {
@@ -233,6 +259,7 @@ describe('mock settings', () => {
       updates_enabled: true,
       language: 'en',
       theme: 'system',
+      exclusions: [],
     });
     expect(dto.settings.markers).toEqual({ Projects: 'D:\\Dev' });
     expect((await api.getSettings()).settings).toEqual(dto.settings);
@@ -252,6 +279,7 @@ describe('mock updates', () => {
       updates_enabled: false,
       language: 'es',
       theme: 'system',
+      exclusions: [],
     });
 
   it('reports a new version and installs only after the dialog says yes', async () => {
@@ -443,5 +471,59 @@ describe('mock scheduled tasks', () => {
     const task = await api.createScheduled({ ...input });
     expect(task.next_run).toMatch(/^\d{4}-\d{2}-\d{2}T09:30:00$/);
     expect(new Date(task.next_run ?? '').getTime()).toBeGreaterThan(Date.now());
+  });
+});
+
+describe('mock: un escaneo guardado es de solo lectura (REQ-084)', () => {
+  it('el modo experto, los duplicados, «Liberar espacio» y las reglas de administrador lo rechazan', async () => {
+    const mock = createMockIpc({ savedScans: ['D'], elevatedCandidates: true });
+    await mock.api.setExpertMode(true);
+    const { scan_id } = await mock.api.loadSavedScan('D');
+    expect(await codeOf(mock.api.expertRecycle(scan_id, [1]))).toBe('Rejected');
+    expect(await codeOf(mock.api.findDuplicates(scan_id, 64 * 1024))).toBe('Rejected');
+    expect(await codeOf(mock.api.recycleDuplicates(scan_id, 1, [{ group: 0, copies: [0] }]))).toBe(
+      'Rejected',
+    );
+    expect(await codeOf(mock.api.getFreeUp(scan_id))).toBe('Rejected');
+    expect(await codeOf(mock.api.runFreeUp(scan_id, [0]))).toBe('Rejected');
+    expect(await codeOf(mock.api.runElevatedRules(scan_id, [7]))).toBe('Rejected');
+  });
+});
+
+describe('mock: el modo experto no envía rutas excluidas (REQ-097)', () => {
+  it('rechaza un nodo excluido en Ajustes', async () => {
+    const { api, scanId } = await scanned();
+    await api.setExpertMode(true);
+    const root = (await api.getNode(scanId, 0)).root;
+    const child = root.children?.find((c) => c.kind === 'dir' && !c.protected);
+    expect(child).toBeDefined();
+    const current = (await api.getSettings()).settings;
+    await api.setSettings({ ...current, exclusions: [`C:\\${child!.name}`] });
+    expect((await api.getNode(scanId, child!.id)).root.excluded).toBe(true);
+    expect(await codeOf(api.expertRecycle(scanId, [child!.id]))).toBe('Rejected');
+  });
+  it('con una subcarpeta excluida dentro, cuenta solo lo enviado y dice lo que se quedó', async () => {
+    const { api, scanId } = await scanned();
+    await api.setExpertMode(true);
+    const root = (await api.getNode(scanId, 0)).root;
+    const parent = root.children?.find(
+      (c) => c.kind === 'dir' && !c.protected && !c.contains_system,
+    );
+    expect(parent).toBeDefined();
+    const inside = (await api.getNode(scanId, parent!.id)).root.children?.find(
+      (c) => c.kind === 'dir' && !c.protected,
+    );
+    expect(inside).toBeDefined();
+    const current = (await api.getSettings()).settings;
+    await api.setSettings({
+      ...current,
+      exclusions: [`C:\\${parent!.name}\\${inside!.name}`],
+    });
+    const report = await api.expertRecycle(scanId, [parent!.id]);
+    expect(report.items[0]?.result).toBe('contents_moved_to_recycle_bin');
+    const item = report.items[0]!;
+    expect(report.kept_bytes).toBeGreaterThan(0);
+    expect(item.kept_bytes).toBe(report.kept_bytes);
+    expect(report.moved_to_recycle_bin_bytes + report.kept_bytes).toBe(item.size_on_disk);
   });
 });

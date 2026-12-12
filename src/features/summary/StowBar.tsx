@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type CSSProperties } from 'react';
+import { useEffect, useRef, useState, type CSSProperties, type RefObject } from 'react';
 
 import { useI18n, type MessageKey } from '../../i18n';
 import { COLOR_CATEGORIES, SEGMENT_ORDER, type Segment, type SegmentKey } from './model';
@@ -77,6 +77,31 @@ function useWidth<T extends HTMLElement>() {
   return [ref, width] as const;
 }
 
+/**
+ * La barra salió de la vista por arriba (se desplazó hacia abajo más allá de ella). Sin
+ * IntersectionObserver, nunca.
+ */
+function usePinned(ref: RefObject<HTMLElement | null>, enabled: boolean): boolean {
+  const [pinned, setPinned] = useState(false);
+  useEffect(() => {
+    const el = ref.current;
+    if (!enabled || el === null || typeof IntersectionObserver === 'undefined') {
+      setPinned(false);
+      return;
+    }
+    const observer = new IntersectionObserver((entries) => {
+      const entry = entries[entries.length - 1];
+      if (entry === undefined) return;
+      setPinned(
+        !entry.isIntersecting && entry.boundingClientRect.top < (entry.rootBounds?.top ?? 0),
+      );
+    });
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [ref, enabled]);
+  return pinned;
+}
+
 interface StowBarProps {
   segments: Segment[];
   capacity: number;
@@ -89,6 +114,11 @@ interface StowBarProps {
   filter?: SegmentKey | null;
   /** Clic en una categoría con color: la elige, o la suelta si ya estaba elegida. */
   onFilter?: (key: SegmentKey | null) => void;
+  /**
+   * Copia fina de la barra fijada arriba del área de desplazamiento cuando la barra sale de la vista
+   * por arriba (REQ-102). Solo donde debajo hay una lista larga que se recorre.
+   */
+  pin?: boolean;
 }
 
 /** Solo las categorías con color filtran la lista: «Libre» y «no contabilizado» no tienen filas. */
@@ -109,6 +139,7 @@ export function StowBar({
   animate = false,
   filter = null,
   onFilter,
+  pin = false,
 }: StowBarProps) {
   const { t, bytes, number } = useI18n();
   const [own, setOwn] = useState<SegmentKey | null>(null);
@@ -119,6 +150,7 @@ export function StowBar({
   };
   const [asTable, setAsTable] = useState(false);
   const [barRef, barWidth] = useWidth<HTMLDivElement>();
+  const pinned = usePinned(barRef, pin);
   const byKey = new Map(segments.map((s) => [s.key, s]));
   const ordered = SEGMENT_ORDER.map(
     (key): Segment => byKey.get(key) ?? { key, bytes: 0, fraction: 0 },
@@ -133,121 +165,144 @@ export function StowBar({
   const pick = (key: SegmentKey) => onFilter?.(filter === key ? null : key);
 
   return (
-    <section className="stow" aria-labelledby="stow-title">
-      <h2 id="stow-title" className="visually-hidden">
-        {t('summary.barTitle')}
-      </h2>
-      <StowScale capacity={capacity} />
-      <div
-        ref={barRef}
-        className="stow-bar"
-        role="group"
-        aria-label={t('summary.barTitle')}
-        data-enter={animate ? 'true' : undefined}
-        style={barStyle}
-        onMouseLeave={() => setActive(null)}
-      >
-        {shown.map((s, i) => {
-          const label = s.key !== 'free' && s.fraction * barWidth >= LABEL_MIN_PX && (
-            <span className="stow-seg-label" aria-hidden="true">
-              {t(LABEL[s.key])}
-            </span>
-          );
-          const common = {
-            className: 'stow-seg',
-            'data-category': s.key,
-            'data-dim': dim(s.key),
-            style: { flexGrow: s.bytes, '--i': i } as CSSProperties,
-            title: `${t(LABEL[s.key])}: ${bytes(s.bytes)}`,
-            onMouseEnter: () => setActive(s.key),
-          };
-          // Con el ratón, un clic en el segmento filtra; con el teclado se usa la leyenda (mismos
-          // botones), así que el segmento no entra en el orden de tabulación.
-          return canFilter(s.key) ? (
-            <button
-              key={s.key}
-              type="button"
-              tabIndex={-1}
-              aria-pressed={filter === s.key}
-              data-filter={filter === s.key ? 'true' : undefined}
-              onClick={() => pick(s.key)}
-              {...common}
-            >
-              {label}
-            </button>
-          ) : (
-            <div key={s.key} {...common}>
-              {label}
-            </div>
-          );
-        })}
-      </div>
-      <p className="stow-foot">
-        <span>
-          <b className="num">{bytes(used)}</b>{' '}
-          <span className="stow-muted">{t('summary.usedOf', { total: bytes(capacity) })}</span>
-        </span>
-        <button
-          type="button"
-          className="btn-ghost btn-sm stow-table-toggle"
-          aria-pressed={asTable}
-          onClick={() => setAsTable((v) => !v)}
-        >
-          {t('summary.viewAsTable')}
-        </button>
-        <span>
-          <b className="num">{bytes(free)}</b>{' '}
-          <span className="stow-muted">{t('summary.freeWord')}</span>
-        </span>
-      </p>
-      {asTable ? (
-        <table className="stow-table" aria-labelledby="stow-title">
-          <thead>
-            <tr>
-              <th scope="col">{t('summary.colCategory')}</th>
-              <th scope="col">{t('summary.colSize')}</th>
-              <th scope="col">{t('summary.colShare')}</th>
-            </tr>
-          </thead>
-          <tbody>
-            {ordered.map((s) => (
-              <tr key={s.key}>
-                <th scope="row">{t(LABEL[s.key])}</th>
-                <td className="num">{bytes(s.bytes)}</td>
-                <td className="num">{percent(s.fraction)}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      ) : (
-        <ul className="stow-legend">
-          {ordered
-            .filter((s) => s.bytes > 0 || s.key === 'free')
-            .map((s) => (
-              <li key={s.key}>
-                <button
-                  type="button"
-                  className="stow-legend-item"
-                  data-on={active === s.key ? 'true' : 'false'}
+    <>
+      {pin && (
+        // Solo para el ratón y la vista: la barra de verdad sigue con la semántica (aria-hidden).
+        <div className="stow-pin" data-on={pinned ? 'true' : 'false'} aria-hidden="true">
+          <div className="stow-pin-inner">
+            <div className="stow-pin-bar" onMouseLeave={() => setActive(null)}>
+              {shown.map((s) => (
+                <div
+                  key={s.key}
+                  className="stow-seg"
+                  data-category={s.key}
+                  data-dim={dim(s.key)}
                   data-filter={filter === s.key ? 'true' : undefined}
-                  aria-pressed={canFilter(s.key) ? filter === s.key : undefined}
-                  title={canFilter(s.key) ? t('summary.filterHint') : undefined}
-                  onClick={canFilter(s.key) ? () => pick(s.key) : undefined}
+                  style={{ flexGrow: s.bytes }}
+                  title={`${t(LABEL[s.key])}: ${bytes(s.bytes)}`}
                   onMouseEnter={() => setActive(s.key)}
-                  onMouseLeave={() => setActive(null)}
-                  onFocus={() => setActive(s.key)}
-                  onBlur={() => setActive(null)}
-                >
-                  <span className="swatch" data-category={s.key} aria-hidden="true" />
-                  <span className="stow-legend-name">{t(LABEL[s.key])}</span>
-                  <span className="stow-legend-value">{bytes(s.bytes)}</span>
-                  <span className="stow-legend-pct">{percent(s.fraction)}</span>
-                </button>
-              </li>
-            ))}
-        </ul>
+                />
+              ))}
+            </div>
+          </div>
+        </div>
       )}
-    </section>
+      <section className="stow" aria-labelledby="stow-title">
+        <h2 id="stow-title" className="visually-hidden">
+          {t('summary.barTitle')}
+        </h2>
+        <StowScale capacity={capacity} />
+        <div
+          ref={barRef}
+          className="stow-bar"
+          role="group"
+          aria-label={t('summary.barTitle')}
+          data-enter={animate ? 'true' : undefined}
+          style={barStyle}
+          onMouseLeave={() => setActive(null)}
+        >
+          {shown.map((s, i) => {
+            const label = s.key !== 'free' && s.fraction * barWidth >= LABEL_MIN_PX && (
+              <span className="stow-seg-label" aria-hidden="true">
+                {t(LABEL[s.key])}
+              </span>
+            );
+            const common = {
+              className: 'stow-seg',
+              'data-category': s.key,
+              'data-dim': dim(s.key),
+              style: { flexGrow: s.bytes, '--i': i } as CSSProperties,
+              title: `${t(LABEL[s.key])}: ${bytes(s.bytes)}`,
+              onMouseEnter: () => setActive(s.key),
+            };
+            // Con el ratón, un clic en el segmento filtra; con el teclado se usa la leyenda (mismos
+            // botones), así que el segmento no entra en el orden de tabulación.
+            return canFilter(s.key) ? (
+              <button
+                key={s.key}
+                type="button"
+                tabIndex={-1}
+                aria-pressed={filter === s.key}
+                data-filter={filter === s.key ? 'true' : undefined}
+                onClick={() => pick(s.key)}
+                {...common}
+              >
+                {label}
+              </button>
+            ) : (
+              <div key={s.key} {...common}>
+                {label}
+              </div>
+            );
+          })}
+        </div>
+        <p className="stow-foot">
+          <span>
+            <b className="num">{bytes(used)}</b>{' '}
+            <span className="stow-muted">{t('summary.usedOf', { total: bytes(capacity) })}</span>
+          </span>
+          <button
+            type="button"
+            className="btn-ghost btn-sm stow-table-toggle"
+            aria-pressed={asTable}
+            onClick={() => setAsTable((v) => !v)}
+          >
+            {t('summary.viewAsTable')}
+          </button>
+          <span>
+            <b className="num">{bytes(free)}</b>{' '}
+            <span className="stow-muted">{t('summary.freeWord')}</span>
+          </span>
+        </p>
+        {asTable ? (
+          <table className="stow-table" aria-labelledby="stow-title">
+            <thead>
+              <tr>
+                <th scope="col">{t('summary.colCategory')}</th>
+                <th scope="col">{t('summary.colSize')}</th>
+                <th scope="col">{t('summary.colShare')}</th>
+              </tr>
+            </thead>
+            <tbody>
+              {ordered.map((s) => (
+                <tr key={s.key}>
+                  <th scope="row">{t(LABEL[s.key])}</th>
+                  <td className="num">{bytes(s.bytes)}</td>
+                  <td className="num">{percent(s.fraction)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        ) : (
+          <ul className="stow-legend">
+            {ordered
+              .filter((s) => s.bytes > 0 || s.key === 'free')
+              .map((s) => (
+                <li key={s.key}>
+                  <button
+                    type="button"
+                    className="stow-legend-item"
+                    data-on={active === s.key ? 'true' : 'false'}
+                    data-filter={filter === s.key ? 'true' : undefined}
+                    aria-pressed={canFilter(s.key) ? filter === s.key : undefined}
+                    title={canFilter(s.key) ? t('summary.filterHint') : undefined}
+                    onClick={canFilter(s.key) ? () => pick(s.key) : undefined}
+                    onMouseEnter={() => setActive(s.key)}
+                    onMouseLeave={() => setActive(null)}
+                    onFocus={() => setActive(s.key)}
+                    onBlur={() => setActive(null)}
+                  >
+                    <span className="swatch" data-category={s.key} aria-hidden="true" />
+                    <span className="stow-legend-name">{t(LABEL[s.key])}</span>
+                    <span className="stow-legend-value">{bytes(s.bytes)}</span>
+                    <span className="stow-legend-pct">{percent(s.fraction)}</span>
+                  </button>
+                </li>
+              ))}
+          </ul>
+        )}
+      </section>
+    </>
   );
 }
 

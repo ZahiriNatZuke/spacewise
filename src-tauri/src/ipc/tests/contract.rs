@@ -13,6 +13,10 @@ use std::path::PathBuf;
 
 use serde::Serialize;
 use serde_json::{Value, json};
+use spacewise_cleaner::decide::{RejectReason, SkipReason};
+use spacewise_cleaner::dry_run::{CommandNotRun, ItemResult};
+use spacewise_cleaner::manual::{ManualItemReport, ManualReport};
+use spacewise_cleaner::recycle::NotRecycledReason;
 use spacewise_cleaner::scheduled_store::{
     Brake, BrakedRule, Outcome as TaskOutcome, RuleBytes, TaskMode, TaskResult,
 };
@@ -25,13 +29,26 @@ use crate::ipc::clean::{
     CleanItemDto, CleanReportDto, EmptiedBinDto, ExportDto, OplogPage, PreviewCommandDto,
     PreviewDto, PreviewItemDto, ReasonDto,
 };
+use crate::ipc::cloud::{
+    CloudStorageDto, DriveFsDto, FreeUpDto, FreeUpGroupDto, FreeUpReportDto, SyncRootDto,
+};
 use crate::ipc::error::{ErrorCode, IpcError};
+use crate::ipc::history::{
+    FolderDeltaDto, GrowthDto, HistoryPointDto, ScanHistoryDto, VolumeHistoryDto,
+};
+use crate::ipc::manual::{
+    DuplicateCopyDto, DuplicateGroupDto, DuplicatesDto, DuplicatesProgressEvent,
+    DuplicatesSkippedDto, ManualItemDto, ManualReportDto,
+};
 use crate::ipc::read::{
     ActionabilityDto, CandidateDto, DisabledRuleDto, DriveDto, RecommendationsPage, ScanStarted,
 };
-use crate::ipc::scan::{FinishedEvent, Outcome, ProgressEvent, TopDto};
+use crate::ipc::saved::{LoadedScanDto, SavedScanDto, SavedScansSizeDto};
+use crate::ipc::scan::{
+    FinalStep, FinalizingDto, FinishedEvent, Outcome, ProgressEvent, SavedEvent, TopDto,
+};
 use crate::ipc::zones::ProtectedZoneDto;
-use crate::scheduled_ipc::{ScheduleDto, ScheduledDto, ScheduledInput, WeekdayDto};
+use crate::scheduled_ipc::{ScheduleDto, ScheduledDto, ScheduledInput, StaleTasksDto, WeekdayDto};
 use crate::settings::Settings;
 use crate::updater_ipc::{UpdateInfoDto, UpdateStatus};
 
@@ -96,6 +113,9 @@ fn node(id: u32, name: &str, kind: &'static str) -> NodeView {
         others: None,
         more: false,
         protected: false,
+        excluded: false,
+        tier: None,
+        contains_system: false,
     }
 }
 
@@ -151,12 +171,110 @@ fn item(full: bool) -> CleanItemDto {
         size_on_disk: 4096,
         action: if full { "command" } else { "recycle" },
         command_line: full.then(|| "npm cache clean --force".to_owned()),
-        result: "recycled".to_owned(),
+        result: recycled_token(),
         untrusted_after: full.then(|| "the package changed".to_owned()),
         contents_recycled: full.then_some(5),
         contents_kept: full.then_some(1),
         contents_failed: full.then_some(0),
     }
+}
+
+/// The token the engine writes for an item sent whole to the Recycle Bin: the examples use it,
+/// never a hand-written one, so the UI cannot key on a token the engine does not send.
+fn recycled_token() -> String {
+    ItemResult::MovedToRecycleBin {
+        bin_path: PathBuf::from(r"C:\$Recycle.Bin\S-1-5-21\$R0001"),
+    }
+    .token()
+}
+
+/// One example of every result of an item; a new variant breaks the build until it is listed.
+fn item_results() -> Vec<ItemResult> {
+    fn exhaustive(x: &ItemResult) {
+        match x {
+            ItemResult::DryRun
+            | ItemResult::MovedToRecycleBin { .. }
+            | ItemResult::ContentsMovedToRecycleBin { .. }
+            | ItemResult::Freed { .. }
+            | ItemResult::PartiallyFreed { .. }
+            | ItemResult::NotRecycled(_)
+            | ItemResult::Unverified
+            | ItemResult::Skipped(_)
+            | ItemResult::Rejected(_)
+            | ItemResult::Failed(_)
+            | ItemResult::CommandRan { .. }
+            | ItemResult::CommandNotRun { .. }
+            | ItemResult::NotStarted => {}
+        }
+    }
+    let all = vec![
+        ItemResult::DryRun,
+        ItemResult::MovedToRecycleBin {
+            bin_path: PathBuf::from(r"C:\$Recycle.Bin\S-1-5-21\$R0001"),
+        },
+        ItemResult::ContentsMovedToRecycleBin {
+            recycled: 3,
+            kept: 1,
+            failed: 0,
+            kept_paths: vec![PathBuf::from(format!(r"{HOME}\Downloads\old\keep"))],
+            failed_paths: Vec::new(),
+        },
+        ItemResult::Freed { entries: 1 },
+        ItemResult::PartiallyFreed {
+            deleted: 1,
+            failed: 1,
+        },
+        ItemResult::NotRecycled(NotRecycledReason::Cloud),
+        ItemResult::Unverified,
+        ItemResult::Skipped(SkipReason::InUse),
+        ItemResult::Rejected(RejectReason::NotExecutable),
+        ItemResult::Failed(5),
+        ItemResult::CommandRan {
+            exit_code: Some(0),
+            timed_out: false,
+            sha256: None,
+            approved_by_user: false,
+            untrusted_after: None,
+        },
+        ItemResult::CommandNotRun {
+            reason: CommandNotRun::HashChanged,
+            detail: "hash".to_owned(),
+        },
+        ItemResult::NotStarted,
+    ];
+    all.iter().for_each(exhaustive);
+    all
+}
+
+/// The token without its reason (`command_not_run:hash_changed` is `command_not_run`).
+fn token_root(result: &ItemResult) -> String {
+    let token = result.token();
+    token.split(':').next().unwrap_or_default().to_owned()
+}
+
+/// The results a manual order counts as sent to the Recycle Bin, asked to the engine's own
+/// report rather than listed by hand.
+fn in_recycle_bin_tokens() -> Vec<String> {
+    item_results()
+        .into_iter()
+        .filter(|result| {
+            let report = ManualReport {
+                items: vec![ManualItemReport {
+                    node: 1,
+                    path: format!(r"{HOME}\Downloads\old"),
+                    size_on_disk: 4096,
+                    result: result.clone(),
+                    kept_bytes: 0,
+                    failed_bytes: 0,
+                }],
+                cancelled: false,
+                lock_was_abandoned: false,
+                log_errors: 0,
+            };
+            report.moved_to_recycle_bin_bytes() > 0
+        })
+        .map(|result| token_root(&result))
+        .collect()
 }
 
 fn brake() -> Brake {
@@ -206,6 +324,9 @@ fn cases() -> Vec<Case> {
     });
     parent.more = true;
     parent.protected = true;
+    parent.excluded = true;
+    parent.tier = Some("system");
+    parent.contains_system = true;
     parent.children = vec![node(1, "Users", "dir"), node(2, "pagefile.sys", "file")];
     let minimal_node = node(0, r"C:\", "dir");
 
@@ -213,7 +334,43 @@ fn cases() -> Vec<Case> {
         markers: BTreeMap::from([("Projects".to_owned(), r"D:\Projects".to_owned())]),
         language: spacewise_cleaner::language::Language::En,
         theme: crate::settings::Theme::Dark,
+        exclusions: vec![r"%LOCALAPPDATA%\Keep\**".to_owned()],
         ..Settings::default()
+    };
+    let point = HistoryPointDto {
+        taken_at_ms: 1_765_000_000_000,
+        capacity: 1_000_000,
+        used: 600_000,
+        categories: [1, 2, 3, 4, 5, 6, 7, 8],
+    };
+    let history_full = ScanHistoryDto {
+        volumes: vec![VolumeHistoryDto {
+            letter: "C".to_owned(),
+            points: vec![point.clone()],
+            growth: Some(GrowthDto {
+                from_ms: 1_764_000_000_000,
+                to_ms: 1_765_000_000_000,
+                grew: vec![FolderDeltaDto {
+                    path: r"Users\user\Downloads".to_owned(),
+                    before: 100,
+                    after: 300,
+                }],
+                shrank: vec![FolderDeltaDto {
+                    path: "Games".to_owned(),
+                    before: 500,
+                    after: 0,
+                }],
+            }),
+            unreadable: true,
+        }],
+    };
+    let history_minimal = ScanHistoryDto {
+        volumes: vec![VolumeHistoryDto {
+            letter: "D".to_owned(),
+            points: vec![point],
+            growth: None,
+            unreadable: false,
+        }],
     };
     let delete_local = DeleteLocalDataDto {
         removed_files: 3,
@@ -312,14 +469,21 @@ fn cases() -> Vec<Case> {
         done: false,
         cancelled: false,
         current_path: Some(r"D:\Juegos\Steam".to_owned()),
+        finalizing: Some(FinalizingDto {
+            step: FinalStep::Rules,
+            done: 3,
+            total: 85,
+        }),
     };
     let progress_final = ProgressEvent {
         current_path: None,
+        finalizing: None,
         done: true,
         ..progress.clone()
     };
 
     vec![
+        case("scan_history", &history_full, Some(&history_minimal)),
         case(
             "explorer_view",
             &ExplorerView {
@@ -342,6 +506,9 @@ fn cases() -> Vec<Case> {
                 letter: "C".to_owned(),
                 root: r"C:\".to_owned(),
                 class: "fixed",
+                recycle_bin: false,
+                scannable: true,
+                cloud: Some("google_drive"),
                 total_bytes: 1000,
                 free_bytes: 400,
                 label: "Windows".to_owned(),
@@ -352,6 +519,9 @@ fn cases() -> Vec<Case> {
                 letter: "E".to_owned(),
                 root: r"E:\".to_owned(),
                 class: "removable",
+                recycle_bin: true,
+                scannable: true,
+                cloud: None,
                 total_bytes: 500,
                 free_bytes: 100,
                 label: String::new(),
@@ -384,6 +554,7 @@ fn cases() -> Vec<Case> {
                     marker: Some("SteamLibrary".to_owned()),
                 }],
                 rules_note: Some("note".to_owned()),
+                estimated_from_ms: Some(1_764_750_000_000),
             },
             Some(&RecommendationsPage {
                 scan_id: 1,
@@ -394,7 +565,42 @@ fn cases() -> Vec<Case> {
                 protected_zones: Vec::new(),
                 disabled: Vec::new(),
                 rules_note: None,
+                estimated_from_ms: None,
             }),
+        ),
+        plain(
+            "saved_scan",
+            &SavedScanDto {
+                letter: "C".to_owned(),
+                finished_at_ms: 1_764_750_000_000,
+                elapsed_ms: 38_000,
+                entries: 10,
+                files: 8,
+                logical_bytes: 900,
+                allocated_bytes: 1000,
+                category_bytes: CategoryBytes {
+                    logical: [1, 2, 3, 4, 5, 6, 7, 8],
+                    on_disk: [8, 7, 6, 5, 4, 3, 2, 1],
+                },
+                total_bytes: 4000,
+                free_bytes: 1500,
+                file_bytes: 512,
+            },
+        ),
+        plain(
+            "loaded_scan",
+            &LoadedScanDto {
+                scan_id: 2,
+                read_only: true,
+                finished_at_ms: 1_764_750_000_000,
+            },
+        ),
+        plain(
+            "saved_scans_size",
+            &SavedScansSizeDto {
+                files: 2,
+                bytes: 4096,
+            },
         ),
         plain(
             "settings_dto",
@@ -404,6 +610,7 @@ fn cases() -> Vec<Case> {
                 rejected: Some("reason".to_owned()),
                 portable: true,
                 keeps_scheduled: true,
+                scheduling: true,
             },
         ),
         plain("delete_local_data", &delete_local),
@@ -443,6 +650,122 @@ fn cases() -> Vec<Case> {
                 moved_to_recycle_bin_bytes: 0,
             }),
         ),
+        case(
+            "manual_report",
+            &ManualReportDto {
+                items: vec![ManualItemDto {
+                    node_id: 7,
+                    path: format!(r"{HOME}\Downloads\old"),
+                    size_on_disk: 4096,
+                    result: "contents_moved_to_recycle_bin".to_owned(),
+                    contents_recycled: Some(3),
+                    contents_kept: Some(1),
+                    contents_failed: Some(0),
+                    kept_bytes: 1024,
+                    failed_bytes: 0,
+                }],
+                cancelled: false,
+                lock_was_abandoned: false,
+                log_errors: 0,
+                moved_to_recycle_bin_bytes: 3072,
+                kept_bytes: 1024,
+            },
+            Some(&ManualReportDto {
+                items: vec![ManualItemDto {
+                    node_id: 7,
+                    path: format!(r"{HOME}\Downloads\old"),
+                    size_on_disk: 4096,
+                    result: "skipped".to_owned(),
+                    contents_recycled: None,
+                    contents_kept: None,
+                    contents_failed: None,
+                    kept_bytes: 0,
+                    failed_bytes: 0,
+                }],
+                cancelled: true,
+                lock_was_abandoned: true,
+                log_errors: 1,
+                moved_to_recycle_bin_bytes: 0,
+                kept_bytes: 0,
+            }),
+        ),
+        case(
+            "duplicates",
+            &DuplicatesDto {
+                search_id: 2,
+                scan_id: 1,
+                min_size: 1_048_576,
+                groups: vec![DuplicateGroupDto {
+                    size: 2_000_000,
+                    recoverable: 2_002_944,
+                    copies: vec![
+                        DuplicateCopyDto {
+                            node_id: 10,
+                            path: format!(r"{HOME}\Documents\a.jpg"),
+                            on_disk: 2_002_944,
+                            modified_ms: 1_765_000_000_000,
+                            tier: Some("user_data"),
+                        },
+                        DuplicateCopyDto {
+                            node_id: 11,
+                            path: format!(r"{HOME}\Pictures\a.jpg"),
+                            on_disk: 2_002_944,
+                            modified_ms: 1_765_000_100_000,
+                            tier: Some("user_data"),
+                        },
+                    ],
+                }],
+                groups_dropped: 0,
+                recoverable: 2_002_944,
+                skipped: DuplicatesSkippedDto {
+                    cloud: 1,
+                    system: 2,
+                    hardlinks: 3,
+                    reparse: 4,
+                    excluded: 5,
+                    unreadable: 6,
+                },
+                cancelled: false,
+            },
+            Some(&DuplicatesDto {
+                search_id: 2,
+                scan_id: 1,
+                min_size: 65_536,
+                groups: vec![DuplicateGroupDto {
+                    size: 70_000,
+                    recoverable: 73_728,
+                    copies: vec![DuplicateCopyDto {
+                        node_id: 10,
+                        path: r"D:\a.bin".to_owned(),
+                        on_disk: 73_728,
+                        modified_ms: 0,
+                        tier: None,
+                    }],
+                }],
+                groups_dropped: 3,
+                recoverable: 73_728,
+                skipped: DuplicatesSkippedDto {
+                    cloud: 0,
+                    system: 0,
+                    hardlinks: 0,
+                    reparse: 0,
+                    excluded: 0,
+                    unreadable: 0,
+                },
+                cancelled: true,
+            }),
+        ),
+        plain(
+            "duplicates_progress_event",
+            &DuplicatesProgressEvent {
+                scan_id: 1,
+                phase: "partial",
+                files_done: 3,
+                files_total: 10,
+                bytes_done: 196_608,
+                bytes_total: 655_360,
+            },
+        ),
         plain(
             "emptied_bin",
             &EmptiedBinDto {
@@ -455,7 +778,7 @@ fn cases() -> Vec<Case> {
             &OplogPage {
                 total: 1,
                 offset: 0,
-                items: vec![json!({ "event": "item", "result": "recycled" })],
+                items: vec![json!({ "event": "item", "result": recycled_token() })],
             },
         ),
         plain(
@@ -487,6 +810,17 @@ fn cases() -> Vec<Case> {
                 finished_at_ms: 1_764_750_038_000,
             }),
         ),
+        case(
+            "saved_event",
+            &SavedEvent {
+                scan_id: 1,
+                save_error: Some("disk_full"),
+            },
+            Some(&SavedEvent {
+                scan_id: 1,
+                save_error: None,
+            }),
+        ),
         plain(
             "ipc_error",
             &IpcError {
@@ -516,6 +850,7 @@ fn cases() -> Vec<Case> {
                 notes: Some("notes".to_owned()),
                 portable: true,
                 releases_url: Some("https://example.com/releases".to_owned()),
+                portable_package: true,
                 message: Some("message".to_owned()),
             },
             Some(&UpdateInfoDto {
@@ -524,9 +859,66 @@ fn cases() -> Vec<Case> {
                 notes: None,
                 portable: false,
                 releases_url: None,
+                portable_package: false,
                 message: None,
             }),
         ),
+        case(
+            "cloud_storage",
+            &CloudStorageDto {
+                roots: vec![SyncRootDto {
+                    id: 0,
+                    provider: "onedrive",
+                    name: "OneDrive - Personal".to_owned(),
+                    path: format!(r"{HOME}\OneDrive"),
+                    measured: true,
+                    local_bytes: 4096,
+                    online_only_bytes: 8192,
+                    pinned_bytes: 1024,
+                    files: 3,
+                    online_only_files: 1,
+                    can_free_up: true,
+                }],
+                drivefs: Some(DriveFsDto {
+                    drive: "C".to_owned(),
+                    content_cache_bytes: 2048,
+                    total_bytes: 4096,
+                    accounts: 1,
+                }),
+            },
+            Some(&CloudStorageDto {
+                roots: Vec::new(),
+                drivefs: None,
+            }),
+        ),
+        plain(
+            "free_up",
+            &FreeUpDto {
+                scan_id: 7,
+                groups: vec![FreeUpGroupDto {
+                    id: 0,
+                    root: "OneDrive - Personal".to_owned(),
+                    folder: format!(r"{HOME}\OneDrive\Fotos"),
+                    bytes: 4096,
+                    files: 2,
+                }],
+                total_bytes: 4096,
+                total_files: 2,
+                truncated: false,
+            },
+        ),
+        plain(
+            "free_up_report",
+            &FreeUpReportDto {
+                requested: 2,
+                requested_bytes: 4096,
+                freed_bytes: 4096,
+                pending: 0,
+                skipped: 1,
+                failed: 0,
+            },
+        ),
+        plain("stale_tasks", &StaleTasksDto { count: 1 }),
         Case {
             name: "enums",
             full: json!({
@@ -537,6 +929,8 @@ fn cases() -> Vec<Case> {
                 "category": Category::BAR_ORDER.iter().map(to_value).collect::<Vec<_>>(),
                 "risk": variants!(Risk => Risk::Safe, Risk::Review, Risk::Dangerous),
                 "method": variants!(Method => Method::Command, Method::Delete, Method::Recycle),
+                "final_step": variants!(FinalStep => FinalStep::Tree, FinalStep::Rules,
+                    FinalStep::Protected, FinalStep::Sizes),
                 "scan_outcome": variants!(Outcome => Outcome::Completed, Outcome::Cancelled,
                     Outcome::Failed),
                 "update_status": variants!(UpdateStatus => UpdateStatus::Disabled,
@@ -548,6 +942,8 @@ fn cases() -> Vec<Case> {
                 "task_outcome": variants!(TaskOutcome => TaskOutcome::Scanned,
                     TaskOutcome::Cleaned, TaskOutcome::Skipped, TaskOutcome::Invalid,
                     TaskOutcome::Failed),
+                "item_result": item_results().iter().map(token_root).collect::<Vec<_>>(),
+                "item_result_in_recycle_bin": in_recycle_bin_tokens(),
             }),
             minimal: None,
         },

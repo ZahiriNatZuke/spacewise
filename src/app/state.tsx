@@ -11,7 +11,8 @@ import type { ReactNode } from 'react';
 
 import { scanLiveOf, type ScanLive } from '../features/summary/scan-model';
 import { isScanActive, useScan, type ScanControls } from '../features/summary/useScan';
-import type { DriveDto, IpcApi, Settings } from '../ipc/types';
+import type { DriveDto, IpcApi, LoadedScanDto, SavedScanDto, Settings } from '../ipc/types';
+import { removeFolderMaps } from './migrations';
 
 export type View = 'summary' | 'explorer' | 'cleanup' | 'history' | 'settings';
 export const VIEWS: readonly View[] = ['summary', 'explorer', 'cleanup', 'history', 'settings'];
@@ -34,6 +35,16 @@ export interface ScanStats {
   finishedAtMs: number;
 }
 
+/**
+ * Escaneo guardado de una unidad cargado en memoria (REQ-083): se explora y da recomendaciones
+ * estimadas, pero no se limpia nada sobre él (REQ-084).
+ */
+export interface ReadOnlyScan {
+  letter: string;
+  scanId: number;
+  finishedAtMs: number;
+}
+
 export interface AppState {
   view: View;
   /** Letra del disco elegido (`C`), o `null` si no hay ninguno. */
@@ -44,12 +55,15 @@ export interface AppState {
   /** Id del último escaneo completado de la unidad elegida, o `null` si no hay. */
   scanId: number | null;
   /**
-   * Último escaneo terminado de cada unidad que aún tiene resultado. El motor guarda un solo árbol
-   * (REQ-041, memoria): al terminar bien el escaneo de otra unidad, esta entrada pasa a `discarded`.
+   * Escaneo vivo de esta sesión que sigue en memoria. El motor guarda un solo árbol (REQ-041): al
+   * terminar el escaneo de otra unidad o al cargar un escaneo guardado, esta entrada se va (su
+   * escaneo sigue guardado en disco, REQ-080).
    */
   results: Readonly<Record<string, ScanStats>>;
-  /** Unidades cuyo resultado se descartó, con la letra de la unidad cuyo escaneo lo sustituyó. */
-  discarded: Readonly<Record<string, string>>;
+  /** Último escaneo guardado en disco de cada unidad montada (REQ-083), por letra. */
+  saved: Readonly<Record<string, SavedScanDto>>;
+  /** Escaneo guardado cargado en memoria, o `null` si el árbol en memoria es uno vivo (o ninguno). */
+  readOnly: ReadOnlyScan | null;
   /** Archivos, duración y hora del último análisis, para la cabecera del Resumen. */
   scanStats: ScanStats | null;
   /** Candidatos que el usuario añadió a la limpieza desde Explorar (se suman a la selección). */
@@ -87,7 +101,24 @@ type Action =
   | { type: 'pick'; ids: readonly number[] }
   | { type: 'review-selection'; ids: readonly number[] }
   | { type: 'review-handled' }
-  | { type: 'cleaned'; scanId: number; ids: readonly number[]; bytes: number };
+  | { type: 'cleaned'; scanId: number; ids: readonly number[]; bytes: number }
+  | { type: 'saved-listed'; scans: readonly SavedScanDto[] }
+  | { type: 'saved-loaded'; letter: string; loaded: LoadedScanDto }
+  | { type: 'saved-forgotten' };
+
+/** Lo que se reinicia al cambiar el análisis que se mira. */
+const FRESH_SELECTION = {
+  queued: [],
+  focusCandidate: null,
+  picked: null,
+  reviewIds: null,
+  cleaned: null,
+} as const;
+
+/** Id del árbol que el motor tiene en memoria según lo que sabe la interfaz, o `null`. */
+export function memoryScanId(state: AppState): number | null {
+  return state.readOnly?.scanId ?? Object.values(state.results)[0]?.scanId ?? null;
+}
 
 export function reducer(state: AppState, action: Action): AppState {
   switch (action.type) {
@@ -103,7 +134,9 @@ export function reducer(state: AppState, action: Action): AppState {
             ...state,
             view: 'summary',
             drive: action.letter,
-            scanId: state.results[action.letter]?.scanId ?? null,
+            scanId:
+              state.results[action.letter]?.scanId ??
+              (state.readOnly?.letter === action.letter ? state.readOnly.scanId : null),
             queued: [],
             focusCandidate: null,
             picked: null,
@@ -130,12 +163,8 @@ export function reducer(state: AppState, action: Action): AppState {
     case 'drives-failed':
       return { ...state, drives: { status: 'error' } };
     case 'scan-done': {
-      // El motor conserva un solo árbol: el resto de unidades pierde su resultado.
-      const discarded: Record<string, string> = { ...state.discarded };
-      for (const letter of Object.keys(state.results)) {
-        if (letter !== action.letter) discarded[letter] = action.letter;
-      }
-      delete discarded[action.letter];
+      // El motor conserva un solo árbol: el resto de unidades (y un guardado cargado) sale de
+      // memoria; su último escaneo sigue guardado en disco.
       const results: Record<string, ScanStats> = {
         [action.letter]: action.stats ?? {
           scanId: action.scanId,
@@ -144,7 +173,7 @@ export function reducer(state: AppState, action: Action): AppState {
           finishedAtMs: 0,
         },
       };
-      const base = { ...state, results, discarded };
+      const base = { ...state, results, readOnly: null };
       if (action.letter !== state.drive) {
         return state.scanId === null
           ? base
@@ -184,6 +213,51 @@ export function reducer(state: AppState, action: Action): AppState {
         queued: state.queued.filter((id) => !ids.includes(id)),
       };
     }
+    case 'saved-listed':
+      return {
+        ...state,
+        saved: Object.fromEntries(action.scans.map((scan) => [scan.letter, scan])),
+      };
+    case 'saved-loaded': {
+      const { letter, loaded } = action;
+      // El escaneo vivo de esa unidad ya estaba en memoria: se sigue usando, se puede limpiar.
+      if (!loaded.read_only) {
+        if (state.results[letter]?.scanId === loaded.scan_id) return state;
+        const stats = {
+          scanId: loaded.scan_id,
+          files: 0,
+          elapsedMs: 0,
+          finishedAtMs: loaded.finished_at_ms,
+        };
+        return {
+          ...state,
+          results: { [letter]: stats },
+          readOnly: null,
+          ...(state.drive === letter
+            ? { scanId: loaded.scan_id, scanStats: stats, ...FRESH_SELECTION }
+            : {}),
+        };
+      }
+      const readOnly = { letter, scanId: loaded.scan_id, finishedAtMs: loaded.finished_at_ms };
+      if (state.readOnly?.scanId === loaded.scan_id) {
+        return state.drive === letter && state.scanId !== loaded.scan_id
+          ? { ...state, scanId: loaded.scan_id }
+          : state;
+      }
+      return {
+        ...state,
+        results: {},
+        readOnly,
+        scanId: state.drive === letter ? loaded.scan_id : null,
+        scanStats: null,
+        ...FRESH_SELECTION,
+      };
+    }
+    case 'saved-forgotten':
+      if (state.readOnly === null) return state;
+      return state.scanId === state.readOnly.scanId
+        ? { ...state, readOnly: null, scanId: null, scanStats: null, ...FRESH_SELECTION }
+        : { ...state, readOnly: null };
     case 'pick':
       return { ...state, picked: action.ids };
     case 'review-selection':
@@ -214,7 +288,8 @@ export const INITIAL_STATE: AppState = {
   theme: 'system',
   scanId: null,
   results: {},
-  discarded: {},
+  saved: {},
+  readOnly: null,
   scanStats: null,
   queued: [],
   focusCandidate: null,
@@ -261,12 +336,33 @@ interface AppContextValue {
   markCleaned: (scanId: number, ids: readonly number[], bytes: number) => void;
   /** Vuelve a pedir la lista de discos (espacio libre al día) sin perder la unidad elegida. */
   refreshDrives: () => void;
+  /** Vuelve a leer los escaneos guardados de cada unidad. */
+  refreshSaved: () => void;
+  /**
+   * Carga el escaneo guardado de una unidad en memoria (REQ-083) y lo deja elegido. Rechaza con el
+   * error del backend (p. ej. `NotFound` si el fichero no pasó la validación y se descartó).
+   */
+  loadSaved: (letter: string) => Promise<void>;
+  /** Los escaneos guardados se borraron (Ajustes): un guardado en memoria se fue con ellos. */
+  forgetSaved: () => void;
 }
 
 const AppContext = createContext<AppContextValue | null>(null);
 
 export function AppProvider({ api, children }: { api: IpcApi; children: ReactNode }) {
   const [state, dispatch] = useReducer(reducer, INITIAL_STATE, withSavedSizeMode);
+  // Los escaneos guardados se leen al arrancar, cuando un escaneo termina de guardarse
+  // (`scan://saved`, después de `scan://finished`) y tras borrarlos.
+  const refreshSaved = useCallback(() => {
+    try {
+      api.listSavedScans().then(
+        (scans) => dispatch({ type: 'saved-listed', scans }),
+        () => undefined,
+      );
+    } catch {
+      // Sin lista se muestra lo de siempre: sin escaneo guardado.
+    }
+  }, [api]);
   // El resultado se guarda a nombre de la unidad escaneada, se mire la que se mire.
   const scan = useScan(
     api,
@@ -284,6 +380,27 @@ export function AppProvider({ api, children }: { api: IpcApi; children: ReactNod
       });
     }, []),
   );
+  // El guardado va en segundo plano tras avisar del fin: la lista se pone al día cuando acaba.
+  useEffect(() => {
+    let alive = true;
+    const unlisten: (() => void)[] = [];
+    try {
+      void api
+        .onScanSaved(() => {
+          if (alive) refreshSaved();
+        })
+        .then(
+          (fn) => (alive ? unlisten.push(fn) : fn()),
+          () => undefined,
+        );
+    } catch {
+      // Sin el evento, la lista se relee al volver a arrancar.
+    }
+    return () => {
+      alive = false;
+      unlisten.forEach((fn) => fn());
+    };
+  }, [api, refreshSaved]);
   const active = isScanActive(scan.state);
   // Reloj propio del frontend: avanza cada segundo aunque el backend no mande progreso.
   const [now, setNow] = useState(() => Date.now());
@@ -317,6 +434,13 @@ export function AppProvider({ api, children }: { api: IpcApi; children: ReactNod
       ? { letter: scan.letter, percent: 0, indeterminate: true, elapsedMs }
       : { ...scanLiveOf(scan.letter, scanDrive, st.progress), elapsedMs };
   }, [scan.state, scan.letter, scanDrive, now]);
+
+  // La 0.2.1 guardaba un mapa de carpetas en el almacenamiento local; el escaneo guardado lo
+  // sustituye (REQ-085) y se borra al arrancar.
+  useEffect(() => {
+    removeFolderMaps();
+    refreshSaved();
+  }, [refreshSaved]);
 
   useEffect(() => {
     let cancelled = false;
@@ -387,6 +511,23 @@ export function AppProvider({ api, children }: { api: IpcApi; children: ReactNod
     },
     [refreshDrives],
   );
+  const loadSaved = useCallback(
+    async (letter: string) => {
+      try {
+        const loaded = await api.loadSavedScan(letter);
+        dispatch({ type: 'saved-loaded', letter, loaded });
+      } catch (error) {
+        // Un fichero que no pasó la validación ya no está: la lista se pone al día.
+        refreshSaved();
+        throw error;
+      }
+    },
+    [api, refreshSaved],
+  );
+  const forgetSaved = useCallback(() => {
+    dispatch({ type: 'saved-forgotten' });
+    refreshSaved();
+  }, [refreshSaved]);
   const queueCandidate = useCallback((id: number) => dispatch({ type: 'queue-candidate', id }), []);
   const focusHandled = useCallback(() => dispatch({ type: 'focus-handled' }), []);
   const setSizeMode = useCallback((mode: SizeMode) => {
@@ -415,6 +556,9 @@ export function AppProvider({ api, children }: { api: IpcApi; children: ReactNod
       reviewHandled,
       markCleaned,
       refreshDrives,
+      refreshSaved,
+      loadSaved,
+      forgetSaved,
     }),
     [
       api,
@@ -433,6 +577,9 @@ export function AppProvider({ api, children }: { api: IpcApi; children: ReactNod
       reviewHandled,
       markCleaned,
       refreshDrives,
+      refreshSaved,
+      loadSaved,
+      forgetSaved,
     ],
   );
   return <AppContext.Provider value={value}>{children}</AppContext.Provider>;

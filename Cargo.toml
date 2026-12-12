@@ -3,7 +3,7 @@ resolver = "3"
 members = ["crates/*", "src-tauri"]
 
 [workspace.package]
-version = "0.2.1"
+version = "0.3.0"
 edition = "2024"
 rust-version = "1.100"
 license = "MIT"
@@ -25,6 +25,12 @@ tauri-plugin-single-instance = "=2.3.2"
 # TLS del sistema (Schannel): con rustls entraría ring 0.17.14, con 0,47 de cadena de suministro en Socket.
 tauri-plugin-updater = { version = "=2.14.1", default-features = false, features = ["native-tls", "system-proxy", "zip"] }
 tauri-plugin-process = "=2.4.0"
+# Portable self-update (REQ-101): the same crates and versions the updater plugin already uses to
+# verify its packages (minisign signature, base64) and to unpack them (zip, with the flate2 that
+# is already in the tree). No new crate enters the lock file.
+minisign-verify = "=0.3.0"
+base64 = "=0.23.1"
+zip = { version = "=9.9.0", default-features = false, features = ["deflate-flate2-zlib-rs"] }
 tempfile = "=3.27.0"
 
 # Cross-crate path dependencies
@@ -34,6 +40,7 @@ spacewise-cleaner = { path = "crates/cleaner" }
 spacewise-testkit = { path = "crates/testkit" }
 spacewise-scheduler = { path = "crates/scheduler" }
 spacewise-diaglog = { path = "crates/diaglog" }
+spacewise-helper = { path = "crates/helper" }
 
 # `unsafe_code` is `deny` (not `forbid`) so that the `ffi` modules can opt in with
 # `#![allow(unsafe_code)]`; crates without FFI add `#![forbid(unsafe_code)]` (REQ-061).

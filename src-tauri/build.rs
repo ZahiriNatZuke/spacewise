@@ -7,6 +7,10 @@ const COMMANDS: &[&str] = &[
     "cancel_scan",
     "get_node",
     "get_recommendations",
+    "list_saved_scans",
+    "load_saved_scan",
+    "get_saved_scans_size",
+    "delete_saved_scans",
     "get_settings",
     "set_settings",
     "delete_local_data",
@@ -25,6 +29,10 @@ const COMMANDS: &[&str] = &[
     "open_in_explorer",
     "app_ready",
     "splash_painted",
+    "get_cloud_storage",
+    "get_free_up",
+    "run_free_up",
+    "get_stale_tasks",
     "list_scheduled",
     "create_scheduled",
     "update_scheduled",
@@ -33,6 +41,16 @@ const COMMANDS: &[&str] = &[
     "mark_scheduled_result_seen",
     "check_for_update",
     "install_update",
+    "get_scan_history",
+    "get_expert_mode",
+    "set_expert_mode",
+    "expert_recycle",
+    "find_duplicates",
+    "cancel_duplicates",
+    "recycle_duplicates",
+    "elevation_available",
+    "run_elevated_rules",
+    "start_scan_elevated",
 ];
 
 fn main() {
@@ -40,7 +58,9 @@ fn main() {
     // only when first used, from System32. Only the DLLs this binary really imports (see
     // `dumpbin /imports`); `/DEPENDENTLOADFLAG:0x800` is in `.cargo/config.toml`.
     println!("cargo:rustc-link-arg-bin=spacewise-app=delayimp.lib");
-    for dll in ["dwmapi", "msimg32", "bcrypt", "crypt32", "wintrust"] {
+    for dll in [
+        "dwmapi", "msimg32", "bcrypt", "crypt32", "wintrust", "userenv", "virtdisk",
+    ] {
         println!("cargo:rustc-link-arg-bin=spacewise-app=/DELAYLOAD:{dll}.dll");
     }
 

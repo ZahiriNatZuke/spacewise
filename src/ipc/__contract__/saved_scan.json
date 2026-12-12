@@ -1,0 +1,36 @@
+{
+  "full": {
+    "allocated_bytes": 1000,
+    "category_bytes": {
+      "logical": [
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8
+      ],
+      "on_disk": [
+        8,
+        7,
+        6,
+        5,
+        4,
+        3,
+        2,
+        1
+      ]
+    },
+    "elapsed_ms": 38000,
+    "entries": 10,
+    "file_bytes": 512,
+    "files": 8,
+    "finished_at_ms": 1764750000000,
+    "free_bytes": 1500,
+    "letter": "C",
+    "logical_bytes": 900,
+    "total_bytes": 4000
+  }
+}

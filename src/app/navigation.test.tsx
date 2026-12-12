@@ -1,4 +1,4 @@
-import { render, screen, within } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -67,28 +67,78 @@ describe('recorrido por las cinco vistas con el simulador', () => {
 });
 
 describe('Explorar después de cerrar la app', () => {
-  it('enseña el último mapa guardado del disco, solo para mirar', async () => {
+  it('carga el último escaneo guardado del disco, solo para mirar', async () => {
     const user = userEvent.setup();
-    const first = render(<App api={createMockIpc().api} language="en" />);
-    await heading('Summary');
-    await user.click(await screen.findByRole('button', { name: /Scan this drive/ }));
-    await screen.findByRole('group', { name: 'What the drive is used for' });
-    await vi.waitFor(() =>
-      expect(window.localStorage.getItem('spacewise.folderMap.C')).not.toBeNull(),
-    );
-    first.unmount();
-
-    // Otro arranque: el análisis ya no está en memoria.
-    render(<App api={createMockIpc().api} language="en" />);
+    // Otro arranque: el análisis no está en memoria, pero sí guardado en el equipo (REQ-083).
+    const mock = createMockIpc({ savedScans: ['C'] });
+    render(<App api={mock.api} language="en" />);
     await heading('Summary');
     await user.keyboard('{Alt>}2{/Alt}');
     await heading('Explore');
-    expect(await screen.findByText(/^Last saved scan, from /)).toBeTruthy();
+    expect(await screen.findByText(/^Last scan of /)).toBeTruthy();
     expect(screen.queryByText('Scan a drive in Summary to explore it.')).toBeNull();
+    const main = screen.getByRole('main');
+    await user.click(within(main).getByRole('button', { name: 'Explore' }));
+    expect(await screen.findByText(/^Saved scan of /)).toBeTruthy();
     expect(await screen.findByRole('group', { name: /^Space usage, / })).toBeTruthy();
     expect(screen.getByRole('navigation', { name: 'Path' }).textContent).toContain('C:');
-    expect(screen.queryByRole('button', { name: 'Show in Explorer' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Add to cleanup' })).toBeNull();
+  });
+
+  it('con el modo experto encendido no ofrece enviar, buscar duplicados ni liberar (REQ-084)', async () => {
+    const user = userEvent.setup();
+    const mock = createMockIpc({ savedScans: ['C'] });
+    mock.controls.setCloudStorage({
+      roots: [
+        {
+          id: 0,
+          provider: 'onedrive',
+          name: 'OneDrive - Personal',
+          path: 'C:\\Users\\usuario\\OneDrive',
+          measured: true,
+          local_bytes: 3 * 1024 ** 3,
+          online_only_bytes: 0,
+          pinned_bytes: 0,
+          files: 10,
+          online_only_files: 0,
+          can_free_up: true,
+        },
+      ],
+    });
+    await mock.api.setExpertMode(true);
+    render(<App api={mock.api} language="en" />);
+    await heading('Summary');
+    await user.keyboard('{Alt>}2{/Alt}');
+    await heading('Explore');
+    const main = screen.getByRole('main');
+    await user.click(within(main).getByRole('button', { name: 'Explore' }));
+    expect(await screen.findByText(/^Saved scan of /)).toBeTruthy();
+    await screen.findByRole('group', { name: /^Space usage, / });
+    expect(await screen.findByText('OneDrive - Personal')).toBeTruthy();
+    const freeUp = screen.getByRole('button', { name: /^Free up space/ });
+    expect((freeUp as HTMLButtonElement).disabled).toBe(true);
+    expect(screen.queryByRole('button', { name: 'Find duplicates' })).toBeNull();
+    // A folder that expert mode would offer on a live scan.
+    await user.hover((await screen.findAllByRole('button', { name: /^Juegos/ }))[0]!);
+    await waitFor(() =>
+      expect(screen.getByRole('complementary', { name: 'Selection details' }).textContent).toMatch(
+        /Juegos/,
+      ),
+    );
+    expect(screen.queryByRole('button', { name: 'Send to Recycle Bin' })).toBeNull();
+  });
+});
+
+describe('migración de la 0.2.1', () => {
+  it('borra al arrancar los mapas de carpetas del almacenamiento local (REQ-085)', async () => {
+    window.localStorage.setItem('spacewise.folderMap.C', '{"version":1}');
+    window.localStorage.setItem('spacewise.folderMap.D', '{"version":1}');
+    window.localStorage.setItem('spacewise.sizeMode', 'logical');
+    render(<App api={createMockIpc().api} language="en" />);
+    await heading('Summary');
+    expect(window.localStorage.getItem('spacewise.folderMap.C')).toBeNull();
+    expect(window.localStorage.getItem('spacewise.folderMap.D')).toBeNull();
+    expect(window.localStorage.getItem('spacewise.sizeMode')).toBe('logical');
   });
 });
 

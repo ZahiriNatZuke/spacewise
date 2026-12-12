@@ -328,3 +328,27 @@ fn req018_explorer_with_marks_the_protected_nodes_and_explorer_marks_none() {
     assert_eq!(flags.len(), 3);
     assert!(flags.iter().all(|(n, p)| *p == (n == "f1")), "{flags:?}");
 }
+
+#[test]
+fn req097_explorer_marked_flags_the_excluded_nodes_only() {
+    let t = flat(3, |_| 100 * MIB);
+    let cfg = PruneConfig::default();
+    let plain = view::explorer_with(&t, 0, &cfg, &|_| false).unwrap();
+    assert!(!plain.root.excluded && plain.root.children.iter().all(|c| !c.excluded));
+    let marked = view::explorer_marked(&t, 0, &cfg, &|id| view::NodeMark {
+        excluded: t.name_lossy(id) == "f2",
+        ..view::NodeMark::default()
+    })
+    .unwrap();
+    let marks: Vec<(String, bool, bool)> = marked
+        .root
+        .children
+        .iter()
+        .map(|c| (c.name.clone(), c.excluded, c.protected))
+        .collect();
+    assert_eq!(marks.len(), 3);
+    assert!(
+        marks.iter().all(|(n, e, p)| *e == (n == "f2") && !*p),
+        "{marks:?}"
+    );
+}

@@ -16,6 +16,7 @@ use std::path::Path;
 use serde::{Deserialize, Serialize};
 use spacewise_cleaner::language::Language;
 use spacewise_rules::detect::Probe;
+use spacewise_rules::exclusions::normalize_patterns;
 use spacewise_rules::pattern::Marker;
 use spacewise_rules::protected::{EnvSource, ProtectedSet};
 use spacewise_rules::resolve::{MarkerSettings, Resolver};
@@ -23,7 +24,7 @@ use spacewise_rules::resolve::{MarkerSettings, Resolver};
 /// Largest settings file that is parsed (REQ-062).
 pub const MAX_SETTINGS_BYTES: u64 = 256 * 1024;
 /// Format version this build reads and writes.
-pub const CURRENT_VERSION: u32 = 4;
+pub const CURRENT_VERSION: u32 = 5;
 /// Longest accepted marker value, in characters.
 const MAX_MARKER_CHARS: usize = 1024;
 
@@ -43,6 +44,9 @@ pub struct Settings {
     /// Colour scheme: follow Windows (the default) or force light or dark. Added in format
     /// version 4: an older file has none and is read as `system` (REQ-017).
     pub theme: Theme,
+    /// User exclusions (REQ-097): patterns that are never a candidate of any rule. Added in format
+    /// version 5: an older file has none. Stored normalized (`rules::exclusions`).
+    pub exclusions: Vec<String>,
 }
 
 /// Colour scheme the user chose.
@@ -64,6 +68,7 @@ impl Default for Settings {
             updates_enabled: true,
             language: Language::system(),
             theme: Theme::System,
+            exclusions: Vec::new(),
         }
     }
 }
@@ -87,6 +92,8 @@ pub enum SettingsError {
     MarkerRejected { marker: String, reason: String },
     #[error("los ajustes vienen de una versión más nueva y están en solo lectura")]
     ReadOnly,
+    #[error("las exclusiones no son válidas: {0}")]
+    Exclusions(String),
 }
 
 /// What the environment looks like when marker values are checked. Injected so tests never read
@@ -141,11 +148,26 @@ impl LoadOutcome {
     }
 }
 
-/// Checks every configured marker with the rules resolver (REQ-020).
+/// The settings with their exclusions normalized (REQ-097): what is saved and kept in memory.
 ///
 /// # Errors
-/// The first marker that is unknown, too long or unsafe.
+/// [`SettingsError::Exclusions`] when the list is not valid.
+pub fn normalized(settings: &Settings) -> Result<Settings, SettingsError> {
+    let exclusions = normalize_patterns(&settings.exclusions)
+        .map_err(|e| SettingsError::Exclusions(e.to_string()))?;
+    Ok(Settings {
+        exclusions,
+        ..settings.clone()
+    })
+}
+
+/// Checks every configured marker with the rules resolver (REQ-020) and the exclusions
+/// (REQ-097).
+///
+/// # Errors
+/// The first marker that is unknown, too long or unsafe, or a bad exclusion.
 pub fn validate(settings: &Settings, ctx: &ValidationContext) -> Result<(), SettingsError> {
+    normalized(settings)?;
     let mut configured = MarkerSettings::new();
     let mut used = Vec::new();
     for (name, value) in &settings.markers {
@@ -242,6 +264,7 @@ fn try_load(path: &Path, ctx: &ValidationContext) -> Result<Option<LoadOutcome>,
     // goes on as the current version (it is rewritten on the next save).
     settings.version = CURRENT_VERSION;
     validate(&settings, ctx)?;
+    let settings = normalized(&settings)?;
     Ok(Some(LoadOutcome {
         settings,
         rejected: None,
@@ -264,7 +287,7 @@ pub fn save(
         return Err(SettingsError::ReadOnly);
     }
     validate(settings, ctx)?;
-    let mut to_write = settings.clone();
+    let mut to_write = normalized(settings)?;
     to_write.version = CURRENT_VERSION;
     let text =
         serde_json::to_vec_pretty(&to_write).map_err(|e| SettingsError::Invalid(e.to_string()))?;
@@ -530,6 +553,60 @@ mod tests {
             save(&path, &s, &ctx(), false).unwrap();
             assert_eq!(load(&path, &ctx()).settings.theme, theme);
         }
+    }
+
+    // Migration 4 -> 5: a file without `exclusions` loads with none.
+    #[test]
+    fn version_four_file_gets_no_exclusions() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = write(dir.path(), br#"{"version":4,"markers":{},"theme":"dark"}"#);
+        let out = load(&path, &ctx());
+        assert_eq!(out.rejected, None);
+        assert!(out.settings.exclusions.is_empty());
+        assert_eq!(out.settings.version, CURRENT_VERSION);
+    }
+
+    // REQ-097: exclusions are validated and saved normalized; a bad one is not saved.
+    #[test]
+    fn exclusions_are_saved_normalized_and_bad_ones_are_rejected() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("settings.json");
+        let s = Settings {
+            exclusions: vec![
+                "d:/keep/".to_owned(),
+                r"D:\KEEP".to_owned(),
+                r"%localappdata%\x".to_owned(),
+            ],
+            ..Settings::default()
+        };
+        save(&path, &s, &ctx(), false).unwrap();
+        let out = load(&path, &ctx());
+        assert_eq!(out.rejected, None);
+        assert_eq!(
+            out.settings.exclusions,
+            vec![r"D:\keep".to_owned(), r"%LOCALAPPDATA%\x".to_owned()]
+        );
+        let too_many: Vec<String> = (0..101).map(|i| format!(r"D:\k{i}")).collect();
+        for bad in [
+            vec!["relative".to_owned()],
+            vec![String::new()],
+            vec![r"%PATH%\x".to_owned()],
+            too_many,
+        ] {
+            let s = Settings {
+                exclusions: bad,
+                ..Settings::default()
+            };
+            assert!(matches!(
+                save(&path, &s, &ctx(), false),
+                Err(SettingsError::Exclusions(_))
+            ));
+        }
+        // A file edited by hand with a bad exclusion is rejected as a whole (defaults in use).
+        let path = write(dir.path(), br#"{"version":5,"exclusions":["nope"]}"#);
+        let out = load(&path, &ctx());
+        assert!(out.rejected.is_some());
+        assert_eq!(out.settings, Settings::default());
     }
 
     #[test]

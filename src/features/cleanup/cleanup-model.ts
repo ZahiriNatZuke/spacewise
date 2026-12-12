@@ -3,6 +3,7 @@ import type {
   CandidateDto,
   CleanItemDto,
   CleanReportDto,
+  ItemResultRoot,
   OplogRecord,
   PreviewCommandDto,
   PreviewItemDto,
@@ -96,9 +97,9 @@ export type ResultKind =
   | 'commandRan'
   | 'other';
 
-const RESULT_KINDS: Record<string, ResultKind> = {
+/** Cada token que escribe el motor (`ItemResult::token`); el compilador exige cubrirlos todos. */
+const ITEM_RESULT_KINDS: Record<ItemResultRoot, ResultKind> = {
   dry_run: 'dryRun',
-  recycled: 'recycled',
   moved_to_recycle_bin: 'recycled',
   contents_moved_to_recycle_bin: 'contentsRecycled',
   freed: 'freed',
@@ -109,11 +110,28 @@ const RESULT_KINDS: Record<string, ResultKind> = {
   rejected: 'failed',
   failed: 'failed',
   command_ran: 'commandRan',
+  command_not_run: 'other',
+  not_started: 'other',
+};
+
+const RESULT_KINDS: Record<string, ResultKind> = {
+  ...ITEM_RESULT_KINDS,
+  // «Liberar espacio» de la nube (REQ-088): el cliente de sincronización recibió el archivo.
+  requested: 'freed',
 };
 
 /** El token estable puede llevar un motivo tras `:` (`skipped:in_use`). */
 export function resultKind(token: string): ResultKind {
   return RESULT_KINDS[token.split(':')[0] ?? ''] ?? 'other';
+}
+
+/**
+ * El elemento está en la Papelera, entero o con su contenido (la carpeta se queda): lo que cuenta
+ * `moved_to_recycle_bin_bytes`. El contrato lo compara con lo que cuenta el motor.
+ */
+export function isInRecycleBin(token: string): boolean {
+  const kind = resultKind(token);
+  return kind === 'recycled' || kind === 'contentsRecycled';
 }
 
 export const RESULT_LABEL: Record<ResultKind, MessageKey> = {

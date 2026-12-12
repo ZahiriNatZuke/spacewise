@@ -240,6 +240,10 @@ pub struct DirEntry {
     pub attributes: u32,
     /// Reparse tag when `attributes` has `FILE_ATTRIBUTE_REPARSE_POINT`, else 0.
     pub reparse_tag: u32,
+    /// `EndOfFile`: logical size.
+    pub end_of_file: u64,
+    /// `AllocationSize`: bytes on disk.
+    pub allocation_size: u64,
 }
 
 impl DirEntry {
@@ -329,6 +333,8 @@ fn parse_listing(storage: &[u64], byte_len: usize, out: &mut Vec<DirEntry>) -> i
             name,
             attributes: record.FileAttributes,
             reparse_tag,
+            end_of_file: u64::try_from(record.EndOfFile).unwrap_or(0),
+            allocation_size: u64::try_from(record.AllocationSize).unwrap_or(0),
         });
         if record.NextEntryOffset == 0 {
             return Ok(());

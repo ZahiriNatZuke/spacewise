@@ -186,7 +186,6 @@ pub fn normalize(
     };
 
     let mut stack: Vec<String> = Vec::new();
-    let mut parent = root.clone();
     for raw in rest.split('\\') {
         if raw.is_empty() || raw == "." {
             continue;
@@ -194,23 +193,61 @@ pub fn normalize(
         check_no_colon(raw)?;
         if raw == ".." {
             stack.pop();
-            parent = rebuild(&root, &stack);
             continue;
         }
         let trimmed = raw.trim_end_matches(['.', ' ']);
         if trimmed.is_empty() {
             continue;
         }
-        let mut comp = trimmed.to_owned();
-        if comp.contains('~')
-            && let Some(long) = short.expand(&parent, &comp)
+        // The expanded parent is only needed for a possible short name: building it for every
+        // component made each path cost quadratic in its depth.
+        let comp = if trimmed.contains('~')
+            && let Some(long) = short.expand(&rebuild(&root, &stack), trimmed)
         {
-            comp = long;
-        }
+            long
+        } else {
+            trimmed.to_owned()
+        };
         stack.push(upcase.upper(&comp));
-        parent = rebuild(&root, &stack);
     }
     Ok(NormalizedPath(rebuild(&root, &stack)))
+}
+
+/// Normalized form of the entry `name` inside the already normalized folder `parent`: the same
+/// as normalizing the joined path, without redoing the components of `parent`. `None` when the
+/// name needs the whole algorithm (separators, `.` or `..`, a `:`, a character that is never
+/// valid, or nothing left once trailing dots and spaces go): the caller then normalizes the full
+/// path, which may fail closed.
+#[must_use]
+pub fn normalize_child(
+    parent: &NormalizedPath,
+    name: &str,
+    upcase: &dyn UpCase,
+    short: &dyn ShortNames,
+) -> Option<NormalizedPath> {
+    if name.chars().any(|c| {
+        matches!(
+            c,
+            '\\' | '/' | ':' | '\0' | '<' | '>' | '"' | '|' | '?' | '*'
+        ) || c.is_control()
+    }) {
+        return None;
+    }
+    let trimmed = name.trim_end_matches(['.', ' ']);
+    if trimmed.is_empty() || name == "." || name == ".." {
+        return None;
+    }
+    let long = if trimmed.contains('~') {
+        short.expand(parent.as_str(), trimmed)
+    } else {
+        None
+    };
+    let comp = upcase.upper(long.as_deref().unwrap_or(trimmed));
+    let mut out = String::with_capacity(parent.0.len() + 1 + comp.len());
+    out.push_str(&parent.0);
+    out.push('\\');
+    out.push_str(&comp);
+    Some(NormalizedPath(out))
 }
 
 /// Normalizes with the Unicode fallback folding and no short-name expansion.
@@ -275,6 +312,38 @@ mod tests {
             n(r"C:\PROGRA~1\COMMON~1\x").unwrap(),
             r"C:\PROGRAM FILES\COMMON FILES\X"
         );
+    }
+
+    // The incremental form must give exactly what normalizing the joined path gives, or hand the
+    // name back to the full algorithm.
+    #[test]
+    fn a_child_normalizes_like_the_joined_path() {
+        let parent = normalize(r"C:\PROGRA~1", &UnicodeUpCase, &Fake).unwrap();
+        for name in [
+            "Common Files",
+            "COMMON~1",
+            "dir. .",
+            "ñandú",
+            "a b",
+            ".git",
+            "x~y",
+        ] {
+            let child = normalize_child(&parent, name, &UnicodeUpCase, &Fake).unwrap();
+            let joined = normalize(&format!(r"C:\PROGRA~1\{name}"), &UnicodeUpCase, &Fake);
+            assert_eq!(Ok(child), joined, "{name}");
+        }
+        let root = normalize(r"C:\", &UnicodeUpCase, &Fake).unwrap();
+        assert_eq!(
+            normalize_child(&root, "PROGRA~1", &UnicodeUpCase, &Fake).map(|p| p.to_string()),
+            Some(r"C:\PROGRAM FILES".to_owned())
+        );
+        for name in ["", ".", "..", "...", "a:b", "a\\b", "a/b", "a?", "a\u{1}"] {
+            assert_eq!(
+                normalize_child(&parent, name, &UnicodeUpCase, &Fake),
+                None,
+                "{name:?}"
+            );
+        }
     }
 
     #[test]

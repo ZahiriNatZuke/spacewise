@@ -568,6 +568,14 @@ button.stow-seg {
   white-space: nowrap;
 }
 
+/* Paso del trabajo tras el recorrido («Paso 2 de 4: …»): ocupa el sitio de la ruta, que ya no llega. */
+.scan-step {
+  flex: 1 1 12rem;
+  min-width: 0;
+  color: var(--color-ink-2);
+  font-variant-numeric: tabular-nums;
+}
+
 /* Icono de «Volver a analizar», en la cabecera y en el bloque del último análisis guardado. */
 .disk-scan .btn-icon,
 .unscanned-action .btn-icon {
@@ -583,7 +591,7 @@ button.stow-seg {
 }
 
 .disk-scan,
-.unscanned-action .btn-primary {
+.unscanned-action > button {
   display: inline-flex;
   align-items: center;
   white-space: nowrap;
@@ -636,6 +644,11 @@ button.stow-seg {
 
 .summary-strip[data-tone='error'] {
   border-inline-start-color: var(--color-danger);
+  color: var(--color-ink);
+}
+
+.summary-strip[data-tone='warn'] {
+  border-inline-start-color: var(--color-warn);
   color: var(--color-ink);
 }
 
@@ -704,4 +717,54 @@ button.stow-seg {
   background: var(--color-surface-2);
   font-size: var(--font-size-sm);
   color: var(--color-ink);
+}
+
+/* Barra fijada (REQ-102): al bajar por la lista, una copia fina de la barra (sin escala, cifras ni
+   leyenda) queda arriba del área de desplazamiento para ver qué categoría señala cada fila. El
+   contenedor no ocupa sitio: alto 0 y un margen que anula el hueco de .summary. `top` y los márgenes
+   laterales negativos compensan el relleno de .content (como .summary-dock abajo). */
+.stow-pin {
+  position: sticky;
+  top: calc(var(--space-6) * -1);
+  z-index: 3;
+  height: 0;
+  margin-bottom: calc(var(--space-6) * -1);
+}
+
+.stow-pin-inner {
+  position: absolute;
+  top: 0;
+  inset-inline: calc(var(--space-6) * -1);
+  padding: var(--space-2) var(--space-6);
+  background: var(--color-content-bg);
+  border-bottom: var(--stroke-rule) solid var(--color-rule);
+  opacity: 0;
+  visibility: hidden;
+  transform: translateY(-100%);
+  transition:
+    opacity var(--duration-level-change) var(--ease-out),
+    transform var(--duration-level-change) var(--ease-out),
+    visibility 0s linear var(--duration-level-change);
+}
+
+.stow-pin[data-on='true'] .stow-pin-inner {
+  opacity: 1;
+  visibility: visible;
+  transform: none;
+  transition-delay: 0s;
+}
+
+.stow-pin-bar {
+  display: flex;
+  gap: var(--stroke-gap);
+  height: var(--space-2);
+  background: var(--color-track);
+  box-shadow: inset 0 0 0 var(--stroke-rule) var(--color-rule);
+}
+
+/* Con «Reducir animaciones» solo cambia la opacidad, sin deslizarse. */
+@media (prefers-reduced-motion: reduce) {
+  .stow-pin-inner {
+    transform: none;
+  }
 }

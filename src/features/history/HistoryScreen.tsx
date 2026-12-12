@@ -7,6 +7,7 @@ import { UntrustedText } from '../../lib/UntrustedText';
 import { RESULT_LABEL } from '../cleanup/cleanup-model';
 import { RULES, ruleName } from '../rule-name';
 import { groupByDay, groupHistory, type Destination, type HistoryEntry } from './history-model';
+import { UsageHistory } from './UsageHistory';
 import './history.css';
 
 const PAGE = 100;
@@ -16,6 +17,7 @@ const DEST_LABEL: Record<Destination, MessageKey> = {
   permanent: 'history.dest.permanent',
   tool: 'history.dest.tool',
   bin: 'history.dest.bin',
+  cloud: 'history.dest.cloud',
   note: 'history.dest.note',
 };
 
@@ -110,13 +112,16 @@ export function HistoryScreen({ api, scanId }: HistoryScreenProps) {
 
   const title = (entry: HistoryEntry) => {
     if (entry.destination === 'bin') return t('history.what.bin');
+    if (entry.destination === 'cloud') return t('history.what.cloud');
     if (entry.destination === 'note') return t('history.what.note');
     return nameOf(entry) ?? t('history.unknownRule');
   };
 
   return (
     <section className="history" aria-label={t('view.historyTitle')}>
+      <UsageHistory api={api} />
       <header className="history-head">
+        <h2 className="usage-heading">{t('history.logHeading')}</h2>
         <button type="button" className="history-export" onClick={() => void exportLog()}>
           {t('history.export')}
         </button>

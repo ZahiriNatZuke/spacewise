@@ -36,7 +36,8 @@ async function expectInert(page: Page) {
       const code = char.codePointAt(0) ?? 0;
       if (ranges.some(([from, to]) => code >= from && code <= to)) raw.push(code);
     }
-    const main = document.querySelector('main');
+    // El panel que se desplaza es `.content`, dentro de <main>.
+    const main = document.querySelector('main .content');
     return {
       pwned: (window as { __pwned?: unknown }).__pwned,
       injected: document.querySelectorAll('#root img, #root script, #root iframe, #root [onerror]')
@@ -65,9 +66,10 @@ test('nombres maliciosos: se ven como texto en resumen, explorador, tooltip, lim
   await openApp(page, { hostile: true });
   await scanDriveC(page);
 
-  // Resumen: los nombres y rutas de las recomendaciones salen literales.
-  await expect(page.getByText(SCRIPT).first()).toBeVisible();
-  await expect(page.getByText(TEMPLATE).first()).toBeVisible();
+  // Resumen: los nombres y rutas de las recomendaciones salen literales. La primera coincidencia puede
+  // ser la ruta del detalle plegado de una fila (según el orden de la tabla): vale una a la vista.
+  await expect(page.getByText(SCRIPT).filter({ visible: true }).first()).toBeVisible();
+  await expect(page.getByText(TEMPLATE).filter({ visible: true }).first()).toBeVisible();
   await expectInert(page);
 
   // Explorador: el aria-label y el panel de detalle llevan el nombre literal; los bidi, como marca visible.

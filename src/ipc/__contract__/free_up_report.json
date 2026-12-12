@@ -1,0 +1,10 @@
+{
+  "full": {
+    "failed": 0,
+    "freed_bytes": 4096,
+    "pending": 0,
+    "requested": 2,
+    "requested_bytes": 4096,
+    "skipped": 1
+  }
+}

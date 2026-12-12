@@ -211,6 +211,8 @@ describe('revisar limpieza y confirmación', () => {
             letter: 'C',
             root: 'C:/',
             class: 'fixed',
+            recycle_bin: false,
+            scannable: true,
             total_bytes: 100 * GIB,
             free_bytes: 10 * GIB,
           }}

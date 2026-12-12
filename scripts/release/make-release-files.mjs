@@ -48,7 +48,8 @@ const setupName = setup[0];
 const url = `https://github.com/${repo}/releases/download/${tag}/${encodeURIComponent(setupName)}`;
 
 // Zip portable (REQ-079): con su firma .sig de la clave del updater. Entra en SHA256SUMS con el resto.
-// No va en latest.json: la portable no se actualiza sola.
+// Va en latest.json fuera de `platforms` (REQ-101): la portable lo descarga, comprueba la firma con la
+// clave del updater y cambia sus exe al arrancar; el plugin del instalador no lo ve.
 const portableName = `Spacewise-${version}-portable-x64.zip`;
 if (!files.includes(portableName)) {
   console.error(`Falta el zip portable ${portableName}`);
@@ -58,10 +59,12 @@ if (files.filter((f) => f.endsWith('-portable-x64.zip')).length !== 1) {
   console.error('Debe haber exactamente un zip portable');
   process.exit(1);
 }
-if (!readFileSync(join(outDir, `${portableName}.sig`), 'utf8').trim()) {
+const portableSignature = readFileSync(join(outDir, `${portableName}.sig`), 'utf8').trim();
+if (!portableSignature) {
   console.error('El .sig del zip portable falta o está vacío');
   process.exit(1);
 }
+const portableUrl = `https://github.com/${repo}/releases/download/${tag}/${encodeURIComponent(portableName)}`;
 const signature = readFileSync(join(outDir, `${setupName}.sig`), 'utf8').trim();
 if (!signature) {
   console.error('El .sig del updater está vacío');
@@ -76,6 +79,7 @@ writeFileSync(
       notes: changelogNotes,
       pub_date: new Date().toISOString(),
       platforms: { 'windows-x86_64': { signature, url } },
+      portable: { 'windows-x86_64': { signature: portableSignature, url: portableUrl } },
     },
     null,
     2,
@@ -144,7 +148,7 @@ writeFileSync(
     '(`.sig`), which the app itself checks before installing an update.',
     '',
     `The portable version (\`${portableName}\`) ships the same programs and its own signature (\`.sig\`),`,
-    'but it schedules no tasks and does not update itself: unzip it into a folder of its own that is empty and read `README.txt`.',
+    'and it can update itself after you confirm: unzip it into a folder of its own that is empty and read `README.txt`.',
     '',
     'Check your download with `SHA256SUMS`. `sbom.cdx.json` is the dependency inventory',
     '(CycloneDX, Cargo and npm).',

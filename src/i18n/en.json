@@ -1,7 +1,9 @@
 {
   "app": {
     "name": "spacewise",
-    "skipToContent": "Skip to content"
+    "skipToContent": "Skip to content",
+    "staleTasks": "{count} scheduled tasks no longer find spacewise-cli.exe: the portable folder was moved and those tasks do nothing. Create them again in Settings.",
+    "staleDismiss": "Got it"
   },
   "state": {
     "retry": "Retry"
@@ -26,7 +28,13 @@
     "unsupportedFormat": "Unsupported format ({fs})",
     "unsupportedText": "Spacewise only scans NTFS drives. This drive is {fs}, so it is listed here but cannot be scanned.",
     "scanning": "Scanning… {percent} %",
-    "scanningIndeterminate": "Scanning…"
+    "scanningIndeterminate": "Scanning…",
+    "network": "Network",
+    "cloud": "Cloud ({provider})",
+    "recycleBin": "Recycle Bin on",
+    "networkText": "Network drive: it can be scanned to see what takes up space, but Spacewise never cleans anything on it.",
+    "cloudText": "This is the virtual drive of {provider}: its files live in the cloud and Spacewise does not scan it. What does take up space on this computer is the cache, measured below.",
+    "removableBinText": "Removable drive with the Recycle Bin on: the safe and review file rules can act, after a confirmation that names the drive. Nothing is ever deleted permanently."
   },
   "view": {
     "summaryTitle": "Summary",
@@ -37,7 +45,7 @@
     "settingsSubtitle": "Language, sizes, updates and scheduled tasks.",
     "noScan": "Scan a drive in Summary to explore it.",
     "historyTitle": "History",
-    "historySubtitle": "Every cleanup is kept here: what was cleaned, how much space it gave and where it went."
+    "historySubtitle": "How the used space of each drive changes, and every cleanup: what was cleaned, how much space it gave and where it went."
   },
   "explorer": {
     "label": "Space explorer",
@@ -77,13 +85,17 @@
     "ruleSuffix": "{category} · rule “{rule}”",
     "openInExplorer": "Show in Explorer",
     "openFailed": "Windows Explorer could not be opened.",
-    "savedStrip": "Last saved scan, from {date}. This is not the current state: scan again to clean up or open folders.",
     "contentOf": "Contents of {name} · {size}",
     "keyEnter": "Enter",
     "keyBack": "Backspace",
     "hintEnter": "opens",
     "hintUp": "goes up",
-    "hintMove": "move"
+    "hintMove": "move",
+    "excluded": "Excluded",
+    "excludedNote": "Excluded in Settings: it is measured, but never proposed for cleaning.",
+    "savedTitle": "Last scan of {date}",
+    "savedText": "Explore the drive as it was then. Only one scan is kept in memory: loading this one sets aside the one there now, which stays saved on this computer.",
+    "readOnlyStrip": "Saved scan of {date}. Sizes may have changed since then: scan again to clean."
   },
   "titlebar": {
     "minimize": "Minimize",
@@ -136,10 +148,10 @@
     },
     "data": {
       "heading": "Local data",
-      "hint": "Preferences, the last scan and the operations log are stored only on this computer.",
+      "hint": "Preferences, exclusions, the saved scans of each drive, a summary of each scan (used-space history) and the operations log are stored only on this computer.",
       "delete": "Delete local data…",
       "confirmTitle": "Delete local data?",
-      "confirmBody": "Preferences, the last scan and the operations log are deleted. Settings go back to the defaults.",
+      "confirmBody": "Preferences, exclusions, the saved scans, the scan history and the operations log are deleted. Settings go back to the defaults.",
       "confirmTasks": "The Spacewise scheduled tasks in Windows are removed as well.",
       "confirmTasksKept": "The Windows scheduled tasks are left alone: this portable build does not create any.",
       "tasksKept": "Scheduled tasks were not touched.",
@@ -154,6 +166,31 @@
       "tasksRemoved": "Scheduled tasks removed: {count}",
       "tasksFailed": "{count} scheduled tasks could not be removed:",
       "close": "Close"
+    },
+    "exclusions": {
+      "heading": "Exclusions",
+      "hint": "Excluded folders and files are still measured, but Spacewise never proposes them for cleaning or deletes them. An exclusion only adds protection: it never removes the protection of a protected zone.",
+      "syntax": "Type an absolute path. You can use * (any text within a name), ? (one character), ** (any number of folders) and variables such as %USERPROFILE% or %LOCALAPPDATA%. Case does not matter.",
+      "empty": "No exclusions.",
+      "listLabel": "Excluded paths",
+      "label": "Path or pattern",
+      "placeholder": "%LOCALAPPDATA%\\Projects\\**",
+      "add": "Add",
+      "remove": "Remove",
+      "count": "{count} of {max} exclusions",
+      "full": "There are already {max} exclusions, the maximum. Remove one to add another."
+    },
+    "saved": {
+      "heading": "Saved scans",
+      "hint": "The last full scan of each drive is kept on this computer so you can explore it later. It holds folder and file names and sizes, never what the files contain, and it never leaves this computer.",
+      "reading": "Measuring the saved scans…",
+      "readError": "The size of the saved scans could not be read.",
+      "none": "There are no saved scans.",
+      "size": "Saved scans: {count}, taking {size}.",
+      "delete": "Delete saved scans",
+      "working": "Deleting…",
+      "deleted": "The saved scans were deleted.",
+      "error": "The saved scans could not be deleted: {reason}"
     }
   },
   "update": {
@@ -166,7 +203,11 @@
     "error": "The update could not be installed: {reason}",
     "portable": "The portable build does not update itself. Download the new one from the releases page:",
     "close": "Close",
-    "openReleases": "Open the downloads page"
+    "openReleases": "Open the downloads page",
+    "portableStage": "This portable copy can download the new one, check its signature and swap its programs the next time you open Spacewise.",
+    "stage": "Download",
+    "staging": "Downloading…",
+    "staged": "Ready: version {version} will be applied the next time you open Spacewise."
   },
   "cleanup": {
     "loading": "Loading recommendations…",
@@ -191,7 +232,8 @@
     "informative": {
       "removable_volume": "Removable drive: informational only, it is not cleaned from here.",
       "requires_admin": "Needs administrator rights: informational only.",
-      "dangerous": "Dangerous to touch: informational only."
+      "dangerous": "Dangerous to touch: informational only.",
+      "network_volume": "Network drive: informative only, never cleaned."
     },
     "official": "Official action",
     "guideTitle": "Manual guide: Spacewise does not run it. Copy the command and paste it yourself.",
@@ -207,6 +249,10 @@
       "risk": "Risk",
       "regenerates": "Comes back",
       "details": "Show details"
+    },
+    "sort": {
+      "default": "Bar order: by category and, within each one, by size",
+      "by": "Sort by this column; click again to reverse it and a third time to go back to the bar order"
     },
     "where": "Where it is",
     "how": "How it is cleaned",
@@ -385,12 +431,38 @@
       "cancelled": "No folder was chosen.",
       "error": "The folder could not be saved: {reason}",
       "region": "Missing folders"
-    }
+    },
+    "elevated": {
+      "title": "Need administrator permissions",
+      "intro": "Windows will ask for permission before starting. What is deleted here does not go through the Recycle Bin, so it cannot be recovered.",
+      "how": "With administrator permissions",
+      "unavailable": "You need to be an administrator and this copy of Spacewise cannot ask for that permission: only the official action is shown.",
+      "selected": "{count} chosen · {size} will be freed",
+      "button": "Clean with administrator permissions",
+      "working": "Cleaning…",
+      "cancelled": "Nothing was done: the permission was cancelled.",
+      "failedCall": "Could not clean: {message}",
+      "resultsTitle": "Result of the cleanup with administrator permissions",
+      "freedTotal": "Space freed: {size}",
+      "detail": "{deleted} deleted, {kept} kept, {failed} with errors",
+      "dismiss": "OK",
+      "result": {
+        "done": "Done: {size} freed.",
+        "partial": "Partly done: {size} freed; something could not be deleted.",
+        "nothing": "There was nothing to delete.",
+        "in_use": "Some files are in use. Close the programs using them and try again.",
+        "failed": "Could not finish.",
+        "cancelled": "The permission was cancelled: nothing was done."
+      }
+    },
+    "savedTitle": "These results are from {date} and may have changed.",
+    "savedText": "Scan again to clean.",
+    "scanNow": "Scan now"
   },
   "schedule": {
     "title": "Scheduled cleanup",
     "intro": "Spacewise does not stay open: Windows runs the cleanup at the chosen time, only as your user and without administrator privileges.",
-    "portable": "Scheduling tasks is only available in the installed version.",
+    "portable": "Scheduling needs the installed build, or this portable copy with the «portable» file, on a fixed drive and in a folder only you can write to.",
     "loading": "Loading tasks…",
     "loadError": "Scheduled tasks could not be read.",
     "empty": "There are no scheduled tasks yet.",
@@ -500,8 +572,6 @@
     "selectedNone": "Nothing selected. Tick what you want to clean.",
     "reviewButton": "Review cleanup",
     "emptyTitle": "This drive has not been scanned yet",
-    "discardedTitle": "Discarded when {letter}: was scanned",
-    "discarded": "Only one result is kept at a time. Scan this drive again to see its summary.",
     "emptyText": "Scanning reads folder names and sizes to show what the space is used for and what can be recovered. Nothing is changed or deleted.",
     "reading": "Reading {path}",
     "starting": "Getting the scan ready…",
@@ -513,6 +583,14 @@
     "scanAnalyzed": "{done} analyzed of about {used} in use",
     "scanAnalyzedPlain": "analyzed",
     "scanFinalizing": "Working out what can be freed…",
+    "finalStepLine": "Step {n} of {steps}: {what}",
+    "finalStepCount": "{what} ({done} of {total})",
+    "finalStep": {
+      "tree": "sorting folders and sizes",
+      "rules": "applying the cleanup rules",
+      "protected": "looking for protected items inside",
+      "sizes": "measuring what can be freed"
+    },
     "scanIndeterminate": "Analyzing…",
     "scanAnalyzedOf": "analyzed of about {used} in use",
     "scanValueText": "{summary}, {percent} %",
@@ -521,7 +599,7 @@
     "scanFiles": "{count} files",
     "scanLargest": "Largest so far",
     "scanTopHint": "Updates as it goes. Recommendations appear when it finishes.",
-    "colFolder": "Folder",
+    "colItem": "Item",
     "cancel": "Cancel scan",
     "cancelling": "Cancelling…",
     "cancelled": "Scan cancelled. No result was kept.",
@@ -548,7 +626,7 @@
     },
     "recsTitle": "What you can recover",
     "recsEmpty": "There is nothing to recommend on this drive.",
-    "recsHint": "Sorted by size. Nothing is deleted without going through the review.",
+    "recsHint": "In the order of the bar; click a header to change it. Nothing is deleted without going through the review.",
     "usedOf": "used of {total}",
     "fixed": "Fixed drive",
     "risk": {
@@ -585,8 +663,17 @@
     "lastScanStrip": "{when}. This is the last saved scan, not the current state.",
     "lastScanTitle": "The drive as of the last scan",
     "lastScanText": "Back then {size} could be recovered. To see today's space and clean, scan again.",
-    "lastScanDiscarded": "Its details were cleared when {letter}: was scanned, because only one scan is kept in memory at a time.",
-    "lastScanCleaned": "After that scan you cleaned {size}."
+    "lastScanCleaned": "After that scan you cleaned {size}.",
+    "elevatedScan": "Scan with administrator permissions",
+    "elevatedScanHint": "Windows will ask for permission. Also looks inside protected system folders.",
+    "savedTitle": "Last scan of {date}",
+    "savedText": "You can explore it as it was then. The space may have changed since: scan again to see today's state and clean.",
+    "explore": "Explore",
+    "savedLoadError": "The saved scan of this drive could not be read and was set aside. Scan the drive again.",
+    "savedStrip": "Last scan of {date}. This is how the drive was then, not now.",
+    "estimated": "Recommendations estimated from the scan of {date}.",
+    "saveDiskFull": "This scan could not be saved because the disk is full. The previous saved scan of this drive is kept.",
+    "saveFailed": "This scan could not be saved on this computer. The previous saved scan of this drive is kept."
   },
   "unit": {
     "B": "B",
@@ -617,11 +704,13 @@
       "permanent": "Deleted for good",
       "tool": "By the tool itself",
       "bin": "Recycle Bin emptied",
-      "note": "Notice"
+      "note": "Notice",
+      "cloud": "Freed up, stays in the cloud"
     },
     "what": {
       "bin": "The Recycle Bin was emptied",
-      "note": "Notice from the cleanup"
+      "note": "Notice from the cleanup",
+      "cloud": "Cloud space freed up"
     },
     "unknownRule": "Another cleanup",
     "itemsOne": "{count} item",
@@ -645,6 +734,141 @@
     "range": "{from} to {to} of {total}",
     "previous": "Previous",
     "next": "Next",
-    "partial": "Partial: some items were not cleaned"
+    "partial": "Partial: some items were not cleaned",
+    "logHeading": "Cleanups",
+    "usage": {
+      "heading": "Used space per drive",
+      "intro": "Every completed scan keeps a summary of the drive on this computer: used space, categories and the size of folders down to three levels. The last 30 per drive are kept.",
+      "loading": "Reading the saved scans…",
+      "error": "The saved scans could not be read.",
+      "empty": "No saved scans yet. Scan a drive and it will show up here.",
+      "drive": "Drive {letter}:",
+      "usedOf": "{used} of {capacity}",
+      "asTable": "View as table",
+      "asChart": "View as chart",
+      "chartLabel": "Used space on {letter}: scan by scan",
+      "point": "{date}: {used} used",
+      "unreadable": "The saved summary of this drive was not valid and is not shown. The next scan starts a new one.",
+      "onlyOne": "After a second scan you will see which folders grew.",
+      "since": "Changes since the scan of {date}",
+      "grew": "Grew the most",
+      "shrank": "Shrank the most",
+      "none": "Nothing.",
+      "noChange": "No folder changed noticeably.",
+      "fromTo": "{before} → {after}",
+      "col": {
+        "date": "Scan",
+        "used": "Used",
+        "capacity": "Capacity"
+      }
+    }
+  },
+  "cloud": {
+    "title": "Cloud",
+    "loading": "Measuring the cloud folders…",
+    "error": "The cloud folders could not be measured: {reason}",
+    "none": "No sync folders are registered for your user.",
+    "remeasure": "Measure again",
+    "local": "On this computer",
+    "online": "Online only",
+    "pinned": "Always on this computer",
+    "files": "{count} files, {online} online only",
+    "notMeasured": "This folder could not be walked.",
+    "measureOnly": "This provider does not free up space on request: it is only measured.",
+    "freeUp": "Free up space (stays in the cloud)",
+    "freeUpNeedsScan": "Scan this drive to see which files can be freed up.",
+    "drivefsTitle": "Google Drive cache",
+    "drivefsText": "Google Drive for desktop keeps its local cache, copies of what you open, on this drive ({drive}:): {cache} of cache ({total} in total, {accounts}).",
+    "drivefsAccountsOne": "1 account",
+    "drivefsAccountsMany": "{count} accounts",
+    "drivefsLine": "Google Drive for desktop local cache on {drive}: {cache}.",
+    "drivefsGuidance": "To make it smaller, choose «Stream files» instead of «Mirror files» in the Google Drive preferences, and change the cache location or limit in Advanced settings. Spacewise does not touch this folder.",
+    "freeUpTitle": "Free up cloud space",
+    "freeUpLoading": "Looking for files that can be freed up…",
+    "freeUpIntro": "The files in these folders are already synced. Freeing them up leaves their content only in the cloud: they still show in the folder and download when opened. Nothing is deleted.",
+    "freeUpEmpty": "There are no files to free up: they are already online only or marked to stay on this computer.",
+    "freeUpTruncated": "Only the largest folders are shown.",
+    "freeUpFolder": "{files} files · {size}",
+    "freeUpSelected": "{size} in {count} folders",
+    "freeUpRun": "Free up",
+    "freeUpWorking": "Freeing up…",
+    "cancel": "Cancel",
+    "close": "Close",
+    "selectAll": "Select all",
+    "freeUpError": "Could not free up: {reason}",
+    "reportTitle": "Space freed up",
+    "reportFreed": "Freed on the disk: {size} of {requested} requested.",
+    "reportRequested": "Files handed to the sync client: {count}",
+    "reportPending": "{count} files are not freed yet: the sync client will do it shortly.",
+    "reportSkipped": "{count} files were left as they were because they changed since the list.",
+    "reportFailed": "{count} files could not be freed up.",
+    "provider": {
+      "onedrive": "OneDrive",
+      "google_drive": "Google Drive",
+      "dropbox": "Dropbox",
+      "icloud": "iCloud",
+      "box": "Box",
+      "other": "Other provider"
+    }
+  },
+  "expert": {
+    "banner": "Expert mode is on: protected personal data can be sent to the Recycle Bin.",
+    "turnOff": "Turn off",
+    "heading": "Expert mode",
+    "hint": "Unlocks «Send to Recycle Bin» in Explore for Documents, Desktop, Pictures, Videos, Music, Downloads, steamapps\\common and .git folders. Windows, programs, credentials, browser sessions, Store apps and cloud folders stay locked. Everything goes to the Recycle Bin and every order asks again. It turns off when the app closes.",
+    "toggle": "Turn on expert mode",
+    "cancelled": "Expert mode was not turned on.",
+    "error": "Expert mode could not be changed: {reason}",
+    "recycle": "Send to Recycle Bin",
+    "recycling": "Sending…",
+    "recycled": "{size} went to the Recycle Bin. The map still shows the scan: scan again to see it updated.",
+    "partial": "{done} of {total} items went to the Recycle Bin; the rest changed since the scan and was left alone.",
+    "notSent": "Nothing was sent: it changed since the scan or could not be moved.",
+    "recycleCancelled": "Nothing was sent.",
+    "recycleError": "It was not sent: {reason}",
+    "kept": "{size} stayed where it was: it is excluded in Settings, protected or only in the cloud.",
+    "allKept": "Nothing was sent: everything inside ({size}) is excluded in Settings, protected or only in the cloud.",
+    "failedInside": "{size} could not be sent and is still where it was.",
+    "userData": "Protected personal data: with expert mode it can only go to the Recycle Bin.",
+    "systemLocked": "Protected system data: never offers actions.",
+    "containsSystem": "Holds protected system data: it cannot be sent to the Recycle Bin."
+  },
+  "duplicates": {
+    "find": "Find duplicates",
+    "heading": "Duplicate files",
+    "back": "Back to Explore",
+    "intro": "Files with the same size and the same content (SHA-256). Cloud files, system data, hard links and links are left out. Nothing is touched until you choose and confirm.",
+    "minSize": "Smallest file",
+    "search": "Search",
+    "searching": "Searching: {phase}",
+    "phase": {
+      "sizes": "grouping by size",
+      "partial": "comparing the first 64 KB",
+      "full": "comparing whole files"
+    },
+    "progress": "{done} of {total} files · {size}",
+    "cancel": "Cancel search",
+    "cancelled": "Search cancelled: these are the groups found so far.",
+    "none": "No duplicates found.",
+    "summary": "{groups} groups · {size} could be recovered",
+    "dropped": "{count} more groups were not listed.",
+    "skipped": "Left out: {cloud} in the cloud, {system} system, {hardlinks} hard links, {reparse} links, {excluded} excluded, {unreadable} unreadable.",
+    "group": "{count} copies of {size} · {recoverable} recoverable",
+    "modified": "modified {date}",
+    "personal": "Personal data",
+    "needsExpert": "needs expert mode",
+    "removed": "In the Recycle Bin",
+    "keepOne": "At least one copy of each group stays.",
+    "selected": "{count} selected · {size}",
+    "tooMany": "At most 50 copies per order.",
+    "recycle": "Send selected to Recycle Bin",
+    "recycling": "Sending…",
+    "recycled": "{count} copies went to the Recycle Bin ({size}).",
+    "leftAlone": "{count} copies were left alone: they changed since the search or the copy that stays is gone.",
+    "recycleCancelled": "Nothing was sent.",
+    "error": "The search could not be done: {reason}",
+    "recycleError": "Not sent: {reason}",
+    "pick": "Send {name} to the Recycle Bin",
+    "showMore": "Show more groups"
   }
 }

@@ -1,14 +1,23 @@
 import { useEffect, useMemo, useState } from 'react';
 
-import { useApp } from '../../app/state';
+import { memoryScanId, useApp } from '../../app/state';
 import { StateMessage } from '../../components/StateMessage';
 import { useI18n, type MessageKey } from '../../i18n';
 import { localeOf } from '../../i18n/format';
 import { UntrustedText } from '../../lib/UntrustedText';
-import type { CandidateDto, DriveDto, ProtectedZoneDto } from '../../ipc/types';
+import type {
+  CandidateDto,
+  DriveDto,
+  NodeView,
+  ProtectedZoneDto,
+  SavedScanDto,
+} from '../../ipc/types';
+import { SavedScanNotice } from '../cleanup/SavedScanNotice';
 import { defaultSelection, isExecutable } from '../cleanup/cleanup-model';
-import { DriveList, unsupportedFormat } from './DriveList';
+import { CloudPanel } from '../cloud/CloudPanel';
+import { CLOUD_DRIVE_NAME, canScan, DriveList, unsupportedFormat } from './DriveList';
 import { buildSegments, type Segment, type SegmentKey } from './model';
+import { ElevatedScan } from './ElevatedScan';
 import { Recommendations } from './Recommendations';
 import { ScanProgress } from './ScanProgress';
 import { StowBar, StowEmpty } from './StowBar';
@@ -36,7 +45,27 @@ const MEDIA_LABEL: Partial<Record<NonNullable<DriveDto['media']>, MessageKey>> =
 function mediaKey(drive: DriveDto): MessageKey {
   if (drive.media === 'removable' || (drive.media === undefined && drive.class === 'removable'))
     return 'drives.removable';
+  if (drive.media === 'network' || drive.class === 'network') return 'drives.network';
   return MEDIA_LABEL[drive.media ?? 'unknown'] ?? 'summary.fixed';
+}
+
+/** La barra de un escaneo guardado, con el disco tal como estaba al escanearlo. */
+function savedSegments(saved: SavedScanDto, drive: DriveDto, mode: 'disk' | 'logical'): Segment[] {
+  const root: NodeView = {
+    id: ROOT_ID,
+    name: `${saved.letter}:\\`,
+    kind: 'dir',
+    category: 'other',
+    logical: saved.logical_bytes,
+    on_disk: saved.allocated_bytes,
+    protected: false,
+  };
+  return buildSegments(
+    root,
+    { ...drive, total_bytes: saved.total_bytes, free_bytes: saved.free_bytes },
+    mode,
+    saved.category_bytes,
+  );
 }
 
 /** `38 s` o `2 min 5 s`: la duración del análisis, sin decimales. */
@@ -70,8 +99,18 @@ function ScanElsewhere({ letter, onGo }: { letter: string; onGo: (letter: string
 
 /** Resumen de la unidad elegida: lista de discos, escaneo, barra por categorías y recomendaciones. */
 export function SummaryScreen() {
-  const { api, state, selectDrive, setScanId, scan, scanLive, setPicked, reviewSelection } =
-    useApp();
+  const {
+    api,
+    state,
+    selectDrive,
+    setScanId,
+    scan,
+    scanLive,
+    setPicked,
+    reviewSelection,
+    loadSaved,
+    setView,
+  } = useApp();
   const { t, bytes, lang, date, number } = useI18n();
   const drives = state.drives.status === 'ready' ? state.drives.drives : [];
   const drive: DriveDto | undefined = drives.find((d) => d.letter === state.drive);
@@ -86,23 +125,62 @@ export function SummaryScreen() {
     scan.letter !== null && scan.letter !== state.drive && isScanActive(scan.state)
       ? scan.letter
       : null;
-  // Al volver a la vista, el escaneo ya terminado sigue en el estado compartido.
+  // Al volver a la vista, el escaneo ya terminado sigue en el estado compartido. Si después se
+  // cargó un escaneo guardado, ese árbol ya no está en memoria: vale lo del estado de la app.
+  const inMemory = memoryScanId(state);
   const doneId =
-    scanState.status === 'done'
+    scanState.status === 'done' && scanState.scanId === inMemory
       ? scanState.scanId
       : scanState.status === 'idle' ||
           scanState.status === 'cancelled' ||
-          scanState.status === 'failed'
+          scanState.status === 'failed' ||
+          scanState.status === 'done'
         ? state.scanId
         : null;
+  // El árbol de esta unidad en memoria es su escaneo guardado (REQ-083): solo para mirar.
+  const readOnly =
+    state.readOnly !== null && doneId !== null && state.readOnly.scanId === doneId
+      ? state.readOnly
+      : null;
+  const savedScan: SavedScanDto | undefined =
+    state.drive === null ? undefined : state.saved[state.drive];
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [loading, setLoading] = useState(false);
+  const explore = (letter: string) => {
+    if (readOnly !== null) {
+      setView('explorer');
+      return;
+    }
+    setLoadError(null);
+    setLoading(true);
+    loadSaved(letter).then(
+      () => {
+        setLoading(false);
+        setView('explorer');
+      },
+      () => {
+        setLoading(false);
+        setLoadError(letter);
+      },
+    );
+  };
   const { sizeMode } = state;
   const startScan = () => {
-    if (drive !== undefined && unsupportedFormat(drive) === null) scan.start(drive.letter);
+    if (drive !== undefined && canScan(drive)) scan.start(drive.letter);
+  };
+
+  const startElevated = (letter: string) => {
+    if (drive !== undefined && unsupportedFormat(drive) === null) scan.start(letter, true);
   };
 
   // Un escaneo que acabó mientras se miraba otra unidad se recoge al abrir la suya.
   useEffect(() => {
-    if (scanState.status !== 'done' || state.drive === null || state.scanId === scanState.scanId)
+    if (
+      scanState.status !== 'done' ||
+      state.drive === null ||
+      state.scanId === scanState.scanId ||
+      scanState.scanId !== inMemory
+    )
       return;
     setScanId(state.drive, scanState.scanId, {
       scanId: scanState.scanId,
@@ -110,10 +188,18 @@ export function SummaryScreen() {
       elapsedMs: scanState.event.elapsed_ms,
       finishedAtMs: scanState.event.finished_at_ms,
     });
-  }, [scanState, state.drive, state.scanId, setScanId]);
+  }, [scanState, state.drive, state.scanId, setScanId, inMemory]);
 
+  // Un escaneo guardado se pinta con el disco de entonces (capacidad y espacio libre).
+  const barDrive = useMemo(
+    () =>
+      drive === undefined || readOnly === null || savedScan === undefined
+        ? drive
+        : { ...drive, total_bytes: savedScan.total_bytes, free_bytes: savedScan.free_bytes },
+    [drive, readOnly, savedScan],
+  );
   useEffect(() => {
-    if (doneId === null || drive === undefined) return;
+    if (doneId === null || barDrive === undefined) return;
     let alive = true;
     Promise.all([api.getNode(doneId, ROOT_ID), api.getRecommendations(doneId, 0, PAGE)]).then(
       ([view, page]) => {
@@ -121,7 +207,7 @@ export function SummaryScreen() {
         setResult({
           scanId: doneId,
           data: {
-            segments: buildSegments(view.root, drive, sizeMode, view.category_bytes),
+            segments: buildSegments(view.root, barDrive, sizeMode, view.category_bytes),
             items: page.items,
             zones: page.protected_zones ?? [],
             freeable: page.total_freeable_bytes,
@@ -135,7 +221,7 @@ export function SummaryScreen() {
     return () => {
       alive = false;
     };
-  }, [api, doneId, drive, sizeMode]);
+  }, [api, doneId, barDrive, sizeMode]);
 
   const resultData =
     result !== null && result !== 'error' && result.scanId === doneId ? result.data : null;
@@ -147,13 +233,24 @@ export function SummaryScreen() {
     const gone = new Set(cleaned.ids);
     return resultData.items.filter((c) => !gone.has(c.id));
   }, [resultData, cleaned]);
-  const stats = doneId !== null && state.scanStats?.scanId === doneId ? state.scanStats : null;
+  const liveStats = doneId !== null && state.scanStats?.scanId === doneId ? state.scanStats : null;
+  const stats =
+    liveStats ??
+    (readOnly !== null && savedScan !== undefined
+      ? {
+          scanId: readOnly.scanId,
+          files: savedScan.files,
+          elapsedMs: savedScan.elapsed_ms,
+          finishedAtMs: savedScan.finished_at_ms,
+        }
+      : null);
 
   // El resumen del análisis queda guardado para enseñarlo la próxima vez que se abra la app.
   const letter = drive?.letter ?? null;
   const cleanedBytes = cleaned?.bytes ?? 0;
   useEffect(() => {
-    if (resultData === null || stats === null || letter === null) return;
+    if (resultData === null || liveStats === null || letter === null) return;
+    const stats = liveStats;
     saveLastScan({
       version: 1,
       letter,
@@ -165,7 +262,7 @@ export function SummaryScreen() {
       freeableBytes: resultData.freeable,
       cleanedBytes,
     });
-  }, [resultData, stats, letter, sizeMode, cleanedBytes]);
+  }, [resultData, liveStats, letter, sizeMode, cleanedBytes]);
 
   const filter = filterBy !== null && filterBy.scanId === doneId ? filterBy.key : null;
   const setFilter = (key: SegmentKey | null) =>
@@ -202,9 +299,10 @@ export function SummaryScreen() {
       : t('summary.analyzedOn', { date: date(at.finishedAtMs), time, duration });
   };
   const showEmpty = doneId === null && !scanning;
+  // Sin escaneo guardado en disco queda el resumen del último análisis en el almacenamiento local.
   const saved: SavedScan | null =
-    showEmpty && drive !== undefined ? loadLastScan(drive.letter) : null;
-  const discardedBy = state.drive === null ? undefined : state.discarded[state.drive];
+    showEmpty && drive !== undefined && savedScan === undefined ? loadLastScan(drive.letter) : null;
+  const saveError = scanState.status === 'done' ? scanState.saveError : undefined;
 
   return (
     <div className="summary">
@@ -272,9 +370,26 @@ export function SummaryScreen() {
                 {t('summary.rescan')}
               </button>
             ) : null}
+            {scanState.status !== 'scanning' && (
+              <ElevatedScan
+                drive={drive}
+                disabled={scanning || otherScan !== null}
+                onStart={startElevated}
+              />
+            )}
           </header>
           {otherScan !== null && doneId !== null && (
             <ScanElsewhere letter={otherScan} onGo={selectDrive} />
+          )}
+          {drive.class === 'network' && (
+            <p role="note" className="summary-strip">
+              {t('drives.networkText')}
+            </p>
+          )}
+          {drive.class === 'removable' && drive.recycle_bin && (
+            <p role="note" className="summary-strip">
+              {t('drives.removableBinText')}
+            </p>
           )}
           {scanState.status === 'scanning' && (
             <ScanProgress
@@ -296,6 +411,16 @@ export function SummaryScreen() {
               {scanState.busy ? t('summary.busy') : t('summary.failed')}
             </p>
           )}
+          {saveError !== undefined && (
+            <p role="alert" className="summary-strip" data-tone="error">
+              {saveError === 'disk_full' ? t('summary.saveDiskFull') : t('summary.saveFailed')}
+            </p>
+          )}
+          {loadError === drive.letter && (
+            <p role="alert" className="summary-strip" data-tone="error">
+              {t('summary.savedLoadError')}
+            </p>
+          )}
           {result === 'error' && doneId !== null && (
             <p role="alert" className="summary-strip" data-tone="error">
               {t('summary.resultError')}
@@ -305,6 +430,40 @@ export function SummaryScreen() {
             (result === null || (result !== 'error' && result.scanId !== doneId)) && (
               <StateMessage kind="loading" title={t('cleanup.loading')} />
             )}
+          {showEmpty && savedScan !== undefined && (
+            <>
+              <StowBar
+                segments={savedSegments(savedScan, drive, sizeMode)}
+                capacity={savedScan.total_bytes}
+                active={active}
+                onActive={setActive}
+              />
+              <section className="unscanned" aria-labelledby="unscanned-title">
+                <h2 id="unscanned-title" className="unscanned-title">
+                  {t('summary.savedTitle', { date: date(savedScan.finished_at_ms) })}
+                </h2>
+                <p className="unscanned-text">{t('summary.savedText')}</p>
+                <div className="unscanned-action">
+                  <button
+                    type="button"
+                    className="btn-primary"
+                    disabled={loading}
+                    aria-busy={loading || undefined}
+                    onClick={() => explore(drive.letter)}
+                  >
+                    {t('summary.explore')}
+                  </button>
+                  {canScan(drive) && (
+                    <button type="button" disabled={otherScan !== null} onClick={startScan}>
+                      <RescanIcon />
+                      {t('summary.rescan')}
+                    </button>
+                  )}
+                  {otherScan !== null && <ScanElsewhere letter={otherScan} onGo={selectDrive} />}
+                </div>
+              </section>
+            </>
+          )}
           {showEmpty && saved !== null && (
             <>
               <p role="status" className="summary-strip">
@@ -317,8 +476,6 @@ export function SummaryScreen() {
                 onActive={setActive}
               />
               <section className="unscanned" aria-labelledby="unscanned-title">
-                {/* El título habla del análisis guardado de esta unidad; que otra unidad
-                    descartara su detalle en memoria es una nota aparte, no lo que se muestra. */}
                 <h2 id="unscanned-title" className="unscanned-title">
                   {t('summary.lastScanTitle')}
                 </h2>
@@ -327,12 +484,7 @@ export function SummaryScreen() {
                   {saved.cleanedBytes > 0 &&
                     ` ${t('summary.lastScanCleaned', { size: bytes(saved.cleanedBytes) })}`}
                 </p>
-                {discardedBy !== undefined && (
-                  <p className="unscanned-text">
-                    {t('summary.lastScanDiscarded', { letter: discardedBy })}
-                  </p>
-                )}
-                {unsupportedFormat(drive) === null && (
+                {canScan(drive) && (
                   <div className="unscanned-action">
                     <button
                       type="button"
@@ -343,31 +495,34 @@ export function SummaryScreen() {
                       <RescanIcon />
                       {t('summary.rescan')}
                     </button>
+                    <ElevatedScan
+                      drive={drive}
+                      disabled={otherScan !== null}
+                      onStart={startElevated}
+                    />
                     {otherScan !== null && <ScanElsewhere letter={otherScan} onGo={selectDrive} />}
                   </div>
                 )}
               </section>
             </>
           )}
-          {showEmpty && saved === null && (
+          {showEmpty && saved === null && savedScan === undefined && (
             <>
               <StowEmpty capacity={drive.total_bytes} free={drive.free_bytes} />
               <section className="unscanned" aria-labelledby="unscanned-title">
                 <h2 id="unscanned-title" className="unscanned-title">
-                  {discardedBy === undefined
-                    ? t('summary.emptyTitle')
-                    : t('summary.discardedTitle', { letter: discardedBy })}
+                  {t('summary.emptyTitle')}
                 </h2>
-                <p className="unscanned-text">
-                  {discardedBy === undefined
-                    ? t('summary.emptyText')
-                    : t('summary.discarded', { letter: discardedBy })}
-                </p>
-                {unsupportedFormat(drive) !== null ? (
+                <p className="unscanned-text">{t('summary.emptyText')}</p>
+                {drive.cloud !== undefined ? (
+                  <p className="unscanned-text" role="note">
+                    {t('drives.cloudText', { provider: CLOUD_DRIVE_NAME[drive.cloud] })}
+                  </p>
+                ) : unsupportedFormat(drive) !== null ? (
                   <p className="unscanned-text" role="note">
                     {t('drives.unsupportedText', { fs: unsupportedFormat(drive) ?? '' })}
                   </p>
-                ) : (
+                ) : !canScan(drive) ? null : (
                   <div className="unscanned-action">
                     <button
                       type="button"
@@ -377,13 +532,50 @@ export function SummaryScreen() {
                     >
                       {t('summary.scan')}
                     </button>
+                    <ElevatedScan
+                      drive={drive}
+                      disabled={otherScan !== null}
+                      onStart={startElevated}
+                    />
                     {otherScan !== null && <ScanElsewhere letter={otherScan} onGo={selectDrive} />}
                   </div>
                 )}
               </section>
             </>
           )}
-          {resultData !== null && (
+          {resultData !== null && readOnly !== null && (
+            <>
+              <p role="status" className="summary-strip">
+                {t('summary.savedStrip', { date: date(readOnly.finishedAtMs) })}
+              </p>
+              <StowBar
+                segments={resultData.segments}
+                capacity={barDrive?.total_bytes ?? drive.total_bytes}
+                active={active ?? filter}
+                onActive={setActive}
+                filter={filter}
+                onFilter={setFilter}
+                pin
+              />
+              <p className="summary-strip">
+                {t('summary.estimated', { date: date(readOnly.finishedAtMs) })}
+              </p>
+              <Recommendations
+                items={items ?? []}
+                zones={resultData.zones}
+                active={active}
+                onActive={setActive}
+                filter={filter}
+                onClearFilter={() => setFilter(null)}
+              />
+              <SavedScanNotice
+                finishedAtMs={readOnly.finishedAtMs}
+                onScanNow={startScan}
+                disabled={scanning || otherScan !== null || !canScan(drive)}
+              />
+            </>
+          )}
+          {resultData !== null && readOnly === null && (
             <>
               {cleaned !== null && cleaned.bytes > 0 && (
                 <p role="status" className="summary-strip">
@@ -398,6 +590,7 @@ export function SummaryScreen() {
                 animate={scanState.status === 'done'}
                 filter={filter}
                 onFilter={setFilter}
+                pin
               />
               <Recommendations
                 items={items ?? []}
@@ -435,6 +628,12 @@ export function SummaryScreen() {
               </div>
             </>
           )}
+          {/* «Liberar espacio» solo con el análisis vivo: un escaneo guardado no actúa (REQ-084). */}
+          <CloudPanel
+            letter={drive.letter}
+            scanId={doneId !== null && state.scanId === doneId && readOnly === null ? doneId : null}
+            cloudDrive={drive.cloud !== undefined}
+          />
         </>
       )}
     </div>

@@ -81,9 +81,10 @@ fn main() -> ExitCode {
         return wait_idle(args);
     }
     let installed = services::is_installed();
-    // REQ-079: the portable build never touches the Task Scheduler; refused before anything
-    // else (no log, no data folder, no marker).
-    if let Some(message) = portable::refusal(&cli.command, installed) {
+    // REQ-079, REQ-100: the portable build never manages the Task Scheduler and runs a scheduled
+    // task only from a fixed drive; refused before anything else (no log, no data folder, no
+    // marker).
+    if let Some(message) = portable::refusal(&cli.command, installed, services::on_fixed_drive()) {
         return usage(message);
     }
     // Best effort: a log that cannot open never stops a command.
@@ -118,8 +119,9 @@ fn main() -> ExitCode {
 /// A scheduled run (`--task <id>` on the command line) that clap refused leaves an `Invalid`
 /// result for that task: with no console, the usage error on stderr would be lost (T23 B1).
 fn record_usage_failure(message: &str) {
-    // The portable build has no scheduled tasks, so there is no result to leave (REQ-079).
-    if !services::is_installed() {
+    // A portable copy off a fixed drive runs no scheduled task, so there is no result to leave
+    // (REQ-079, REQ-100).
+    if !services::is_installed() && !services::on_fixed_drive() {
         return;
     }
     let args: Vec<String> = std::env::args_os()
@@ -161,7 +163,10 @@ fn plan_command(args: &plan::PlanArgs) -> ExitCode {
         Ok(d) => d,
         Err(e) => return fail(&e),
     };
-    let env = plan::RuleEnv::system();
+    let env = match plan::RuleEnv::system(&data.data_root().join("settings.json")) {
+        Ok(env) => env,
+        Err(e) => return fail(&e),
+    };
     json_result(services::with_runner(|runner| {
         plan::run(args, &env, Some(runner), data.data_root())
     }))

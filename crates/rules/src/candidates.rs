@@ -12,11 +12,13 @@ use rayon::prelude::*;
 use spacewise_scanner::tree::{NodeId, Tree};
 use spacewise_scanner::volumes::VolumeClass;
 
+use crate::elevated::{self, ElevatedAction};
 use crate::estimate::{self, Estimate, LinkSource};
 use crate::load::{RuleEntry, RuleSet};
 use crate::manifest::{self, ProjectCheck};
 use crate::matcher;
 use crate::model::{Method, Risk};
+use crate::normalize::NormalizedPath;
 use crate::normalize::UpCase;
 use crate::policy::{self, Actionability};
 use crate::protected::ProtectedSet;
@@ -140,15 +142,40 @@ pub struct CandidateInputs<'a, 'r> {
     pub cancelled: &'a (dyn Fn() -> bool + Sync),
 }
 
+/// Where [`build_candidates_with_stage`] is, for a progress indicator.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CandidateStage {
+    /// Matching the rules against the tree: `done` of `total` rules.
+    Matching { done: usize, total: usize },
+    /// Looking for protected entries inside the candidates: `done` of `total` candidates.
+    Checking { done: usize, total: usize },
+    /// Measuring what the candidates really free.
+    Measuring,
+}
+
 /// Builds the candidates of a scan.
 #[must_use]
 pub fn build_candidates(inputs: &CandidateInputs<'_, '_>) -> CandidateReport {
+    build_candidates_with_stage(inputs, &|_| {})
+}
+
+/// [`build_candidates`] that says where it is through `stage` (called often: keep it cheap).
+#[must_use]
+pub fn build_candidates_with_stage(
+    inputs: &CandidateInputs<'_, '_>,
+    stage: &dyn Fn(CandidateStage),
+) -> CandidateReport {
     let mut report = CandidateReport::default();
     let mut seen: HashSet<(String, NodeId)> = HashSet::new();
     // Candidates in discovery order, with whether they are only shown over a protected path.
     let mut pending: Vec<(Candidate, bool)> = Vec::new();
 
-    for entry in &inputs.rules.entries {
+    let rules_total = inputs.rules.entries.len();
+    for (done, entry) in inputs.rules.entries.iter().enumerate() {
+        stage(CandidateStage::Matching {
+            done,
+            total: rules_total,
+        });
         if (inputs.cancelled)() {
             return report;
         }
@@ -208,6 +235,18 @@ pub fn build_candidates(inputs: &CandidateInputs<'_, '_>) -> CandidateReport {
                 if on_protected && !view_only {
                     continue;
                 }
+                // An admin rule that also designates a folder of the user (`%LOCALAPPDATA%` of
+                // `wer-reports`) needs no admin there: the app cleans it like any other rule, and
+                // the helper never deletes inside a folder the user can redirect (REQ-093).
+                let (actionability, view_only) = if actionability == Actionability::Elevated
+                    && elevated::action(&rule.id) == Some(ElevatedAction::DeleteContents)
+                    && !on_protected
+                    && inputs.resolver.in_profile(&path)
+                {
+                    (Actionability::Executable, false)
+                } else {
+                    (actionability, view_only)
+                };
                 let name = inputs.tree.name_lossy(node);
                 match manifest::check_for(&rule.id, &name, inputs.upcase) {
                     ProjectCheck::NotProjectRule => {}
@@ -248,7 +287,12 @@ pub fn build_candidates(inputs: &CandidateInputs<'_, '_>) -> CandidateReport {
     // REQ-030: protected entries inside an executable candidate stay; the candidate is then
     // cleaned entry by entry and the protected subtrees free nothing.
     let mut excluded: HashSet<NodeId> = HashSet::new();
-    for (candidate, on_protected) in &mut pending {
+    let pending_total = pending.len();
+    for (done, (candidate, on_protected)) in pending.iter_mut().enumerate() {
+        stage(CandidateStage::Checking {
+            done,
+            total: pending_total,
+        });
         if *on_protected || candidate.actionability != Actionability::Executable {
             continue;
         }
@@ -291,6 +335,7 @@ pub fn build_candidates(inputs: &CandidateInputs<'_, '_>) -> CandidateReport {
         })
         .collect();
 
+    stage(CandidateStage::Measuring);
     // Outermost candidates are estimated together (a hardlink between them counts when all its
     // links are selected); nested ones on their own, so every candidate shows its own size.
     let joint: Vec<usize> = (0..pending.len())
@@ -365,30 +410,51 @@ fn mark_protected_below(
     cancelled: &(dyn Fn() -> bool + Sync),
 ) -> bool {
     let mut found = false;
-    // Level by level: the path and the protection test of every node of a level run in parallel
-    // (each is a path build plus a normalization), the marks are applied in order afterwards.
-    let mut level: Vec<NodeId> = tree.children(node).collect();
+    // Level by level: the protection test of every node of a level runs in parallel, the marks
+    // are applied in order afterwards. Each node is normalized from its parent's normalized path
+    // plus its own name (the same result as normalizing its whole path, which made the cost of
+    // every node grow with its depth); a name that needs the whole path takes the full test.
+    // `level` holds each node with the index of its parent's normalized path in `parents`.
+    let mut parents: Vec<Option<NormalizedPath>> = vec![protected.normalize(&tree.path(node)).ok()];
+    let mut level: Vec<(NodeId, usize)> = tree.children(node).map(|id| (id, 0)).collect();
     while !level.is_empty() {
         if cancelled() {
             return found;
         }
         let known = &*excluded;
-        let verdicts: Vec<bool> = level
+        let verdicts: Vec<(bool, Option<NormalizedPath>)> = level
             .par_iter()
-            .map(|&id| !known.contains(&id) && protected.is_protected(&tree.path(id)))
+            .map(|&(id, at)| {
+                if known.contains(&id) {
+                    return (false, None);
+                }
+                let own = parents
+                    .get(at)
+                    .and_then(Option::as_ref)
+                    .and_then(|p| protected.normalize_child(p, &tree.name_lossy(id)));
+                let hit = match &own {
+                    Some(path) => protected.is_protected_normalized(path),
+                    None => protected.is_protected(&tree.path(id)),
+                };
+                (hit, own)
+            })
             .collect();
-        let mut next: Vec<NodeId> = Vec::new();
-        for (&id, hit) in level.iter().zip(verdicts) {
+        let mut next: Vec<(NodeId, usize)> = Vec::new();
+        let mut next_parents: Vec<Option<NormalizedPath>> = Vec::new();
+        for (&(id, _), (hit, own)) in level.iter().zip(verdicts) {
             if excluded.contains(&id) {
                 found = true;
             } else if hit {
                 excluded.insert(id);
                 found = true;
             } else if tree.is_dir(id) {
-                next.extend(tree.children(id));
+                let at = next_parents.len();
+                next_parents.push(own);
+                next.extend(tree.children(id).map(|c| (c, at)));
             }
         }
         level = next;
+        parents = next_parents;
     }
     found
 }

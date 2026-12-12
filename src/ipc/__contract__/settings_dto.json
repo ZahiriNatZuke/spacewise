@@ -4,14 +4,18 @@
     "portable": true,
     "read_only": false,
     "rejected": "reason",
+    "scheduling": true,
     "settings": {
+      "exclusions": [
+        "%LOCALAPPDATA%\\Keep\\**"
+      ],
       "language": "en",
       "markers": {
         "Projects": "D:\\Projects"
       },
       "theme": "dark",
       "updates_enabled": true,
-      "version": 4
+      "version": 5
     }
   }
 }

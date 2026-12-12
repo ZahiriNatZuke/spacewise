@@ -2,7 +2,8 @@ import type { CSSProperties } from 'react';
 
 import { useI18n } from '../../i18n';
 import { UntrustedText } from '../../lib/UntrustedText';
-import type { DriveDto, ProgressEvent } from '../../ipc/types';
+import type { DriveDto, FinalStep, ProgressEvent } from '../../ipc/types';
+import type { MessageKey } from '../../i18n';
 import { liveSegments, formatElapsed, scanPercent, usedBytes } from './scan-model';
 import { LABEL, ribStyle, StowScale } from './StowBar';
 
@@ -10,6 +11,15 @@ import { LABEL, ribStyle, StowScale } from './StowBar';
 const TOP_ROWS = 6;
 /** El lector de pantalla oye el avance de diez en diez por ciento, no cada medio segundo. */
 const ANNOUNCE_STEP = 10;
+
+/** Pasos tras el recorrido, en el orden en que llegan. */
+const FINAL_STEPS: readonly FinalStep[] = ['tree', 'rules', 'protected', 'sizes'];
+const FINAL_STEP_LABEL: Record<FinalStep, MessageKey> = {
+  tree: 'summary.finalStep.tree',
+  rules: 'summary.finalStep.rules',
+  protected: 'summary.finalStep.protected',
+  sizes: 'summary.finalStep.sizes',
+};
 
 interface Props {
   drive: DriveDto;
@@ -36,6 +46,24 @@ export function ScanProgress({ drive, progress, elapsedMs }: Props) {
   const announced = Math.floor((percent ?? 0) / ANNOUNCE_STEP) * ANNOUNCE_STEP;
   const summary = t('summary.scanAnalyzed', { done: bytes(analyzed), used: bytes(used) });
   const phaseText = finalizing ? t('summary.scanFinalizing') : t('summary.scanIndeterminate');
+  // Tras el recorrido el backend dice en qué paso está: sin eso la pantalla parecía parada.
+  const step = finalizing ? progress?.finalizing : undefined;
+  const stepName = step === undefined ? null : t(FINAL_STEP_LABEL[step.step]);
+  const stepText =
+    step === undefined || stepName === null
+      ? null
+      : t('summary.finalStepLine', {
+          n: FINAL_STEPS.indexOf(step.step) + 1,
+          steps: FINAL_STEPS.length,
+          what:
+            step.total > 0
+              ? t('summary.finalStepCount', {
+                  what: stepName,
+                  done: number(Math.min(step.done, step.total), 0),
+                  total: number(step.total, 0),
+                })
+              : stepName,
+        });
   const top = (progress?.top ?? []).slice(0, TOP_ROWS);
 
   return (
@@ -98,6 +126,11 @@ export function ScanProgress({ drive, progress, elapsedMs }: Props) {
             )}
           </span>
           <span className="num">{percent === null ? phaseText : `${number(percent, 0)} %`}</span>
+          {stepText !== null && (
+            <span className="scan-step" data-step={step?.step}>
+              {stepText}
+            </span>
+          )}
           <span className="num">{t('summary.scanFiles', { count: number(files, 0) })}</span>
           <span className="num">{t('summary.elapsed', { time: formatElapsed(elapsedMs) })}</span>
           {progress?.current_path !== undefined && progress.current_path !== '' && (
@@ -108,7 +141,9 @@ export function ScanProgress({ drive, progress, elapsedMs }: Props) {
         </div>
         <p role="status" className="visually-hidden">
           {percent === null
-            ? phaseText
+            ? stepName === null
+              ? phaseText
+              : `${phaseText} ${stepName}`
             : t('summary.scanAnnounce', { percent: number(announced, 0) })}
         </p>
       </section>
@@ -122,7 +157,7 @@ export function ScanProgress({ drive, progress, elapsedMs }: Props) {
         <table className="scan-table">
           <thead>
             <tr>
-              <th scope="col">{t('summary.colFolder')}</th>
+              <th scope="col">{t('summary.colItem')}</th>
               <th scope="col">{t('summary.colCategory')}</th>
               <th scope="col" className="scan-size">
                 {t('summary.colSize')}

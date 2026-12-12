@@ -19,16 +19,28 @@ Todo se guarda en `%LOCALAPPDATA%\Spacewise\` (por ejemplo, `C:\Users\user\AppDa
 
 | Dato | Para qué sirve | Dónde | Cuánto dura |
 |---|---|---|---|
-| Preferencias | Recordar tus ajustes | `%LOCALAPPDATA%\Spacewise\` | Hasta que las cambies o borres los datos |
-| Último escaneo | Mostrar el resultado sin volver a escanear y explorar sus carpetas grandes | `%LOCALAPPDATA%\Spacewise\` | Hasta el siguiente escaneo o hasta borrarlo |
+| Preferencias (incluidas tus exclusiones) | Recordar tus ajustes y qué rutas no se proponen nunca para limpiar | `%LOCALAPPDATA%\Spacewise\` | Hasta que las cambies o borres los datos |
+| Escaneos guardados (uno por disco) | Mostrar el último escaneo de cada disco al abrir la app y explorarlo sin volver a escanear | `%LOCALAPPDATA%\Spacewise\scans\` | Hasta el siguiente escaneo completo de ese disco o hasta borrarlos |
+| Historial de escaneos | Dibujar el espacio usado de cada unidad a lo largo del tiempo y decir qué carpetas crecieron | `%LOCALAPPDATA%\Spacewise\history\` (un archivo por unidad) | Los 30 últimos escaneos por unidad, o hasta borrarlo |
 | Registro de operaciones | Saber qué se envió a la Papelera o se borró, y poder restaurar | `%LOCALAPPDATA%\Spacewise\` | Hasta borrarlo; rota por tamaño |
 | Diagnóstico de la app (`spacewise.log`) | Ayudar a encontrar errores | `%LOCALAPPDATA%\Spacewise\logs\` | Rota: 10 MB por fichero, 5 ficheros |
 | Diagnóstico del CLI (`spacewise-cli.log`) | Lo mismo, para la línea de comandos | `%LOCALAPPDATA%\Spacewise\logs\` | Rota: 10 MB por fichero, 5 ficheros |
 
 Notas sobre esos datos:
 
-- **El último escaneo guarda los nombres de las carpetas grandes**, con sus tamaños y categorías, para que Explorar
-  pueda enseñarlas con la app cerrada. Nunca guarda nombres de archivos. «Borrar datos locales» lo elimina.
+- **El escaneo guardado de cada disco guarda los nombres de sus carpetas y archivos**, con sus tamaños, categorías y
+  atributos de nube, para que el Resumen y Explorar enseñen el último escaneo con la app cerrada. Nunca guarda lo que
+  hay dentro de los archivos y nunca sale de tu equipo. Es un fichero comprimido por disco
+  (`<serial-del-volumen>.sws`) que se comprueba con un SHA-256 al leerlo: si está dañado o alterado, se descarta. Un
+  escaneo cancelado o fallido deja intacto el anterior.
+- **Puedes borrar los escaneos guardados** desde Ajustes, en **Escaneos guardados**, que también dice cuánto ocupan.
+  «Borrar datos locales» también los borra.
+- **La versión 0.2.1 guardaba un mapa de carpetas grandes** en el almacenamiento de la ventana de la app. La 0.3.0 lo
+  borra al arrancar.
+- **El historial de escaneos guarda, por cada escaneo completo, la fecha, la capacidad y el espacio usado de la
+  unidad, los bytes por categoría y el tamaño de las carpetas de 1 MiB o más hasta tres niveles bajo la raíz**, con su
+  ruta relativa (por ejemplo `Users\user\Downloads`). Nunca guarda nombres de archivos. Al leerlo se valida entero;
+  si no es válido no se muestra y el siguiente escaneo empieza uno nuevo. «Borrar datos locales» lo elimina.
 - **Las rutas de tus archivos aparecen en el registro de operaciones**, porque sin ellas no se puede restaurar
   nada. Ese registro nunca sale de tu equipo.
 - **Los logs de diagnóstico se sanean antes de escribirse**: se sustituyen tu nombre de usuario, el nombre del
@@ -61,8 +73,9 @@ de componentes, se desactivan desde la configuración de la app.
 
 ## Permisos
 
-Spacewise no necesita permisos de administrador. Algunas zonas del sistema solo se pueden leer con administrador;
-en ese caso la app lo indica como información y no intenta saltarse el permiso.
+Spacewise funciona sin permisos de administrador. Solo cuando pides una limpieza o un análisis que los necesita, Windows
+te pregunta y, si aceptas, trabaja un programa aparte (`spacewise-helper.exe`) que se cierra al terminar. Tampoco envía
+nada: solo habla con la app, dentro de tu equipo.
 
 ## Cómo borrar tus datos
 

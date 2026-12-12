@@ -12,6 +12,7 @@
 use std::fmt;
 use std::sync::OnceLock;
 
+use spacewise_rules::elevated::{self, ElevatedAction};
 use spacewise_rules::load::{self, RuleSet};
 use spacewise_rules::model::{Method, Rule};
 use spacewise_rules::policy::{self, Actionability, InformativeReason};
@@ -63,6 +64,10 @@ pub enum SkipReason {
     PathChanged,
     /// The rule root could not be opened or resolved.
     RootUnavailable,
+    /// The size or the modification time differs from the analysis (duplicates, REQ-096).
+    ContentChanged,
+    /// The copy that was to stay no longer exists or changed (duplicates, REQ-096).
+    KeptCopyMissing,
 }
 
 /// Why the order itself is refused. Nothing is deleted and the refusal is logged.
@@ -76,8 +81,13 @@ pub enum RejectReason {
     OutsideRoot,
     /// The volume is removable or USB at the time of cleaning (REQ-001, REQ-031).
     RemovableVolume,
-    /// The class of the volume could not be read (network, unknown drive).
+    /// The class of the volume could not be read (unknown drive).
     UnknownVolume,
+    /// The volume is a network drive: never cleaned (REQ-099).
+    NetworkVolume,
+    /// The volume of the item is not the one of the preview: another serial or another letter
+    /// (REQ-031, REQ-098).
+    VolumeChanged,
     /// The rule id is not an active rule of the embedded seed.
     UnknownRule,
     /// The rule runs a tool (`command`); files are never deleted for it (REQ-024, REQ-050).
@@ -131,6 +141,8 @@ impl fmt::Display for SkipReason {
             Self::OtherVolume => f.write_str("the item is on another volume"),
             Self::PathChanged => f.write_str("the final path changed"),
             Self::RootUnavailable => f.write_str("the rule root is unavailable"),
+            Self::ContentChanged => f.write_str("the item changed since the analysis"),
+            Self::KeptCopyMissing => f.write_str("the copy that stays is gone or changed"),
         }
     }
 }
@@ -143,6 +155,8 @@ impl fmt::Display for RejectReason {
             Self::OutsideRoot => "outside the rule root",
             Self::RemovableVolume => "removable volume",
             Self::UnknownVolume => "unknown volume",
+            Self::NetworkVolume => "network volume",
+            Self::VolumeChanged => "the volume changed since the preview",
             Self::UnknownRule => "unknown rule",
             Self::NotFileRule => "the rule runs a tool",
             Self::NotExecutable => "the rule is not executable here",
@@ -184,7 +198,15 @@ pub fn decide(order: &Order<'_>, check: Result<VolumeClass, Refusal>) -> Decisio
         Actionability::Informative(InformativeReason::RemovableVolume) => {
             return Decision::Rejected(RejectReason::RemovableVolume);
         }
-        Actionability::Informative(_) | Actionability::Guide => {
+        Actionability::Informative(InformativeReason::NetworkVolume) => {
+            return Decision::Rejected(RejectReason::NetworkVolume);
+        }
+        // The user's own folder of an admin rule (`wer-reports` in `%LOCALAPPDATA%`): the preview
+        // offers it without admin and this process has none. The admin folders of the same rule
+        // are protected or never reach a plan (`candidates.rs`).
+        Actionability::Elevated
+            if elevated::action(order.rule_id) == Some(ElevatedAction::DeleteContents) => {}
+        Actionability::Informative(_) | Actionability::Guide | Actionability::Elevated => {
             return Decision::Rejected(RejectReason::NotExecutable);
         }
     }

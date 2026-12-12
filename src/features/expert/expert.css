@@ -1,0 +1,27 @@
+/* Franja del modo experto (REQ-090): un aviso como los demás (.summary-strip, tono de advertencia),
+   fuera del panel que se desplaza para que siga a la vista, alineado con el relleno del contenido. */
+.content-area > .expert-banner {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: var(--space-3);
+  margin: var(--space-4) var(--space-6) 0;
+}
+
+.expert-banner p {
+  flex: 1;
+  margin: 0;
+}
+
+.expert-banner .btn {
+  flex: none;
+}
+
+.expert-banner-icon {
+  flex: none;
+  inline-size: var(--size-icon);
+  block-size: var(--size-icon);
+  fill: none;
+  stroke: var(--color-warn);
+  stroke-width: var(--stroke-icon);
+}

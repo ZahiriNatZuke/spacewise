@@ -6,7 +6,7 @@ import { StateMessage } from '../../components/StateMessage';
 import { untrustedLabel } from '../../lib/untrusted-text';
 import { CandidateTable } from '../cleanup/CandidateTable';
 import { isExecutable } from '../cleanup/cleanup-model';
-import { segmentKeyOf, type SegmentKey } from './model';
+import { byBarOrder, segmentKeyOf, type SegmentKey } from './model';
 import { LABEL } from './StowBar';
 
 interface Props {
@@ -58,9 +58,11 @@ function SelectAll({
 }
 
 /**
- * «Qué puedes recuperar», por espacio recuperable (REQ-015), con la misma tabla que Limpieza. Cada
- * fila ejecutable lleva su casilla (maqueta resumen.html): lo marcado va a la barra de acción. Un
- * clic en una categoría de la barra deja solo sus filas, con un aviso para volver a verlas todas.
+ * «Qué puedes recuperar» (REQ-015), con la misma tabla que Limpieza. Por defecto va en el orden de la
+ * barra: por categoría y, dentro de cada una, por espacio recuperable (REQ-103); las cabeceras «Se
+ * libera», «Riesgo» y «Se regenera» la reordenan (REQ-104). Cada fila ejecutable lleva su casilla
+ * (maqueta resumen.html): lo marcado va a la barra de acción. Un clic en una categoría de la barra
+ * deja solo sus filas, con un aviso para volver a verlas todas.
  */
 export function Recommendations({
   items,
@@ -74,7 +76,7 @@ export function Recommendations({
   onClearFilter,
 }: Props) {
   const { t } = useI18n();
-  const sorted = [...items].sort((a, b) => b.freeable_bytes - a.freeable_bytes);
+  const sorted = byBarOrder(items);
   const shown =
     filter === null ? sorted : sorted.filter((c) => segmentKeyOf(c.category) === filter);
   const renderSelect =
@@ -131,6 +133,7 @@ export function Recommendations({
           items={shown}
           zones={filter === null ? zones : []}
           labelledBy="recs-title"
+          sortable
           renderSelect={renderSelect}
           selectAll={selectAll}
           onRowActive={

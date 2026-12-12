@@ -4,33 +4,49 @@
 //!
 //! The UI never sends a path: it names a drive letter, and the root is built here.
 
+use std::collections::HashMap;
 use std::panic::{self, AssertUnwindSafe};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
+use std::time::Duration;
 
 use serde::Serialize;
-use spacewise_rules::candidates::{CandidateInputs, CandidateReport, build_candidates};
+use spacewise_helper::client::HelperError;
+use spacewise_rules::candidates::{
+    CandidateInputs, CandidateReport, CandidateStage, build_candidates_with_stage,
+};
+use spacewise_rules::exclusions::{self, ExclusionSet};
 use spacewise_rules::load::load_embedded;
+use spacewise_rules::normalize::{ShortNames, UpCase};
 use spacewise_rules::pattern::Marker;
+use spacewise_rules::protected::MapEnv;
 use spacewise_rules::protected::ProtectedSet;
 use spacewise_rules::resolve::{MarkerSettings, Resolver};
 use spacewise_scanner::cancel::CancelToken;
 use spacewise_scanner::categorize::Category;
-use spacewise_scanner::progress::{Progress, SystemClock};
+use spacewise_scanner::digest::{self, Digest};
+use spacewise_scanner::mft::{self, Assembler};
+use spacewise_scanner::persist::{self, ScanMeta};
+use spacewise_scanner::progress::{Progress, ProgressSink, SystemClock};
 use spacewise_scanner::tree::Tree;
+use spacewise_scanner::usn::{Changes, JournalCursor};
 use spacewise_scanner::volumes::VolumeClass;
 use spacewise_scanner::walk::{self, ScanConfig};
 
 use super::error::{IpcError, IpcResult};
 use super::zones::{self, ProtectedZoneDto};
-use crate::platform::{Platform, RuleEnv};
+use crate::helper_client::ElevatedSession;
+use crate::platform::{Platform, RuleEnv, SavedBase};
 use crate::settings::Settings;
+use crate::state::AppState;
 
 /// Event with the partial result of a running scan (REQ-005: at least once per second).
 pub const PROGRESS_EVENT: &str = "scan://progress";
 /// Event emitted once when a scan ends, whatever the outcome.
 pub const FINISHED_EVENT: &str = "scan://finished";
+/// Event emitted once after a completed scan was saved in the background (REQ-082, REQ-086).
+pub const SAVED_EVENT: &str = "scan://saved";
 
 /// One of the largest nodes found so far.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -39,6 +55,29 @@ pub struct TopDto {
     pub allocated_bytes: u64,
     /// Category of the node by the name rules.
     pub category: Category,
+}
+
+/// Step of the work that follows the walk, while the screen says «Calculando lo que se puede
+/// liberar…».
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum FinalStep {
+    /// Building the tree: sizes, hardlinks and categories of every entry.
+    Tree,
+    /// Matching the cleanup rules against the tree (`done` of `total` rules).
+    Rules,
+    /// Looking for protected entries inside what the rules found (`done` of `total` folders).
+    Protected,
+    /// Measuring what the cleanups really free.
+    Sizes,
+}
+
+/// Where the work after the walk is. `total` is 0 when the step has no count.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+pub struct FinalizingDto {
+    pub step: FinalStep,
+    pub done: u64,
+    pub total: u64,
 }
 
 /// Payload of [`PROGRESS_EVENT`].
@@ -61,6 +100,10 @@ pub struct ProgressEvent {
     /// Omitted in the first and the final events.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub current_path: Option<String>,
+    /// After the walk (`done`), the step of the work that remains before the result. Several
+    /// events with `done` may come: the counters stay those of the walk.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub finalizing: Option<FinalizingDto>,
 }
 
 impl ProgressEvent {
@@ -86,7 +129,91 @@ impl ProgressEvent {
             done: p.done,
             cancelled: p.cancelled,
             current_path: p.current_path.clone(),
+            finalizing: None,
         }
+    }
+}
+
+/// How often the steps after the walk are reported (the first event of each step always goes).
+const FINAL_STEP_INTERVAL: Duration = Duration::from_millis(250);
+
+/// Reports the steps after the walk with the counters of the last event of the walk.
+struct Finalizing<'a> {
+    id: u64,
+    sink: &'a dyn EventSink,
+    started: std::time::Instant,
+    /// Last event sent, and when the last step event was sent.
+    last: Mutex<(Option<ProgressEvent>, Option<std::time::Instant>)>,
+}
+
+impl<'a> Finalizing<'a> {
+    fn new(id: u64, sink: &'a dyn EventSink, started: std::time::Instant) -> Self {
+        Self {
+            id,
+            sink,
+            started,
+            last: Mutex::new((None, None)),
+        }
+    }
+
+    fn lock(&self) -> MutexGuard<'_, (Option<ProgressEvent>, Option<std::time::Instant>)> {
+        self.last
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+
+    /// Sends an event of the walk; the final one of a walk that was not cancelled already says
+    /// that the tree is being built.
+    fn walk(&self, mut event: ProgressEvent) {
+        if event.done && !event.cancelled {
+            event.finalizing = Some(FinalizingDto {
+                step: FinalStep::Tree,
+                done: 0,
+                total: 0,
+            });
+        }
+        self.sink.progress(&event);
+        let mut last = self.lock();
+        if event.finalizing.is_some() {
+            last.1 = Some(std::time::Instant::now());
+        }
+        last.0 = Some(event);
+    }
+
+    /// Reports a step. Sent when the step changes, or at most once per [`FINAL_STEP_INTERVAL`].
+    /// `entries` and `files` fill the counters when no walk event came (a rescan from the
+    /// journal reads only the changes).
+    fn step(&self, step: FinalStep, done: u64, total: u64, entries: u64, files: u64) {
+        let mut last = self.lock();
+        let same_step = last
+            .0
+            .as_ref()
+            .and_then(|e| e.finalizing)
+            .is_some_and(|f| f.step == step);
+        if same_step && last.1.is_some_and(|at| at.elapsed() < FINAL_STEP_INTERVAL) {
+            return;
+        }
+        let mut event = last.0.clone().unwrap_or_else(|| ProgressEvent {
+            scan_id: self.id,
+            entries,
+            directories: entries.saturating_sub(files),
+            logical_bytes: 0,
+            allocated_bytes: 0,
+            access_denied: 0,
+            categories: [0; 8],
+            elapsed_ms: 0,
+            top: Vec::new(),
+            done: true,
+            cancelled: false,
+            current_path: None,
+            finalizing: None,
+        });
+        event.done = true;
+        event.current_path = None;
+        event.elapsed_ms = u64::try_from(self.started.elapsed().as_millis()).unwrap_or(u64::MAX);
+        event.finalizing = Some(FinalizingDto { step, done, total });
+        self.sink.progress(&event);
+        *last = (Some(event), Some(std::time::Instant::now()));
     }
 }
 
@@ -116,6 +243,17 @@ pub struct FinishedEvent {
     pub finished_at_ms: u64,
 }
 
+/// Payload of [`SAVED_EVENT`]: sent after [`FINISHED_EVENT`] of a completed scan, once its `.sws`
+/// file and its history digest were written (or could not be).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct SavedEvent {
+    pub scan_id: u64,
+    /// The completed scan could not be saved to disk (REQ-082): `disk_full` or `failed`. The
+    /// previous saved scan of the volume is kept; the live result is not affected.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub save_error: Option<&'static str>,
+}
+
 impl FinishedEvent {
     fn new(scan_id: u64, outcome: Outcome, message: Option<String>) -> Self {
         let finished_at_ms = std::time::SystemTime::now()
@@ -137,11 +275,28 @@ impl FinishedEvent {
 pub trait EventSink: Send + Sync {
     fn progress(&self, event: &ProgressEvent);
     fn finished(&self, event: &FinishedEvent);
+    fn saved(&self, event: &SavedEvent);
 }
 
-/// A finished scan, kept until the next one starts.
+/// Where the tree in memory comes from.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ScanSource {
+    /// Scanned in this session: the only kind cleanups may start from (REQ-084).
+    Live,
+    /// Read from a saved scan (REQ-083): explore only, never clean.
+    Saved,
+}
+
+/// The tree in memory, live or saved: one at a time (REQ-041, REQ-080).
 pub struct Loaded {
     pub scan_id: u64,
+    pub source: ScanSource,
+    /// Drive letter of the scan, when known.
+    pub letter: Option<char>,
+    /// Serial of the scanned volume, when known (names its saved scan).
+    pub volume_serial: Option<u64>,
+    /// When the scan ended, in milliseconds since the Unix epoch.
+    pub finished_at_ms: u64,
     pub tree: Tree,
     /// Capacity of the scanned volume in bytes (0 when unknown).
     pub capacity: u64,
@@ -154,6 +309,83 @@ pub struct Loaded {
     pub rules_note: Option<String>,
     /// Settings the scan ran with: the markers that resolved the rule roots.
     pub settings: Settings,
+    /// What the user's exclusions are compiled with after the scan (Explorer marks, preview).
+    pub exclusion_env: ExclusionEnv,
+    /// Position of the USN journal this tree is up to date to: what a saved scan keeps to be
+    /// rescanned later (REQ-094). `None` when the volume has no journal.
+    #[cfg_attr(
+        not(test),
+        expect(dead_code, reason = "read when the scan is saved to a .sws file")
+    )]
+    pub journal: Option<JournalCursor>,
+}
+
+/// The environment the user's exclusions are compiled with, kept with a finished scan so that
+/// the current settings can be applied without building the whole rule environment again.
+pub struct ExclusionEnv {
+    vars: MapEnv,
+    upcase: fn() -> Box<dyn UpCase + Send + Sync>,
+    short_names: fn() -> Box<dyn ShortNames + Send + Sync>,
+}
+
+impl ExclusionEnv {
+    #[must_use]
+    pub fn from_rule_env(rule_env: &RuleEnv) -> Self {
+        Self {
+            vars: exclusions::snapshot_env(rule_env.env.as_ref()),
+            upcase: rule_env.upcase,
+            short_names: rule_env.short_names,
+        }
+    }
+
+    /// The matcher for `patterns`. A list that does not compile (saved settings are always
+    /// valid, so this is unexpected) excludes everything: it fails to the side of not cleaning.
+    #[must_use]
+    pub fn matcher(&self, patterns: &[String]) -> ExclusionMatcher {
+        let upcase = (self.upcase)();
+        let short = (self.short_names)();
+        let set = ExclusionSet::compile(patterns, &self.vars, upcase.as_ref(), short.as_ref())
+            .unwrap_or_else(|error| {
+                tracing::warn!("exclusiones no válidas: {error}");
+                ExclusionSet::compile(
+                    &["**".to_owned()],
+                    &self.vars,
+                    upcase.as_ref(),
+                    short.as_ref(),
+                )
+                .unwrap_or_default()
+            });
+        ExclusionMatcher { set, upcase, short }
+    }
+}
+
+/// A compiled exclusion list with the normalizers its paths need.
+pub struct ExclusionMatcher {
+    set: ExclusionSet,
+    upcase: Box<dyn UpCase + Send + Sync>,
+    short: Box<dyn ShortNames + Send + Sync>,
+}
+
+impl ExclusionMatcher {
+    /// Whether `path` (absolute, as the tree builds it) is excluded or lies inside an excluded
+    /// folder. A path that cannot be normalized counts as excluded.
+    #[must_use]
+    pub fn is_excluded(&self, path: &str) -> bool {
+        self.set
+            .is_excluded_path(path, self.upcase.as_ref(), self.short.as_ref())
+    }
+
+    #[must_use]
+    pub fn is_empty(&self) -> bool {
+        self.set.is_empty()
+    }
+
+    /// The compiled list, to layer on a protected list with `ProtectedSet::with_exclusions`
+    /// so that the revalidation keeps excluded entries too.
+    #[must_use]
+    pub fn set(&self) -> &ExclusionSet {
+        &self.set
+    }
 }
 
 struct Running {
@@ -164,24 +396,80 @@ struct Running {
 #[derive(Default)]
 struct HubState {
     running: Option<Running>,
+    /// A saved scan is being read into memory (`load_saved`).
+    loading: bool,
     loaded: Option<Arc<Loaded>>,
+    /// Completed scans whose files are still being written in the background.
+    saving: u32,
+}
+
+impl HubState {
+    fn busy(&self) -> bool {
+        self.running.is_some() || self.loading
+    }
 }
 
 #[derive(Default)]
 struct HubShared {
     next_id: AtomicU64,
     state: Mutex<HubState>,
+    /// Held while a finished scan writes its files: two saves never write at once.
+    saves: Mutex<SaveLedger>,
+}
+
+/// What the background saves have written so far.
+#[derive(Default)]
+pub(super) struct SaveLedger {
+    /// `finished_at_ms` of the newest scan saved per volume serial: an older scan whose save comes
+    /// late never overwrites a newer file.
+    last_saved: HashMap<u64, u64>,
+}
+
+/// What a completed scan still has to write once it has been reported as finished.
+pub(super) struct PendingSave {
+    /// Folder of the saved scans and the header of the file; `None` when the scan is not saved
+    /// (no drive letter, serial or folder).
+    file: Option<(PathBuf, ScanMeta)>,
+    history: Option<HistoryTarget>,
+    capacity: u64,
+    finished_at_ms: u64,
+}
+
+/// How the folders are read. The result is the same tree.
+pub enum ScanMethod {
+    /// Walking the folders, without admin.
+    Walk,
+    /// The helper: the MFT, or the changes since a saved scan (REQ-094).
+    Elevated(Box<dyn ElevatedSession>),
 }
 
 /// What a scan needs.
 pub struct ScanRequest {
     pub root: PathBuf,
+    /// Drive letter of `root`: the scan is saved only when it is known (REQ-082); `None` in the
+    /// tests that scan a folder.
+    pub letter: Option<char>,
+    pub method: ScanMethod,
     pub volume: VolumeClass,
     /// Capacity of the volume in bytes (REQ-012 threshold); 0 when unknown.
     pub capacity: u64,
+    /// Free bytes of the volume when the scan started (stored with the saved scan).
+    pub free_bytes: u64,
+    /// Serial of the volume from the platform; when `None`, the one the scan read is used.
+    pub volume_serial: Option<u64>,
+    /// Folder of the saved scans; `None` keeps the scan in memory only.
+    pub scans_dir: Option<PathBuf>,
     pub config: ScanConfig,
     /// Settings snapshot (marker values for the rules).
     pub settings: Settings,
+    /// Where a completed scan appends its digest (REQ-086); `None` keeps no history.
+    pub history: Option<HistoryTarget>,
+}
+
+/// The history file of the scanned volume and the space in use when the scan started.
+pub struct HistoryTarget {
+    pub file: PathBuf,
+    pub used: u64,
 }
 
 /// Owner of the running scan and of the last finished one.
@@ -211,12 +499,47 @@ impl ScanHub {
     /// `Busy` when a scan is running; otherwise whatever `body` returns.
     pub fn while_idle<T>(&self, body: impl FnOnce() -> IpcResult<T>) -> IpcResult<T> {
         let state = self.lock();
-        if state.running.is_some() {
+        if state.busy() {
             return Err(IpcError::busy("hay un análisis en curso"));
         }
         let result = body();
         drop(state);
         result
+    }
+
+    /// Like [`Self::while_idle`], and also `Busy` while a finished scan is still writing its files
+    /// in the background: for the commands that delete those files, so a late save never brings
+    /// one back.
+    ///
+    /// # Errors
+    /// `Busy` when a scan runs or a save is pending; otherwise whatever `body` returns.
+    pub fn while_idle_and_saved<T>(&self, body: impl FnOnce() -> IpcResult<T>) -> IpcResult<T> {
+        let state = self.lock();
+        if state.busy() {
+            return Err(IpcError::busy("hay un análisis en curso"));
+        }
+        if state.saving > 0 {
+            return Err(IpcError::busy("se está guardando el último análisis"));
+        }
+        let result = body();
+        drop(state);
+        result
+    }
+
+    /// Whether a finished scan is still writing its files.
+    #[cfg(test)]
+    #[must_use]
+    pub fn is_saving(&self) -> bool {
+        self.lock().saving > 0
+    }
+
+    /// Holds every background save until the guard is dropped.
+    #[cfg(test)]
+    pub(super) fn hold_saves(&self) -> MutexGuard<'_, SaveLedger> {
+        self.0
+            .saves
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
     }
 
     /// Starts a scan on its own thread and returns its id.
@@ -232,7 +555,7 @@ impl ScanHub {
         let cancel = CancelToken::new();
         let id = {
             let mut state = self.lock();
-            if state.running.is_some() {
+            if state.busy() {
                 return Err(IpcError::busy("ya hay un análisis en curso"));
             }
             let id = self.0.next_id.fetch_add(1, Ordering::Relaxed) + 1;
@@ -251,27 +574,81 @@ impl ScanHub {
                 let result = panic::catch_unwind(AssertUnwindSafe(|| {
                     run_scan(id, &cancel, platform.as_ref(), sink.as_ref(), request)
                 }));
-                let (event, loaded) = match result {
+                let (event, done) = match result {
                     Ok(done) => done,
                     Err(_) => (
                         FinishedEvent::new(id, Outcome::Failed, Some(IpcError::internal().message)),
                         None,
                     ),
                 };
+                let done = done.map(|(loaded, pending)| (Arc::new(loaded), pending));
                 {
                     let mut state = hub.lock();
                     state.running = None;
-                    if let Some(done) = loaded {
-                        state.loaded = Some(Arc::new(done));
+                    if let Some((loaded, _)) = &done {
+                        state.loaded = Some(Arc::clone(loaded));
+                        state.saving += 1;
                     }
                 }
+                // The scan is over for the user as soon as the tree and the report are ready; its
+                // files are written afterwards, still on this thread (only a completed scan gets
+                // here: a cancelled or failed one never touches them, REQ-082).
                 sink.finished(&event);
+                if let Some((loaded, pending)) = done {
+                    let save_error = hub.save(pending, &loaded.tree);
+                    drop(loaded);
+                    {
+                        let mut state = hub.lock();
+                        state.saving = state.saving.saturating_sub(1);
+                    }
+                    sink.saved(&SavedEvent {
+                        scan_id: id,
+                        save_error,
+                    });
+                }
             });
         if spawned.is_err() {
             self.lock().running = None;
             return Err(IpcError::failed("no se pudo iniciar el análisis"));
         }
         Ok(id)
+    }
+
+    /// Writes the files of a completed scan: its `.sws` (REQ-082) and its history digest
+    /// (REQ-086). Saves run one at a time, and a scan older than the last one saved for its volume
+    /// keeps the newer file. A panic is logged and reported as `failed`; it never poisons the hub.
+    fn save(&self, pending: PendingSave, tree: &Tree) -> Option<&'static str> {
+        let mut ledger = self
+            .0
+            .saves
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let result = panic::catch_unwind(AssertUnwindSafe(|| {
+            let mut save_error = None;
+            if let Some((dir, meta)) = &pending.file {
+                let serial = meta.volume_serial;
+                let newer_saved = ledger
+                    .last_saved
+                    .get(&serial)
+                    .is_some_and(|&last| last > meta.finished_at_ms);
+                if newer_saved {
+                    tracing::info!("ya se guardó un análisis más reciente de esta unidad");
+                } else {
+                    save_error = save_scan(dir, meta, tree);
+                    if save_error.is_none() {
+                        ledger.last_saved.insert(serial, meta.finished_at_ms);
+                    }
+                }
+            }
+            if let Some(history) = &pending.history {
+                record_history(history, tree, pending.capacity, pending.finished_at_ms);
+            }
+            save_error
+        }));
+        result.unwrap_or_else(|_| {
+            tracing::error!("el guardado del análisis falló de forma inesperada");
+            Some("failed")
+        })
     }
 
     /// Asks the running scan `id` to stop.
@@ -290,18 +667,6 @@ impl ScanHub {
         }
     }
 
-    /// The finished scan that is loaded now, whatever its id.
-    ///
-    /// # Errors
-    /// `NoScan` when nothing has finished.
-    pub fn current(&self) -> IpcResult<Arc<Loaded>> {
-        self.lock()
-            .loaded
-            .as_ref()
-            .map(Arc::clone)
-            .ok_or_else(IpcError::no_scan)
-    }
-
     /// The finished scan `id`.
     ///
     /// # Errors
@@ -313,6 +678,92 @@ impl ScanHub {
             Some(_) => Err(IpcError::not_found("ese análisis ya no está disponible")),
         }
     }
+
+    /// The scan `id`, only if it is the live scan of this session: the guard of every cleanup
+    /// and every future action (REQ-084). A saved scan, an older scan or no scan at all is
+    /// `Rejected`: its data may have changed on disk since, so it must be scanned again.
+    ///
+    /// # Errors
+    /// `Rejected` unless `id` is the live scan in memory.
+    pub fn require_live(&self, id: u64) -> IpcResult<Arc<Loaded>> {
+        match &self.lock().loaded {
+            Some(l) if l.scan_id == id && l.source == ScanSource::Live => Ok(Arc::clone(l)),
+            _ => Err(not_live()),
+        }
+    }
+
+    /// The scan in memory, only if it is live (for actions that name no scan id).
+    ///
+    /// # Errors
+    /// `Rejected` when the tree in memory is a saved scan or there is none.
+    pub fn current_live(&self) -> IpcResult<Arc<Loaded>> {
+        match &self.lock().loaded {
+            Some(l) if l.source == ScanSource::Live => Ok(Arc::clone(l)),
+            _ => Err(not_live()),
+        }
+    }
+
+    /// Replaces the tree in memory by the one `read` returns (a saved scan, REQ-083). The tree
+    /// in memory is dropped *before* reading, so two trees never coexist (REQ-041); while it
+    /// reads no scan can start. When `reuse` accepts the tree already in memory, that one is
+    /// returned and nothing is read.
+    ///
+    /// # Errors
+    /// `Busy` while a scan runs or another load is in progress; whatever `read` returns (then
+    /// nothing stays in memory).
+    pub fn load_saved(
+        &self,
+        reuse: impl FnOnce(&Loaded) -> bool,
+        read: impl FnOnce(u64) -> IpcResult<Loaded>,
+    ) -> IpcResult<Arc<Loaded>> {
+        let id = {
+            let mut state = self.lock();
+            if state.busy() {
+                return Err(IpcError::busy("hay un análisis en curso"));
+            }
+            if let Some(l) = state.loaded.as_ref().filter(|l| reuse(l)) {
+                return Ok(Arc::clone(l));
+            }
+            state.loaded = None;
+            state.loading = true;
+            self.0.next_id.fetch_add(1, Ordering::Relaxed) + 1
+        };
+        let result = panic::catch_unwind(AssertUnwindSafe(|| read(id)))
+            .unwrap_or_else(|_| Err(IpcError::internal()));
+        let mut state = self.lock();
+        state.loading = false;
+        let loaded = Arc::new(result?);
+        state.loaded = Some(Arc::clone(&loaded));
+        Ok(loaded)
+    }
+
+    /// Drops the tree in memory if it is a saved scan (its files were deleted).
+    pub fn forget_saved(&self) {
+        let mut state = self.lock();
+        if state
+            .loaded
+            .as_ref()
+            .is_some_and(|l| l.source == ScanSource::Saved)
+        {
+            state.loaded = None;
+        }
+    }
+}
+
+fn not_live() -> IpcError {
+    IpcError::rejected(
+        "estos datos no son de un análisis hecho en esta sesión y pueden haber cambiado: \
+         vuelve a analizar para limpiar",
+    )
+}
+
+/// The guard other commands call before acting on a scan (REQ-084): the live scan `scan_id`
+/// of this session, or `Rejected`.
+///
+/// # Errors
+/// `Rejected` unless `scan_id` is the live scan in memory.
+pub fn require_live_scan(state: &AppState, scan_id: u64) -> IpcResult<Arc<Loaded>> {
+    state.hub.require_live(scan_id)
 }
 
 fn run_scan(
@@ -321,7 +772,7 @@ fn run_scan(
     platform: &dyn Platform,
     sink: &dyn EventSink,
     request: ScanRequest,
-) -> (FinishedEvent, Option<Loaded>) {
+) -> (FinishedEvent, Option<(Loaded, PendingSave)>) {
     let started = std::time::Instant::now();
     let elapsed_ms = || u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX);
     let ended = |outcome: Outcome, message: Option<String>| {
@@ -332,37 +783,109 @@ fn run_scan(
     let failed = |message: String| ended(Outcome::Failed, Some(message));
     // Files listed, from the final progress event (entries minus folders).
     let files = AtomicU64::new(0);
+    let finalizing = Finalizing::new(id, sink, started);
     let progress = |p: &Progress| {
         if p.done {
             files.store(p.entries.saturating_sub(p.directories), Ordering::Relaxed);
         }
-        sink.progress(&ProgressEvent::from_progress(id, p));
+        finalizing.walk(ProgressEvent::from_progress(id, p));
     };
-    let result = walk::scan(
-        &request.root,
-        &request.config,
-        cancel,
-        &progress,
-        &SystemClock::new(),
-    );
-    let scan = match result {
-        Ok(scan) => scan,
-        Err(error) => return (failed(error.to_string()), None),
+    // Before reading anything: what changes from here on is for the next rescan.
+    let mut journal = request.letter.and_then(|l| platform.journal(l));
+    // False again if the helper cannot read this drive and the normal scan stands in.
+    let mut elevated = matches!(request.method, ScanMethod::Elevated(_));
+    let walked = || {
+        walk::scan(
+            &request.root,
+            &request.config,
+            cancel,
+            &progress,
+            &SystemClock::new(),
+        )
+        .map(|scan| (!scan.cancelled).then(|| (scan.volume_serial, Tree::from_scan(scan))))
+        .map_err(|e| e.to_string())
     };
-    if scan.cancelled {
-        return (ended(Outcome::Cancelled, None), None);
-    }
-    let tree = Tree::from_scan(scan);
+    let read = match request.method {
+        ScanMethod::Walk => walked(),
+        ScanMethod::Elevated(mut session) => {
+            let letter = request.letter.unwrap_or('C');
+            let scans_dir = request.scans_dir.as_deref();
+            let known_serial = request.volume_serial;
+            // A double in the tests, otherwise the saved scan of this volume in the data folder.
+            let mut saved_base = |serial: u64| {
+                platform.saved_base(letter, serial).or_else(|| {
+                    saved_base_on_disk(scans_dir?, letter, known_serial.unwrap_or(serial))
+                })
+            };
+            let result = scan_elevated(
+                session.as_mut(),
+                letter,
+                &request.root,
+                &mut saved_base,
+                cancel,
+                &progress,
+                request.config.progress_interval,
+            );
+            // The helper leaves now, not after the rules.
+            drop(session);
+            match result {
+                Ok(done) => {
+                    if let Some(next) = done.journal {
+                        journal = Some(next);
+                    }
+                    if done.rescan {
+                        files.store(count_files(&done.tree), Ordering::Relaxed);
+                    }
+                    Ok(Some((Some(done.volume_serial), done.tree)))
+                }
+                Err(HelperError::Cancelled) => Ok(None),
+                // The helper works but this drive cannot be read that way (it is not NTFS, or its
+                // index is damaged): the normal scan does not depend on it.
+                Err(error @ HelperError::Failed(_)) => {
+                    tracing::warn!(%error, "la MFT no se pudo leer: análisis normal");
+                    elevated = false;
+                    walked()
+                }
+                Err(error) => {
+                    tracing::warn!(%error, "el análisis con permisos de administrador falló");
+                    Err(
+                        "el ayudante con permisos de administrador no pudo leer la unidad"
+                            .to_owned(),
+                    )
+                }
+            }
+        }
+    };
+    let (read_serial, tree) = match read {
+        Ok(Some(read)) => read,
+        Ok(None) => return (ended(Outcome::Cancelled, None), None),
+        Err(message) => return (failed(message), None),
+    };
+    let volume_serial = request.volume_serial.or(read_serial);
     // One environment per scan: the `ProtectedSet` is built (and its cloud-root warnings logged)
     // once and shared by the report and by `Loaded`.
+    // Building the tree takes no cancel: a cancel that came meanwhile stops here.
+    if cancel.is_cancelled() {
+        return (ended(Outcome::Cancelled, None), None);
+    }
     let rule_env = platform.rule_env();
     let is_cancelled = || cancel.is_cancelled();
+    let (entries, listed_files) = (tree.len() as u64, files.load(Ordering::Relaxed));
+    let stage = |stage: CandidateStage| {
+        let (step, done, total) = match stage {
+            CandidateStage::Matching { done, total } => (FinalStep::Rules, done, total),
+            CandidateStage::Checking { done, total } => (FinalStep::Protected, done, total),
+            CandidateStage::Measuring => (FinalStep::Sizes, 0, 0),
+        };
+        finalizing.step(step, done as u64, total as u64, entries, listed_files);
+    };
     let (report, rules_note) = build_report(
         &rule_env,
         &tree,
         request.volume,
         &request.settings,
         &is_cancelled,
+        &stage,
     );
     // The phases after the walk poll the token too: a cancel answers in about a second.
     if cancel.is_cancelled() {
@@ -371,9 +894,44 @@ fn run_scan(
     let mut event = ended(Outcome::Completed, rules_note.clone());
     event.entries = tree.len() as u64;
     event.files = files.load(Ordering::Relaxed);
+    // Only a completed scan reaches this point: a cancelled or failed one never touches the
+    // saved file (REQ-082). The file is written after the finished event, by the scan thread.
+    let file = if let (Some(serial), Some(letter), Some(dir)) =
+        (volume_serial, request.letter, request.scans_dir)
+    {
+        // Only a tree read through the helper has every folder (a walked one misses those the user
+        // cannot read), so only that one keeps the journal position a rescan starts from.
+        let saved_journal = journal.filter(|_| elevated);
+        let meta = ScanMeta {
+            volume_serial: serial,
+            letter,
+            volume_class: request.volume,
+            usn_journal_id: saved_journal.map(|j| j.journal_id),
+            last_usn: saved_journal.map(|j| j.next_usn),
+            finished_at_ms: event.finished_at_ms,
+            elapsed_ms: event.elapsed_ms,
+            capacity: request.capacity,
+            free_bytes: request.free_bytes,
+        };
+        Some((dir, meta))
+    } else {
+        None
+    };
+    let pending = PendingSave {
+        file,
+        history: request.history,
+        capacity: request.capacity,
+        finished_at_ms: event.finished_at_ms,
+    };
     let zones = zones::measure(&tree, &rule_env.protected);
+    let exclusion_env = ExclusionEnv::from_rule_env(&rule_env);
     let loaded = Loaded {
+        exclusion_env,
         scan_id: id,
+        source: ScanSource::Live,
+        letter: request.letter,
+        volume_serial,
+        finished_at_ms: event.finished_at_ms,
         tree,
         capacity: request.capacity,
         protected: rule_env.protected,
@@ -381,8 +939,156 @@ fn run_scan(
         zones,
         rules_note,
         settings: request.settings,
+        journal,
     };
-    (event, Some(loaded))
+    (event, Some((loaded, pending)))
+}
+
+/// Saves a completed scan; on failure the previous file stays and the reason goes to the log
+/// and, as a code, to the UI.
+fn save_scan(dir: &Path, meta: &ScanMeta, tree: &Tree) -> Option<&'static str> {
+    let path = dir.join(persist::file_name(meta.volume_serial));
+    let started = std::time::Instant::now();
+    match persist::save(&path, meta, tree) {
+        Ok(bytes) => {
+            tracing::info!(
+                bytes,
+                ms = u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX),
+                "escaneo guardado"
+            );
+            None
+        }
+        Err(error) => {
+            tracing::warn!(%error, "no se pudo guardar el escaneo; se conserva el anterior");
+            Some(if error.is_disk_full() {
+                "disk_full"
+            } else {
+                "failed"
+            })
+        }
+    }
+}
+
+/// Appends the digest of a completed scan to the volume's history (REQ-086). A failure only costs
+/// the history point, never the scan.
+fn record_history(target: &HistoryTarget, tree: &Tree, capacity: u64, finished_at_ms: u64) {
+    let digest = Digest::from_tree(tree, finished_at_ms, capacity, target.used);
+    match digest::append(&target.file, digest) {
+        Ok(false) => {}
+        Ok(true) => tracing::warn!("historial de análisis no válido; se empezó uno nuevo"),
+        Err(error) => tracing::warn!("no se pudo guardar el historial de análisis: {error}"),
+    }
+}
+
+/// A tree read through the helper.
+struct ElevatedScan {
+    tree: Tree,
+    /// Serial of the volume, as the root folder reports it.
+    volume_serial: u64,
+    /// Position reached by a rescan.
+    journal: Option<JournalCursor>,
+    /// Only the changes were read.
+    rescan: bool,
+}
+
+/// Reads the drive through the helper: the changes since a saved scan when there is one and the
+/// journal still covers it, otherwise the whole MFT.
+fn scan_elevated(
+    session: &mut dyn ElevatedSession,
+    letter: char,
+    root: &Path,
+    saved_base: &mut dyn FnMut(u64) -> Option<SavedBase>,
+    cancel: &CancelToken,
+    progress: &dyn ProgressSink,
+    interval: Duration,
+) -> Result<ElevatedScan, HelperError> {
+    let (serial, root_id) = mft::folder_identity(root)?;
+    if let Some(base) = saved_base(serial) {
+        let mut listings = Vec::new();
+        let end = match session.read_usn(letter, base.journal, cancel, &mut |l| listings.push(l)) {
+            Err(error @ HelperError::Failed(_)) => {
+                tracing::warn!(%error, "el diario no se pudo leer: análisis completo");
+                None
+            }
+            end => Some(end?),
+        };
+        match end {
+            None => {}
+            Some(Changes::Done(next)) => match base.tree.patched(root_id, listings) {
+                Ok(tree) => {
+                    return Ok(ElevatedScan {
+                        tree,
+                        volume_serial: serial,
+                        journal: Some(next),
+                        rescan: true,
+                    });
+                }
+                Err(reason) => tracing::info!(?reason, "los cambios no encajan: análisis completo"),
+            },
+            Some(Changes::Gap(reason)) => {
+                tracing::info!(?reason, "el diario no sirve: análisis completo");
+            }
+            Some(Changes::Stopped) => return Err(HelperError::Cancelled),
+        }
+    }
+    let clock = SystemClock::new();
+    let mut assembler = Assembler::new(
+        &root.to_string_lossy(),
+        serial,
+        root_id,
+        progress,
+        &clock,
+        interval,
+    );
+    let result = session.scan_mft(letter, cancel, &mut |l| assembler.add(l));
+    let scan = assembler.finish(result.is_err());
+    result?;
+    Ok(ElevatedScan {
+        tree: Tree::from_scan(scan),
+        volume_serial: serial,
+        journal: None,
+        rescan: false,
+    })
+}
+
+/// The saved scan of a volume as the base of a rescan (REQ-094): only one written after an elevated
+/// scan, which keeps its journal position, of the same drive letter (the paths in the tree start
+/// with it). Anything else, or a file that does not load, means a full scan.
+fn saved_base_on_disk(dir: &Path, letter: char, serial: u64) -> Option<SavedBase> {
+    let path = dir.join(persist::file_name(serial));
+    if !path.is_file() {
+        return None;
+    }
+    let usable = |meta: &ScanMeta| {
+        let journal = JournalCursor {
+            journal_id: meta.usn_journal_id?,
+            next_usn: meta.last_usn?,
+        };
+        (meta.volume_serial == serial && meta.letter.eq_ignore_ascii_case(&letter))
+            .then_some(journal)
+    };
+    // The header alone says whether the tree is worth reading.
+    match persist::read_header(&path) {
+        Ok(header) if usable(&header.meta).is_some() => {}
+        Ok(_) => return None,
+        Err(error) => {
+            tracing::info!(%error, "el escaneo guardado no sirve de base: análisis completo");
+            return None;
+        }
+    }
+    match persist::load(&path) {
+        Ok((header, tree)) => usable(&header.meta).map(|journal| SavedBase { tree, journal }),
+        Err(error) => {
+            tracing::info!(%error, "el escaneo guardado no sirve de base: análisis completo");
+            None
+        }
+    }
+}
+
+fn count_files(tree: &Tree) -> u64 {
+    (0..u32::try_from(tree.len()).unwrap_or(u32::MAX))
+        .filter(|&id| !tree.is_dir(id))
+        .count() as u64
 }
 
 /// Runs `body` with a rule resolver over the platform's environment and the given settings
@@ -418,12 +1124,13 @@ pub fn with_rule_env<T>(
     body(&resolver, rule_env)
 }
 
-fn build_report(
+pub(super) fn build_report(
     rule_env: &RuleEnv,
     tree: &Tree,
     volume: VolumeClass,
     settings: &Settings,
     cancelled: &(dyn Fn() -> bool + Sync),
+    stage: &dyn Fn(CandidateStage),
 ) -> (CandidateReport, Option<String>) {
     let rules = match load_embedded() {
         Ok(rules) => rules,
@@ -434,18 +1141,47 @@ fn build_report(
             );
         }
     };
+    // REQ-097: excluded paths are measured but never candidates. A list that does not compile
+    // (the settings were validated, so this is unexpected) gives no candidates at all.
+    let upcase = (rule_env.upcase)();
+    let short = (rule_env.short_names)();
+    let excluded = match ExclusionSet::compile(
+        &settings.exclusions,
+        rule_env.env.as_ref(),
+        upcase.as_ref(),
+        short.as_ref(),
+    ) {
+        Ok(set) => set,
+        Err(error) => {
+            return (
+                CandidateReport::default(),
+                Some(format!("no se pudieron aplicar las exclusiones: {error}")),
+            );
+        }
+    };
     let report = with_rule_env(rule_env, settings, |resolver, rule_env| {
         let upcase = (rule_env.upcase)();
-        build_candidates(&CandidateInputs {
-            rules: &rules,
-            resolver,
-            protected: &rule_env.protected,
-            tree,
-            volume,
-            upcase: upcase.as_ref(),
-            links: rule_env.links.as_ref(),
-            cancelled,
-        })
+        build_candidates_with_stage(
+            &CandidateInputs {
+                rules: &rules,
+                resolver,
+                protected: &rule_env.protected,
+                tree,
+                volume,
+                upcase: upcase.as_ref(),
+                links: rule_env.links.as_ref(),
+                cancelled,
+            },
+            stage,
+        )
     });
+    let report = exclusions::apply_to_report(
+        report,
+        tree,
+        &excluded,
+        upcase.as_ref(),
+        short.as_ref(),
+        rule_env.links.as_ref(),
+    );
     (report, None)
 }

@@ -218,6 +218,88 @@ pub fn confirm_permanent_delete(
     answer.primary && answer.checked
 }
 
+/// Cleaning on a removable drive (REQ-098): the drive is named by letter and label, and the
+/// figures come from the stored plan. Only the primary button counts.
+#[must_use]
+pub fn confirm_removable_cleanup(
+    dialog: &dyn NativeDialog,
+    language: Language,
+    letter: char,
+    label: &str,
+    items: u64,
+    bytes: u64,
+) -> bool {
+    let size = format_bytes(bytes);
+    let label = untrusted_text(label.trim());
+    let drive = if label.is_empty() {
+        format!("{letter}:")
+    } else {
+        format!("{letter}: ({label})")
+    };
+    let answer = dialog.show(&DialogSpec {
+        title: TITLE.to_owned(),
+        instruction: tr(
+            language,
+            &format!("Limpiar en la unidad extraíble {drive}"),
+            &format!("Clean up on the removable drive {drive}"),
+        ),
+        content: tr(
+            language,
+            &format!(
+                "Se enviarán a la Papelera de {drive} {items} elemento(s), {size}. Si la unidad se desconecta o se cambia por otra antes de terminar, no se tocará nada más."
+            ),
+            &format!(
+                "{items} item(s), {size}, will go to the Recycle Bin of {drive}. If the drive is unplugged or swapped for another before the end, nothing else is touched."
+            ),
+        ),
+        details: None,
+        checkbox: None,
+        primary: tr(
+            language,
+            &format!("Limpiar en {letter}:"),
+            &format!("Clean up on {letter}:"),
+        ),
+        cancel: cancel(language),
+    });
+    answer.primary
+}
+
+/// «Liberar espacio» in a cloud folder (REQ-088): the files stay in the cloud and the sync
+/// client removes the local copy. Figures and provider come from the stored candidates.
+#[must_use]
+pub fn confirm_free_up(
+    dialog: &dyn NativeDialog,
+    language: Language,
+    provider: &str,
+    files: u64,
+    bytes: u64,
+) -> bool {
+    let size = format_bytes(bytes);
+    let provider = untrusted_text(provider);
+    let answer = dialog.show(&DialogSpec {
+        title: TITLE.to_owned(),
+        instruction: tr(
+            language,
+            "Liberar espacio (se queda en la nube)",
+            "Free up space (stays in the cloud)",
+        ),
+        content: tr(
+            language,
+            &format!(
+                "{provider} quitará la copia local de {files} archivo(s), {size}. Los archivos siguen en la nube y se descargan otra vez al abrirlos. No se borra nada."
+            ),
+            &format!(
+                "{provider} will remove the local copy of {files} file(s), {size}. The files stay in the cloud and download again when opened. Nothing is deleted."
+            ),
+        ),
+        details: None,
+        checkbox: None,
+        primary: tr(language, "Liberar espacio", "Free up space"),
+        cancel: cancel(language),
+    });
+    answer.primary
+}
+
 /// Approval of a tool in «versión desconocida» (REQ-076): path, SHA-256 and reason come from the
 /// stored plan. The reason is composed in the language of the app from its codes; a text the
 /// verifier does not know shows raw. Everything goes through [`untrusted_text`].
@@ -269,6 +351,86 @@ The approval is only valid for this SHA-256."
     answer.primary
 }
 
+/// One rule of the confirmation of [`confirm_elevated`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ElevatedItem {
+    pub name_es: String,
+    pub name_en: String,
+    /// What is lost, in Spanish and English, when the rule is a dangerous one.
+    pub warning: Option<(String, String)>,
+    /// Size the scan found.
+    pub bytes: u64,
+}
+
+/// Running rules with admin (REQ-093): nothing goes to the Recycle Bin. A dangerous rule, done
+/// with its official tool, also needs the box ticked.
+#[must_use]
+pub fn confirm_elevated(
+    dialog: &dyn NativeDialog,
+    language: Language,
+    items: &[ElevatedItem],
+) -> bool {
+    let list = items
+        .iter()
+        .map(|i| {
+            let name = tr(language, &i.name_es, &i.name_en);
+            tr(
+                language,
+                &format!("• {name} (hasta {})", format_bytes(i.bytes)),
+                &format!("• {name} (up to {})", format_bytes(i.bytes)),
+            )
+        })
+        .collect::<Vec<_>>()
+        .join("\n");
+    let warnings: Vec<String> = items
+        .iter()
+        .filter_map(|i| i.warning.as_ref().map(|w| (i, w)))
+        .map(|(i, (es, en))| {
+            tr(
+                language,
+                &format!("{}: {es}", i.name_es),
+                &format!("{}: {en}", i.name_en),
+            )
+        })
+        .collect();
+    let mut content = tr(
+        language,
+        &format!(
+            "Se hará con permisos de administrador y no pasa por la Papelera: no se podrá \
+             deshacer.\n\n{list}"
+        ),
+        &format!(
+            "This runs with administrator permissions and skips the Recycle Bin: it cannot be \
+             undone.\n\n{list}"
+        ),
+    );
+    for warning in &warnings {
+        content.push_str("\n\n");
+        content.push_str(warning);
+    }
+    let needs_box = !warnings.is_empty();
+    let answer = dialog.show(&DialogSpec {
+        title: TITLE.to_owned(),
+        instruction: tr(
+            language,
+            "Limpiar con permisos de administrador",
+            "Clean with administrator permissions",
+        ),
+        content,
+        details: None,
+        checkbox: needs_box.then(|| {
+            tr(
+                language,
+                "Entiendo lo que se pierde y quiero continuar",
+                "I understand what is lost and want to continue",
+            )
+        }),
+        primary: tr(language, "Continuar", "Continue"),
+        cancel: cancel(language),
+    });
+    answer.primary && (answer.checked || !needs_box)
+}
+
 /// Emptying the Recycle Bin has its own confirmation (REQ-029). The figures are `None` when the
 /// bin could not be queried.
 #[must_use]
@@ -297,6 +459,134 @@ pub fn confirm_empty_bin(
         details: None,
         checkbox: None,
         primary: tr(language, "Vaciar la Papelera", "Empty the Recycle Bin"),
+        cancel: cancel(language),
+    });
+    answer.primary
+}
+
+/// Turning expert mode on (REQ-090): what it unlocks and what it never does. Only a ticked box
+/// and the primary button count.
+#[must_use]
+pub fn confirm_expert_mode(dialog: &dyn NativeDialog, language: Language) -> bool {
+    let answer = dialog.show(&DialogSpec {
+        title: TITLE.to_owned(),
+        instruction: tr(language, "Activar el modo experto", "Turn on expert mode"),
+        content: tr(
+            language,
+            "Con el modo experto, el Explorador ofrece «Enviar a la Papelera» sobre tus datos personales protegidos: Documentos, Escritorio, Imágenes, Vídeos, Música, Descargas, steamapps\\common y carpetas .git.
+
+Nunca desbloquea Windows, los programas, las credenciales y claves, las sesiones de navegadores, las apps de la Store ni las carpetas de nube. Todo va a la Papelera, nunca se borra para siempre, y cada orden pide otra confirmación.
+
+El modo experto se apaga al cerrar la app.",
+            "With expert mode, the Explorer offers «Send to Recycle Bin» on your protected personal data: Documents, Desktop, Pictures, Videos, Music, Downloads, steamapps\\common and .git folders.
+
+It never unlocks Windows, programs, credentials and keys, browser sessions, Store apps or cloud folders. Everything goes to the Recycle Bin, nothing is deleted forever, and every order asks again.
+
+Expert mode turns off when the app closes.",
+        ),
+        details: None,
+        checkbox: Some(tr(
+            language,
+            "Entiendo que podré enviar mis datos personales a la Papelera",
+            "I understand I will be able to send my personal data to the Recycle Bin",
+        )),
+        primary: tr(language, "Activar el modo experto", "Turn on expert mode"),
+        cancel: cancel(language),
+    });
+    answer.primary && answer.checked
+}
+
+/// Paths shown in the body of a dialog; the rest go to the details only.
+const LISTED_PATHS: usize = 10;
+
+/// The first [`LISTED_PATHS`] paths, one per line, plus «and N more»; and all of them for the
+/// details. Every path goes through [`untrusted_text`].
+fn path_list(language: Language, paths: &[String]) -> (String, String) {
+    let all: Vec<String> = paths.iter().map(|p| untrusted_text(p)).collect();
+    let mut shown = all
+        .iter()
+        .take(LISTED_PATHS)
+        .cloned()
+        .collect::<Vec<_>>()
+        .join("\n");
+    if all.len() > LISTED_PATHS {
+        let more = all.len() - LISTED_PATHS;
+        shown.push('\n');
+        shown.push_str(&tr(
+            language,
+            &format!("… y {more} más"),
+            &format!("… and {more} more"),
+        ));
+    }
+    (shown, all.join("\n"))
+}
+
+/// An expert-mode order (REQ-091): every path, from the live tree, and the total. The items go
+/// to the Recycle Bin. Only the primary button counts.
+#[must_use]
+pub fn confirm_expert_recycle(
+    dialog: &dyn NativeDialog,
+    language: Language,
+    paths: &[String],
+    bytes: u64,
+) -> bool {
+    let (shown, all) = path_list(language, paths);
+    let (count, size) = (paths.len(), format_bytes(bytes));
+    let answer = dialog.show(&DialogSpec {
+        title: TITLE.to_owned(),
+        instruction: tr(
+            language,
+            "Enviar a la Papelera (modo experto)",
+            "Send to Recycle Bin (expert mode)",
+        ),
+        content: tr(
+            language,
+            &format!(
+                "Se enviarán a la Papelera {count} elemento(s), {size}. Son datos personales protegidos:\n\n{shown}"
+            ),
+            &format!(
+                "{count} item(s), {size}, will go to the Recycle Bin. They are protected personal data:\n\n{shown}"
+            ),
+        ),
+        details: Some(all),
+        checkbox: None,
+        primary: tr(language, "Enviar a la Papelera", "Send to Recycle Bin"),
+        cancel: cancel(language),
+    });
+    answer.primary
+}
+
+/// Copies of duplicate groups (REQ-096): every path, the total and how many copies stay. The
+/// copies go to the Recycle Bin. Only the primary button counts.
+#[must_use]
+pub fn confirm_duplicates_recycle(
+    dialog: &dyn NativeDialog,
+    language: Language,
+    paths: &[String],
+    bytes: u64,
+    groups: usize,
+) -> bool {
+    let (shown, all) = path_list(language, paths);
+    let (count, size) = (paths.len(), format_bytes(bytes));
+    let answer = dialog.show(&DialogSpec {
+        title: TITLE.to_owned(),
+        instruction: tr(
+            language,
+            "Enviar copias duplicadas a la Papelera",
+            "Send duplicate copies to the Recycle Bin",
+        ),
+        content: tr(
+            language,
+            &format!(
+                "Se enviarán a la Papelera {count} copia(s), {size}, de {groups} grupo(s). En cada grupo queda al menos una copia.\n\n{shown}"
+            ),
+            &format!(
+                "{count} copy(ies), {size}, from {groups} group(s) will go to the Recycle Bin. At least one copy of each group stays.\n\n{shown}"
+            ),
+        ),
+        details: Some(all),
+        checkbox: None,
+        primary: tr(language, "Enviar a la Papelera", "Send to Recycle Bin"),
         cancel: cancel(language),
     });
     answer.primary
@@ -512,6 +802,33 @@ mod tests {
         ));
     }
 
+    // REQ-098: the removable drive is named, and only the button counts.
+    #[test]
+    fn the_removable_dialog_names_the_drive() {
+        let dialog = ScriptedDialog::new(vec![BUTTON_ONLY]);
+        assert!(confirm_removable_cleanup(
+            &dialog,
+            Language::Es,
+            'E',
+            "USB",
+            3,
+            2048
+        ));
+        let shown = dialog.shown.lock().unwrap();
+        assert!(shown[0].instruction.contains("E: (USB)"), "{shown:?}");
+        let no = ScriptedDialog::new(vec![DialogAnswer::CANCELLED]);
+        assert!(!confirm_removable_cleanup(&no, Language::En, 'E', "", 1, 1));
+    }
+
+    // REQ-088: freeing up has its own confirmation.
+    #[test]
+    fn freeing_up_is_a_yes_only_with_the_button() {
+        let yes = ScriptedDialog::new(vec![BUTTON_ONLY]);
+        assert!(confirm_free_up(&yes, Language::En, "OneDrive", 2, 4096));
+        let no = ScriptedDialog::new(vec![DialogAnswer::CANCELLED]);
+        assert!(!confirm_free_up(&no, Language::Es, "OneDrive", 2, 4096));
+    }
+
     // REQ-029: the bin has its own confirmation.
     #[test]
     fn emptying_the_bin_is_a_yes_only_with_the_button() {
@@ -719,5 +1036,58 @@ mod tests {
             }
             assert_eq!(spec.cancel, "Cancel");
         }
+    }
+
+    // REQ-090: turning expert mode on needs the box and the button; it says what never unlocks.
+    #[test]
+    fn expert_mode_needs_the_box_and_the_button() {
+        for (answer, expected) in [
+            (YES, true),
+            (BUTTON_ONLY, false),
+            (DialogAnswer::CANCELLED, false),
+        ] {
+            let dialog = ScriptedDialog::new(vec![answer]);
+            assert_eq!(confirm_expert_mode(&dialog, Language::Es), expected);
+            let shown = dialog.shown.lock().unwrap();
+            assert!(shown[0].checkbox.is_some());
+            assert!(shown[0].content.contains("Nunca desbloquea"));
+            assert!(shown[0].content.contains("se apaga al cerrar"));
+        }
+    }
+
+    // REQ-091, REQ-096: the body lists the first paths and the total, the details all of them,
+    // every path neutralized.
+    #[test]
+    fn manual_orders_list_their_paths_and_total() {
+        let rlo = char::from_u32(0x202E).unwrap();
+        let mut paths: Vec<String> = (0..12).map(|i| format!(r"D:\Descargas\f{i}")).collect();
+        paths[0].push(rlo);
+        let dialog = ScriptedDialog::new(vec![BUTTON_ONLY, BUTTON_ONLY]);
+        assert!(confirm_expert_recycle(&dialog, Language::Es, &paths, 4096));
+        assert!(confirm_duplicates_recycle(
+            &dialog,
+            Language::En,
+            &paths[..2],
+            2048,
+            1
+        ));
+        let shown = dialog.shown.lock().unwrap();
+        let expert = &shown[0];
+        assert!(expert.content.contains("12 elemento(s)"));
+        assert!(expert.content.contains(r"D:\Descargas\f9"));
+        assert!(!expert.content.contains(r"D:\Descargas\f10"));
+        assert!(expert.content.contains("y 2 más"));
+        let details = expert.details.clone().unwrap();
+        assert!(details.contains(r"D:\Descargas\f11"));
+        assert!(!expert.content.contains(rlo) && !details.contains(rlo));
+        assert!(shown[1].content.contains("2 copy(ies)"));
+        assert!(shown[1].content.contains("1 group(s)"));
+        assert!(!shown[1].content.contains("more"));
+        assert!(!confirm_expert_recycle(
+            &ScriptedDialog::new(vec![]),
+            Language::En,
+            &paths,
+            1
+        ));
     }
 }

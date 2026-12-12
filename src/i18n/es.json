@@ -1,7 +1,9 @@
 {
   "app": {
     "name": "spacewise",
-    "skipToContent": "Saltar al contenido"
+    "skipToContent": "Saltar al contenido",
+    "staleTasks": "Hay {count} tareas programadas que ya no encuentran spacewise-cli.exe: la carpeta portable se movió y esas tareas no hacen nada. Vuelve a crearlas en Ajustes.",
+    "staleDismiss": "Entendido"
   },
   "state": {
     "retry": "Reintentar"
@@ -26,7 +28,13 @@
     "unsupportedFormat": "Formato no compatible ({fs})",
     "unsupportedText": "Spacewise solo escanea unidades NTFS. Esta unidad tiene formato {fs}, así que se ve aquí pero no se puede escanear.",
     "scanning": "Escaneando… {percent} %",
-    "scanningIndeterminate": "Escaneando…"
+    "scanningIndeterminate": "Escaneando…",
+    "network": "Red",
+    "cloud": "Nube ({provider})",
+    "recycleBin": "Con Papelera",
+    "networkText": "Unidad de red: se puede escanear para ver qué ocupa, pero Spacewise nunca limpia nada en ella.",
+    "cloudText": "Es la unidad virtual de {provider}: sus archivos viven en la nube y Spacewise no la escanea. Lo que sí ocupa este equipo es la caché, que se mide abajo.",
+    "removableBinText": "Unidad extraíble con la Papelera activa: las reglas de archivos seguras y de revisar se pueden aplicar, y antes se pide una confirmación que nombra la unidad. Nunca se borra para siempre."
   },
   "view": {
     "summaryTitle": "Resumen",
@@ -37,7 +45,7 @@
     "settingsSubtitle": "Idioma, tamaños, actualizaciones y tareas programadas.",
     "noScan": "Escanea un disco en Resumen para explorarlo.",
     "historyTitle": "Historial",
-    "historySubtitle": "Cada limpieza queda aquí: qué se limpió, cuánto espacio dio y a dónde fue."
+    "historySubtitle": "Cómo cambia el espacio usado de cada unidad y cada limpieza: qué se limpió, cuánto espacio dio y a dónde fue."
   },
   "explorer": {
     "label": "Explorador de espacio",
@@ -77,13 +85,17 @@
     "ruleSuffix": "{category} · regla «{rule}»",
     "openInExplorer": "Abrir en el Explorador",
     "openFailed": "No se pudo abrir el Explorador de Windows.",
-    "savedStrip": "Último análisis guardado, del {date}. No es el estado de ahora: vuelve a analizar para limpiar o abrir carpetas.",
     "contentOf": "Contenido de {name} · {size}",
     "keyEnter": "Intro",
     "keyBack": "Retroceso",
     "hintEnter": "entra",
     "hintUp": "sube",
-    "hintMove": "recorren"
+    "hintMove": "recorren",
+    "excluded": "Excluida",
+    "excludedNote": "Excluida en Ajustes: se mide, pero nunca se propone limpiarla.",
+    "savedTitle": "Último escaneo del {date}",
+    "savedText": "Explora el disco tal como estaba entonces. En memoria se guarda un solo análisis: al cargar este se aparta el que hay ahora, que sigue guardado en este equipo.",
+    "readOnlyStrip": "Escaneo guardado del {date}. Los tamaños pueden haber cambiado desde entonces: vuelve a analizar para limpiar."
   },
   "titlebar": {
     "minimize": "Minimizar",
@@ -136,10 +148,10 @@
     },
     "data": {
       "heading": "Datos locales",
-      "hint": "Preferencias, último escaneo y registro de operaciones se guardan solo en este equipo.",
+      "hint": "Las preferencias, las exclusiones, los escaneos guardados de cada disco, el resumen de cada escaneo (historial de espacio usado) y el registro de operaciones se guardan solo en este equipo.",
       "delete": "Borrar datos locales…",
       "confirmTitle": "¿Borrar los datos locales?",
-      "confirmBody": "Se borran las preferencias, el último escaneo y el registro de operaciones. Los ajustes vuelven a los de fábrica.",
+      "confirmBody": "Se borran las preferencias, las exclusiones, los escaneos guardados, el historial de escaneos y el registro de operaciones. Los ajustes vuelven a los de fábrica.",
       "confirmTasks": "También se quitan las tareas programadas de Spacewise en Windows.",
       "confirmTasksKept": "No se tocan las tareas programadas de Windows: esta versión portable no crea ninguna.",
       "tasksKept": "Las tareas programadas no se han tocado.",
@@ -154,6 +166,31 @@
       "tasksRemoved": "Tareas programadas quitadas: {count}",
       "tasksFailed": "No se pudieron quitar {count} tareas programadas:",
       "close": "Cerrar"
+    },
+    "exclusions": {
+      "heading": "Exclusiones",
+      "hint": "Las carpetas y archivos excluidos se siguen midiendo, pero Spacewise nunca los propone para limpiar ni los borra. Una exclusión solo añade protección: no quita la de ninguna zona protegida.",
+      "syntax": "Escribe una ruta absoluta. Puedes usar * (cualquier texto en un nombre), ? (un carácter), ** (cualquier número de carpetas) y variables como %USERPROFILE% o %LOCALAPPDATA%. Mayúsculas y minúsculas dan igual.",
+      "empty": "No hay exclusiones.",
+      "listLabel": "Rutas excluidas",
+      "label": "Ruta o patrón",
+      "placeholder": "%LOCALAPPDATA%\\Proyectos\\**",
+      "add": "Añadir",
+      "remove": "Quitar",
+      "count": "{count} de {max} exclusiones",
+      "full": "Ya hay {max} exclusiones, el máximo. Quita alguna para añadir otra."
+    },
+    "saved": {
+      "heading": "Escaneos guardados",
+      "hint": "El último escaneo completo de cada disco se guarda en este equipo para poder explorarlo después. Contiene nombres y tamaños de carpetas y archivos, nunca lo que hay dentro de los archivos, y nunca sale de este equipo.",
+      "reading": "Midiendo los escaneos guardados…",
+      "readError": "No se pudo leer cuánto ocupan los escaneos guardados.",
+      "none": "No hay escaneos guardados.",
+      "size": "Escaneos guardados: {count}, ocupan {size}.",
+      "delete": "Borrar escaneos guardados",
+      "working": "Borrando…",
+      "deleted": "Se borraron los escaneos guardados.",
+      "error": "No se pudieron borrar los escaneos guardados: {reason}"
     }
   },
   "update": {
@@ -166,7 +203,11 @@
     "error": "No se pudo instalar: {reason}",
     "portable": "La versión portable no se actualiza sola. Descarga la nueva desde la página de versiones:",
     "close": "Cerrar",
-    "openReleases": "Abrir la página de descargas"
+    "openReleases": "Abrir la página de descargas",
+    "portableStage": "Esta versión portable puede descargar la nueva, comprobar su firma y cambiar sus programas la próxima vez que abras Spacewise.",
+    "stage": "Descargar",
+    "staging": "Descargando…",
+    "staged": "Listo: la versión {version} se aplicará la próxima vez que abras Spacewise."
   },
   "cleanup": {
     "loading": "Cargando recomendaciones…",
@@ -191,7 +232,8 @@
     "informative": {
       "removable_volume": "Unidad extraíble: solo informativo, no se limpia desde aquí.",
       "requires_admin": "Pide permisos de administrador: solo informativo.",
-      "dangerous": "Es peligroso tocarlo: solo informativo."
+      "dangerous": "Es peligroso tocarlo: solo informativo.",
+      "network_volume": "Unidad de red: solo informativo, nunca se limpia."
     },
     "official": "Acción oficial",
     "guideTitle": "Guía manual: Spacewise no lo ejecuta. Copia el comando y pégalo tú.",
@@ -207,6 +249,10 @@
       "risk": "Riesgo",
       "regenerates": "Se regenera",
       "details": "Ver detalles"
+    },
+    "sort": {
+      "default": "Orden de la barra: por categoría y, dentro de cada una, por tamaño",
+      "by": "Ordenar por esta columna; otro clic invierte el orden y un tercero vuelve al orden de la barra"
     },
     "where": "Dónde está",
     "how": "Cómo se limpia",
@@ -385,12 +431,38 @@
       "cancelled": "No se eligió ninguna carpeta.",
       "error": "No se pudo guardar la carpeta: {reason}",
       "region": "Carpetas que faltan"
-    }
+    },
+    "elevated": {
+      "title": "Necesitan permisos de administrador",
+      "intro": "Windows te pedirá permiso antes de empezar. Lo que se borre aquí no pasa por la Papelera, así que no se puede recuperar.",
+      "how": "Con permisos de administrador",
+      "unavailable": "Hace falta ser administrador y esta copia de Spacewise no puede pedir el permiso: solo se muestra la acción oficial.",
+      "selected": "{count} elegidos · se liberarán {size}",
+      "button": "Limpiar con permisos de administrador",
+      "working": "Limpiando…",
+      "cancelled": "No se hizo nada: se canceló el permiso.",
+      "failedCall": "No se pudo limpiar: {message}",
+      "resultsTitle": "Resultado de la limpieza con permisos de administrador",
+      "freedTotal": "Espacio liberado: {size}",
+      "detail": "{deleted} borrados, {kept} conservados, {failed} con error",
+      "dismiss": "Aceptar",
+      "result": {
+        "done": "Hecho: se liberaron {size}.",
+        "partial": "A medias: se liberaron {size}; algo no se pudo borrar.",
+        "nothing": "No había nada que borrar.",
+        "in_use": "Hay archivos en uso. Cierra los programas que los usan y vuelve a probar.",
+        "failed": "No se pudo completar.",
+        "cancelled": "Se canceló el permiso: no se hizo nada."
+      }
+    },
+    "savedTitle": "Estos datos son del {date} y pueden haber cambiado.",
+    "savedText": "Vuelve a analizar para limpiar.",
+    "scanNow": "Analizar ahora"
   },
   "schedule": {
     "title": "Limpieza programada",
     "intro": "Spacewise no queda abierto: Windows lanza la limpieza a la hora elegida, solo con tu usuario y sin privilegios de administrador.",
-    "portable": "La programación de tareas solo está disponible en la versión instalada.",
+    "portable": "La programación de tareas necesita la versión instalada, o esta portable con el fichero «portable», en una unidad fija y en una carpeta solo tuya.",
     "loading": "Cargando tareas…",
     "loadError": "No se pudieron leer las tareas programadas.",
     "empty": "Todavía no hay ninguna tarea programada.",
@@ -500,8 +572,6 @@
     "selectedNone": "Nada seleccionado. Marca lo que quieras limpiar.",
     "reviewButton": "Revisar limpieza",
     "emptyTitle": "Este disco aún no se ha analizado",
-    "discardedTitle": "Se descartó al analizar {letter}:",
-    "discarded": "Solo se guarda un resultado a la vez. Vuelve a analizar este disco para ver su resumen.",
     "emptyText": "Analizarlo lee los nombres y tamaños de las carpetas para mostrar en qué se usa el espacio y qué se puede recuperar. No se cambia ni se borra nada.",
     "reading": "Leyendo {path}",
     "starting": "Preparando el escaneo…",
@@ -513,6 +583,14 @@
     "scanAnalyzed": "{done} analizados de unos {used} ocupados",
     "scanAnalyzedPlain": "analizados",
     "scanFinalizing": "Calculando lo que se puede liberar…",
+    "finalStepLine": "Paso {n} de {steps}: {what}",
+    "finalStepCount": "{what} ({done} de {total})",
+    "finalStep": {
+      "tree": "ordenando carpetas y tamaños",
+      "rules": "aplicando las reglas de limpieza",
+      "protected": "buscando lo protegido dentro",
+      "sizes": "midiendo cuánto se libera"
+    },
     "scanIndeterminate": "Analizando…",
     "scanAnalyzedOf": "analizados de unos {used} ocupados",
     "scanValueText": "{summary}, {percent} %",
@@ -521,7 +599,7 @@
     "scanFiles": "{count} archivos",
     "scanLargest": "Lo más grande hasta ahora",
     "scanTopHint": "Se actualiza mientras avanza. Las recomendaciones aparecen al terminar.",
-    "colFolder": "Carpeta",
+    "colItem": "Elemento",
     "cancel": "Cancelar análisis",
     "cancelling": "Cancelando…",
     "cancelled": "Escaneo cancelado. No se guardó ningún resultado.",
@@ -548,7 +626,7 @@
     },
     "recsTitle": "Qué puedes recuperar",
     "recsEmpty": "No hay nada que recomendar en este disco.",
-    "recsHint": "Ordenado por espacio. Nada se borra sin pasar por la revisión.",
+    "recsHint": "En el orden de la barra; pulsa un título para cambiarlo. Nada se borra sin pasar por la revisión.",
     "usedOf": "usados de {total}",
     "fixed": "Disco fijo",
     "risk": {
@@ -585,8 +663,17 @@
     "lastScanStrip": "{when}. Es el último análisis guardado, no el estado de ahora.",
     "lastScanTitle": "Así estaba el disco en el último análisis",
     "lastScanText": "Entonces se podían recuperar {size}. Para ver el espacio de hoy y limpiar, vuelve a analizar.",
-    "lastScanDiscarded": "Sus detalles se descartaron al analizar {letter}:, porque solo se guarda un análisis en memoria a la vez.",
-    "lastScanCleaned": "Después de ese análisis limpiaste {size}."
+    "lastScanCleaned": "Después de ese análisis limpiaste {size}.",
+    "elevatedScan": "Análisis con permisos de administrador",
+    "elevatedScanHint": "Windows pedirá permiso. Mira también carpetas protegidas del sistema.",
+    "savedTitle": "Último escaneo del {date}",
+    "savedText": "Puedes explorarlo tal como estaba entonces. El espacio puede haber cambiado: vuelve a analizar para ver el de hoy y limpiar.",
+    "explore": "Explorar",
+    "savedLoadError": "No se pudo leer el escaneo guardado de este disco y se apartó. Vuelve a analizarlo.",
+    "savedStrip": "Último escaneo del {date}. Así estaba el disco entonces, no ahora.",
+    "estimated": "Recomendaciones estimadas a partir del análisis del {date}.",
+    "saveDiskFull": "Este análisis no se pudo guardar porque el disco está lleno. Se conserva el escaneo guardado anterior de este disco.",
+    "saveFailed": "Este análisis no se pudo guardar en este equipo. Se conserva el escaneo guardado anterior de este disco."
   },
   "unit": {
     "B": "B",
@@ -617,11 +704,13 @@
       "permanent": "Borrado para siempre",
       "tool": "Por la propia herramienta",
       "bin": "Papelera vaciada",
-      "note": "Aviso"
+      "note": "Aviso",
+      "cloud": "Liberado, sigue en la nube"
     },
     "what": {
       "bin": "Se vació la Papelera",
-      "note": "Aviso de la limpieza"
+      "note": "Aviso de la limpieza",
+      "cloud": "Se liberó espacio de la nube"
     },
     "unknownRule": "Otra limpieza",
     "itemsOne": "{count} elemento",
@@ -645,6 +734,141 @@
     "range": "{from} a {to} de {total}",
     "previous": "Anterior",
     "next": "Siguiente",
-    "partial": "Parcial: algunos elementos no se limpiaron"
+    "partial": "Parcial: algunos elementos no se limpiaron",
+    "logHeading": "Limpiezas",
+    "usage": {
+      "heading": "Espacio usado por unidad",
+      "intro": "Cada escaneo completo guarda en este equipo un resumen de la unidad: espacio usado, categorías y el tamaño de las carpetas hasta tres niveles. Se guardan los 30 últimos por unidad.",
+      "loading": "Leyendo los escaneos guardados…",
+      "error": "No se pudieron leer los escaneos guardados.",
+      "empty": "Todavía no hay escaneos guardados. Escanea un disco y aparecerá aquí.",
+      "drive": "Unidad {letter}:",
+      "usedOf": "{used} de {capacity}",
+      "asTable": "Ver como tabla",
+      "asChart": "Ver como gráfico",
+      "chartLabel": "Espacio usado en {letter}: escaneo a escaneo",
+      "point": "{date}: {used} usados",
+      "unreadable": "El resumen guardado de esta unidad no era válido y no se muestra. El próximo escaneo empieza uno nuevo.",
+      "onlyOne": "Con un segundo escaneo verás qué carpetas crecieron.",
+      "since": "Cambios desde el escaneo del {date}",
+      "grew": "Lo que más creció",
+      "shrank": "Lo que más se redujo",
+      "none": "Nada.",
+      "noChange": "Ninguna carpeta cambió de forma notable.",
+      "fromTo": "{before} → {after}",
+      "col": {
+        "date": "Escaneo",
+        "used": "Usado",
+        "capacity": "Capacidad"
+      }
+    }
+  },
+  "cloud": {
+    "title": "Nube",
+    "loading": "Midiendo las carpetas de la nube…",
+    "error": "No se pudieron medir las carpetas de la nube: {reason}",
+    "none": "No hay carpetas de sincronización registradas para tu usuario.",
+    "remeasure": "Volver a medir",
+    "local": "En este equipo",
+    "online": "Solo en la nube",
+    "pinned": "Siempre en este equipo",
+    "files": "{count} archivos, {online} solo en la nube",
+    "notMeasured": "No se pudo recorrer esta carpeta.",
+    "measureOnly": "Este proveedor no libera espacio a petición: solo se mide.",
+    "freeUp": "Liberar espacio (sigue en la nube)",
+    "freeUpNeedsScan": "Escanea esta unidad para ver qué archivos se pueden liberar.",
+    "drivefsTitle": "Caché de Google Drive",
+    "drivefsText": "Google Drive para ordenadores guarda en esta unidad ({drive}:) su caché local, copias de lo que abres: {cache} de caché ({total} en total, {accounts}).",
+    "drivefsAccountsOne": "1 cuenta",
+    "drivefsAccountsMany": "{count} cuentas",
+    "drivefsLine": "Caché local de Google Drive para ordenadores en {drive}: {cache}.",
+    "drivefsGuidance": "Para que ocupe menos, en las preferencias de Google Drive elige «Transmitir archivos» en vez de «Replicar archivos», y en Ajustes avanzados cambia la ubicación o el límite de la caché. Spacewise no toca esta carpeta.",
+    "freeUpTitle": "Liberar espacio de la nube",
+    "freeUpLoading": "Buscando archivos que se pueden liberar…",
+    "freeUpIntro": "Los archivos de estas carpetas ya están sincronizados. Al liberarlos se queda solo en la nube su contenido: siguen apareciendo en la carpeta y se descargan al abrirlos. No se borra nada.",
+    "freeUpEmpty": "No hay archivos que liberar: o ya están solo en la nube o están marcados para quedarse en este equipo.",
+    "freeUpTruncated": "Solo se muestran las carpetas más grandes.",
+    "freeUpFolder": "{files} archivos · {size}",
+    "freeUpSelected": "{size} en {count} carpetas",
+    "freeUpRun": "Liberar",
+    "freeUpWorking": "Liberando…",
+    "cancel": "Cancelar",
+    "close": "Cerrar",
+    "selectAll": "Marcar todas",
+    "freeUpError": "No se pudo liberar: {reason}",
+    "reportTitle": "Espacio liberado",
+    "reportFreed": "Liberado en el disco: {size} de {requested} pedidos.",
+    "reportRequested": "Archivos pedidos al cliente de sincronización: {count}",
+    "reportPending": "{count} archivos aún no se han liberado: el cliente de sincronización lo hará en breve.",
+    "reportSkipped": "{count} archivos se dejaron como estaban porque cambiaron desde la lista.",
+    "reportFailed": "{count} archivos no se pudieron liberar.",
+    "provider": {
+      "onedrive": "OneDrive",
+      "google_drive": "Google Drive",
+      "dropbox": "Dropbox",
+      "icloud": "iCloud",
+      "box": "Box",
+      "other": "Otro proveedor"
+    }
+  },
+  "expert": {
+    "banner": "Modo experto activado: se pueden enviar a la Papelera datos personales protegidos.",
+    "turnOff": "Apagar",
+    "heading": "Modo experto",
+    "hint": "Desbloquea «Enviar a la Papelera» en Explorar para Documentos, Escritorio, Imágenes, Vídeos, Música, Descargas, steamapps\\common y carpetas .git. Windows, los programas, las credenciales, las sesiones de navegadores, las apps de la Store y las carpetas de nube siguen bloqueados. Todo va a la Papelera y cada orden vuelve a preguntar. Se apaga al cerrar la app.",
+    "toggle": "Activar el modo experto",
+    "cancelled": "No se activó el modo experto.",
+    "error": "No se pudo cambiar el modo experto: {reason}",
+    "recycle": "Enviar a la Papelera",
+    "recycling": "Enviando…",
+    "recycled": "{size} fue a la Papelera. El mapa sigue mostrando el análisis: vuelve a analizar para verlo al día.",
+    "partial": "{done} de {total} elementos fueron a la Papelera; el resto cambió desde el análisis y no se tocó.",
+    "notSent": "No se envió nada: cambió desde el análisis o no se pudo mover.",
+    "recycleCancelled": "No se envió nada.",
+    "recycleError": "No se envió: {reason}",
+    "kept": "Se quedó {size} en su sitio: está excluido en Ajustes, protegido o solo en la nube.",
+    "allKept": "No se envió nada: todo lo que hay dentro ({size}) está excluido en Ajustes, protegido o solo en la nube.",
+    "failedInside": "{size} no se pudo enviar y sigue en su sitio.",
+    "userData": "Datos personales protegidos: con el modo experto solo pueden ir a la Papelera.",
+    "systemLocked": "Datos protegidos del sistema: nunca ofrecen acciones.",
+    "containsSystem": "Contiene datos protegidos del sistema: no se puede enviar a la Papelera."
+  },
+  "duplicates": {
+    "find": "Buscar duplicados",
+    "heading": "Archivos duplicados",
+    "back": "Volver a Explorar",
+    "intro": "Archivos con el mismo tamaño y el mismo contenido (SHA-256). Quedan fuera los archivos de nube, los datos del sistema, los enlaces duros y los vínculos. No se toca nada hasta que eliges y confirmas.",
+    "minSize": "Archivo más pequeño",
+    "search": "Buscar",
+    "searching": "Buscando: {phase}",
+    "phase": {
+      "sizes": "agrupando por tamaño",
+      "partial": "comparando los primeros 64 KB",
+      "full": "comparando archivos enteros"
+    },
+    "progress": "{done} de {total} archivos · {size}",
+    "cancel": "Cancelar la búsqueda",
+    "cancelled": "Búsqueda cancelada: estos son los grupos encontrados hasta ahora.",
+    "none": "No se encontraron duplicados.",
+    "summary": "{groups} grupos · se podrían recuperar {size}",
+    "dropped": "No se listaron {count} grupos más.",
+    "skipped": "Fuera de la búsqueda: {cloud} en la nube, {system} del sistema, {hardlinks} enlaces duros, {reparse} vínculos, {excluded} excluidos, {unreadable} ilegibles.",
+    "group": "{count} copias de {size} · {recoverable} recuperables",
+    "modified": "modificado el {date}",
+    "personal": "Datos personales",
+    "needsExpert": "necesita el modo experto",
+    "removed": "En la Papelera",
+    "keepOne": "Queda al menos una copia de cada grupo.",
+    "selected": "{count} elegidas · {size}",
+    "tooMany": "Como mucho 50 copias por orden.",
+    "recycle": "Enviar las elegidas a la Papelera",
+    "recycling": "Enviando…",
+    "recycled": "{count} copias fueron a la Papelera ({size}).",
+    "leftAlone": "{count} copias no se tocaron: cambiaron desde la búsqueda o ya no está la copia que se queda.",
+    "recycleCancelled": "No se envió nada.",
+    "error": "No se pudo hacer la búsqueda: {reason}",
+    "recycleError": "No se envió: {reason}",
+    "pick": "Enviar {name} a la Papelera",
+    "showMore": "Ver más grupos"
   }
 }

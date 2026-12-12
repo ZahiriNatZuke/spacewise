@@ -1,0 +1,77 @@
+{
+  "schemaVersion": 1,
+  "slug": "spacewise-0.3",
+  "title": "Spacewise 0.3.0: último escaneo completo, nube, modo experto, fase 2 y fase 3",
+  "mode": "standard",
+  "traceability": "strict",
+  "status": "implementing",
+  "createdAt": "2026-12-12T14:25:00.000Z",
+  "updatedAt": "2026-12-12T14:36:55.000Z",
+  "gates": {
+    "spec": {
+      "status": "approved",
+      "updatedAt": "2026-12-12T14:36:55.000Z",
+      "evidence": "El usuario aprobó spec y plan tal cual el 2026-12-12 14:36 («Apruebo así»): Q1 se apaga al cerrar, Q2 .git y steamapps\\common en Datos del usuario, Q3 1 MiB, Q4 30 extractos",
+      "actor": "user"
+    },
+    "plan": {
+      "status": "approved",
+      "updatedAt": "2026-12-12T14:36:55.000Z",
+      "evidence": "El usuario aprobó spec y plan tal cual el 2026-12-12 14:36 («Apruebo así»): Q1 se apaga al cerrar, Q2 .git y steamapps\\common en Datos del usuario, Q3 1 MiB, Q4 30 extractos",
+      "actor": "user"
+    }
+  },
+  "history": [
+    {
+      "type": "transition",
+      "from": null,
+      "to": "understanding",
+      "at": "2026-12-12T14:25:00.000Z",
+      "reason": "SDD change created from user requests of 2026-12-12"
+    },
+    {
+      "type": "transition",
+      "from": "understanding",
+      "to": "researching",
+      "at": "2026-12-12T14:25:00.000Z",
+      "reason": "research.md from code on main 7b662ba and MVP SDD"
+    },
+    {
+      "type": "transition",
+      "from": "researching",
+      "to": "specifying",
+      "at": "2026-12-12T14:25:00.000Z",
+      "reason": "spec.md REQ-081 to REQ-101 plus rewritten MVP REQs; plan.md draft"
+    },
+    {
+      "type": "gate",
+      "gate": "spec",
+      "status": "approved",
+      "at": "2026-12-12T14:36:55.000Z",
+      "evidence": "El usuario aprobó spec y plan tal cual el 2026-12-12 14:36 («Apruebo así»): Q1 se apaga al cerrar, Q2 .git y steamapps\\common en Datos del usuario, Q3 1 MiB, Q4 30 extractos",
+      "actor": "user"
+    },
+    {
+      "type": "transition",
+      "from": "specifying",
+      "to": "planning",
+      "at": "2026-12-12T14:36:55.000Z",
+      "reason": "spec aprobada"
+    },
+    {
+      "type": "gate",
+      "gate": "plan",
+      "status": "approved",
+      "at": "2026-12-12T14:36:55.000Z",
+      "evidence": "El usuario aprobó spec y plan tal cual el 2026-12-12 14:36 («Apruebo así»): Q1 se apaga al cerrar, Q2 .git y steamapps\\common en Datos del usuario, Q3 1 MiB, Q4 30 extractos",
+      "actor": "user"
+    },
+    {
+      "type": "transition",
+      "from": "planning",
+      "to": "implementing",
+      "at": "2026-12-12T14:36:55.000Z",
+      "reason": "plan aprobado por el usuario"
+    }
+  ]
+}

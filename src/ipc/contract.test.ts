@@ -12,14 +12,31 @@ import type {
   CategoryBytes,
   CleanItemDto,
   CleanReportDto,
+  CloudStorageDto,
   DeleteLocalDataDto,
   DisabledRuleDto,
   DriveDto,
+  DriveFsDto,
+  DuplicateCopyDto,
+  DuplicateGroupDto,
+  DuplicatesDto,
+  DuplicatesProgressEvent,
+  DuplicatesSkippedDto,
   EmptiedBinDto,
   ExplorerView,
   ExportDto,
+  FinalizingDto,
+  FinalStep,
   FinishedEvent,
+  FolderDeltaDto,
+  FreeUpDto,
+  FreeUpGroupDto,
+  FreeUpReportDto,
+  GrowthDto,
+  HistoryPointDto,
   IpcErrorPayload,
+  ManualItemDto,
+  ManualReportDto,
   NodeView,
   OplogPage,
   OthersView,
@@ -29,24 +46,37 @@ import type {
   PreviewItemDto,
   ProgressEvent,
   ProtectedZoneDto,
+  LoadedScanDto,
   RecommendationsPage,
+  SavedEvent,
+  SavedScanDto,
+  SavedScansSizeDto,
+  ScanHistoryDto,
   ScanStarted,
   ScheduledDto,
   ScheduledInput,
   ScheduleDto,
   Settings,
   SettingsDto,
+  StaleTasksDto,
+  SyncRootDto,
   TaskResultDto,
   TopDto,
   UpdateInfoDto,
+  VolumeHistoryDto,
 } from './types';
 import {
   ERROR_CODES,
   type Category,
+  type CloudDrive,
+  type CloudProvider,
+  type DriveMedia,
   type ErrorCode,
   type InformativeReason,
+  type ItemResultRoot,
   type Method,
   type NodeFlag,
+  type ProtectedTier,
   type Risk,
   type ScanOutcome,
   type TaskMode,
@@ -55,6 +85,7 @@ import {
   type Verification,
   type Weekday,
 } from './types';
+import { isInRecycleBin, resultKind } from '../features/cleanup/cleanup-model';
 
 // ---- schema -------------------------------------------------------------------------------
 
@@ -86,6 +117,7 @@ const opt = (f: Req): Opt => ({ ...f, optional: true });
 // Enum lists. `satisfies` makes the compiler reject a value that is not in the type; the Rust
 // side checks the lists against the real enums (`enums.json`), and the test below compares both.
 const RISK = ['seguro', 'revisar', 'peligroso'] as const satisfies readonly Risk[];
+const FINAL_STEP = ['tree', 'rules', 'protected', 'sizes'] as const satisfies readonly FinalStep[];
 const METHOD = ['command', 'delete', 'recycle'] as const satisfies readonly Method[];
 const CATEGORY = [
   'games',
@@ -110,6 +142,7 @@ const FLAG = [
 ] as const satisfies readonly NodeFlag[];
 const REASON = [
   'removable_volume',
+  'network_volume',
   'requires_admin',
   'dangerous',
 ] as const satisfies readonly InformativeReason[];
@@ -128,6 +161,21 @@ const TASK_OUTCOME = [
   'invalid',
   'failed',
 ] as const satisfies readonly TaskOutcome[];
+const ITEM_RESULT = [
+  'dry_run',
+  'moved_to_recycle_bin',
+  'contents_moved_to_recycle_bin',
+  'freed',
+  'partially_freed',
+  'not_recycled',
+  'unverified',
+  'skipped',
+  'rejected',
+  'failed',
+  'command_ran',
+  'command_not_run',
+  'not_started',
+] as const satisfies readonly ItemResultRoot[];
 const WEEKDAY = [
   'monday',
   'tuesday',
@@ -146,6 +194,7 @@ const UPDATE = [
 const CLEAN_ACTION = ['recycle', 'permanent_delete', 'command'] as const;
 const PREVIEW_ACTION = ['recycle', 'command'] as const;
 const KIND = ['executable', 'guide', 'informative'] as const;
+const TIER = ['system', 'user_data'] as const satisfies readonly ProtectedTier[];
 
 const brake = obj<BrakeDto>({ enabled: bool, factor: num, min_bytes: num, runs: num });
 
@@ -174,6 +223,9 @@ const nodeShape: Shape<NodeView> = {
   others: opt(obj<OthersView>({ count: num, logical: num, on_disk: num })),
   more: opt(bool),
   protected: bool,
+  excluded: opt(bool),
+  tier: opt(en(TIER)),
+  contains_system: opt(bool),
 };
 
 const candidate = obj<CandidateDto>({
@@ -214,7 +266,10 @@ const settings = obj<Settings>({
   updates_enabled: bool,
   language: en(['es', 'en']),
   theme: en(['system', 'light', 'dark']),
+  exclusions: arr(str),
 });
+
+const folderDelta = obj<FolderDeltaDto>({ path: str, before: num, after: num });
 
 const cleanItem = obj<CleanItemDto>({
   id: num,
@@ -250,6 +305,30 @@ const previewItem = obj<PreviewItemDto>({
 });
 
 const SHAPES: Record<string, Req> = {
+  scan_history: obj<ScanHistoryDto>({
+    volumes: arr(
+      obj<VolumeHistoryDto>({
+        letter: str,
+        points: arr(
+          obj<HistoryPointDto>({
+            taken_at_ms: num,
+            capacity: num,
+            used: num,
+            categories: arr(num),
+          }),
+        ),
+        growth: opt(
+          obj<GrowthDto>({
+            from_ms: num,
+            to_ms: num,
+            grew: arr(folderDelta),
+            shrank: arr(folderDelta),
+          }),
+        ),
+        unreadable: opt(bool),
+      }),
+    ),
+  }),
   explorer_view: obj<ExplorerView>({
     version: num,
     root: { t: 'object', shape: nodeShape as Record<string, Field> },
@@ -258,12 +337,24 @@ const SHAPES: Record<string, Req> = {
   drive: obj<DriveDto>({
     letter: str,
     root: str,
-    class: en(['fixed', 'removable']),
+    class: en(['fixed', 'removable', 'network']),
+    recycle_bin: bool,
+    scannable: bool,
+    cloud: opt(en(['google_drive'] as const satisfies readonly CloudDrive[])),
     total_bytes: num,
     free_bytes: num,
     label: opt(str),
     filesystem: opt(str),
-    media: opt(en(['nvme', 'ssd', 'hdd', 'removable', 'unknown'])),
+    media: opt(
+      en([
+        'nvme',
+        'ssd',
+        'hdd',
+        'removable',
+        'network',
+        'unknown',
+      ] as const satisfies readonly DriveMedia[]),
+    ),
   }),
   scan_started: obj<ScanStarted>({ scan_id: num }),
   recommendations_page: obj<RecommendationsPage>({
@@ -288,13 +379,30 @@ const SHAPES: Record<string, Req> = {
     ),
     disabled: arr(obj<DisabledRuleDto>({ id: str, reason: str, marker: opt(str) })),
     rules_note: opt(str),
+    estimated_from_ms: opt(num),
   }),
+  saved_scan: obj<SavedScanDto>({
+    letter: str,
+    finished_at_ms: num,
+    elapsed_ms: num,
+    entries: num,
+    files: num,
+    logical_bytes: num,
+    allocated_bytes: num,
+    category_bytes: obj<CategoryBytes>({ logical: arr(num), on_disk: arr(num) }),
+    total_bytes: num,
+    free_bytes: num,
+    file_bytes: num,
+  }),
+  loaded_scan: obj<LoadedScanDto>({ scan_id: num, read_only: bool, finished_at_ms: num }),
+  saved_scans_size: obj<SavedScansSizeDto>({ files: num, bytes: num }),
   settings_dto: obj<SettingsDto>({
     settings,
     read_only: bool,
     rejected: nullable(str),
     portable: bool,
     keeps_scheduled: bool,
+    scheduling: bool,
   }),
   delete_local_data: obj<DeleteLocalDataDto>({
     removed_files: num,
@@ -317,6 +425,65 @@ const SHAPES: Record<string, Req> = {
     moved_to_recycle_bin_bytes: num,
   }),
   emptied_bin: obj<EmptiedBinDto>({ bytes: num, items: num }),
+  manual_report: obj<ManualReportDto>({
+    items: arr(
+      obj<ManualItemDto>({
+        node_id: num,
+        path: str,
+        size_on_disk: num,
+        result: str,
+        contents_recycled: opt(num),
+        contents_kept: opt(num),
+        contents_failed: opt(num),
+        kept_bytes: num,
+        failed_bytes: num,
+      }),
+    ),
+    cancelled: bool,
+    lock_was_abandoned: bool,
+    log_errors: num,
+    moved_to_recycle_bin_bytes: num,
+    kept_bytes: num,
+  }),
+  duplicates: obj<DuplicatesDto>({
+    search_id: num,
+    scan_id: num,
+    min_size: num,
+    groups: arr(
+      obj<DuplicateGroupDto>({
+        size: num,
+        recoverable: num,
+        copies: arr(
+          obj<DuplicateCopyDto>({
+            node_id: num,
+            path: str,
+            on_disk: num,
+            modified_ms: num,
+            tier: opt(en(TIER)),
+          }),
+        ),
+      }),
+    ),
+    groups_dropped: num,
+    recoverable: num,
+    skipped: obj<DuplicatesSkippedDto>({
+      cloud: num,
+      system: num,
+      hardlinks: num,
+      reparse: num,
+      excluded: num,
+      unreadable: num,
+    }),
+    cancelled: bool,
+  }),
+  duplicates_progress_event: obj<DuplicatesProgressEvent>({
+    scan_id: num,
+    phase: en(['sizes', 'partial', 'full']),
+    files_done: num,
+    files_total: num,
+    bytes_done: num,
+    bytes_total: num,
+  }),
   oplog_page: obj<OplogPage>({ total: num, offset: num, items: arr(any) }),
   export: obj<ExportDto>({ exported: bool, lines: num }),
   progress_event: obj<ProgressEvent>({
@@ -332,6 +499,7 @@ const SHAPES: Record<string, Req> = {
     done: bool,
     cancelled: bool,
     current_path: opt(str),
+    finalizing: opt(obj<FinalizingDto>({ step: en(FINAL_STEP), done: num, total: num })),
   }),
   finished_event: obj<FinishedEvent>({
     scan_id: num,
@@ -342,6 +510,7 @@ const SHAPES: Record<string, Req> = {
     elapsed_ms: num,
     finished_at_ms: num,
   }),
+  saved_event: obj<SavedEvent>({ scan_id: num, save_error: opt(en(['disk_full', 'failed'])) }),
   ipc_error: obj<IpcErrorPayload>({ code: en(ERROR_CODES), message: str }),
   scheduled: obj<ScheduledDto>({
     id: str,
@@ -401,8 +570,52 @@ const SHAPES: Record<string, Req> = {
     notes: nullable(str),
     portable: bool,
     releases_url: nullable(str),
+    portable_package: bool,
     message: nullable(str),
   }),
+  cloud_storage: obj<CloudStorageDto>({
+    roots: arr(
+      obj<SyncRootDto>({
+        id: num,
+        provider: en([
+          'onedrive',
+          'google_drive',
+          'dropbox',
+          'icloud',
+          'box',
+          'other',
+        ] as const satisfies readonly CloudProvider[]),
+        name: str,
+        path: str,
+        measured: bool,
+        local_bytes: num,
+        online_only_bytes: num,
+        pinned_bytes: num,
+        files: num,
+        online_only_files: num,
+        can_free_up: bool,
+      }),
+    ),
+    drivefs: opt(
+      obj<DriveFsDto>({ drive: str, content_cache_bytes: num, total_bytes: num, accounts: num }),
+    ),
+  }),
+  free_up: obj<FreeUpDto>({
+    scan_id: num,
+    groups: arr(obj<FreeUpGroupDto>({ id: num, root: str, folder: str, bytes: num, files: num })),
+    total_bytes: num,
+    total_files: num,
+    truncated: bool,
+  }),
+  free_up_report: obj<FreeUpReportDto>({
+    requested: num,
+    requested_bytes: num,
+    freed_bytes: num,
+    pending: num,
+    skipped: num,
+    failed: num,
+  }),
+  stale_tasks: obj<StaleTasksDto>({ count: num }),
 };
 
 // ---- validator ----------------------------------------------------------------------------
@@ -531,15 +744,34 @@ describe('IPC contract: Rust fixtures against types.ts', () => {
       risk: RISK,
       method: METHOD,
       scan_outcome: OUTCOME,
+      final_step: FINAL_STEP,
       update_status: UPDATE,
       weekday: WEEKDAY,
       task_mode: MODE,
       task_outcome: TASK_OUTCOME,
+      item_result: ITEM_RESULT,
+      item_result_in_recycle_bin: ITEM_RESULT.filter(isInRecycleBin),
     };
     expect(Object.keys(rust).sort()).toEqual(Object.keys(ts).sort());
     for (const [key, values] of Object.entries(ts)) {
       expect([...(rust[key] ?? [])].sort(), key).toEqual([...values].sort());
     }
+  });
+
+  it('the UI reads every result token the engine writes', () => {
+    // Rust lists every `ItemResult` token and which ones its report counts as sent to the Recycle
+    // Bin (`item_result_in_recycle_bin`); the UI must say «sent» for exactly those.
+    const rust = fixtures.get('enums')?.full as Record<string, string[]>;
+    const tokens = rust['item_result'] ?? [];
+    expect(tokens.length).toBeGreaterThan(0);
+    expect(tokens.filter(isInRecycleBin).sort()).toEqual(
+      [...(rust['item_result_in_recycle_bin'] ?? [])].sort(),
+    );
+    // With a reason after `:` it is still the same result.
+    expect(isInRecycleBin('moved_to_recycle_bin')).toBe(true);
+    expect(resultKind('skipped:in_use')).toBe('skipped');
+    // `recycled` is not a token of the engine: nothing counts it as sent.
+    expect(isInRecycleBin('recycled')).toBe(false);
   });
 
   it('detects a field dropped or added on one side', () => {

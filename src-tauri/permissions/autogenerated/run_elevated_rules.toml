@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-run-elevated-rules"
+description = "Enables the run_elevated_rules command without any pre-configured scope."
+commands.allow = ["run_elevated_rules"]
+
+[[permission]]
+identifier = "deny-run-elevated-rules"
+description = "Denies the run_elevated_rules command without any pre-configured scope."
+commands.deny = ["run_elevated_rules"]

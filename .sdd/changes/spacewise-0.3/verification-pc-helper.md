@@ -61,12 +61,16 @@ cambia la fecha de último acceso de cada carpeta, eso llegó a sumar más de 10
 Leyendo los mismos clústeres desde el disco no hay espera y el tiempo no depende de lo anterior. Lo que el disco aún no
 tenga se sabe por el diario (últimos 10 minutos) y esos registros se piden a Windows uno a uno.
 
+Un archivo reciente con tantos nombres o fragmentos que su lista de atributos no cabe en el registro tiene esa lista en
+clústeres que quizá aún no están escritos. CI lo detectó (faltaban 200 nombres); esos archivos se abren por su id, solo
+para leer atributos, y Windows da sus nombres, tamaños y etiqueta.
+
 Se usa el volumen, más lento pero correcto, si está cifrado (BitLocker), si no es un solo tramo de un disco o si el diario
 no llega a 10 minutos atrás. Si tampoco se puede, escaneo normal.
 
 ### Tests con admin
 
-Los 12 de `mft_usn.rs` pasan con admin en este equipo (y en CI, que también lo tiene): mismo árbol que el recorrido con un
+Los 13 de `mft_usn.rs` pasan con admin en C: y en D: de este equipo, leyendo del disco (y en CI, que también lo tiene): mismo árbol que el recorrido con un
 archivo de 201 nombres (varios registros), comprimidos, dispersos, junctions y archivos creados, ampliados, renombrados y
 borrados un instante antes.
 

@@ -18,7 +18,7 @@ use super::record::{self, Fact, Record, Reference, Run};
 use super::{DirListing, parse_usn};
 use crate::cancel::CancelToken;
 use crate::entry::{NO_PARENT, RawEntry};
-use crate::ffi::dir;
+use crate::ffi::dir::{self, FileNow};
 use crate::ffi::volume::{NtfsData, PageBuffer, RawVolume, VolumeHandle, Waiter};
 use crate::reparse::{
     self, ATTR_DIRECTORY, ATTR_RECALL_ON_DATA_ACCESS, ATTR_RECALL_ON_OPEN, ATTR_REPARSE_POINT,
@@ -100,9 +100,6 @@ impl Facts {
             node.sequence = record.sequence;
             node.flags |= IN_USE | if record.is_dir { DIR } else { 0 };
         }
-        let Ok(owner_number) = u32::try_from(owner.number) else {
-            return;
-        };
         for fact in record.attributes().filter_map(|a| a.fact()) {
             match fact {
                 Fact::Standard {
@@ -115,27 +112,8 @@ impl Facts {
                     }
                 }
                 Fact::Name { parent, name } => {
-                    let (Ok(parent_number), Ok(at), Ok(len)) = (
-                        u32::try_from(parent.number),
-                        u32::try_from(self.units.len()),
-                        u8::try_from(name.len() / 2),
-                    ) else {
-                        continue;
-                    };
-                    self.units.extend(
-                        name.as_chunks::<2>()
-                            .0
-                            .iter()
-                            .map(|c| u16::from_le_bytes(*c)),
-                    );
-                    self.names.push(Name {
-                        parent: parent_number,
-                        node: owner_number,
-                        at,
-                        parent_sequence: parent.sequence,
-                        sequence: owner.sequence,
-                        len,
-                    });
+                    let units = name.as_chunks::<2>().0.iter();
+                    self.name(owner, parent, units.map(|c| u16::from_le_bytes(*c)));
                 }
                 Fact::Size { logical, allocated } => {
                     if record.base.is_none() {
@@ -148,6 +126,61 @@ impl Facts {
                 Fact::ReparseTag(tag) => self.tags.push((owner, tag)),
                 Fact::ReparseAt { cluster } => self.far_tags.push((owner, cluster)),
             }
+        }
+    }
+}
+
+impl Facts {
+    /// Adds a file or folder from its base record and, for what may be out of it, from `now`.
+    fn add_open(&mut self, owner: Reference, record: &Record<'_>, now: &FileNow, node: &mut Node) {
+        // Only what is always in the base record.
+        for fact in record.attributes().filter_map(|a| a.fact()) {
+            if let Fact::Standard {
+                last_write,
+                attributes,
+            } = fact
+            {
+                node.last_write = last_write;
+                node.attributes = attributes;
+            }
+        }
+        node.sequence = record.sequence;
+        node.flags |= IN_USE | if record.is_dir { DIR } else { 0 };
+        node.logical = now.logical;
+        node.allocated = now.allocated;
+        if now.reparse_tag != 0 {
+            self.tags.push((owner, now.reparse_tag));
+        }
+        for link in &now.links {
+            self.name(
+                owner,
+                Reference::new(link.parent),
+                link.name.iter().copied(),
+            );
+        }
+    }
+
+    fn name(
+        &mut self,
+        owner: Reference,
+        parent: Reference,
+        units: impl ExactSizeIterator<Item = u16>,
+    ) {
+        if let (Ok(node), Ok(parent_number), Ok(at), Ok(len)) = (
+            u32::try_from(owner.number),
+            u32::try_from(parent.number),
+            u32::try_from(self.units.len()),
+            u8::try_from(units.len()),
+        ) {
+            self.units.extend(units);
+            self.names.push(Name {
+                parent: parent_number,
+                node,
+                at,
+                parent_sequence: parent.sequence,
+                sequence: owner.sequence,
+                len,
+            });
         }
     }
 }
@@ -609,16 +642,34 @@ impl Answers {
     /// A record that cannot be read counts as free: one damaged record does not stop the scan.
     fn ask(&mut self, source: &Source<'_>, number: u64) {
         let mut node = Node::default();
-        let (facts, owners) = (&mut self.facts, &mut self.owners);
-        let _ = with_extensions(source, number, &mut |at, record| {
-            if at == number
-                && let Some(owner) = record.base
-            {
-                owners.push(owner.number);
+        let mut words = [0u64; RECORD_WORDS];
+        let record = source
+            .volume
+            .file_record(number, &mut words)
+            .ok()
+            .flatten()
+            .and_then(Record::parse);
+        if let Some(record) = record {
+            if let Some(owner) = record.base {
+                self.owners.push(owner.number);
+            } else if record.has_parts_outside() {
+                let reference = Reference {
+                    number,
+                    sequence: record.sequence,
+                };
+                // Those parts may not be on the disk yet. Windows gives what they say, unless the
+                // file cannot be opened: then what the disk has of it is the best there is.
+                let Ok(now) = source.volume.file_now(reference.id()) else {
+                    return;
+                };
+                self.facts.add_open(reference, &record, &now, &mut node);
             } else {
-                facts.add(at, record, &mut node);
+                let facts = &mut self.facts;
+                let _ = with_extensions(source, number, &mut |at, record| {
+                    facts.add(at, record, &mut node);
+                });
             }
-        });
+        }
         self.nodes.push((number, node));
     }
 }

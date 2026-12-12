@@ -412,6 +412,20 @@ fn the_mft_gives_the_size_of_the_volume() {
     };
     let mft = assemble(Path::new(&root), listings);
     let walk = Tree::from_scan(common::scan_default(Path::new(&root)));
+    // What to look at if it fails: the large things the MFT scan lacks.
+    let large = |t: &Tree| -> std::collections::HashMap<String, u64> {
+        (0..u32::try_from(t.len()).unwrap())
+            .filter(|&n| t.on_disk(n) > 50_000_000)
+            .map(|n| (t.path(n), t.on_disk(n)))
+            .collect()
+    };
+    let have = large(&mft);
+    for (path, size) in large(&walk) {
+        let got = have.get(&path).copied().unwrap_or(0);
+        if got + 50_000_000 < size {
+            eprintln!("{path}: {got} of {size}");
+        }
+    }
     // The walk lacks the folders nobody may open, so only the other direction is bounded.
     assert!(
         mft.len() as f64 > walk.len() as f64 * 0.999,
@@ -444,6 +458,42 @@ fn the_mft_scan_stops_when_asked() {
     assert_eq!(seen, 3);
     cancel.cancel();
     assert!(!mft::produce(drive, &cancel, &mut |_| panic!("cancelled")).unwrap());
+}
+
+/// What is asked by id of the files whose record is not enough.
+#[test]
+fn a_file_asked_by_id_gives_its_names_and_sizes() {
+    let t = fixture();
+    let root = t.path("r");
+    let volume = VolumeHandle::open_root(letter(&root)).unwrap();
+    let many = t.file(r"r\many\orig.bin", &vec![9; 20_000]).unwrap();
+    let mut want = vec!["orig.bin".to_owned()];
+    for i in 0..200 {
+        want.push(format!("{i:03}-{}ñ.bin", "a long name ".repeat(8)));
+        t.hardlink(&format!(r"r\many\{}", want[i + 1]), &many)
+            .unwrap();
+    }
+    let folder = ident(&t.path(r"r\many")).1;
+    let listing = mft::list_folder(&volume, folder);
+    let entry = &listing.entries[0];
+    let now = volume.file_now(entry.file_id() as u64).unwrap();
+    assert_eq!(now.logical, 20_000);
+    assert_eq!(now.allocated, entry.allocation_size);
+    assert_eq!(now.reparse_tag, 0);
+    assert!(now.links.iter().all(|l| l.parent == folder));
+    let mut got: Vec<_> = now
+        .links
+        .iter()
+        .map(|l| String::from_utf16(&l.name).unwrap())
+        .collect();
+    got.sort();
+    want.sort();
+    assert_eq!(got, want);
+
+    let parent = mft::list_folder(&volume, ident(&t.path(r"r\a")).1);
+    let junction = parent.entries.iter().find(|e| e.reparse_tag != 0).unwrap();
+    let now = volume.file_now(junction.file_id() as u64).unwrap();
+    assert_eq!(now.reparse_tag, junction.reparse_tag);
 }
 
 /// Names of a file's folders through its id: what finds the other names of a changed file.

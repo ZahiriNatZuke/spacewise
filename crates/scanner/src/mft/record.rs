@@ -124,6 +124,13 @@ impl<'a> Record<'a> {
         })
     }
 
+    /// Its list of other records, or its reparse data, is outside the MFT.
+    #[must_use]
+    pub fn has_parts_outside(&self) -> bool {
+        self.attributes()
+            .any(|a| matches!(a.kind, ATTRIBUTE_LIST | REPARSE_POINT) && a.resident().is_none())
+    }
+
     /// Its attributes; damaged ones end the list.
     pub fn attributes(&self) -> impl Iterator<Item = Attribute<'a>> + use<'a> {
         let mut rest = self.bytes.get(self.first..).unwrap_or(&[]);

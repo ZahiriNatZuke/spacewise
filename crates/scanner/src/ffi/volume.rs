@@ -6,7 +6,7 @@
 use std::ffi::c_void;
 use std::io;
 
-use super::dir::DirHandle;
+use super::dir::{DirHandle, FileNow};
 
 const GENERIC_READ: u32 = 0x8000_0000;
 const FILE_SHARE_ALL: u32 = 0x1 | 0x2 | 0x4;
@@ -223,6 +223,14 @@ impl VolumeHandle {
     /// The Win32 error code (for example the file no longer exists).
     pub fn parents_of(&self, id: u64) -> Result<Vec<u64>, u32> {
         super::dir::parents_of_id(self.0, id)
+    }
+
+    /// Sizes, reparse tag and names of the file or folder `id` as they are now.
+    ///
+    /// # Errors
+    /// The Win32 error code (for example the user may not read its attributes).
+    pub fn file_now(&self, id: u64) -> Result<FileNow, u32> {
+        super::dir::file_by_id(self.0, id)
     }
 
     /// `output` is filled with what the control code returns; the result is the byte count.

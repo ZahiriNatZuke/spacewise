@@ -152,6 +152,9 @@ impl SeenIds {
 pub(crate) struct TopSlot {
     bytes: AtomicU64,
     categories: [AtomicU64; 8],
+    /// The category it was registered with is a fixed label that the bytes inside never
+    /// replace (`Users`).
+    fixed: bool,
 }
 
 impl TopSlot {
@@ -247,15 +250,19 @@ impl<'a> Reporter<'a> {
         self.denied.fetch_add(1, Ordering::Relaxed);
     }
 
-    /// Registers a direct child of the root and returns its counter.
+    /// Registers a direct child of the root and returns its counter. With `fixed`, the table
+    /// shows `category` whatever the files inside weigh (`Users`, see
+    /// [`crate::categorize::top_level_dir_label`]).
     pub(crate) fn register_top(
         &self,
         name: String,
         initial: u64,
         category: Category,
+        fixed: bool,
     ) -> std::sync::Arc<TopSlot> {
         let slot = std::sync::Arc::new(TopSlot {
             bytes: AtomicU64::new(initial),
+            fixed,
             ..TopSlot::default()
         });
         self.top
@@ -301,7 +308,11 @@ impl<'a> Reporter<'a> {
             .map(|(name, category, slot)| TopNode {
                 name: name.clone(),
                 allocated_bytes: slot.bytes.load(Ordering::Relaxed),
-                category: slot.dominant(*category),
+                category: if slot.fixed {
+                    *category
+                } else {
+                    slot.dominant(*category)
+                },
             })
             .collect();
         top.sort_by_key(|n| std::cmp::Reverse(n.allocated_bytes));
@@ -343,7 +354,7 @@ mod tests {
         let mut cats = [0u64; 8];
         let games = Category::Games.bar_index();
         let cache = Category::Cache.bar_index();
-        let other = r.register_top("SteamLibrary".into(), 0, Category::Other);
+        let other = r.register_top("SteamLibrary".into(), 0, Category::Other, false);
         // Nothing known inside yet: the folder keeps its own category.
         r.emit(false, false);
         cats[games] = 90;
@@ -356,14 +367,32 @@ mod tests {
         assert_eq!(events[1].top[0].allocated_bytes, 100);
     }
 
+    // `C:\Users` is shown as personal files even when the apps data inside weighs most.
+    #[test]
+    fn a_fixed_top_label_is_not_replaced_by_the_bytes_inside() {
+        let events = Mutex::new(Vec::new());
+        let sink = |p: &Progress| events.lock().unwrap().push(p.clone());
+        let clock = StepClock(AtomicU64::new(0));
+        let r = Reporter::new(&sink, &clock, Duration::from_millis(500));
+        let users = r.register_top("Users".into(), 0, Category::Personal, true);
+        let mut cats = [0u64; 8];
+        cats[Category::Apps.bar_index()] = 900;
+        cats[Category::Personal.bar_index()] = 100;
+        users.add(1000, &cats);
+        r.emit(true, false);
+        let events = events.lock().unwrap();
+        assert_eq!(events[0].top[0].category, Category::Personal);
+        assert_eq!(events[0].top[0].allocated_bytes, 1000);
+    }
+
     #[test]
     fn ticks_emit_once_per_interval_with_sorted_top() {
         let events = Mutex::new(Vec::new());
         let sink = |p: &Progress| events.lock().unwrap().push(p.clone());
         let clock = StepClock(AtomicU64::new(0));
         let r = Reporter::new(&sink, &clock, Duration::from_millis(500));
-        r.register_top("small".into(), 1, Category::Other);
-        r.register_top("big".into(), 9, Category::Games)
+        r.register_top("small".into(), 1, Category::Other, false);
+        r.register_top("big".into(), 9, Category::Games, false)
             .add(1, &[0; 8]);
         for _ in 0..20 {
             r.add(1, 0, 10, 4096);

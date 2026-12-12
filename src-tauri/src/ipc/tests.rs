@@ -15,6 +15,7 @@ use spacewise_rules::estimate::SystemLinks;
 use spacewise_rules::normalize::NoShortNames;
 use spacewise_rules::normalize::{ShortNames, UnicodeUpCase, UpCase, normalize_basic};
 use spacewise_rules::protected::{FixedSyncRoots, MapEnv, ProtectedSet};
+use spacewise_scanner::usn::JournalCursor;
 use spacewise_scanner::volumes::{Volume, VolumeClass, VolumeMedia};
 use spacewise_scanner::walk::ScanConfig;
 use spacewise_testkit::tree::SyntheticTree;
@@ -23,16 +24,20 @@ use super::app;
 use super::error::{ErrorCode, IpcError};
 use super::guard;
 use super::read;
-use super::scan::{EventSink, FinishedEvent, Outcome, ProgressEvent, ScanRequest};
+use super::scan::{
+    EventSink, FinalStep, FinishedEvent, Outcome, ProgressEvent, SavedEvent, ScanRequest,
+};
 use crate::data_dir::{DataDir, DataMode};
 use crate::logging::{RotatingLog, Sanitizer};
-use crate::platform::{Platform, RuleEnv};
+use crate::platform::{Platform, RuleEnv, SavedBase};
 use crate::settings::{Settings, ValidationContext};
 use crate::state::AppState;
 
 mod clean;
 mod contract;
+mod history;
 mod open;
+mod saved;
 mod scheduled;
 
 const WAIT: Duration = Duration::from_secs(30);
@@ -89,6 +94,10 @@ struct TestPlatform {
     panic_on_volumes: AtomicBool,
     panic_on_rule_env: AtomicBool,
     rule_env_calls: AtomicUsize,
+    /// Saved scan the next elevated scan starts from.
+    base: Mutex<Option<SavedBase>>,
+    /// Also mounts the tree as the network drive `N:`.
+    network: AtomicBool,
 }
 
 impl TestPlatform {
@@ -101,6 +110,8 @@ impl TestPlatform {
             panic_on_volumes: AtomicBool::new(false),
             panic_on_rule_env: AtomicBool::new(false),
             rule_env_calls: AtomicUsize::new(0),
+            base: Mutex::new(None),
+            network: AtomicBool::new(false),
         })
     }
 
@@ -141,7 +152,7 @@ impl Platform for TestPlatform {
             "volumes exploded"
         );
         let root = self.root.to_string_lossy().into_owned();
-        vec![
+        let mut volumes = vec![
             Volume {
                 letter: 'C',
                 root: root.clone(),
@@ -151,6 +162,7 @@ impl Platform for TestPlatform {
                 label: "Windows".to_owned(),
                 filesystem: "NTFS".to_owned(),
                 media: VolumeMedia::Nvme,
+                cloud: None,
             },
             Volume {
                 letter: 'R',
@@ -161,6 +173,7 @@ impl Platform for TestPlatform {
                 label: String::new(),
                 filesystem: "NTFS".to_owned(),
                 media: VolumeMedia::Removable,
+                cloud: None,
             },
             Volume {
                 letter: 'X',
@@ -171,8 +184,23 @@ impl Platform for TestPlatform {
                 label: String::new(),
                 filesystem: "exFAT".to_owned(),
                 media: VolumeMedia::Removable,
+                cloud: None,
             },
-        ]
+        ];
+        if self.network.load(Ordering::SeqCst) {
+            volumes.push(Volume {
+                letter: 'N',
+                root: self.root.to_string_lossy().into_owned(),
+                class: VolumeClass::Network,
+                total_bytes: 500,
+                free_bytes: 100,
+                label: String::new(),
+                filesystem: "NTFS".to_owned(),
+                media: VolumeMedia::Network,
+                cloud: None,
+            });
+        }
+        volumes
     }
 
     fn scan_config(&self, _letter: char) -> ScanConfig {
@@ -183,6 +211,22 @@ impl Platform for TestPlatform {
         let env = self.map_env();
         let protected = ProtectedSet::build_basic(&env, &FixedSyncRoots::default());
         ValidationContext::new(Box::new(env), protected, Box::new(probe()))
+    }
+
+    /// One serial per letter, so `C:` and `R:` (same folder) are two volumes with two saved scans.
+    fn volume_serial(&self, volume: &Volume) -> Option<u64> {
+        Some(0x5EED_0000 + u64::from(volume.letter))
+    }
+
+    fn journal(&self, _letter: char) -> Option<JournalCursor> {
+        Some(JournalCursor {
+            journal_id: 7,
+            next_usn: 100,
+        })
+    }
+
+    fn saved_base(&self, _letter: char, _volume_serial: u64) -> Option<SavedBase> {
+        self.base.lock().unwrap().take()
     }
 
     fn rule_env(&self) -> RuleEnv {
@@ -209,6 +253,10 @@ impl Platform for TestPlatform {
 struct Recorder {
     progress: Mutex<Vec<ProgressEvent>>,
     finished: Mutex<Sender<FinishedEvent>>,
+    /// Ids of the finished events, in order, to check that `saved` always comes after them.
+    finished_ids: Mutex<Vec<u64>>,
+    saved: Mutex<Vec<SavedEvent>>,
+    saved_signal: Condvar,
 }
 
 impl EventSink for Recorder {
@@ -217,7 +265,51 @@ impl EventSink for Recorder {
     }
 
     fn finished(&self, event: &FinishedEvent) {
+        self.finished_ids.lock().unwrap().push(event.scan_id);
         let _ = self.finished.lock().unwrap().send(event.clone());
+    }
+
+    fn saved(&self, event: &SavedEvent) {
+        assert!(
+            self.finished_ids.lock().unwrap().contains(&event.scan_id),
+            "saved before finished"
+        );
+        self.saved.lock().unwrap().push(event.clone());
+        self.saved_signal.notify_all();
+    }
+}
+
+impl Recorder {
+    /// Waits for the saved event of `scan_id` (the files of a completed scan are written after
+    /// its finished event).
+    fn wait_saved(&self, scan_id: u64) -> SavedEvent {
+        let saved = self.saved.lock().unwrap();
+        let (saved, timeout) = self
+            .saved_signal
+            .wait_timeout_while(saved, WAIT, |events| {
+                !events.iter().any(|e| e.scan_id == scan_id)
+            })
+            .unwrap();
+        assert!(!timeout.timed_out(), "no saved event for scan {scan_id}");
+        saved
+            .iter()
+            .find(|e| e.scan_id == scan_id)
+            .cloned()
+            .expect("saved event")
+    }
+
+    /// The finished event from `rx` and, for a completed scan, waits until its files are written.
+    fn wait_done(&self, rx: &Receiver<FinishedEvent>) -> FinishedEvent {
+        let finished = rx.recv_timeout(WAIT).expect("finished event");
+        if finished.outcome == Outcome::Completed {
+            self.wait_saved(finished.scan_id);
+        }
+        finished
+    }
+
+    /// The saved events received so far.
+    fn saved_events(&self) -> Vec<SavedEvent> {
+        self.saved.lock().unwrap().clone()
     }
 }
 
@@ -227,6 +319,9 @@ fn recorder() -> (Arc<Recorder>, Receiver<FinishedEvent>) {
         Arc::new(Recorder {
             progress: Mutex::new(Vec::new()),
             finished: Mutex::new(tx),
+            finished_ids: Mutex::new(Vec::new()),
+            saved: Mutex::new(Vec::new()),
+            saved_signal: Condvar::new(),
         }),
         rx,
     )
@@ -283,7 +378,8 @@ fn scan_and_wait(f: &Fixture, letter: &str) -> (u64, FinishedEvent, Arc<Recorder
     let (sink, rx) = recorder();
     let started =
         read::start_scan(&f.state, Arc::clone(&sink) as Arc<dyn EventSink>, letter).expect("start");
-    let finished = rx.recv_timeout(WAIT).expect("finished event");
+    // A completed scan writes its files after the finished event: the tests read them after.
+    let finished = sink.wait_done(&rx);
     assert_eq!(finished.scan_id, started.scan_id);
     (started.scan_id, finished, sink)
 }
@@ -317,6 +413,53 @@ fn req005_scan_reports_progress_and_the_explorer_reads_the_result() {
         assert!(read::get_node(&f.state, scan_id, 0, Some(depth)).is_ok());
     }
     assert!(!f.state.hub.is_running());
+}
+
+// After the walk the screen says which step is running instead of standing still: the tree,
+// then the rules, the protected entries inside what they found and the sizes, in that order, with
+// the counters of the walk.
+#[test]
+fn after_the_walk_the_progress_names_each_step() {
+    let f = fixture();
+    populate(&f.tree);
+    let (_, finished, sink) = scan_and_wait(&f, "c");
+    assert_eq!(finished.outcome, Outcome::Completed);
+    let progress = sink.progress.lock().unwrap();
+    let first_done = progress.iter().position(|p| p.done).expect("a final event");
+    let walk_end = &progress[first_done];
+    assert_eq!(
+        walk_end.finalizing.map(|f| f.step),
+        Some(FinalStep::Tree),
+        "the end of the walk already says the tree is being built"
+    );
+    assert!(
+        progress[..first_done]
+            .iter()
+            .all(|p| p.finalizing.is_none())
+    );
+    let after = &progress[first_done..];
+    assert!(after.iter().all(|p| p.done && p.finalizing.is_some()));
+    assert!(after.iter().all(|p| p.entries == walk_end.entries));
+    let steps: Vec<FinalStep> = after
+        .iter()
+        .filter_map(|p| p.finalizing.map(|f| f.step))
+        .collect();
+    let mut order = steps.clone();
+    order.dedup();
+    assert_eq!(
+        order,
+        [
+            FinalStep::Tree,
+            FinalStep::Rules,
+            FinalStep::Protected,
+            FinalStep::Sizes
+        ]
+    );
+    let rules = after
+        .iter()
+        .find_map(|p| p.finalizing.filter(|f| f.step == FinalStep::Rules))
+        .expect("rules step");
+    assert!(rules.total > 0 && rules.done < rules.total);
 }
 
 // The `ProtectedSet` (and the cloud-root warnings it logs when built) exists once per scan.
@@ -606,6 +749,7 @@ fn req057_settings_arguments_are_checked_and_nothing_is_written() {
         updates_enabled: true,
         language: spacewise_cleaner::language::Language::Es,
         theme: crate::settings::Theme::System,
+        exclusions: Vec::new(),
     };
     let one = |k: &str, v: &str| with(vec![(k.to_owned(), v.to_owned())]);
     let many: Vec<(String, String)> = (0..100_000)
@@ -641,6 +785,7 @@ fn settings_round_trip_and_survive_a_restart() {
         updates_enabled: true,
         language: spacewise_cleaner::language::Language::Es,
         theme: crate::settings::Theme::System,
+        exclusions: Vec::new(),
     };
     let saved = app::set_settings(&f.state, &wanted).expect("save");
     assert_eq!(saved.settings.version, crate::settings::CURRENT_VERSION);
@@ -691,11 +836,17 @@ fn req049_a_scan_cannot_start_while_local_data_is_being_deleted() {
     let hub = f.state.hub.clone();
     let platform = Arc::clone(&f.state.platform);
     let request = ScanRequest {
+        method: super::scan::ScanMethod::Walk,
         root: f.tree.root().to_owned(),
+        letter: None,
         volume: VolumeClass::Fixed,
         capacity: 0,
+        free_bytes: 0,
+        volume_serial: None,
+        scans_dir: None,
         config: platform.scan_config('c'),
         settings: Settings::default(),
+        history: None,
     };
     let (done_tx, done_rx) = channel();
     let (sink, _events) = recorder();
@@ -737,6 +888,7 @@ fn req049_delete_local_data_closes_the_log_and_empties_the_folder() {
             updates_enabled: true,
             language: spacewise_cleaner::language::Language::Es,
             theme: crate::settings::Theme::System,
+            exclusions: Vec::new(),
         },
     )
     .expect("save");
@@ -911,4 +1063,51 @@ fn drives_carry_label_file_system_and_media() {
     let r = drives.iter().find(|d| d.letter == "R").expect("R");
     assert!(r.label.is_empty());
     assert_eq!(r.media, "removable");
+}
+
+/// REQ-087, REQ-098, REQ-099: the Google Drive virtual drive is listed but not scannable, a
+/// network drive is scannable whatever its file system, a removable drive says whether its
+/// Recycle Bin is active, and FAT32/exFAT stay unscannable.
+#[test]
+fn req087_req098_req099_drive_classes_reach_the_ui() {
+    use spacewise_scanner::volumes::CloudDrive;
+    let volume = |letter: char, class, fs: &str, label: &str, cloud| Volume {
+        letter,
+        root: format!("{letter}:\\"),
+        class,
+        total_bytes: 10,
+        free_bytes: 5,
+        label: label.to_owned(),
+        filesystem: fs.to_owned(),
+        media: VolumeMedia::Unknown,
+        cloud,
+    };
+    let google = read::DriveDto::from(&volume(
+        'G',
+        VolumeClass::Fixed,
+        "FAT32",
+        "Google Drive",
+        Some(CloudDrive::GoogleDrive),
+    ));
+    assert_eq!(google.cloud, Some("google_drive"));
+    assert!(!google.scannable);
+    let network = read::DriveDto::from(&volume('Z', VolumeClass::Network, "", "", None));
+    assert_eq!((network.class, network.scannable), ("network", true));
+    let smb_fat = read::DriveDto::from(&volume('Y', VolumeClass::Network, "FAT32", "", None));
+    assert!(smb_fat.scannable);
+    let usb = read::DriveDto::from(&volume(
+        'E',
+        VolumeClass::RemovableWithBin,
+        "NTFS",
+        "",
+        None,
+    ));
+    assert_eq!(
+        (usb.class, usb.recycle_bin, usb.scannable),
+        ("removable", true, true)
+    );
+    let stick = read::DriveDto::from(&volume('F', VolumeClass::Removable, "exFAT", "", None));
+    assert_eq!((stick.recycle_bin, stick.scannable), (false, false));
+    let fat = read::DriveDto::from(&volume('D', VolumeClass::Fixed, "FAT32", "", None));
+    assert!(!fat.scannable);
 }

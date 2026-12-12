@@ -19,16 +19,27 @@ Everything is stored in `%LOCALAPPDATA%\Spacewise\` (for example, `C:\Users\user
 
 | Data | What it is for | Where | How long it is kept |
 |---|---|---|---|
-| Preferences | Remember your settings | `%LOCALAPPDATA%\Spacewise\` | Until you change them or delete the data |
-| Last scan | Show the result without scanning again, and explore its large folders | `%LOCALAPPDATA%\Spacewise\` | Until the next scan, or until deleted |
+| Preferences (including your exclusions) | Remember your settings and which paths are never proposed for cleaning | `%LOCALAPPDATA%\Spacewise\` | Until you change them or delete the data |
+| Saved scans (one per drive) | Show each drive's last scan when the app opens, and explore it without scanning again | `%LOCALAPPDATA%\Spacewise\scans\` | Until the next full scan of that drive, or until deleted |
+| Scan history | Chart the used space of each drive over time and say which folders grew | `%LOCALAPPDATA%\Spacewise\history\` (one file per drive) | The last 30 scans per drive, or until deleted |
 | Operation log | Know what was sent to the Recycle Bin or deleted, so it can be restored | `%LOCALAPPDATA%\Spacewise\` | Until deleted; rotated by size |
 | App diagnostics (`spacewise.log`) | Help find errors | `%LOCALAPPDATA%\Spacewise\logs\` | Rotated: 10 MB per file, 5 files |
 | CLI diagnostics (`spacewise-cli.log`) | The same, for the command line | `%LOCALAPPDATA%\Spacewise\logs\` | Rotated: 10 MB per file, 5 files |
 
 Notes on this data:
 
-- **The last scan keeps the names of large folders**, with their sizes and categories, so Explore can show them after
-  the app is closed. It never keeps file names. "Delete local data" removes it.
+- **The saved scan of each drive keeps the names of its folders and files**, with their sizes, categories and cloud
+  attributes, so Summary and Explore can show the last scan after the app is closed. It never keeps what the files
+  contain, and it never leaves your machine. It is one compressed file per drive (`<volume serial>.sws`), checked
+  with a SHA-256 when it is read: a damaged or altered file is discarded. A cancelled or failed scan leaves the
+  previous one untouched.
+- **You can delete the saved scans** from Settings, in **Saved scans**, which also shows how much space they take.
+  "Delete local data" removes them as well.
+- **Version 0.2.1 kept a map of large folders** in the app window's storage. Version 0.3.0 deletes it when it starts.
+- **The scan history keeps, for each completed scan, the date, the drive's capacity and used space, the bytes per
+  category and the size of folders of 1 MiB or more down to three levels below the root**, with their relative path
+  (for example `Users\user\Downloads`). It never keeps file names. It is fully validated when read; if it is not
+  valid it is not shown and the next scan starts a new one. "Delete local data" removes it.
 - **File paths appear in the operation log**, because without them nothing can be restored. That log never leaves
   your machine.
 - **Diagnostic logs are sanitized before they are written**: your user name, the computer name and the domain are
@@ -60,8 +71,9 @@ disabled through the app's configuration.
 
 ## Permissions
 
-Spacewise does not need administrator rights. Some areas of the system can only be read with administrator rights;
-in that case the app shows them as information and does not try to get around the permission.
+Spacewise works without administrator rights. Only when you ask for a cleanup or a scan that needs them, Windows asks you
+and, if you accept, a separate program (`spacewise-helper.exe`) does the work and closes when it ends. It sends nothing
+either: it only talks to the app, inside your computer.
 
 ## How to delete your data
 

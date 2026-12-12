@@ -1,7 +1,7 @@
-Spacewise - versión portable (sin tareas programadas)
-=====================================================
+Spacewise - versión portable
+============================
 
-Esta carpeta trae Spacewise.exe (la aplicación), spacewise-cli.exe (la línea de comandos), LICENSE y
+Esta carpeta trae Spacewise.exe (la aplicación), spacewise-cli.exe (la línea de comandos), spacewise-helper.exe (el ayudante que pide permisos de administrador solo cuando hacen falta), LICENSE y
 este texto. Son los mismos programas que lleva el instalador.
 
 CÓMO USARLA
@@ -21,13 +21,23 @@ DÓNDE GUARDA LOS DATOS
   proteger y se queda sin protección, pero Spacewise arranca igual y no guarda nada fuera de su
   carpeta a escondidas.
 - Solo se escanean unidades NTFS: las FAT32 o exFAT se ven en la lista como "Formato no
-  compatible" y no se pueden escanear.
+  compatible" y no se pueden escanear. Las unidades de red se escanean pero nunca se limpian.
+
+TAREAS PROGRAMADAS
+- Solo con el fichero "portable", con la carpeta en una unidad fija (no en una memoria USB ni en
+  red) y en una carpeta en la que solo tu usuario puede escribir. Entonces las tareas usan el
+  spacewise-cli.exe de esta carpeta. Si no se cumple, la sección de programación no aparece.
+  spacewise-cli.exe rechaza siempre "tasks", y "clean --task" fuera de una unidad fija.
+- Si mueves la carpeta, las tareas ya no encuentran spacewise-cli.exe y no hacen nada; Spacewise
+  te avisa la próxima vez que lo abras. Vuelve a crearlas desde Ajustes.
+
+ACTUALIZACIONES
+- Con la comprobación activada te avisa de que hay una versión nueva. Si la versión trae el zip
+  portable firmado, puedes pedirle que lo descargue: comprueba su firma con la clave de Spacewise,
+  lo deja en la carpeta "update" y cambia Spacewise.exe y spacewise-cli.exe la próxima vez que lo
+  abras. Si el cambio falla, se quedan los programas de antes.
 
 QUÉ NO HACE LA PORTABLE
-- No programa tareas: no crea, cambia ni borra tareas del Programador de tareas de Windows. La
-  sección de programación no aparece y spacewise-cli.exe rechaza "tasks" y "clean --task".
-- No se actualiza sola. Con la comprobación activada te avisa de que hay una versión nueva y te
-  ofrece abrir la página de descargas; no descarga ni instala nada.
 - No escribe en el registro de Windows, no crea accesos directos ni entradas de inicio.
 
 CÓMO ACTUALIZAR A MANO

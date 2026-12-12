@@ -192,7 +192,7 @@ ode.exe`; or `x.` is checked by handle and the shell sends `x` to the Recycle Bi
 | F6-1 | E | AT2 | A scheduled task with high privileges or a stored password. | Task owned by the user, `LeastPrivilege`, `TASK_LOGON_INTERACTIVE_TOKEN`, no password, `\Spacewise\` folder. | REQ-067 | T22 |
 | F6-2 | E | AT1 | Injection into a `schtasks` command line with user text. | COM API `ITaskService` (or typed generated XML); no path calls `schtasks.exe`; the action only carries the task id. | REQ-067 | T22 |
 | F6-3 | T | AT1 | The CLI deletes paths passed on the command line. | `clean` only runs a plan or a task definition; a path as an argument → usage error. | REQ-066 | T18 |
-| F6-4 | E | AT1 | An unattended task deletes too much (`revisar` rule, permanent deletion, abnormal growth). | By default it only scans and notifies; in "clean" mode, only chosen `seguro` rules, always to the Recycle Bin, relative per-rule brake. | REQ-068 | T18 |
+| F6-4 | E | AT1 | An unattended task deletes too much (`revisar` rule, permanent deletion, abnormal growth). | By default it only scans and notifies; in "clean" mode, only chosen `seguro` rules, always to the Recycle Bin, relative per-rule brake and, since 0.3.0, only what was approved in the preview, with the approval brake (F6-11). | REQ-068, REQ-105 | T18 |
 | F6-5 | T | AT2 | The task action points to another `spacewise-cli.exe`. | The CLI path comes from `InstallLocation` in `HKCU`, never from `current_exe`; the app revalidates it on start and after updating. A test launches a copy of the CLI from outside the install folder and checks that it is not registered (in progress, T23 B2). | REQ-070, REQ-079 | T22 |
 | F6-10 | E, T | AT2 | `\Spacewise\` is shared by the whole machine: another user can create the folder first with hostile permissions, and an administrator can rewrite or delete others' tasks. | One subfolder per SID with its own permissions and a `UserId` filter in `list`, `correct_cli_paths` and `remove_all` (in progress, T23 B3). | REQ-067, REQ-070, REQ-072 | T22 |
 | F6-6 | D | AT2 | Manual and scheduled cleanup at the same time corrupt `history.json` or the log. | `Local\Spacewise-<SID>-cleanup` mutex; rotation only while holding the mutex; an abandoned mutex is taken and logged. | REQ-078 | T17, T18 |
@@ -348,3 +348,57 @@ find a command whose Rust validation cannot be complete. Task T20 applies this d
 | REQ-073 to REQ-076 | T40, T41, T31 |
 | REQ-079 | T42 |
 | REQ-055 (this document) | T4; reviewed in T19, T23 and T38 |
+
+## 12. Changes in 0.3.0 (`.sdd/changes/spacewise-0.3/`)
+
+This section extends boundaries F4, F6 and F8 and adds F9. Everything above still holds unless stated here.
+
+### F4 — File system (extended)
+
+| Threat | STRIDE | Mitigation |
+|---|---|---|
+| F4-10 Expert mode is used to delete system data or credentials | Tampering | Compiled System tier, always locked (REQ-089); the order sends node ids, never paths; the backend checks the tier and every descendant and revalidates per REQ-031 for each item (REQ-091) |
+| F4-11 A folder is swapped for a junction between the scan and an expert-mode or duplicates order | Tampering | `FileId` + volume identity + `FILE_FLAG_OPEN_REPARSE_POINT` as in REQ-031; always to the Recycle Bin |
+| F4-12 A compromised WebView turns on expert mode and orders deletions | Elevation | Turning it on needs a native TaskDialog from the backend, and so does every order (REQ-090, REQ-091); the mode turns off on exit; 50 items per order at most |
+| F4-13 Dehydrating loses cloud data | Tampering | Only the `PINNED`/`UNPINNED` attributes, never delete or open; only `IN_SYNC` files in registered roots (REQ-088) |
+| F4-14 Cleaning a USB drive that was swapped for another one with the same letter | Tampering | The preview's volume serial is checked during revalidation (REQ-098) |
+| F4-15 Accidental permanent deletion on network drives (no Recycle Bin) | Tampering | Network drives are never actionable (REQ-099) |
+
+### F8 — Local data (extended)
+
+| Threat | STRIDE | Mitigation |
+|---|---|---|
+| F8-6 The saved scan exposes the user's file names | Information disclosure | File under `%LOCALAPPDATA%\Spacewise\scans\`, no file contents, never leaves the machine; deletable from Settings and with "Delete local data"; privacy policy updated (REQ-085) |
+| F8-7 A tampered `.sws` crashes or misleads the engine | Tampering / DoS | Strict validation on load (version, sizes, SHA-256, ranges, cycles); a saved scan is read-only and cannot start a cleanup (REQ-084, REQ-085) |
+| F8-8 The portable update installs a foreign zip | Tampering | Signature checked with the embedded updater public key before anything changes; atomic `.exe` swap at startup (REQ-101) |
+
+### F6 — Task Scheduler and unattended CLI (extended)
+
+| Threat | STRIDE | Mitigation |
+|---|---|---|
+| F6-11 A scheduled cleanup acts outside what the user saw: the CLI resolved `{Projects}` to the detected folder instead of the one chosen in Settings (PC test of 2026-12-12: 60 MB approved, the task was going to move 21.3 GB), or the scope diverges again for another reason | Tampering | The CLI reads the markers from the same `settings.json` and with the same function as the app (`MarkerSettings`), next to the exclusions. When a "clean" task is saved, the backend stores as its approved set the items (rule + path + size) of this session's preview, by plan id and never with paths from the WebView; at run time it acts only on those items and the rest is skipped, logged and reported. Approval brake: if what it would move exceeds the approved total by more than max(10 %, 256 MiB), nothing moves. A "clean" task of an earlier version, with no approved set, cleans nothing until it is saved again (REQ-105) |
+
+### F9 — Elevated helper (new)
+
+| Threat | STRIDE | Mitigation |
+|---|---|---|
+| F9-1 Another process of this or another user connects to the pipe and sends admin orders | Elevation | The app creates the pipe: random name per launch, a single instance, no remote clients and an ACL only for the user's SID. The app checks that whoever connects is the process it has just started; the helper checks that the other end is its parent process and that its image is the app of its own folder (REQ-092). If UAC is accepted with another account, the ACL keeps the helper out and nothing is done |
+| F9-2 A compromised app asks the helper to delete an arbitrary path | Elevation | Closed, typed protocol: only ids of `requires_admin` rules and volumes; never paths or arguments; the action of each rule and its exception to the protected list are compiled in (`crates/rules/src/elevated.rs`); system folders are not read from the environment; protected list and REQ-031 checked again inside the helper (REQ-092, REQ-093) |
+| F9-3 `spacewise-helper.exe` is replaced on disk | Tampering | Per-user install under `%LOCALAPPDATA%`: the attacker would already own the user's account; UAC shows the binary path. Without paid signing UAC says "unknown publisher" (residual risk accepted by the user on 2026-12-12) |
+| F9-4 The helper stays alive with admin rights | Elevation | Exits when done or after 60 s idle; the app kills it if it doesn't answer in 30 s; no elevated service or task |
+| F9-5 Tampered USN records corrupt the tree | Tampering | Read only by the helper on the local volume; if `UsnJournalID` differs or there are gaps, full scan (REQ-094) |
+| F9-6 Another process of the user gets hold of the pipe of a session opened to scan and sends cleanups | Elevation | The scope (drives and rules) is fixed in the command line of the helper, which is what UAC accepts; anything else is refused and ends the session, and each rule runs only once (REQ-092) |
+| F9-7 A folder anybody can write to (`C:\Windows\Temp`) is left empty by a cleanup and turned into a link | Elevation | An empty `spacewise-keep-*` file that only an administrator can delete always stays: a folder with contents takes no reparse point (REQ-093) |
+| F9-8 DISM or another tool runs what it extracts to a temporary folder others can write to | Elevation | `TEMP` is a randomly named folder created per launch with an ACL only for SYSTEM and Administrators; the rest of the environment is built, not inherited (REQ-093) |
+| F9-9 A virtual disk in the profile is swapped for a link while it is compacted | Tampering | The folders above it are held open so they cannot be renamed, and the file is checked again before it is changed (REQ-093) |
+| F9-10 The helper reads the raw disk: contents of files the user may not open, or a damaged MFT that makes it fail | Information disclosure / DoS | The volume and the disk (`\\.\X:`, `\\.\PhysicalDriveN`) are opened for reading only, with the disk number Windows gives and never outside the extent of the volume. Only the clusters of the MFT, its bitmap and its attribute lists are read; only names, sizes, dates, attributes and ids reach the app. Every offset of a record is checked (tests with records damaged byte by byte); if it cannot be understood, normal scan (REQ-094) |
+
+| Requirement | Task |
+|---|---|
+| REQ-082 to REQ-085 | T1, T2, T3 |
+| REQ-088 | T10 |
+| REQ-089 to REQ-091 | T5, T6 |
+| REQ-092 to REQ-094 | T-PC2, T-PC3 |
+| REQ-098, REQ-099 | T11 |
+| REQ-101 | T12 |
+| REQ-105 | T-FIX-SCHED |

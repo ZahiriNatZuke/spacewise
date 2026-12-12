@@ -7,7 +7,7 @@
 
 use std::io;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicUsize, Ordering};
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::sync::{Arc, Mutex};
 use std::thread;
@@ -45,7 +45,11 @@ use crate::native_confirm::testing::{BUTTON_ONLY, ScriptedDialog, ScriptedSave, 
 use crate::native_confirm::{DialogAnswer, NativeDialog, SaveDialog};
 use crate::state::AppState;
 
+mod elevated;
+
 const SHA: &str = "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08";
+
+mod manual;
 
 // ---- doubles ----------------------------------------------------------------------------------
 
@@ -97,6 +101,11 @@ struct FakeBackend {
     command_calls: AtomicU32,
     preview: Mutex<Option<Preview>>,
     hook: Mutex<Option<Hook>>,
+    /// Manual orders (expert mode, duplicates) that reached the engine: never run here, so the
+    /// real Recycle Bin is not touched (the engine has its own sandbox tests).
+    manual_calls: AtomicU32,
+    /// Exclusions layered on the protected list of the last manual order (REQ-097).
+    manual_exclusions: AtomicUsize,
 }
 
 fn unique_lock_name() -> String {
@@ -124,6 +133,8 @@ impl FakeBackend {
             command_calls: AtomicU32::new(0),
             preview: Mutex::new(None),
             hook: Mutex::new(None),
+            manual_calls: AtomicU32::new(0),
+            manual_exclusions: AtomicUsize::new(0),
         })
     }
 
@@ -198,6 +209,17 @@ impl CleanupBackend for FakeBackend {
             };
         }
         Ok(preview)
+    }
+
+    fn with_manual(
+        &self,
+        protected: &ProtectedSet,
+        _body: &mut dyn FnMut(&Context<'_>, &Recycler),
+    ) -> Result<(), String> {
+        self.manual_calls.fetch_add(1, Ordering::SeqCst);
+        self.manual_exclusions
+            .store(protected.exclusions().len(), Ordering::SeqCst);
+        Err("fake backend: manual orders do not run".to_owned())
     }
 
     fn with_executor(&self, body: &mut dyn FnMut(&dyn Executor)) -> Result<(), String> {
@@ -282,7 +304,7 @@ fn scan(cx: &Cx, letter: &str) -> u64 {
     let (sink, rx) = recorder();
     let started =
         read::start_scan(&cx.state, Arc::clone(&sink) as Arc<dyn EventSink>, letter).expect("scan");
-    rx.recv_timeout(WAIT).expect("finished");
+    sink.wait_done(&rx);
     started.scan_id
 }
 
@@ -420,7 +442,7 @@ fn req057_build_preview_checks_its_arguments_and_stores_nothing_on_error() {
     let cx = cx(vec![]);
     assert_eq!(
         code(clean::build_preview(&cx.state, 1, &[0])),
-        ErrorCode::NoScan
+        ErrorCode::Rejected
     );
     let scan_id = scan(&cx, "C");
     let crash = candidate(&cx, scan_id, "crashdumps");
@@ -441,7 +463,7 @@ fn req057_build_preview_checks_its_arguments_and_stores_nothing_on_error() {
     }
     assert_eq!(
         code(clean::build_preview(&cx.state, scan_id + 9, &[crash])),
-        ErrorCode::NotFound
+        ErrorCode::Rejected
     );
     assert!(cx.state.plans.is_empty());
     // A removable drive only informs: nothing there is executable.
@@ -1210,4 +1232,32 @@ fn delete_local_data_reports_a_scheduler_folder_that_cannot_be_opened() {
     assert_eq!(report.tasks_removed, 0);
     assert_eq!(report.tasks_failed_count, 1, "{report:?}");
     assert!(report.tasks_failed[0].contains("not used"), "{report:?}");
+}
+
+// ---- REQ-097: an exclusion saved after the scan takes the path out of the preview -------------
+
+#[test]
+fn req097_an_excluded_candidate_disappears_from_the_preview() {
+    let cx = cx(vec![]);
+    let scan_id = scan(&cx, "C");
+    let crash = candidate(&cx, scan_id, "crashdumps");
+    let d3d = candidate(&cx, scan_id, "d3d-shader-cache");
+    let crash_path = cx.tree.root().join(CRASH).to_string_lossy().into_owned();
+    cx.state.lock_settings().settings.exclusions = vec![crash_path.to_lowercase()];
+
+    let p = clean::build_preview(&cx.state, scan_id, &[crash, d3d]).expect("preview");
+    assert!(!p.items.is_empty());
+    assert!(p.items.iter().all(|i| i.rule_id != "crashdumps"), "{p:?}");
+    assert!(p.items.iter().all(|i| i.candidate_id == d3d), "{p:?}");
+    assert_eq!(
+        code(clean::build_preview(&cx.state, scan_id, &[crash])),
+        ErrorCode::Rejected
+    );
+
+    // A wildcard over the whole profile takes both out.
+    cx.state.lock_settings().settings.exclusions = vec![r"%USERPROFILE%\**".to_owned()];
+    assert_eq!(
+        code(clean::build_preview(&cx.state, scan_id, &[crash, d3d])),
+        ErrorCode::Rejected
+    );
 }

@@ -738,6 +738,7 @@ fn guard_record(n: usize) -> OpRecord {
         detail: None,
         sha256: None,
         approved_by_user: false,
+        expert: false,
     }
 }
 

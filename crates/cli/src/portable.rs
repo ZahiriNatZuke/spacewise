@@ -1,10 +1,11 @@
-//! What the portable build does not do (REQ-079, T42).
+//! What the portable build does not do (REQ-079, T42, REQ-100).
 //!
 //! "Installed" means the exe runs from the `InstallLocation` of the uninstall key (an exact match,
 //! see `spacewise_cleaner::data_dir::is_installed`); anything else is portable. A portable CLI
-//! never touches the Task Scheduler (`tasks`, `clean --task`) and never takes `cli-running`: only
-//! the installed CLI does, because only the installer waits for it, so a portable run in progress
-//! does not block an update or an uninstall.
+//! never manages the Task Scheduler (`tasks`), runs a scheduled task (`clean --task`) only from a
+//! fixed drive (REQ-100: a portable folder moved to a USB drive does nothing), and never takes
+//! `cli-running`: only the installed CLI does, because only the installer waits for it, so a
+//! portable run in progress does not block an update or an uninstall.
 
 use std::io::Write;
 
@@ -16,15 +17,19 @@ use crate::{Command, tasks};
 pub const REFUSAL: &str =
     "this is the portable version: scheduled tasks need the installed version; nothing was touched";
 
-/// The reason the portable build refuses `command`, if it does.
+/// Usage error of a scheduled run of a portable CLI that is not on a fixed drive (REQ-100).
+pub const NOT_ON_FIXED_DRIVE: &str = "this portable copy is not on a fixed drive: scheduled tasks only run from a fixed drive; nothing was touched";
+
+/// The reason the portable build refuses `command`, if it does. `on_fixed_drive`: this executable
+/// sits on a fixed drive, read now (REQ-100).
 #[must_use]
-pub fn refusal(command: &Command, installed: bool) -> Option<&'static str> {
+pub fn refusal(command: &Command, installed: bool, on_fixed_drive: bool) -> Option<&'static str> {
     if installed {
         return None;
     }
     match command {
         Command::Tasks { .. } => Some(REFUSAL),
-        Command::Clean(args) if args.task.is_some() => Some(REFUSAL),
+        Command::Clean(args) if args.task.is_some() && !on_fixed_drive => Some(NOT_ON_FIXED_DRIVE),
         _ => None,
     }
 }
@@ -92,14 +97,25 @@ mod tests {
     }
 
     #[test]
-    fn portable_refuses_tasks_and_clean_task() {
+    fn portable_refuses_tasks_and_clean_task_off_a_fixed_drive() {
+        for fixed in [false, true] {
+            assert_eq!(
+                refusal(&parse(&["tasks", "remove-all"]), false, fixed),
+                Some(REFUSAL)
+            );
+        }
         assert_eq!(
-            refusal(&parse(&["tasks", "remove-all"]), false),
-            Some(REFUSAL)
+            refusal(&parse(&["clean", "--task", "t1"]), false, false),
+            Some(NOT_ON_FIXED_DRIVE)
         );
+    }
+
+    /// REQ-100: a portable CLI on a fixed drive runs its scheduled tasks.
+    #[test]
+    fn req100_portable_on_a_fixed_drive_runs_scheduled_tasks() {
         assert_eq!(
-            refusal(&parse(&["clean", "--task", "t1"]), false),
-            Some(REFUSAL)
+            refusal(&parse(&["clean", "--task", "t1"]), false, true),
+            None
         );
     }
 
@@ -113,14 +129,17 @@ mod tests {
             vec!["clean", plan_id, "--dry-run"],
             vec!["wait-idle"],
         ] {
-            assert_eq!(refusal(&parse(&args), false), None, "{args:?}");
+            assert_eq!(refusal(&parse(&args), false, false), None, "{args:?}");
         }
     }
 
     #[test]
     fn installed_refuses_nothing() {
-        assert_eq!(refusal(&parse(&["tasks", "remove-all"]), true), None);
-        assert_eq!(refusal(&parse(&["clean", "--task", "t1"]), true), None);
+        assert_eq!(refusal(&parse(&["tasks", "remove-all"]), true, false), None);
+        assert_eq!(
+            refusal(&parse(&["clean", "--task", "t1"]), true, false),
+            None
+        );
     }
 
     // REQ-079: `tasks remove-all` in the portable build is a usage error and the Task Scheduler

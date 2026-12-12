@@ -162,6 +162,20 @@ fn recycle_keeps_git_and_env_inside_the_candidate() {
     assert_eq!(report.kept_protected, 2, "`.git` and `.env`");
     // a.bin, sub (whole) and proyecto\build.log.
     assert_eq!(report.recycled.len(), 3, "{report:?}");
+    // What stayed is named, so the report can size it from the scan and not count it as sent.
+    let mut kept: Vec<String> = report
+        .kept_paths
+        .iter()
+        .map(|p| {
+            p.file_name()
+                .unwrap()
+                .to_string_lossy()
+                .to_ascii_lowercase()
+        })
+        .collect();
+    kept.sort();
+    assert_eq!(kept, [".env", ".git"], "{report:?}");
+    assert!(report.failed_paths.is_empty(), "{report:?}");
     assert_protected_intact(&sandbox);
     let root = sandbox.path();
     assert!(!root.join(r"cache\a.bin").exists());

@@ -30,19 +30,21 @@ try {
   $label = if ($want) { "firmado ($want)" } else { 'sin firma Authenticode' }
   Write-Host "Instalador: $label"
   $bad = @()
-  foreach ($name in 'Spacewise.exe', 'spacewise-cli.exe') {
+  foreach ($name in 'Spacewise.exe', 'spacewise-cli.exe', 'spacewise-helper.exe') {
     $got = Get-Signer (Join-Path $tmp $name)
     Write-Host ("{0} del zip: {1}" -f $name, $(if ($got) { "firmado ($got)" } else { 'sin firma Authenticode' }))
     if ($got -ne $want) { $bad += $name }
   }
   if ($Release) {
-    $file = Join-Path $Release 'spacewise-cli.exe'
-    $got = Get-Signer $file
-    Write-Host ("spacewise-cli.exe del instalador ({0}): {1}" -f $file, $(if ($got) { "firmado ($got)" } else { 'sin firma Authenticode' }))
-    if ($got -ne $want) { $bad += 'spacewise-cli.exe (instalador)' }
+    foreach ($name in 'spacewise-cli.exe', 'spacewise-helper.exe') {
+      $file = Join-Path $Release $name
+      $got = Get-Signer $file
+      Write-Host ("{0} del instalador ({1}): {2}" -f $name, $file, $(if ($got) { "firmado ($got)" } else { 'sin firma Authenticode' }))
+      if ($got -ne $want) { $bad += "$name (instalador)" }
+    }
   }
   if ($bad.Count -gt 0) { throw "La firma Authenticode de $($bad -join ', ') no coincide con la del instalador" }
-  Write-Host "Firmas coherentes: instalador, exe del portable y CLI del instalador, $label."
+  Write-Host "Firmas coherentes: instalador, exe del portable, CLI y ayudante del instalador, $label."
 } finally {
   Remove-Item $tmp -Recurse -Force -ErrorAction SilentlyContinue
 }

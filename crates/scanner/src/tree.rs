@@ -20,6 +20,9 @@ use crate::names::NameArena;
 use crate::sizing::{self, SizeFlags};
 use crate::walk::ScanResult;
 
+mod patch;
+pub use patch::PatchError;
+
 /// Index of a node. The root is [`ROOT`]; for a tree from a scan it equals
 /// the index of the entry in [`ScanResult::entries`].
 pub type NodeId = u32;
@@ -75,25 +78,31 @@ impl NodeFlags {
     pub const fn bits(self) -> u8 {
         self.0
     }
+
+    /// Marks from raw bits (every bit is a defined mark).
+    #[must_use]
+    pub const fn from_bits(bits: u8) -> Self {
+        Self(bits)
+    }
 }
 
 /// One node: 40 bytes. `logical` and `on_disk` are subtree totals (for a file,
 /// its own size, 0 when it is a hardlink duplicate or cloud-only).
 #[derive(Debug, Clone, Copy)]
 pub struct Node {
-    parent: NodeId,
-    first_child: u32,
-    next_sibling: u32,
-    name_off: u32,
-    logical: u64,
-    on_disk: u64,
-    name_len: u16,
-    flags: NodeFlags,
-    category: Category,
+    pub(crate) parent: NodeId,
+    pub(crate) first_child: u32,
+    pub(crate) next_sibling: u32,
+    pub(crate) name_off: u32,
+    pub(crate) logical: u64,
+    pub(crate) on_disk: u64,
+    pub(crate) name_len: u16,
+    pub(crate) flags: NodeFlags,
+    pub(crate) category: Category,
 }
 
 impl Node {
-    const EMPTY: Self = Self {
+    pub(crate) const EMPTY: Self = Self {
         parent: NO_NODE,
         first_child: 0,
         next_sibling: 0,
@@ -116,6 +125,14 @@ pub struct NodeInfo {
     /// Own bytes on disk (0 for directories).
     pub on_disk: u64,
 }
+
+/// Nodes, names, hardlink map and group sizes of a tree, borrowed (`persist`).
+pub(crate) type RawParts<'a> = (
+    &'a [Node],
+    &'a NameArena,
+    Option<&'a [(NodeId, u32)]>,
+    &'a [u32],
+);
 
 /// The compact tree.
 #[derive(Debug, Clone, Default)]
@@ -383,8 +400,16 @@ impl Tree {
                         *a = a.saturating_add(b);
                     }
                 }
-                let ruled = n.parent != NO_NODE
-                    && categorize::dir_rule(names.get(n.name_off, n.name_len)).is_some();
+                let name = names.get(n.name_off, n.name_len);
+                // A direct child of the scan root with a fixed label (`Users`) keeps it.
+                let label = (n.parent != NO_NODE && nodes[n.parent as usize].parent == NO_NODE)
+                    .then(|| categorize::top_level_dir_label(name))
+                    .flatten();
+                if let Some(c) = label {
+                    nodes[i].category = c;
+                    continue;
+                }
+                let ruled = n.parent != NO_NODE && categorize::dir_rule(name).is_some();
                 let best = t
                     .iter()
                     .enumerate()
@@ -404,6 +429,34 @@ impl Tree {
                     *slot = slot.saturating_add(n.on_disk);
                 }
             }
+        }
+    }
+
+    /// The raw parts, for the saved scan (`persist`).
+    pub(crate) fn raw_parts(&self) -> RawParts<'_> {
+        (
+            &self.nodes,
+            &self.names,
+            self.linked.as_deref(),
+            &self.group_len,
+        )
+    }
+
+    /// A tree from parts that `persist` has already validated: totals and categories are taken as
+    /// they are, nothing is recomputed.
+    pub(crate) fn from_parts(
+        mut nodes: Vec<Node>,
+        mut names: NameArena,
+        linked: Option<Vec<(NodeId, u32)>>,
+        group_len: Vec<u32>,
+    ) -> Self {
+        nodes.shrink_to_fit();
+        names.shrink_to_fit();
+        Self {
+            nodes,
+            names,
+            linked,
+            group_len,
         }
     }
 
@@ -612,13 +665,17 @@ mod tests {
         let mut b = TreeBuilder::new();
         let root = b.add(None, &w(r"C:\"), dir()).unwrap();
         let users = b.add(Some(root), &w("Users"), dir()).unwrap();
-        let docs = b.add(Some(users), &w("Documents"), dir()).unwrap();
-        let tmp = b.add(Some(users), &w("Temp"), dir()).unwrap();
+        let me = b.add(Some(users), &w("me"), dir()).unwrap();
+        let docs = b.add(Some(me), &w("Documents"), dir()).unwrap();
+        let tmp = b.add(Some(me), &w("Temp"), dir()).unwrap();
         let d = b.add(Some(docs), &w("x.bin"), file(1, 100)).unwrap();
         let c = b.add(Some(tmp), &w("y.bin"), file(1, 200)).unwrap();
         let t = b.finish();
-        // `Users` has no rule: it takes the dominant category of what it holds.
-        assert_eq!(t.category(users), Category::Cache);
+        // A profile has no rule: it takes the dominant category of what it holds.
+        assert_eq!(t.category(me), Category::Cache);
+        // `Users` under the root holds every profile: it reads as personal files whatever weighs
+        // most inside.
+        assert_eq!(t.category(users), Category::Personal);
         assert_eq!(t.category(docs), Category::Personal);
         assert_eq!(t.category(d), Category::Personal);
         assert_eq!(t.category(c), Category::Cache);
@@ -626,6 +683,34 @@ mod tests {
         assert_eq!(totals[Category::Personal.bar_index()], 100);
         assert_eq!(totals[Category::Cache.bar_index()], 200);
         assert_eq!(totals.iter().sum::<u64>(), 300);
+    }
+
+    // On a real C: the apps data of the profiles (`AppData`) usually weighs most, but the live
+    // table and the Explorer must not call `C:\Users` «Aplicaciones».
+    #[test]
+    fn users_under_the_root_is_personal_even_when_appdata_weighs_most() {
+        let mut b = TreeBuilder::new();
+        let root = b.add(None, &w(r"C:\"), dir()).unwrap();
+        let users = b.add(Some(root), &w("Users"), dir()).unwrap();
+        let me = b.add(Some(users), &w("me"), dir()).unwrap();
+        let appdata = b.add(Some(me), &w("AppData"), dir()).unwrap();
+        b.add(Some(appdata), &w("big.dat"), file(1, 900)).unwrap();
+        let docs = b.add(Some(me), &w("Documents"), dir()).unwrap();
+        b.add(Some(docs), &w("a.docx"), file(1, 100)).unwrap();
+        // Deeper down, a folder named `Users` is like any other.
+        let app = b.add(Some(root), &w("Tool"), dir()).unwrap();
+        let inner = b.add(Some(app), &w("Users"), dir()).unwrap();
+        let pf = b.add(Some(inner), &w("Program Files"), dir()).unwrap();
+        b.add(Some(pf), &w("x.dll"), file(1, 50)).unwrap();
+        let t = b.finish();
+        assert_eq!(t.category(users), Category::Personal);
+        assert_eq!(t.category(me), Category::Apps);
+        assert_eq!(t.category(appdata), Category::Apps);
+        assert_eq!(t.category(inner), Category::Apps);
+        // The bar still counts each file in its own category.
+        let totals = t.category_totals();
+        assert_eq!(totals[Category::Apps.bar_index()], 950);
+        assert_eq!(totals[Category::Personal.bar_index()], 100);
     }
 
     #[test]

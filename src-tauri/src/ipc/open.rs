@@ -8,6 +8,7 @@ use spacewise_rules::load::load_embedded;
 use spacewise_scanner::tree::NodeId;
 
 use super::error::{IpcError, IpcResult};
+use super::scan::ScanSource;
 use crate::data_dir::DataMode;
 use crate::shell_open;
 use crate::state::AppState;
@@ -15,10 +16,11 @@ use crate::state::AppState;
 /// `open_settings(candidate_id)`: opens the Windows Settings page of the candidate's rule.
 ///
 /// # Errors
-/// `NoScan` without a finished scan, `NotFound` for an unknown candidate, `Rejected` when its rule
-/// has no Settings page (or the rules are not available) and `Failed` when the shell fails.
+/// `Rejected` without a live scan (REQ-084) or when the candidate's rule has no Settings page,
+/// `NotFound` for an unknown candidate and `Failed` when the shell fails.
 pub fn open_settings(state: &AppState, candidate_id: u32) -> IpcResult<()> {
-    let loaded = state.hub.current()?;
+    // An action on a candidate: only over the live scan (REQ-084).
+    let loaded = state.hub.current_live()?;
     let candidate = loaded
         .report
         .candidates
@@ -64,14 +66,19 @@ pub fn open_releases_page(state: &AppState) -> IpcResult<()> {
 /// drive path before the shell is reached. It only reveals; it deletes and runs nothing.
 ///
 /// # Errors
-/// `NoScan` without a finished scan, `NotFound` for an old scan or a node that is not in its
-/// tree, `Rejected` for a path outside the plain drive form and `Failed` when the shell fails.
+/// `NoScan` without a finished scan, `NotFound` for an old scan, a node that is not in its tree
+/// or, in a saved scan, a path that no longer exists, `Rejected` for a path outside the plain
+/// drive form and `Failed` when the shell fails.
 pub fn open_in_explorer(state: &AppState, scan_id: u64, node_id: NodeId) -> IpcResult<()> {
     let loaded = state.hub.loaded(scan_id)?;
     if !loaded.tree.contains(node_id) {
         return Err(IpcError::not_found("el nodo no existe en este análisis"));
     }
     let path = loaded.tree.path(node_id);
+    // A saved scan may be old (REQ-083): show only what still exists.
+    if loaded.source == ScanSource::Saved && std::fs::symlink_metadata(&path).is_err() {
+        return Err(IpcError::not_found("esa carpeta ya no existe"));
+    }
     shell_open::reveal_scanned_path(state.shell.as_ref(), &path).map_err(|error| {
         if error.kind() == std::io::ErrorKind::InvalidInput {
             return IpcError::rejected("esa ruta no se puede mostrar en el Explorador");

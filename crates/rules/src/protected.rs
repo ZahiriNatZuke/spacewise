@@ -9,11 +9,17 @@
 //! Every comparison is on normalized paths ([`crate::normalize`]) and fails closed: a path that
 //! cannot be normalized (for example an alternate data stream) counts as protected.
 //!
+//! Every entry carries a compiled [`Tier`] (REQ-089, REQ-030): [`Tier::System`] is never offered
+//! any action; [`Tier::UserData`] only offers «Send to Recycle Bin» with expert mode on
+//! (REQ-090, REQ-091). When a path matches entries of both tiers, `System` wins. The tier of an
+//! entry is part of the `const` table: no setting or file changes it.
+//!
 //! The list is precise where whole-tree protection would block the caches the seed cleans
 //! (REQ-050): browser profiles protect the entries with personal data, not the cache folders;
 //! Store app packages protect their state folders, not `LocalCache` or `TempState`; and
 //! `Program Files` keeps a few exact cache paths of the seed carved out ([`Rule::Except`]).
 
+use crate::exclusions::ExclusionSet;
 use crate::matcher::{PatternMatcher, Piece};
 use crate::normalize::{
     NoShortNames, NormalizedPath, ShortNames, UnicodeUpCase, UpCase, normalize,
@@ -82,7 +88,61 @@ impl SyncRootSource for FixedSyncRoots {
     }
 }
 
-/// One entry of the compiled list.
+/// Level of a protected entry (REQ-089). Ordered so that `System < UserData`: the stronger tier
+/// sorts first.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum Tier {
+    /// Windows, programs, boot, credentials, sessions, Store state, cloud roots: always blocked.
+    System,
+    /// Personal folders, game installs and `.git`: blocked unless expert mode is on, and then
+    /// only to the Recycle Bin.
+    UserData,
+}
+
+impl Tier {
+    /// Stable token for the UI and the logs.
+    #[must_use]
+    pub const fn token(self) -> &'static str {
+        match self {
+            Self::System => "system",
+            Self::UserData => "user_data",
+        }
+    }
+}
+
+/// Which tiers the set enforces in [`ProtectedSet::is_protected`] and
+/// [`ProtectedSet::covers_protected`]. [`ProtectedSet::tier_of`] always reports the real tier.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Scope {
+    /// Both tiers (every cleanup by rules).
+    All,
+    /// Only [`Tier::System`]: the expert-mode and duplicate removals, which check the
+    /// `UserData` tier themselves (REQ-091, REQ-096).
+    SystemOnly,
+}
+
+/// One entry of the compiled list with its compiled tier.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Entry {
+    pub tier: Tier,
+    pub rule: Rule,
+}
+
+const fn system(rule: Rule) -> Entry {
+    Entry {
+        tier: Tier::System,
+        rule,
+    }
+}
+
+const fn user_data(rule: Rule) -> Entry {
+    Entry {
+        tier: Tier::UserData,
+        rule,
+    }
+}
+
+/// The rule of one entry of the compiled list.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Rule {
     /// The folder or file and everything below it. Template with `%VAR%` tokens.
@@ -168,107 +228,125 @@ const PACKAGES_SENSITIVE: &[&str] = &[
     "5319275A.WhatsAppDesktop_*",
 ];
 
-/// The compiled list: union of research-state-of-art 4.1 and the private disk inventory 6.
-/// Order is irrelevant. Do not add a way to change it at run time.
-pub const PROTECTED_RULES: &[Rule] = &[
+/// The compiled list: union of research-state-of-art 4.1 and the private disk inventory 6, each
+/// entry with its tier (REQ-089). Order is irrelevant. Do not add a way to change it, or the
+/// tier of an entry, at run time.
+pub const PROTECTED_RULES: &[Entry] = &[
     // Windows and installed software.
-    Rule::Tree("%SystemRoot%"),
-    Rule::Tree("%SystemDrive%\\Windows"),
-    Rule::Tree("%ProgramFiles%"),
-    Rule::Tree("%ProgramFiles(x86)%"),
-    Rule::Tree("%ProgramW6432%"),
-    Rule::Tree("%ProgramData%\\Package Cache"),
-    Rule::Tree("%ProgramData%\\Microsoft\\Windows\\Start Menu"),
-    Rule::Tree("%ProgramData%\\Microsoft\\Crypto"),
-    Rule::Tree("%ProgramFiles%\\WindowsApps"),
+    system(Rule::Tree("%SystemRoot%")),
+    system(Rule::Tree("%SystemDrive%\\Windows")),
+    system(Rule::Tree("%ProgramFiles%")),
+    system(Rule::Tree("%ProgramFiles(x86)%")),
+    system(Rule::Tree("%ProgramW6432%")),
+    system(Rule::Tree("%ProgramData%\\Package Cache")),
+    system(Rule::Tree("%ProgramData%\\Microsoft\\Windows\\Start Menu")),
+    system(Rule::Tree("%ProgramData%\\Microsoft\\Crypto")),
+    system(Rule::Tree("%ProgramFiles%\\WindowsApps")),
     // Exact cache paths of the seed inside `Program Files (x86)` (steam-shadercache and the
     // literal pattern of steam-downloading). `steamapps\common` stays protected.
-    Rule::Except("%ProgramFiles(x86)%\\Steam\\steamapps\\shadercache"),
-    Rule::Except("%ProgramFiles(x86)%\\Steam\\steamapps\\downloading"),
-    Rule::Tree("%SystemDrive%\\Recovery"),
-    Rule::Tree("%SystemDrive%\\Boot"),
-    Rule::Tree("%SystemDrive%\\System Volume Information"),
-    Rule::Tree("%SystemDrive%\\$Recycle.Bin"),
-    Rule::Tree("%SystemDrive%\\pagefile.sys"),
-    Rule::Tree("%SystemDrive%\\hiberfil.sys"),
-    Rule::Tree("%SystemDrive%\\swapfile.sys"),
-    Rule::AnyComponent("$RECYCLE.BIN"),
-    Rule::AnyComponent("SYSTEM VOLUME INFORMATION"),
-    // User profile: personal folders and credentials (show-only, REQ-018).
-    Rule::Tree("%USERPROFILE%\\Documents"),
-    Rule::Tree("%USERPROFILE%\\Desktop"),
-    Rule::Tree("%USERPROFILE%\\Pictures"),
-    Rule::Tree("%USERPROFILE%\\Videos"),
-    Rule::Tree("%USERPROFILE%\\Music"),
-    Rule::Tree("%USERPROFILE%\\Downloads"),
-    Rule::Tree("%USERPROFILE%\\.ssh"),
-    Rule::Tree("%USERPROFILE%\\.gnupg"),
-    Rule::Tree("%USERPROFILE%\\.aws"),
-    Rule::Tree("%USERPROFILE%\\.kube"),
-    Rule::Tree("%USERPROFILE%\\.claude\\secrets"),
-    Rule::Tree("%APPDATA%\\Microsoft\\Credentials"),
-    Rule::Tree("%APPDATA%\\Microsoft\\Protect"),
-    Rule::Tree("%LOCALAPPDATA%\\Microsoft\\Credentials"),
+    system(Rule::Except(
+        "%ProgramFiles(x86)%\\Steam\\steamapps\\shadercache",
+    )),
+    system(Rule::Except(
+        "%ProgramFiles(x86)%\\Steam\\steamapps\\downloading",
+    )),
+    system(Rule::Tree("%SystemDrive%\\Recovery")),
+    system(Rule::Tree("%SystemDrive%\\Boot")),
+    system(Rule::Tree("%SystemDrive%\\System Volume Information")),
+    system(Rule::Tree("%SystemDrive%\\$Recycle.Bin")),
+    system(Rule::Tree("%SystemDrive%\\pagefile.sys")),
+    system(Rule::Tree("%SystemDrive%\\hiberfil.sys")),
+    system(Rule::Tree("%SystemDrive%\\swapfile.sys")),
+    system(Rule::AnyComponent("$RECYCLE.BIN")),
+    system(Rule::AnyComponent("SYSTEM VOLUME INFORMATION")),
+    // User profile: personal folders (user data, REQ-018) and credentials (system).
+    user_data(Rule::Tree("%USERPROFILE%\\Documents")),
+    user_data(Rule::Tree("%USERPROFILE%\\Desktop")),
+    user_data(Rule::Tree("%USERPROFILE%\\Pictures")),
+    user_data(Rule::Tree("%USERPROFILE%\\Videos")),
+    user_data(Rule::Tree("%USERPROFILE%\\Music")),
+    user_data(Rule::Tree("%USERPROFILE%\\Downloads")),
+    system(Rule::Tree("%USERPROFILE%\\.ssh")),
+    system(Rule::Tree("%USERPROFILE%\\.gnupg")),
+    system(Rule::Tree("%USERPROFILE%\\.aws")),
+    system(Rule::Tree("%USERPROFILE%\\.kube")),
+    system(Rule::Tree("%USERPROFILE%\\.claude\\secrets")),
+    system(Rule::Tree("%APPDATA%\\Microsoft\\Credentials")),
+    system(Rule::Tree("%APPDATA%\\Microsoft\\Protect")),
+    system(Rule::Tree("%LOCALAPPDATA%\\Microsoft\\Credentials")),
     // Store apps: state folders of every package, not their caches.
-    Rule::Glob {
+    system(Rule::Glob {
         base: "%LOCALAPPDATA%\\Packages",
         tails: PACKAGES_SENSITIVE,
-    },
+    }),
     // Browser sessions, passwords, history and site data (not the cache folders).
-    Rule::Glob {
+    system(Rule::Glob {
         base: "%LOCALAPPDATA%\\Google\\Chrome\\User Data",
         tails: CHROMIUM_SENSITIVE,
-    },
-    Rule::Glob {
+    }),
+    system(Rule::Glob {
         base: "%LOCALAPPDATA%\\Microsoft\\Edge\\User Data",
         tails: CHROMIUM_SENSITIVE,
-    },
+    }),
     // Messaging sessions. The WhatsApp package is also a root (its family name is fixed), so a
     // rule rooted at `Packages` is reported as containing protected data.
-    Rule::Tree("%LOCALAPPDATA%\\Packages\\5319275A.WhatsAppDesktop_cv1g1gvanyjgm"),
-    Rule::Tree("%APPDATA%\\Telegram Desktop\\tdata"),
+    system(Rule::Tree(
+        "%LOCALAPPDATA%\\Packages\\5319275A.WhatsAppDesktop_cv1g1gvanyjgm",
+    )),
+    system(Rule::Tree("%APPDATA%\\Telegram Desktop\\tdata")),
     // Cloud folders (REQ-033): resolved from the environment; registered sync roots are added
-    // when the set is built.
-    Rule::Tree("%OneDrive%"),
-    Rule::Tree("%OneDriveConsumer%"),
-    Rule::Tree("%OneDriveCommercial%"),
-    Rule::Tree("%USERPROFILE%\\OneDrive"),
-    Rule::Tree("%USERPROFILE%\\Google Drive"),
-    Rule::Tree("%LOCALAPPDATA%\\Google\\DriveFS"),
+    // (as system) when the set is built.
+    system(Rule::Tree("%OneDrive%")),
+    system(Rule::Tree("%OneDriveConsumer%")),
+    system(Rule::Tree("%OneDriveCommercial%")),
+    system(Rule::Tree("%USERPROFILE%\\OneDrive")),
+    system(Rule::Tree("%USERPROFILE%\\Google Drive")),
+    system(Rule::Tree("%LOCALAPPDATA%\\Google\\DriveFS")),
     // Anywhere on any drive.
-    Rule::AnyComponent(".git"),
-    Rule::AnyComponent(".ssh"),
-    Rule::AnyComponent("secrets"),
-    Rule::AnyComponentPrefix(".env"),
-    Rule::AnyPair("steamapps", "common"),
-    Rule::DriveRootChild("Pictures"),
-    Rule::DriveRootChild("Documents"),
-    Rule::DriveRootChild("Desktop"),
-    Rule::DriveRootChild("Videos"),
+    user_data(Rule::AnyComponent(".git")),
+    system(Rule::AnyComponent(".ssh")),
+    system(Rule::AnyComponent("secrets")),
+    system(Rule::AnyComponentPrefix(".env")),
+    user_data(Rule::AnyPair("steamapps", "common")),
+    user_data(Rule::DriveRootChild("Pictures")),
+    user_data(Rule::DriveRootChild("Documents")),
+    user_data(Rule::DriveRootChild("Desktop")),
+    user_data(Rule::DriveRootChild("Videos")),
+    user_data(Rule::DriveRootChild("Music")),
+    user_data(Rule::DriveRootChild("Downloads")),
 ];
 
 /// A protected set built for this machine.
 pub struct ProtectedSet {
+    /// Tree roots, sorted and deduplicated; `root_tiers[i]` is the tier of `roots[i]` (the
+    /// strongest when two entries resolve to the same folder).
     roots: Vec<NormalizedPath>,
+    root_tiers: Vec<Tier>,
     exceptions: Vec<NormalizedPath>,
-    globs: Vec<PatternMatcher>,
-    components: Vec<String>,
-    prefixes: Vec<String>,
-    pairs: Vec<(String, String)>,
-    drive_children: Vec<String>,
+    globs: Vec<(PatternMatcher, Tier)>,
+    components: Vec<(String, Tier)>,
+    prefixes: Vec<(String, Tier)>,
+    pairs: Vec<(String, String, Tier)>,
+    drive_children: Vec<(String, Tier)>,
     upcase: Box<dyn UpCase + Send + Sync>,
     short: Box<dyn ShortNames + Send + Sync>,
+    /// Tiers enforced by `is_protected` and `covers_protected`.
+    scope: Scope,
     /// Templates of the list that could not be resolved on this machine (variable missing or
     /// empty). Informational.
     unresolved: Vec<&'static str>,
     /// Sync roots that could not be read when the set was built. Informational.
     warnings: Vec<String>,
+    /// The user's exclusions (REQ-097), only when the caller layered them on: they only add
+    /// protection. Empty for the set the explorer and the rules resolver use.
+    exclusions: ExclusionSet,
 }
 
 impl std::fmt::Debug for ProtectedSet {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("ProtectedSet")
             .field("roots", &self.roots.len())
+            .field("scope", &self.scope)
             .field("unresolved", &self.unresolved)
             .finish_non_exhaustive()
     }
@@ -295,8 +373,47 @@ impl ProtectedSet {
         )
     }
 
+    /// The set the elevated helper uses for one rule (REQ-093): the whole compiled list, with the
+    /// exact folders of that rule in [`crate::elevated`] carved out. An unknown rule has none.
+    #[must_use]
+    pub fn build_for_elevated_rule(
+        env: &dyn EnvSource,
+        sync: &dyn SyncRootSource,
+        upcase: Box<dyn UpCase + Send + Sync>,
+        short: Box<dyn ShortNames + Send + Sync>,
+        rule_id: &str,
+    ) -> Self {
+        let mut set = Self::build(env, sync, upcase, short);
+        for template in crate::elevated::exceptions(rule_id) {
+            match expand_template(template, env)
+                .and_then(|p| normalize(&p, set.upcase.as_ref(), set.short.as_ref()).ok())
+            {
+                Some(p) => set.exceptions.push(p),
+                None => set.unresolved.push(template),
+            }
+        }
+        set
+    }
+
+    /// Protects one more path and what is inside, in the [`Tier::System`] tier (always enforced).
+    pub fn protect(&mut self, path: &str) {
+        let mut added = Vec::new();
+        self.add_root(&mut added, path, Tier::System);
+        for (root, tier) in added {
+            match self.roots.binary_search(&root) {
+                // Already a root: it keeps the strongest tier.
+                Ok(i) => self.root_tiers[i] = tier,
+                Err(i) => {
+                    self.roots.insert(i, root);
+                    self.root_tiers.insert(i, tier);
+                }
+            }
+        }
+    }
+
     /// Builds the set, resolving `%VAR%` templates from `env` and adding the registered sync
-    /// roots. Entries that do not normalize are dropped (they cannot match anything).
+    /// roots (tier [`Tier::System`]). Entries that do not normalize are dropped (they cannot
+    /// match anything).
     #[must_use]
     pub fn build(
         env: &dyn EnvSource,
@@ -306,6 +423,7 @@ impl ProtectedSet {
     ) -> Self {
         let mut set = Self {
             roots: Vec::new(),
+            root_tiers: Vec::new(),
             exceptions: Vec::new(),
             globs: Vec::new(),
             components: Vec::new(),
@@ -314,23 +432,28 @@ impl ProtectedSet {
             drive_children: Vec::new(),
             upcase,
             short,
+            scope: Scope::All,
             unresolved: Vec::new(),
             warnings: Vec::new(),
+            exclusions: ExclusionSet::empty(),
         };
-        for rule in PROTECTED_RULES {
-            match *rule {
+        let mut roots: Vec<(NormalizedPath, Tier)> = Vec::new();
+        for entry in PROTECTED_RULES {
+            let tier = entry.tier;
+            match entry.rule {
                 Rule::Tree(template) => match expand_template(template, env) {
-                    Some(path) => set.add_root(&path),
+                    Some(path) => set.add_root(&mut roots, &path, tier),
                     None => set.unresolved.push(template),
                 },
-                Rule::AnyComponent(c) => set.components.push(set.upcase.upper(c)),
-                Rule::AnyComponentPrefix(c) => set.prefixes.push(set.upcase.upper(c)),
+                Rule::AnyComponent(c) => set.components.push((set.upcase.upper(c), tier)),
+                Rule::AnyComponentPrefix(c) => set.prefixes.push((set.upcase.upper(c), tier)),
                 Rule::AnyPair(a, b) => {
-                    set.pairs.push((set.upcase.upper(a), set.upcase.upper(b)));
+                    set.pairs
+                        .push((set.upcase.upper(a), set.upcase.upper(b), tier));
                 }
-                Rule::DriveRootChild(c) => set.drive_children.push(set.upcase.upper(c)),
+                Rule::DriveRootChild(c) => set.drive_children.push((set.upcase.upper(c), tier)),
                 Rule::Glob { base, tails } => match expand_template(base, env) {
-                    Some(path) => set.add_globs(&path, tails),
+                    Some(path) => set.add_globs(&path, tails, tier),
                     None => set.unresolved.push(base),
                 },
                 Rule::Except(template) => match expand_template(template, env) {
@@ -343,27 +466,39 @@ impl ProtectedSet {
                 },
             }
         }
-        let (roots, warnings) = sync.read_sync_roots();
-        for root in roots {
-            set.add_root(&root);
+        let (sync_roots, warnings) = sync.read_sync_roots();
+        for root in sync_roots {
+            set.add_root(&mut roots, &root, Tier::System);
         }
         set.warnings = warnings;
-        set.roots.sort();
-        set.roots.dedup();
+        // Sorted by path, then by tier (`System` first), so the dedup keeps the strongest tier.
+        roots.sort();
+        roots.dedup_by(|later, kept| later.0 == kept.0);
+        (set.roots, set.root_tiers) = roots.into_iter().unzip();
         set
     }
 
-    fn add_root(&mut self, path: &str) {
+    /// The same set enforcing only [`Tier::System`] in [`Self::is_protected`],
+    /// [`Self::is_protected_normalized`] and [`Self::covers_protected`]. For the expert-mode and
+    /// duplicate removals only (REQ-091, REQ-096), which check the `UserData` tier themselves
+    /// against the expert-mode switch. No entry changes tier and `System` is never lifted.
+    #[must_use]
+    pub fn system_tier_only(mut self) -> Self {
+        self.scope = Scope::SystemOnly;
+        self
+    }
+
+    fn add_root(&self, roots: &mut Vec<(NormalizedPath, Tier)>, path: &str, tier: Tier) {
         if let Ok(p) = normalize(path, self.upcase.as_ref(), self.short.as_ref()) {
             // A drive root alone is never added as a tree: it would protect the whole drive and
             // hide a bad template. Shallow roots are still valid (for example `C:\Windows`).
             if p.depth() >= 1 {
-                self.roots.push(p);
+                roots.push((p, tier));
             }
         }
     }
 
-    fn add_globs(&mut self, base: &str, tails: &[&str]) {
+    fn add_globs(&mut self, base: &str, tails: &[&str], tier: Tier) {
         let Ok(base) = normalize(base, self.upcase.as_ref(), self.short.as_ref()) else {
             return;
         };
@@ -377,20 +512,91 @@ impl ProtectedSet {
                 .map(|c| glob_pieces(&self.upcase.upper(c)))
                 .collect();
             if !rest.is_empty() {
-                self.globs.push(PatternMatcher::new(base.clone(), rest));
+                self.globs
+                    .push((PatternMatcher::new(base.clone(), rest), tier));
             }
         }
     }
 
-    /// True when a tree root protects `p` and no exception below that root carves it out.
-    fn tree_protects(&self, p: &NormalizedPath) -> bool {
-        self.roots.iter().any(|r| {
+    /// Roots of the given tier.
+    fn tier_roots(&self, tier: Tier) -> impl Iterator<Item = &NormalizedPath> {
+        self.roots
+            .iter()
+            .zip(&self.root_tiers)
+            .filter(move |&(_, &t)| t == tier)
+            .map(|(r, _)| r)
+    }
+
+    /// True when a tree root of `tier` protects `p` and no exception below that root carves it
+    /// out.
+    fn tree_protects(&self, p: &NormalizedPath, tier: Tier) -> bool {
+        self.tier_roots(tier).any(|r| {
             p.starts_with(r)
                 && !self
                     .exceptions
                     .iter()
                     .any(|e| p.starts_with(e) && e.starts_with(r) && e.depth() > r.depth())
         })
+    }
+
+    /// The same set with the user's exclusions layered on top (REQ-097, REQ-030 rewritten): every
+    /// excluded path also counts as protected. Exclusions can only add protection; nothing in
+    /// them can make a protected path unprotected. Used by the cleaning executors, so the
+    /// revalidation and the folder walks of REQ-031 keep excluded entries too.
+    #[must_use]
+    pub fn with_exclusions(mut self, exclusions: ExclusionSet) -> Self {
+        self.exclusions = exclusions;
+        self
+    }
+
+    /// The exclusions layered with [`Self::with_exclusions`] (empty otherwise).
+    #[must_use]
+    pub fn exclusions(&self) -> &ExclusionSet {
+        &self.exclusions
+    }
+
+    /// True when an entry of `tier` protects `p`.
+    fn matches(&self, p: &NormalizedPath, tier: Tier) -> bool {
+        if self.tree_protects(p, tier)
+            || self.globs.iter().any(|(g, t)| *t == tier && g.is_within(p))
+        {
+            return true;
+        }
+        let comps: Vec<&str> = p.as_str().split('\\').filter(|c| !c.is_empty()).collect();
+        let is_unc = p.as_str().starts_with("\\\\");
+        // Skip the root parts (`C:` or `SERVER`, `SHARE`) for the component rules.
+        let skip = if is_unc { 2 } else { 1 };
+        let below: &[&str] = comps.get(skip..).unwrap_or(&[]);
+        if below.iter().any(|c| {
+            self.components.iter().any(|(x, t)| *t == tier && x == c)
+                || self
+                    .prefixes
+                    .iter()
+                    .any(|(x, t)| *t == tier && c.starts_with(x.as_str()))
+        }) {
+            return true;
+        }
+        if below.windows(2).any(|w| {
+            self.pairs
+                .iter()
+                .any(|(a, b, t)| *t == tier && a == w[0] && b == w[1])
+        }) {
+            return true;
+        }
+        !is_unc
+            && !below.is_empty()
+            && self
+                .drive_children
+                .iter()
+                .any(|(c, t)| *t == tier && c == below[0])
+    }
+
+    /// Tiers enforced now, strongest first.
+    fn enforced(&self) -> &'static [Tier] {
+        match self.scope {
+            Scope::All => &[Tier::System, Tier::UserData],
+            Scope::SystemOnly => &[Tier::System],
+        }
     }
 
     /// Normalized roots in the set (resolved templates plus sync roots).
@@ -424,30 +630,29 @@ impl ProtectedSet {
     /// Same as [`Self::is_protected`] for an already normalized path.
     #[must_use]
     pub fn is_protected_normalized(&self, p: &NormalizedPath) -> bool {
-        if self.tree_protects(p) || self.globs.iter().any(|g| g.is_within(p)) {
+        if self.exclusions.is_excluded(p) {
             return true;
         }
-        let comps: Vec<&str> = p.as_str().split('\\').filter(|c| !c.is_empty()).collect();
-        let is_unc = p.as_str().starts_with("\\\\");
-        // Skip the root parts (`C:` or `SERVER`, `SHARE`) for the component rules.
-        let skip = if is_unc { 2 } else { 1 };
-        let below: &[&str] = comps.get(skip..).unwrap_or(&[]);
-        if below.iter().any(|c| {
-            self.components.iter().any(|x| x == c)
-                || self.prefixes.iter().any(|x| c.starts_with(x.as_str()))
-        }) {
-            return true;
+        self.enforced().iter().any(|&t| self.matches(p, t))
+    }
+
+    /// The tier of the path (REQ-089): `System` when any system entry matches, else `UserData`
+    /// when a user-data entry matches, else `None`. A path that cannot be normalized is
+    /// `System` (fail closed). Not affected by [`Self::system_tier_only`].
+    #[must_use]
+    pub fn tier_of(&self, path: &str) -> Option<Tier> {
+        match normalize(path, self.upcase.as_ref(), self.short.as_ref()) {
+            Ok(p) => self.tier_of_normalized(&p),
+            Err(_) => Some(Tier::System),
         }
-        if below
-            .windows(2)
-            .any(|w| self.pairs.iter().any(|(a, b)| a == w[0] && b == w[1]))
-        {
-            return true;
-        }
-        if !is_unc && !below.is_empty() && self.drive_children.iter().any(|c| c == below[0]) {
-            return true;
-        }
-        false
+    }
+
+    /// Same as [`Self::tier_of`] for an already normalized path.
+    #[must_use]
+    pub fn tier_of_normalized(&self, p: &NormalizedPath) -> Option<Tier> {
+        [Tier::System, Tier::UserData]
+            .into_iter()
+            .find(|&t| self.matches(p, t))
     }
 
     /// True when `path` is an ancestor of (or equal to) some protected root: a cleaning
@@ -455,9 +660,51 @@ impl ProtectedSet {
     #[must_use]
     pub fn covers_protected(&self, path: &str) -> bool {
         match normalize(path, self.upcase.as_ref(), self.short.as_ref()) {
-            Ok(p) => self.roots.iter().any(|r| r.starts_with(&p)),
+            Ok(p) => self
+                .enforced()
+                .iter()
+                .any(|&t| self.tier_roots(t).any(|r| r.starts_with(&p))),
             Err(_) => true,
         }
+    }
+
+    /// True when `path` is an ancestor of (or equal to) a tree root of `tier` (for example
+    /// `C:\Users\<name>` holds `.ssh`). Only the tree roots are known without walking: a folder
+    /// can still hold a component entry (`.ssh`, `secrets`) further down, which the caller finds
+    /// by walking its subtree with [`Self::tier_of`]. A path that cannot be normalized answers
+    /// `true`.
+    #[must_use]
+    pub fn covers_tier(&self, path: &str, tier: Tier) -> bool {
+        match normalize(path, self.upcase.as_ref(), self.short.as_ref()) {
+            Ok(p) => self.covers_tier_normalized(&p, tier),
+            Err(_) => true,
+        }
+    }
+
+    /// Same as [`Self::covers_tier`] for an already normalized path.
+    #[must_use]
+    pub fn covers_tier_normalized(&self, p: &NormalizedPath, tier: Tier) -> bool {
+        self.tier_roots(tier).any(|r| r.starts_with(p))
+    }
+
+    /// Normalized form of the entry `name` inside the normalized folder `parent`, with the
+    /// list's normalizers (see [`crate::normalize::normalize_child`]). `None` when the name needs
+    /// the full path: normalize that with [`Self::normalize`] or test it with
+    /// [`Self::is_protected`].
+    #[must_use]
+    pub fn normalize_child(&self, parent: &NormalizedPath, name: &str) -> Option<NormalizedPath> {
+        crate::normalize::normalize_child(parent, name, self.upcase.as_ref(), self.short.as_ref())
+    }
+
+    /// Normalizes `path` like the list does (for callers that check many related paths).
+    ///
+    /// # Errors
+    /// The path cannot be normalized; treat it as protected.
+    pub fn normalize(
+        &self,
+        path: &str,
+    ) -> Result<NormalizedPath, crate::normalize::NormalizeError> {
+        normalize(path, self.upcase.as_ref(), self.short.as_ref())
     }
 }
 
@@ -653,8 +900,8 @@ mod tests {
 
     #[test]
     fn list_has_no_literal_user_profile_paths() {
-        for rule in PROTECTED_RULES {
-            let t = match rule {
+        for entry in PROTECTED_RULES {
+            let t = match &entry.rule {
                 Rule::Tree(t) | Rule::Except(t) | Rule::Glob { base: t, .. } => t,
                 _ => continue,
             };
@@ -663,5 +910,61 @@ mod tests {
                 "literal path: {t}"
             );
         }
+    }
+
+    #[test]
+    fn tier_of_reports_the_strongest_tier() {
+        let s = set(&[r"E:\Sync\Team"]);
+        assert_eq!(s.tier_of(r"C:\Windows\System32"), Some(Tier::System));
+        assert_eq!(
+            s.tier_of(r"C:\Users\usuario\Downloads\setup.exe"),
+            Some(Tier::UserData)
+        );
+        assert_eq!(s.tier_of(r"D:\Downloads\x.iso"), Some(Tier::UserData));
+        assert_eq!(s.tier_of(r"D:\Music"), Some(Tier::UserData));
+        // `.ssh` inside a user-data folder is still system.
+        assert_eq!(
+            s.tier_of(r"C:\Users\usuario\Documents\.ssh\id_ed25519"),
+            Some(Tier::System)
+        );
+        // A game in `Program Files (x86)` is system: the tree wins over the user-data pair.
+        assert_eq!(
+            s.tier_of(r"C:\Program Files (x86)\Steam\steamapps\common\Game"),
+            Some(Tier::System)
+        );
+        assert_eq!(
+            s.tier_of(r"D:\SteamLibrary\steamapps\common\Game"),
+            Some(Tier::UserData)
+        );
+        assert_eq!(s.tier_of(r"E:\Sync\Team\a.docx"), Some(Tier::System));
+        assert_eq!(s.tier_of(r"D:\Projects\app\target"), None);
+        assert_eq!(s.tier_of(r"D:\x.txt:stream"), Some(Tier::System));
+    }
+
+    #[test]
+    fn system_tier_only_keeps_system_and_lifts_nothing_else() {
+        let s = set(&[]).system_tier_only();
+        assert!(s.is_protected(r"C:\Windows\notepad.exe"));
+        assert!(s.is_protected(r"C:\Users\usuario\Downloads\.ssh\key"));
+        assert!(s.is_protected(r"D:\work\.env.local"));
+        assert!(s.is_protected(r"D:\x.txt:stream"));
+        assert!(!s.is_protected(r"C:\Users\usuario\Downloads\setup.exe"));
+        assert!(!s.is_protected(r"D:\Projects\app\.git\objects"));
+        // The tier is still reported as it is.
+        assert_eq!(
+            s.tier_of(r"C:\Users\usuario\Downloads"),
+            Some(Tier::UserData)
+        );
+        assert!(s.covers_protected(r"C:\Users\usuario"));
+        assert!(!s.covers_protected(r"C:\Users\usuario\Downloads"));
+    }
+
+    #[test]
+    fn covers_tier_finds_system_roots_below() {
+        let s = set(&[]);
+        assert!(s.covers_tier(r"C:\Users\usuario", Tier::System));
+        assert!(s.covers_tier(r"C:\Users\usuario\AppData", Tier::System));
+        assert!(!s.covers_tier(r"C:\Users\usuario\Downloads", Tier::System));
+        assert!(s.covers_tier(r"C:\Users\usuario", Tier::UserData));
     }
 }

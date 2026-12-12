@@ -57,12 +57,12 @@ jobs:
       - name: La tabla de herramientas conocidas coincide con versions.json (la release no la amplía)
         run: node scripts/known-tools/update.mjs --check
 
-      - name: Compilar el CLI en release (se empaqueta como recurso del instalador)
-        run: cargo build --release --locked -p spacewise-cli
+      - name: Compilar el CLI y el ayudante elevado en release (se empaquetan junto a la app)
+        run: cargo build --release --locked -p spacewise-cli -p spacewise-helper
 
-      # `tauri build` solo firma el exe principal; el CLI entra al instalador tal cual esta en
+      # `tauri build` solo firma el exe principal; el CLI y el ayudante entran al instalador tal cual esta en
       # target/release, asi que se firma aqui, antes (no-op con SPACEWISE_SIGN_MODE=none).
-      - name: Firmar el CLI antes de empaquetarlo en el instalador
+      - name: Firmar el CLI y el ayudante antes de empaquetarlo en el instalador
         shell: pwsh
         env:
           SPACEWISE_SIGN_MODE: none

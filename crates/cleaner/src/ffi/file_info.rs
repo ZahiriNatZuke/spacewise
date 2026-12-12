@@ -79,3 +79,30 @@ pub fn attribute_tag(file: &File) -> io::Result<(u32, u32)> {
     .map_err(|e| io::Error::from_raw_os_error(e.code().0 & 0xFFFF))?;
     Ok((info.FileAttributes, info.ReparseTag))
 }
+
+/// `(EndOfFile, NumberOfLinks)` of the open `file` (`FileStandardInfo`): the logical size and
+/// the number of hard links of the file (duplicates, REQ-095).
+///
+/// # Errors
+/// The API fails.
+pub fn size_and_links(file: &File) -> io::Result<(u64, u32)> {
+    use windows::Win32::Storage::FileSystem::{FILE_STANDARD_INFO, FileStandardInfo};
+    let mut info = FILE_STANDARD_INFO::default();
+    let size = u32::try_from(std::mem::size_of::<FILE_STANDARD_INFO>())
+        .map_err(|_| io::Error::other("FILE_STANDARD_INFO size"))?;
+    // SAFETY: the handle is borrowed from `file`, open for the whole call; `info` is a live,
+    // properly aligned `FILE_STANDARD_INFO` whose exact size is passed.
+    unsafe {
+        GetFileInformationByHandleEx(
+            HANDLE(file.as_raw_handle()),
+            FileStandardInfo,
+            (&raw mut info).cast(),
+            size,
+        )
+    }
+    .map_err(|e| io::Error::from_raw_os_error(e.code().0 & 0xFFFF))?;
+    Ok((
+        u64::try_from(info.EndOfFile).unwrap_or(0),
+        info.NumberOfLinks,
+    ))
+}

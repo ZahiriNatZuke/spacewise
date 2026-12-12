@@ -91,6 +91,12 @@ pub struct ContentsReport {
     pub unverified: u64,
     /// Win32 error or `HRESULT` of the first failure.
     pub first_error: Option<i32>,
+    /// Paths of the entries left in place on purpose (protected, excluded or cloud), as the
+    /// walk saw them: what the report can size from the scan to tell what stayed.
+    pub kept_paths: Vec<PathBuf>,
+    /// Paths of the entries that stayed or are not verifiably in the Recycle Bin: never counted
+    /// as sent.
+    pub failed_paths: Vec<PathBuf>,
 }
 
 impl ContentsReport {
@@ -101,30 +107,45 @@ impl ContentsReport {
         self.not_recycled == 0 && self.unverified == 0
     }
 
-    fn fail(&mut self, code: i32) {
+    fn fail(&mut self, path: PathBuf, code: i32) {
         self.not_recycled += 1;
+        self.failed_paths.push(path);
         if self.first_error.is_none() {
             self.first_error = Some(code);
         }
     }
 
-    fn tally(&mut self, outcome: RecycleOutcome) {
+    fn keep_protected(&mut self, path: PathBuf) {
+        self.kept_protected += 1;
+        self.kept_paths.push(path);
+    }
+
+    fn keep_cloud(&mut self, path: PathBuf) {
+        self.kept_cloud += 1;
+        self.kept_paths.push(path);
+    }
+
+    /// Counts what happened to the entry at `path`.
+    fn tally(&mut self, path: PathBuf, outcome: RecycleOutcome) {
         match outcome {
             RecycleOutcome::Recycled { bin_path } => self.recycled.push(bin_path),
-            RecycleOutcome::NotRecycled(reason) => self.fail(reason_code(reason)),
+            RecycleOutcome::NotRecycled(reason) => self.fail(path, reason_code(reason)),
             RecycleOutcome::Unverified { shell } => {
                 self.unverified += 1;
+                self.failed_paths.push(path);
                 if self.first_error.is_none() {
                     self.first_error = Some(shell.perform_hr);
                 }
             }
-            RecycleOutcome::Rejected => self.fail(-1),
+            RecycleOutcome::Rejected => self.fail(path, -1),
             RecycleOutcome::Contents(inner) => {
                 self.recycled.extend(inner.recycled);
                 self.kept_protected += inner.kept_protected;
                 self.kept_cloud += inner.kept_cloud;
                 self.not_recycled += inner.not_recycled;
                 self.unverified += inner.unverified;
+                self.kept_paths.extend(inner.kept_paths);
+                self.failed_paths.extend(inner.failed_paths);
                 if self.first_error.is_none() {
                     self.first_error = inner.first_error;
                 }
@@ -287,14 +308,14 @@ fn recycle_contents(ctx: &Context<'_>, recycler: &Recycler, dir: &Target) -> Con
     let root = match dispose::reopen_for_walk(dir.file()) {
         Ok(f) => f,
         Err(e) => {
-            report.fail(code(&e));
+            report.fail(dir.final_path().to_path_buf(), code(&e));
             return report;
         }
     };
     let entries = match dispose::list_dir(&root) {
         Ok(v) => v,
         Err(e) => {
-            report.fail(code(&e));
+            report.fail(dir.final_path().to_path_buf(), code(&e));
             return report;
         }
     };
@@ -311,44 +332,45 @@ fn recycle_contents(ctx: &Context<'_>, recycler: &Recycler, dir: &Target) -> Con
         if entry.is_dot() {
             continue;
         }
+        let listed_path = entry_path(&top.path, &entry);
         if is_cloud_entry(entry.attributes, entry.reparse_tag) {
-            report.kept_cloud += 1;
+            report.keep_cloud(listed_path);
             continue;
         }
         // REQ-030: a protected entry is not even opened.
-        if ctx.protects(&entry_path(&top.path, &entry)) {
-            report.kept_protected += 1;
+        if ctx.protects(&listed_path) {
+            report.keep_protected(listed_path);
             continue;
         }
         let listed_dir = is_plain_dir(entry.attributes);
         let child = match dispose::open_child(&top.dir, &entry.name, listed_dir) {
             Ok(f) => f,
             Err(e) => {
-                report.fail(code(&e));
+                report.fail(listed_path, code(&e));
                 continue;
             }
         };
         let target = match Target::from_handle(child) {
             Ok(t) => t,
             Err(e) => {
-                report.fail(code(&e));
+                report.fail(listed_path, code(&e));
                 continue;
             }
         };
         if target.is_cloud() {
-            report.kept_cloud += 1;
+            report.keep_cloud(listed_path);
             continue;
         }
         // REQ-030, REQ-031: the final path of the handle, checked again before acting on it.
         if ctx.protects(target.final_path()) {
-            report.kept_protected += 1;
+            report.keep_protected(listed_path);
             continue;
         }
         if !target.is_dir()
             || !walk_delete::has_protected_or_cloud(ctx, target.file(), target.final_path())
         {
             // A file, a link, or a folder that can go whole.
-            report.tally(recycler.recycle(Decision::Recycle, target));
+            report.tally(listed_path, recycler.recycle(Decision::Recycle, target));
             continue;
         }
         let path = target.final_path().to_path_buf();
@@ -359,7 +381,7 @@ fn recycle_contents(ctx: &Context<'_>, recycler: &Recycler, dir: &Target) -> Con
             match dispose::reopen_for_walk(target.file()) {
                 Ok(f) => f,
                 Err(e) => {
-                    report.fail(code(&e));
+                    report.fail(listed_path, code(&e));
                     continue;
                 }
             }
@@ -370,7 +392,7 @@ fn recycle_contents(ctx: &Context<'_>, recycler: &Recycler, dir: &Target) -> Con
                 path,
                 entries: v.into_iter(),
             }),
-            Err(e) => report.fail(code(&e)),
+            Err(e) => report.fail(listed_path, code(&e)),
         }
     }
     report

@@ -1,0 +1,158 @@
+import { render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { describe, expect, it, vi } from 'vitest';
+
+import { I18nProvider } from '../../i18n';
+import { createMockIpc } from '../../ipc/mock';
+import type { IpcApi } from '../../ipc/types';
+import { DuplicatesScreen } from './DuplicatesScreen';
+
+async function setup(expertOn = false, overrides: Partial<IpcApi> = {}) {
+  const mock = createMockIpc();
+  const { scan_id } = await mock.api.startScan('C');
+  await Promise.resolve();
+  const api: IpcApi = { ...mock.api, ...overrides };
+  const onBack = vi.fn();
+  const user = userEvent.setup();
+  render(
+    <I18nProvider initial="es">
+      <DuplicatesScreen api={api} scanId={scan_id} expertOn={expertOn} onBack={onBack} />
+    </I18nProvider>,
+  );
+  return { ...mock, user, scanId: scan_id, onBack };
+}
+
+const box = (path: RegExp) => screen.getByRole('checkbox', { name: path }) as HTMLInputElement;
+
+async function search(user: ReturnType<typeof userEvent.setup>) {
+  await user.click(screen.getByRole('button', { name: 'Buscar' }));
+  await screen.findByText(/2 grupos/);
+}
+
+describe('Duplicados (REQ-095)', () => {
+  it('busca con el umbral elegido y muestra grupos, fechas y lo que quedó fuera', async () => {
+    const { user, controls, scanId } = await setup();
+    // Por defecto 1 MiB; se puede subir.
+    const select = screen.getByRole('combobox', {
+      name: /Archivo más pequeño/,
+    }) as HTMLSelectElement;
+    expect(Number(select.value)).toBe(1024 * 1024);
+    await search(user);
+    const call = controls.calls().find((c) => c.command === 'find_duplicates');
+    expect(call?.args).toEqual({ scanId, minSize: 1024 * 1024 });
+    expect(screen.getByText(/3 copias de/)).toBeTruthy();
+    expect(screen.getAllByText(/modificado el/).length).toBe(5);
+    expect(screen.getByText(/2 en la nube, 14 del sistema, 1 enlaces duros/)).toBeTruthy();
+  });
+
+  it('con un umbral mayor deja fuera los grupos pequeños', async () => {
+    const { user } = await setup();
+    await user.selectOptions(screen.getByRole('combobox'), String(100 * 1024 * 1024));
+    await user.click(screen.getByRole('button', { name: 'Buscar' }));
+    await screen.findByText(/1 grupos/);
+  });
+
+  it('volver avisa al shell', async () => {
+    const { user, onBack } = await setup();
+    await user.click(screen.getByRole('button', { name: 'Volver a Explorar' }));
+    expect(onBack).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('Duplicados: enviar copias (REQ-096)', () => {
+  it('deja una copia de cada grupo y, sin modo experto, no ofrece los datos personales', async () => {
+    const { user } = await setup();
+    await search(user);
+    const personal = box(/Downloads.viaje\.mp4/);
+    expect(personal.disabled).toBe(true);
+    expect(screen.getByText(/necesita el modo experto/)).toBeTruthy();
+
+    await user.click(box(/fotos\.zip/));
+    expect(box(/fotos \(2\)\.zip/).disabled).toBe(true);
+    await user.click(box(/fotos\.zip/));
+    expect(box(/fotos \(2\)\.zip/).disabled).toBe(false);
+  });
+
+  it('con modo experto se pueden elegir las copias personales', async () => {
+    const { user } = await setup(true);
+    await search(user);
+    expect(box(/Downloads.viaje\.mp4/).disabled).toBe(false);
+  });
+
+  it('manda grupos e índices, nunca rutas, y marca lo que fue a la Papelera', async () => {
+    const { user, controls, scanId } = await setup();
+    await search(user);
+    await user.click(box(/Videos.viaje\.mp4/));
+    await user.click(box(/viaje \(1\)\.mp4/));
+    await user.click(box(/fotos \(2\)\.zip/));
+    expect(screen.getByText(/3 elegidas/)).toBeTruthy();
+    await user.click(screen.getByRole('button', { name: 'Enviar las elegidas a la Papelera' }));
+    await screen.findByText(/3 copias fueron a la Papelera/);
+    const call = controls.calls().find((c) => c.command === 'recycle_duplicates');
+    expect(call?.args).toEqual({
+      scanId,
+      searchId: 1,
+      selections: [
+        { group: 0, copies: [0, 2] },
+        { group: 1, copies: [1] },
+      ],
+    });
+    expect(JSON.stringify(call?.args)).not.toContain('\\\\');
+    expect(box(/fotos \(2\)\.zip/).disabled).toBe(true);
+    expect(box(/fotos\.zip/).disabled).toBe(true);
+    expect(screen.getAllByText('En la Papelera').length).toBe(3);
+  });
+
+  it('si el diálogo nativo se cancela no se envía nada', async () => {
+    const { user, controls } = await setup();
+    await search(user);
+    controls.setDialogAnswer('cancel');
+    await user.click(box(/fotos\.zip/));
+    await user.click(screen.getByRole('button', { name: 'Enviar las elegidas a la Papelera' }));
+    await screen.findByText('No se envió nada.');
+    expect(box(/fotos\.zip/).checked).toBe(true);
+  });
+
+  it('un error del backend se enseña como texto', async () => {
+    const { user } = await setup(false, {
+      findDuplicates: () => Promise.reject(new Error('x')),
+    });
+    await user.click(screen.getByRole('button', { name: 'Buscar' }));
+    const alert = await screen.findByRole('alert');
+    expect(within(alert).getByText(/No se pudo hacer la búsqueda/)).toBeTruthy();
+  });
+});
+
+describe('Duplicados: progreso', () => {
+  it('cancelar llama al backend y el resultado parcial se avisa', async () => {
+    const mock = createMockIpc();
+    const { scan_id } = await mock.api.startScan('C');
+    let release: () => void = () => undefined;
+    const cancelDuplicates = vi.fn(() => {
+      release();
+      return Promise.resolve();
+    });
+    const api: IpcApi = {
+      ...mock.api,
+      findDuplicates: (scanId, minSize) =>
+        new Promise((resolve) => {
+          release = () =>
+            void mock.api
+              .findDuplicates(scanId, minSize)
+              .then((dto) => resolve({ ...dto, cancelled: true }));
+        }),
+      cancelDuplicates,
+    };
+    const user = userEvent.setup();
+    render(
+      <I18nProvider initial="es">
+        <DuplicatesScreen api={api} scanId={scan_id} expertOn={false} onBack={() => undefined} />
+      </I18nProvider>,
+    );
+    await user.click(screen.getByRole('button', { name: 'Buscar' }));
+    expect(await screen.findByRole('status')).toBeTruthy();
+    await user.click(screen.getByRole('button', { name: 'Cancelar la búsqueda' }));
+    expect(cancelDuplicates).toHaveBeenCalledTimes(1);
+    await waitFor(() => expect(screen.getByText(/Búsqueda cancelada/)).toBeTruthy());
+  });
+});

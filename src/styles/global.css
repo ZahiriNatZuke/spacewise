@@ -12,6 +12,18 @@ body,
   margin: 0;
 }
 
+/* La ventana nunca se desplaza: solo lo hace el panel de contenido (.content). Sin esto, cualquier
+   cosa que asome por debajo añade una segunda barra nativa junto a la del panel. */
+html,
+body {
+  overflow: hidden;
+}
+
+/* Barras de desplazamiento del tema: `color-scheme` (tokens.css) da la base y esto las afina. */
+:root {
+  scrollbar-color: var(--color-ink-3) transparent;
+}
+
 body {
   background: var(--color-bg);
   color: var(--color-ink);
@@ -289,6 +301,7 @@ input[type='checkbox']:disabled {
   background: var(--color-rail);
   color: var(--color-rail-ink);
   overflow-y: auto;
+  scrollbar-width: thin;
 }
 
 /* Rótulos de sección en versalitas (maqueta .rail h2). */
@@ -518,14 +531,29 @@ input[type='checkbox']:disabled {
   color: var(--color-rail-ink-2);
 }
 
-.content {
-  padding: var(--space-6);
-  overflow: auto;
+/* Columna de contenido: la franja del modo experto arriba (fija) y debajo el panel que se desplaza. */
+.content-area {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
   background: var(--color-content-bg);
 }
 
-.content:focus {
+.content-area:focus {
   outline: none;
+}
+
+/* `position: relative` hace del panel el bloque contenedor de lo posicionado dentro (p. ej.
+   .visually-hidden): si no, se coloca respecto a la ventana, escapa del recorte y la hace crecer. */
+.content {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  padding: var(--space-6);
+  overflow: auto;
+  scrollbar-width: thin;
 }
 
 .content h1 {

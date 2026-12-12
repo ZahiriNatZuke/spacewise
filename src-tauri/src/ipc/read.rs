@@ -10,16 +10,15 @@ use spacewise_rules::candidates::Candidate;
 use spacewise_rules::load::{RuleSet, load_embedded};
 use spacewise_rules::model::{Method, Risk, Rule};
 use spacewise_rules::policy::{Actionability, InformativeReason};
-use spacewise_rules::protected::ProtectedSet;
+use spacewise_rules::protected::{ProtectedSet, Tier};
 use spacewise_scanner::categorize::Category;
 use spacewise_scanner::prune::PruneConfig;
 use spacewise_scanner::tree::NodeId;
 use spacewise_scanner::view::{self, ExplorerView};
-use spacewise_scanner::volumes::{Volume, VolumeClass, VolumeMedia};
-use spacewise_scanner::walk::ScanConfig;
+use spacewise_scanner::volumes::{self, CloudDrive, Volume, VolumeClass, VolumeMedia};
 
 use super::error::{IpcError, IpcResult};
-use super::scan::{EventSink, ScanRequest};
+use super::scan::{EventSink, HistoryTarget, ScanMethod, ScanRequest, ScanSource};
 use super::validate;
 use super::zones::ProtectedZoneDto;
 use crate::state::AppState;
@@ -29,8 +28,17 @@ use crate::state::AppState;
 pub struct DriveDto {
     pub letter: String,
     pub root: String,
-    /// `fixed` or `removable`.
+    /// `fixed`, `removable` or `network`.
     pub class: &'static str,
+    /// A removable drive with an active Recycle Bin: its `seguro`/`revisar` file rules can act
+    /// after a native confirmation that names the drive (REQ-098). Always false otherwise.
+    pub recycle_bin: bool,
+    /// The drive can be scanned: NTFS on fixed and removable drives, any file system on a network
+    /// drive, never a cloud virtual drive (REQ-087, REQ-099).
+    pub scannable: bool,
+    /// Virtual drive of a cloud client (`google_drive`): listed, never scanned (REQ-087).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub cloud: Option<&'static str>,
     pub total_bytes: u64,
     pub free_bytes: u64,
     /// Volume label («Windows», «Datos»); omitted when the volume has none.
@@ -39,7 +47,7 @@ pub struct DriveDto {
     /// File system (`NTFS`, `exFAT`...); omitted when it cannot be read.
     #[serde(skip_serializing_if = "String::is_empty")]
     pub filesystem: String,
-    /// `nvme`, `ssd`, `hdd`, `removable` or `unknown`.
+    /// `nvme`, `ssd`, `hdd`, `removable`, `network` or `unknown`.
     pub media: &'static str,
 }
 
@@ -50,8 +58,14 @@ impl From<&Volume> for DriveDto {
             root: v.root.clone(),
             class: match v.class {
                 VolumeClass::Fixed => "fixed",
-                VolumeClass::Removable => "removable",
+                VolumeClass::Removable | VolumeClass::RemovableWithBin => "removable",
+                VolumeClass::Network => "network",
             },
+            recycle_bin: v.class == VolumeClass::RemovableWithBin,
+            scannable: volumes::scannable(v.class, &v.filesystem, v.cloud),
+            cloud: v.cloud.map(|c| match c {
+                CloudDrive::GoogleDrive => "google_drive",
+            }),
             total_bytes: v.total_bytes,
             free_bytes: v.free_bytes,
             label: v.label.clone(),
@@ -61,6 +75,7 @@ impl From<&Volume> for DriveDto {
                 VolumeMedia::Ssd => "ssd",
                 VolumeMedia::Hdd => "hdd",
                 VolumeMedia::Removable => "removable",
+                VolumeMedia::Network => "network",
                 VolumeMedia::Unknown => "unknown",
             },
         }
@@ -76,9 +91,11 @@ pub struct ScanStarted {
 /// How the app can act on a candidate.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 pub struct ActionabilityDto {
-    /// `executable`, `guide` or `informative`.
+    /// `executable`, `guide`, `informative` or `elevated` (it runs through the helper, after a
+    /// native confirmation and the UAC prompt; it never enters a cleanup plan).
     pub kind: &'static str,
-    /// Only for `informative`: `removable_volume`, `requires_admin` or `dangerous`.
+    /// Only for `informative`: `removable_volume`, `network_volume`, `requires_admin` or
+    /// `dangerous`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub reason: Option<&'static str>,
 }
@@ -94,10 +111,15 @@ impl From<Actionability> for ActionabilityDto {
                 kind: "guide",
                 reason: None,
             },
+            Actionability::Elevated => Self {
+                kind: "elevated",
+                reason: None,
+            },
             Actionability::Informative(reason) => Self {
                 kind: "informative",
                 reason: Some(match reason {
                     InformativeReason::RemovableVolume => "removable_volume",
+                    InformativeReason::NetworkVolume => "network_volume",
                     InformativeReason::RequiresAdmin => "requires_admin",
                     InformativeReason::Dangerous => "dangerous",
                 }),
@@ -136,7 +158,7 @@ pub struct CandidateDto {
     /// Only for `guide` candidates: the rule's `command` text to copy, never run (REQ-022).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub guide_text: Option<String>,
-    /// Only for `informative` candidates: the official action as text to copy (REQ-022).
+    /// Only for `informative` and `elevated` candidates: the official action as text to copy (REQ-022).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub official_action: Option<String>,
     pub node_id: NodeId,
@@ -183,8 +205,12 @@ impl CandidateDto {
             guide_text: command
                 .clone()
                 .filter(|_| matches!(c.actionability, Actionability::Guide)),
-            official_action: command
-                .filter(|_| matches!(c.actionability, Actionability::Informative(_))),
+            official_action: command.filter(|_| {
+                matches!(
+                    c.actionability,
+                    Actionability::Informative(_) | Actionability::Elevated
+                )
+            }),
             node_id: c.node,
             path: c.path.clone(),
             risk: c.risk,
@@ -200,7 +226,9 @@ impl CandidateDto {
             cloud_files: c.estimate.cloud_files,
             unreadable_files: c.estimate.unreadable_files,
             from_tree_only: c.estimate.from_tree_only,
-            protected: protected.is_protected(&c.path),
+            // The helper has its own list, with the exact exception of the rule (REQ-093).
+            protected: c.actionability != Actionability::Elevated
+                && protected.is_protected(&c.path),
             nested_in: c.nested_in.and_then(|i| u32::try_from(i).ok()),
         }
     }
@@ -231,6 +259,10 @@ pub struct RecommendationsPage {
     pub disabled: Vec<DisabledRuleDto>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub rules_note: Option<String>,
+    /// Only for a saved scan (REQ-083): the recommendations are estimates from the scan that
+    /// ended at this time (ms since the Unix epoch) and cannot be acted on (REQ-084).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub estimated_from_ms: Option<u64>,
 }
 
 /// Cap of `disabled` in one page.
@@ -257,6 +289,41 @@ pub fn start_scan(
     sink: Arc<dyn EventSink>,
     letter: &str,
 ) -> IpcResult<ScanStarted> {
+    let target = scan_target(state, letter)?;
+    start_scan_of(state, sink, target, ScanMethod::Walk)
+}
+
+/// A drive that can be scanned.
+pub struct ScanTarget {
+    letter: char,
+    root: PathBuf,
+    class: VolumeClass,
+    capacity: u64,
+    free_bytes: u64,
+    /// Names the saved scan (REQ-082); `None` when it cannot be read.
+    volume_serial: Option<u64>,
+}
+
+impl ScanTarget {
+    /// Its drive letter.
+    #[must_use]
+    pub const fn letter(&self) -> char {
+        self.letter
+    }
+
+    /// The kind of drive.
+    #[must_use]
+    pub const fn class(&self) -> VolumeClass {
+        self.class
+    }
+}
+
+/// Checks the letter of a scan order.
+///
+/// # Errors
+/// `InvalidArgument` for a bad letter, `NotFound` when no such drive is mounted, `Rejected`
+/// for a cloud drive or a local drive that is not NTFS.
+pub fn scan_target(state: &AppState, letter: &str) -> IpcResult<ScanTarget> {
     let letter = validate::drive_letter(letter)?;
     let volume = state
         .platform
@@ -264,47 +331,64 @@ pub fn start_scan(
         .into_iter()
         .find(|v| v.letter == letter)
         .ok_or_else(|| IpcError::not_found(format!("la unidad {letter}: no está disponible")))?;
-    // Only NTFS is scanned. A file system that cannot be read is let through: the scan itself
-    // reports what it cannot do.
-    if !volume.filesystem.is_empty() && !volume.filesystem.eq_ignore_ascii_case("NTFS") {
+    // A cloud virtual drive is never walked: listing it could make the client download
+    // (REQ-087).
+    if volume.cloud.is_some() {
+        return Err(IpcError::rejected(format!(
+            "la unidad {letter}: es una unidad en la nube; Spacewise no la escanea"
+        )));
+    }
+    // Only NTFS is scanned, except on a network drive, which is walked whatever its file system
+    // (REQ-099). A file system that cannot be read is let through: the scan itself reports what
+    // it cannot do.
+    if !volumes::scannable(volume.class, &volume.filesystem, volume.cloud) {
         return Err(IpcError::rejected(format!(
             "la unidad {letter}: tiene formato {}; Spacewise solo escanea unidades NTFS",
             volume.filesystem
         )));
     }
-    let config = state.platform.scan_config(letter);
-    start_scan_at(
-        state,
-        sink,
-        PathBuf::from(&volume.root),
-        volume.class,
-        volume.total_bytes,
-        config,
-    )
+    Ok(ScanTarget {
+        letter,
+        root: PathBuf::from(&volume.root),
+        class: volume.class,
+        capacity: volume.total_bytes,
+        free_bytes: volume.free_bytes,
+        volume_serial: state.platform.volume_serial(&volume),
+    })
 }
 
-/// Starts a scan of `root`. Not a command: the UI never reaches it; `start_scan` and the tests do.
+/// Starts the scan of a checked drive. The completed scan is saved in the data folder (REQ-082)
+/// and its digest is appended to that drive's history (REQ-086).
 ///
 /// # Errors
 /// `Busy` or `Failed`, see [`super::scan::ScanHub::start`].
-pub fn start_scan_at(
+pub fn start_scan_of(
     state: &AppState,
     sink: Arc<dyn EventSink>,
-    root: PathBuf,
-    volume: VolumeClass,
-    capacity: u64,
-    config: ScanConfig,
+    target: ScanTarget,
+    method: ScanMethod,
 ) -> IpcResult<ScanStarted> {
-    let settings = state.lock_settings().settings.clone();
     let scan_id = state.hub.start(
         Arc::clone(&state.platform),
         sink,
         ScanRequest {
-            root,
-            volume,
-            capacity,
-            config,
-            settings,
+            root: target.root,
+            letter: Some(target.letter),
+            method,
+            volume: target.class,
+            capacity: target.capacity,
+            free_bytes: target.free_bytes,
+            volume_serial: target.volume_serial,
+            scans_dir: Some(state.data_dir.scans_dir()),
+            config: state.platform.scan_config(target.letter),
+            settings: state.lock_settings().settings.clone(),
+            history: Some(HistoryTarget {
+                file: state
+                    .data_dir
+                    .history_dir()
+                    .join(format!("{}.json", target.letter)),
+                used: target.capacity.saturating_sub(target.free_bytes),
+            }),
         },
     )?;
     Ok(ScanStarted { scan_id })
@@ -336,8 +420,22 @@ pub fn get_node(
     if let Some(depth) = depth {
         prune.max_depth = depth;
     }
-    let is_protected = |id: NodeId| loaded.protected.is_protected(&loaded.tree.path(id));
-    view::explorer_with(&loaded.tree, node_id, &prune, &is_protected)
+    // REQ-097: the marks follow the exclusions saved now, not the ones of the scan.
+    let patterns = state.lock_settings().settings.exclusions.clone();
+    let excluded = loaded.exclusion_env.matcher(&patterns);
+    // REQ-018, REQ-089: lock, tier and «holds a System root» per node. Only hints for the UI;
+    // every order checks again in the backend.
+    let mark = |id: NodeId| {
+        let path = loaded.tree.path(id);
+        let tier = loaded.protected.tier_of(&path);
+        view::NodeMark {
+            protected: tier.is_some(),
+            excluded: !excluded.is_empty() && excluded.is_excluded(&path),
+            tier: tier.map(Tier::token),
+            contains_system: tier.is_none() && loaded.protected.covers_tier(&path, Tier::System),
+        }
+    };
+    view::explorer_marked(&loaded.tree, node_id, &prune, &mark)
         .ok_or_else(|| IpcError::not_found("el nodo no existe en este análisis"))
 }
 
@@ -395,5 +493,6 @@ pub fn get_recommendations(
             })
             .collect(),
         rules_note: loaded.rules_note.clone(),
+        estimated_from_ms: (loaded.source == ScanSource::Saved).then_some(loaded.finished_at_ms),
     })
 }

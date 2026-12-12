@@ -7,7 +7,8 @@
 //!
 //! 1. normalizes the requested path and rejects it if it is protected, has an alternate data
 //!    stream, `.`/`..`, is a drive root or is not below the rule root (no disk access);
-//! 2. reads the class of the volume of the rule root now and rejects anything but `Fixed`;
+//! 2. reads the class of the volume of the rule root now and rejects anything but `Fixed` (or a
+//!    removable drive the user confirmed by name, REQ-098, see [`ConfirmedRemovable`]);
 //! 3. reads the attributes of the item by path (no handle on the file) and skips cloud files;
 //! 4. checks that no folder from the rule root down to the item is a reparse point;
 //! 5. opens the item with `FILE_FLAG_OPEN_REPARSE_POINT` (a link is never followed) and, on
@@ -69,13 +70,67 @@ pub struct Expected<'a> {
 
 /// Class of a lettered volume at the time of cleaning.
 pub trait VolumeProbe {
-    /// `None` when the drive is not a fixed or removable disk (network, CD, RAM, missing).
+    /// `None` when the drive is not a fixed, removable or network disk (CD, RAM, missing).
     fn class(&self, letter: char) -> Option<VolumeClass>;
 }
 
-/// The real volumes, classified like the scanner does (REQ-001).
+/// The real volumes, classified like the scanner does (REQ-001). A removable drive is always
+/// `Removable` here, never cleaned: only [`ConfirmedRemovable`] lifts that, for the one drive
+/// the user confirmed by name.
 #[derive(Debug, Clone, Copy, Default)]
 pub struct SystemVolumes;
+
+/// A removable drive the user confirmed in the native dialog that names it (REQ-098): its letter
+/// and the volume serial the preview read (`FileIdInfo`, 64-bit).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct RemovableGrant {
+    pub letter: char,
+    pub volume_serial: u64,
+}
+
+/// What [`ConfirmedRemovable`] reads now about a removable drive.
+pub trait RemovableProbe {
+    /// File system name (`NTFS`, `exFAT`...), `None` when it cannot be read.
+    fn filesystem(&self, letter: char) -> Option<String>;
+    /// The drive has an active Recycle Bin.
+    fn recycle_bin_active(&self, letter: char) -> bool;
+    /// 64-bit serial of the volume (as `FileIdInfo` reports it), `None` when unreadable.
+    fn volume_serial(&self, letter: char) -> Option<u64>;
+}
+
+/// The volumes of [`SystemVolumes`], except that the one confirmed removable drive is
+/// `RemovableWithBin` while it is still the drive of the preview: same letter, same serial,
+/// NTFS and with an active Recycle Bin, all read again now (REQ-098, F4-14).
+pub struct ConfirmedRemovable<'a> {
+    pub inner: &'a dyn VolumeProbe,
+    pub probe: &'a dyn RemovableProbe,
+    pub grant: RemovableGrant,
+}
+
+impl std::fmt::Debug for ConfirmedRemovable<'_> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("ConfirmedRemovable")
+            .field("grant", &self.grant)
+            .finish_non_exhaustive()
+    }
+}
+
+impl VolumeProbe for ConfirmedRemovable<'_> {
+    fn class(&self, letter: char) -> Option<VolumeClass> {
+        let class = self.inner.class(letter)?;
+        if !class.is_removable() || !letter.eq_ignore_ascii_case(&self.grant.letter) {
+            return Some(class.unattended());
+        }
+        let still_same = self.probe.volume_serial(letter) == Some(self.grant.volume_serial);
+        let fs = self.probe.filesystem(letter).unwrap_or_default();
+        let bin = self.probe.recycle_bin_active(letter);
+        if still_same {
+            Some(volumes::refine_removable(VolumeClass::Removable, &fs, bin))
+        } else {
+            Some(VolumeClass::Removable)
+        }
+    }
+}
 
 impl VolumeProbe for SystemVolumes {
     fn class(&self, letter: char) -> Option<VolumeClass> {
@@ -86,7 +141,28 @@ impl VolumeProbe for SystemVolumes {
         } else {
             None
         };
-        volumes::classify(drive_type, bus)
+        volumes::classify(drive_type, bus).map(VolumeClass::unattended)
+    }
+}
+
+/// The real removable drives, read now.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct SystemRemovable;
+
+impl RemovableProbe for SystemRemovable {
+    fn filesystem(&self, letter: char) -> Option<String> {
+        spacewise_scanner::ffi::r#enum::volume_information(&format!("{letter}:\\"))
+            .map(|(_, fs)| fs)
+    }
+
+    fn recycle_bin_active(&self, letter: char) -> bool {
+        crate::ffi::recycle_probe::recycle_bin_active(letter)
+    }
+
+    fn volume_serial(&self, letter: char) -> Option<u64> {
+        let root = verbatim(&format!("{letter}:\\"));
+        let dir = open(&root, OpenMode::Inspect, false).ok()?;
+        file_info::file_id(&dir).ok().map(|(serial, _)| serial)
     }
 }
 
@@ -314,6 +390,11 @@ pub fn check_observed(
     {
         return skip(SkipReason::ReparseItem);
     }
+    // The item is on another volume than the one of the preview (a USB drive swapped for
+    // another under the same letter, F4-14): the order itself is refused.
+    if seen.identity.volume_serial != expected.identity.volume_serial {
+        return Err(Refusal::Reject(RejectReason::VolumeChanged));
+    }
     if seen.identity != expected.identity {
         return skip(SkipReason::IdentityChanged);
     }
@@ -344,7 +425,12 @@ pub fn check_observed(
     let Some(letter) = item_final.as_str().chars().next() else {
         return skip(SkipReason::PathChanged);
     };
-    volume_class(ctx, letter)
+    let class = volume_class(ctx, letter)?;
+    // On a removable drive the letter must also be the one of the preview (REQ-098).
+    if class.is_removable() && !letter.eq_ignore_ascii_case(&pre.drive) {
+        return Err(Refusal::Reject(RejectReason::VolumeChanged));
+    }
+    Ok(class)
 }
 
 /// Revalidates one item right before cleaning it. On success the handle is open with the
@@ -453,7 +539,9 @@ pub fn prepare(
 fn volume_class(ctx: &Context<'_>, letter: char) -> Result<VolumeClass, Refusal> {
     match ctx.volumes.class(letter.to_ascii_uppercase()) {
         Some(VolumeClass::Fixed) => Ok(VolumeClass::Fixed),
+        Some(VolumeClass::RemovableWithBin) => Ok(VolumeClass::RemovableWithBin),
         Some(VolumeClass::Removable) => Err(Refusal::Reject(RejectReason::RemovableVolume)),
+        Some(VolumeClass::Network) => Err(Refusal::Reject(RejectReason::NetworkVolume)),
         None => Err(Refusal::Reject(RejectReason::UnknownVolume)),
     }
 }

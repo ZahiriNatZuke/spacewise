@@ -6,10 +6,14 @@ vi.mock('@tauri-apps/api/core', () => ({ invoke }));
 vi.mock('@tauri-apps/api/event', () => ({ listen }));
 
 import commandsRs from '../../src-tauri/src/ipc/commands.rs?raw';
+import manualRs from '../../src-tauri/src/ipc/manual.rs?raw';
+import scanRs from '../../src-tauri/src/ipc/scan.rs?raw';
 import { COMMANDS, createClient, toIpcError } from './client';
 import { createMockIpc } from './mock';
 import {
+  DUPLICATES_PROGRESS_EVENT,
   FINISHED_EVENT,
+  SAVED_EVENT,
   IpcError,
   PROGRESS_EVENT,
   type IpcApi,
@@ -37,7 +41,7 @@ describe('command names', () => {
       .map((m) => m[1])
       .filter((n) => n !== 'splash_painted');
     expect(commandsRs).toContain('"splash_painted"');
-    expect(names).toHaveLength(30);
+    expect(names).toHaveLength(48);
     expect([...COMMANDS]).toEqual(names);
   });
 });
@@ -46,6 +50,14 @@ describe('client calls invoke with the exact name and arguments', () => {
   const cases: [string, (c: IpcApi) => Promise<unknown>, string, unknown][] = [
     ['listDrives', (c) => c.listDrives(), 'list_drives', undefined],
     ['startScan', (c) => c.startScan('C'), 'start_scan', { letter: 'C' }],
+    ['startScanElevated', (c) => c.startScanElevated('C'), 'start_scan_elevated', { letter: 'C' }],
+    ['elevationAvailable', (c) => c.elevationAvailable(), 'elevation_available', undefined],
+    [
+      'runElevatedRules',
+      (c) => c.runElevatedRules(7, [1, 2]),
+      'run_elevated_rules',
+      { scanId: 7, candidateIds: [1, 2] },
+    ],
     ['cancelScan', (c) => c.cancelScan(7), 'cancel_scan', { scanId: 7 }],
     ['getNode', (c) => c.getNode(7, 3, 4), 'get_node', { scanId: 7, nodeId: 3, depth: 4 }],
     [
@@ -54,6 +66,10 @@ describe('client calls invoke with the exact name and arguments', () => {
       'get_recommendations',
       { scanId: 7, offset: 0, limit: 50 },
     ],
+    ['listSavedScans', (c) => c.listSavedScans(), 'list_saved_scans', undefined],
+    ['loadSavedScan', (c) => c.loadSavedScan('D'), 'load_saved_scan', { letter: 'D' }],
+    ['getSavedScansSize', (c) => c.getSavedScansSize(), 'get_saved_scans_size', undefined],
+    ['deleteSavedScans', (c) => c.deleteSavedScans(), 'delete_saved_scans', undefined],
     ['getSettings', (c) => c.getSettings(), 'get_settings', undefined],
     [
       'pickMarkerFolder',
@@ -70,6 +86,7 @@ describe('client calls invoke with the exact name and arguments', () => {
           updates_enabled: true,
           language: 'es',
           theme: 'system',
+          exclusions: [],
         }),
       'set_settings',
       {
@@ -79,6 +96,7 @@ describe('client calls invoke with the exact name and arguments', () => {
           updates_enabled: true,
           language: 'es',
           theme: 'system',
+          exclusions: [],
         },
       },
     ],
@@ -108,11 +126,16 @@ describe('client calls invoke with the exact name and arguments', () => {
     ['emptyRecycleBin', (c) => c.emptyRecycleBin(), 'empty_recycle_bin', undefined],
     ['getOplog', (c) => c.getOplog(0, 20), 'get_oplog', { offset: 0, limit: 20 }],
     ['exportOplog', (c) => c.exportOplog(), 'export_oplog', undefined],
+    ['getScanHistory', (c) => c.getScanHistory(), 'get_scan_history', undefined],
     ['getCleanupBusy', (c) => c.getCleanupBusy(), 'get_cleanup_busy', undefined],
     ['openSettings', (c) => c.openSettings(4), 'open_settings', { candidateId: 4 }],
     ['openReleasesPage', (c) => c.openReleasesPage(), 'open_releases_page', undefined],
     ['openInExplorer', (c) => c.openInExplorer(3, 7), 'open_in_explorer', { scanId: 3, nodeId: 7 }],
     ['appReady', (c) => c.appReady(), 'app_ready', undefined],
+    ['getCloudStorage', (c) => c.getCloudStorage(), 'get_cloud_storage', undefined],
+    ['getFreeUp', (c) => c.getFreeUp(3), 'get_free_up', { scanId: 3 }],
+    ['runFreeUp', (c) => c.runFreeUp(3, [0, 2]), 'run_free_up', { scanId: 3, groupIds: [0, 2] }],
+    ['getStaleTasks', (c) => c.getStaleTasks(), 'get_stale_tasks', undefined],
     ['listScheduled', (c) => c.listScheduled(), 'list_scheduled', undefined],
     [
       'createScheduled',
@@ -143,6 +166,27 @@ describe('client calls invoke with the exact name and arguments', () => {
       (c) => c.markScheduledResultSeen('tarea-1'),
       'mark_scheduled_result_seen',
       { taskId: 'tarea-1' },
+    ],
+    ['getExpertMode', (c) => c.getExpertMode(), 'get_expert_mode', undefined],
+    ['setExpertMode', (c) => c.setExpertMode(true), 'set_expert_mode', { on: true }],
+    [
+      'expertRecycle',
+      (c) => c.expertRecycle(7, [3, 4]),
+      'expert_recycle',
+      { scanId: 7, nodeIds: [3, 4] },
+    ],
+    [
+      'findDuplicates',
+      (c) => c.findDuplicates(7, 1048576),
+      'find_duplicates',
+      { scanId: 7, minSize: 1048576 },
+    ],
+    ['cancelDuplicates', (c) => c.cancelDuplicates(), 'cancel_duplicates', undefined],
+    [
+      'recycleDuplicates',
+      (c) => c.recycleDuplicates(7, 2, [{ group: 0, copies: [1] }]),
+      'recycle_duplicates',
+      { scanId: 7, searchId: 2, selections: [{ group: 0, copies: [1] }] },
     ],
   ];
 
@@ -190,23 +234,47 @@ describe('error conversion', () => {
 });
 
 describe('events', () => {
-  it('listens to the two scan events and passes the payload', async () => {
+  it('listens to the three scan events and passes the payload', async () => {
     const unlisten = vi.fn();
     listen.mockResolvedValue(unlisten);
     const client = createClient();
     const onProgress = vi.fn();
     const onFinished = vi.fn();
+    const onSaved = vi.fn();
     expect(await client.onScanProgress(onProgress)).toBe(unlisten);
     await client.onScanFinished(onFinished);
-    expect(listen.mock.calls.map((c) => c[0] as string)).toEqual([PROGRESS_EVENT, FINISHED_EVENT]);
+    await client.onScanSaved(onSaved);
+    expect(listen.mock.calls.map((c) => c[0] as string)).toEqual([
+      PROGRESS_EVENT,
+      FINISHED_EVENT,
+      SAVED_EVENT,
+    ]);
     const handler = listen.mock.calls[0]?.[1] as (e: { payload: unknown }) => void;
     handler({ payload: { scan_id: 1 } });
     expect(onProgress).toHaveBeenCalledWith({ scan_id: 1 });
+    const saved = listen.mock.calls[2]?.[1] as (e: { payload: unknown }) => void;
+    saved({ payload: { scan_id: 1, save_error: 'disk_full' } });
+    expect(onSaved).toHaveBeenCalledWith({ scan_id: 1, save_error: 'disk_full' });
   });
 
   it('uses the names the backend emits', () => {
     expect(PROGRESS_EVENT).toBe('scan://progress');
     expect(FINISHED_EVENT).toBe('scan://finished');
+    expect(SAVED_EVENT).toBe('scan://saved');
+    expect(scanRs).toContain(`"${SAVED_EVENT}"`);
+    expect(DUPLICATES_PROGRESS_EVENT).toBe('duplicates://progress');
+    expect(manualRs).toContain(`"${DUPLICATES_PROGRESS_EVENT}"`);
+  });
+
+  it('listens to the progress of a duplicate search', async () => {
+    const unlisten = vi.fn();
+    listen.mockResolvedValue(unlisten);
+    const onProgress = vi.fn();
+    expect(await createClient().onDuplicatesProgress(onProgress)).toBe(unlisten);
+    expect(listen.mock.calls[0]?.[0]).toBe(DUPLICATES_PROGRESS_EVENT);
+    const handler = listen.mock.calls[0]?.[1] as (e: { payload: unknown }) => void;
+    handler({ payload: { scan_id: 2 } });
+    expect(onProgress).toHaveBeenCalledWith({ scan_id: 2 });
   });
 });
 

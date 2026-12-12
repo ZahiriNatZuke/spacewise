@@ -11,6 +11,10 @@
 //!   `min_bytes` is skipped as a whole; the other rules go on. The reference is the median of the
 //!   last `runs` entries of `history.json`, or, with no history, the size the preview showed when
 //!   the task was created.
+//! * Approved set: a «clean» run acts only on the items the user saw in the app's preview when
+//!   saving the task ([`within_approved`]); anything else is left out and reported. The whole
+//!   run stops when what it would move exceeds the approved total by more than
+//!   `max(10 %, 256 MiB)` ([`approval_brake`]).
 
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -19,10 +23,17 @@ use serde::{Deserialize, Serialize};
 
 use crate::lock::CleanupGuard;
 use crate::plan::PlannedItem;
-use crate::scheduled_store::{BrakedRule, ScheduledTask, StoreError, read_limited, write_atomic};
+use crate::scheduled_store::{
+    ApprovedSet, BrakedRule, ScheduledTask, StoreError, read_limited, write_atomic,
+};
 
 /// Entries kept per rule in `history.json`.
 pub const MAX_HISTORY_PER_RULE: usize = 50;
+/// Relative margin a run may exceed its approved total by, in percent.
+pub const APPROVAL_MARGIN_PERCENT: u64 = 10;
+/// Absolute margin a run may always exceed its approved total by: 256 MiB, so a small approved
+/// set (a 60 MB cache) can still grow a little between runs.
+pub const APPROVAL_MARGIN_MIN_BYTES: u64 = 256 * 1024 * 1024;
 
 /// Bytes each rule moved in past runs, oldest first (`history.json`).
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -227,6 +238,119 @@ pub fn select(
     selection
 }
 
+/// Most bytes a run may move for an approved total: `approved + max(10 % of it, 256 MiB)`.
+#[must_use]
+pub fn approval_limit(approved: u64) -> u64 {
+    let relative =
+        approved / 100 * APPROVAL_MARGIN_PERCENT + approved % 100 * APPROVAL_MARGIN_PERCENT / 100;
+    approved.saturating_add(relative.max(APPROVAL_MARGIN_MIN_BYTES))
+}
+
+/// Comparable form of a path for the approved set: backslashes, no trailing separator, lower
+/// case (Windows compares names without case). A path that does not compare equal is treated as
+/// not approved, which only ever leaves an item out.
+#[must_use]
+pub fn path_key(path: &str) -> String {
+    path.replace('/', "\\")
+        .trim_end_matches('\\')
+        .to_lowercase()
+}
+
+/// Items of a rule that the run found outside the approved set.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Outside {
+    /// Rule id.
+    pub rule_id: String,
+    /// How many items.
+    pub items: u64,
+    /// Their bytes on disk.
+    pub bytes: u64,
+}
+
+/// The items of this run that the user approved (same rule and same path as an item of the
+/// preview saved with the task), and per rule what was left out. Ids are kept, so the chosen
+/// ids still point into the full plan.
+#[must_use]
+pub fn within_approved(
+    items: &[PlannedItem],
+    approved: &ApprovedSet,
+) -> (Vec<PlannedItem>, Vec<Outside>) {
+    let keys: std::collections::BTreeSet<(&str, String)> = approved
+        .items
+        .iter()
+        .map(|i| (i.rule_id.as_str(), path_key(&i.path)))
+        .collect();
+    let mut inside = Vec::new();
+    let mut outside: BTreeMap<String, Outside> = BTreeMap::new();
+    for item in items {
+        if keys.contains(&(item.rule_id.as_str(), path_key(&item.path))) {
+            inside.push(item.clone());
+        } else {
+            let entry = outside
+                .entry(item.rule_id.clone())
+                .or_insert_with(|| Outside {
+                    rule_id: item.rule_id.clone(),
+                    items: 0,
+                    bytes: 0,
+                });
+            entry.items += 1;
+            entry.bytes = entry.bytes.saturating_add(item.size_on_disk);
+        }
+    }
+    (inside, outside.into_values().collect())
+}
+
+/// A run stopped as a whole because it would move more than was approved.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ApprovalBrake {
+    /// Bytes the run was going to move.
+    pub planned: u64,
+    /// Bytes the user approved.
+    pub approved: u64,
+    /// The limit it went over ([`approval_limit`] of `approved`).
+    pub limit: u64,
+    /// Per rule: planned against approved bytes.
+    pub rules: Vec<BrakedRule>,
+}
+
+/// Whether the chosen items exceed the approved total by more than the margin
+/// (`approved + max(10 %, 256 MiB)`); then nothing of the run may be moved.
+#[must_use]
+pub fn approval_brake(selection: &Selection, approved: &ApprovedSet) -> Option<ApprovalBrake> {
+    let planned = selection
+        .per_rule
+        .values()
+        .fold(0u64, |sum, b| sum.saturating_add(*b));
+    let total = approved.total_bytes();
+    let limit = approval_limit(total);
+    if planned <= limit {
+        return None;
+    }
+    let mut per_rule_approved: BTreeMap<&str, u64> = BTreeMap::new();
+    for item in &approved.items {
+        let entry = per_rule_approved.entry(item.rule_id.as_str()).or_default();
+        *entry = entry.saturating_add(item.bytes);
+    }
+    let rules = selection
+        .per_rule
+        .iter()
+        .map(|(rule_id, bytes)| BrakedRule {
+            rule_id: rule_id.clone(),
+            planned_bytes: *bytes,
+            reference_bytes: per_rule_approved
+                .get(rule_id.as_str())
+                .copied()
+                .unwrap_or(0),
+        })
+        .collect();
+    Some(ApprovalBrake {
+        planned,
+        approved: total,
+        limit,
+        rules,
+    })
+}
+
 #[cfg(test)]
 mod tests {
     #![allow(clippy::expect_used, clippy::unwrap_used)]
@@ -423,5 +547,140 @@ mod tests {
         }
         assert_eq!(h.rules["r"].len(), MAX_HISTORY_PER_RULE);
         assert_eq!(h.rules["r"][0], 10);
+    }
+
+    fn approved(items: &[(&str, &str, u64)]) -> ApprovedSet {
+        ApprovedSet {
+            task_id: "t".into(),
+            approval_id: "a1".into(),
+            items: items
+                .iter()
+                .map(|(rule, path, bytes)| crate::scheduled_store::ApprovedItem {
+                    rule_id: (*rule).to_owned(),
+                    path: (*path).to_owned(),
+                    bytes: *bytes,
+                })
+                .collect(),
+        }
+    }
+
+    fn at(id: u32, rule: &str, path: &str, size: u64) -> PlannedItem {
+        let mut i = item(id, rule, size);
+        i.path = path.to_owned();
+        i
+    }
+
+    /// The bug of the PC test (2026-12-12): the user approved a 60 MB Angular cache inside the
+    /// chosen projects folder; the run found 21.3 GB of caches in another folder. Only the
+    /// approved item survives, the rest is reported per rule and never chosen.
+    #[test]
+    fn only_the_approved_items_survive_and_the_rest_is_reported() {
+        let set = approved(&[("angular-cache", r"D:\Elegida\app\.angular\cache", 60 * MB)]);
+        let items = [
+            at(
+                0,
+                "angular-cache",
+                r"d:\elegida\APP\.angular\cache\",
+                61 * MB,
+            ),
+            at(
+                1,
+                "angular-cache",
+                r"C:\Users\usuario\Projects\a\.angular\cache",
+                300 * MB,
+            ),
+            at(
+                2,
+                "node-modules-projects",
+                r"C:\Users\usuario\Projects\a\node_modules",
+                21 * GB,
+            ),
+            // Same path, another rule: not approved either.
+            at(
+                3,
+                "node-modules-projects",
+                r"D:\Elegida\app\.angular\cache",
+                MB,
+            ),
+        ];
+        let (inside, outside) = within_approved(&items, &set);
+        assert_eq!(inside.iter().map(|i| i.id).collect::<Vec<_>>(), vec![0]);
+        assert_eq!(
+            outside,
+            vec![
+                Outside {
+                    rule_id: "angular-cache".into(),
+                    items: 1,
+                    bytes: 300 * MB,
+                },
+                Outside {
+                    rule_id: "node-modules-projects".into(),
+                    items: 2,
+                    bytes: 21 * GB + MB,
+                },
+            ]
+        );
+        let mut t = task(&["angular-cache", "node-modules-projects"]);
+        t.preview_bytes.insert("angular-cache".into(), 60 * MB);
+        let s = select(&t, &inside, &History::default(), &safe);
+        assert_eq!(s.chosen, vec![0]);
+        assert!(approval_brake(&s, &set).is_none());
+    }
+
+    /// The approval brake: the limit is the approved total plus 10 % or 256 MiB, whichever is
+    /// larger.
+    #[test]
+    fn the_approval_limit_is_ten_percent_or_256_mib() {
+        assert_eq!(approval_limit(0), 256 * MB);
+        assert_eq!(approval_limit(60 * MB), 60 * MB + 256 * MB);
+        assert_eq!(approval_limit(10 * GB), 11 * GB);
+        assert_eq!(approval_limit(u64::MAX), u64::MAX);
+    }
+
+    /// A run over the limit stops as a whole, with the planned and approved bytes per rule; one
+    /// at the limit runs.
+    #[test]
+    fn a_run_over_the_approved_estimate_is_stopped_as_a_whole() {
+        let set = approved(&[("a", r"C:\x\a", 10 * GB), ("b", r"C:\x\b", 100 * MB)]);
+        let mut t = task(&["a", "b"]);
+        t.brake.enabled = false;
+        // 10 GiB + 100 MiB approved: the limit is 11 GiB + 110 MiB (10 %).
+        let fits = [
+            at(0, "a", r"C:\x\a", 11 * GB),
+            at(1, "b", r"C:\x\b", 110 * MB),
+        ];
+        let s = select(&t, &fits, &History::default(), &safe);
+        assert_eq!(s.chosen, vec![0, 1]);
+        assert!(approval_brake(&s, &set).is_none());
+
+        let over = [
+            at(0, "a", r"C:\x\a", 11 * GB),
+            at(1, "b", r"C:\x\b", 111 * MB),
+        ];
+        let s = select(&t, &over, &History::default(), &safe);
+        let brake = approval_brake(&s, &set).expect("over the limit");
+        assert_eq!(brake.approved, 10 * GB + 100 * MB);
+        assert_eq!(brake.planned, 11 * GB + 111 * MB);
+        assert_eq!(brake.limit, 11 * GB + 110 * MB);
+        assert_eq!(brake.rules.len(), 2);
+        assert_eq!(brake.rules[1].rule_id, "b");
+        assert_eq!(brake.rules[1].reference_bytes, 100 * MB);
+
+        // A small approved set: 60 MB may grow to 316 MB, not to 317 MB.
+        let small = approved(&[("a", r"C:\x\a", 60 * MB)]);
+        let ok = select(
+            &t,
+            &[at(0, "a", r"C:\x\a", 316 * MB)],
+            &History::default(),
+            &safe,
+        );
+        assert!(approval_brake(&ok, &small).is_none());
+        let big = select(
+            &t,
+            &[at(0, "a", r"C:\x\a", 317 * MB)],
+            &History::default(),
+            &safe,
+        );
+        assert!(approval_brake(&big, &small).is_some());
     }
 }

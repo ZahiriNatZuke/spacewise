@@ -34,6 +34,8 @@ pub enum OpAction {
     Command,
     /// Emptied the Recycle Bin (separate step, REQ-029).
     EmptyRecycleBin,
+    /// Asked the sync engine to free up a cloud file; it stays in the cloud (REQ-088).
+    Dehydrate,
     /// A note about the run itself (abandoned mutex, cancellation).
     Note,
 }
@@ -47,6 +49,7 @@ impl OpAction {
             Self::PermanentDelete => "permanent_delete",
             Self::Command => "command",
             Self::EmptyRecycleBin => "empty_recycle_bin",
+            Self::Dehydrate => "dehydrate",
             Self::Note => "note",
         }
     }
@@ -73,6 +76,8 @@ pub struct OpRecord {
     pub sha256: Option<String>,
     /// The launch rested on a manual approval of that hash.
     pub approved_by_user: bool,
+    /// The item was removed with expert mode on (REQ-091): the line carries `"mode":"expert"`.
+    pub expert: bool,
 }
 
 impl OpRecord {
@@ -89,6 +94,7 @@ impl OpRecord {
             detail,
             sha256: None,
             approved_by_user: false,
+            expert: false,
         }
     }
 
@@ -105,6 +111,9 @@ impl OpRecord {
         if let Some(map) = v.as_object_mut() {
             if let Some(d) = &self.detail {
                 map.insert("detail".to_owned(), Value::String(d.clone()));
+            }
+            if self.expert {
+                map.insert("mode".to_owned(), Value::String("expert".to_owned()));
             }
             if let Some(h) = &self.sha256 {
                 map.insert("sha256".to_owned(), Value::String(h.clone()));

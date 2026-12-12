@@ -1,0 +1,17 @@
+{
+  "full": {
+    "groups": [
+      {
+        "bytes": 4096,
+        "files": 2,
+        "folder": "C:\\Users\\user\\OneDrive\\Fotos",
+        "id": 0,
+        "root": "OneDrive - Personal"
+      }
+    ],
+    "scan_id": 7,
+    "total_bytes": 4096,
+    "total_files": 2,
+    "truncated": false
+  }
+}

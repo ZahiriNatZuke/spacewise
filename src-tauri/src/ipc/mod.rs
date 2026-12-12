@@ -3,11 +3,16 @@
 
 pub mod app;
 pub mod clean;
+pub mod cloud;
 pub mod commands;
+pub mod elevated;
 pub mod error;
 pub mod guard;
+pub mod history;
+pub mod manual;
 pub mod open;
 pub mod read;
+pub mod saved;
 pub mod scan;
 pub mod validate;
 pub mod zones;

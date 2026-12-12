@@ -39,10 +39,13 @@ el test y la especificación a la vez.
 
 ## Riesgo y accionabilidad
 
-- Una regla es **accionable** si no requiere administrador y su riesgo es `seguro` o `revisar`, y solo actúa
+- Una regla es **accionable** sin elevar si no requiere administrador y su riesgo es `seguro` o `revisar`, y solo actúa
   sobre candidatos de unidades fijas. En una unidad extraíble o USB todos los candidatos son informativos.
-- Las reglas `requires_admin` y las `peligroso` son informativas: muestran tamaño y explicación, pero no tienen
-  botón de ejecutar.
+- Las reglas `requires_admin` se ejecutan con el ayudante elevado, tras una confirmación nativa y la UAC. Qué hace cada
+  una está compilado en `crates/rules/src/elevated.rs`: una regla que no esté en esa tabla es informativa. Hoy son 13;
+  `prefetch`, `package-cache` y `pagefile` quedan fuera porque son peligrosas y no hay una herramienta oficial que las
+  limpie.
+- Las demás reglas `peligroso` son informativas: muestran tamaño y explicación, pero no tienen botón de ejecutar.
 - Las reglas `command` con `guide_only` solo muestran su texto para copiar.
 
 ## Borrado definitivo

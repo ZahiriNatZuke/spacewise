@@ -1,0 +1,9 @@
+{
+  "full": {
+    "save_error": "disk_full",
+    "scan_id": 1
+  },
+  "minimal": {
+    "scan_id": 1
+  }
+}

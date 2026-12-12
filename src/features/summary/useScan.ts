@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
-import type { FinishedEvent, IpcApi, ProgressEvent } from '../../ipc/types';
+import type { FinishedEvent, IpcApi, ProgressEvent, SavedEvent } from '../../ipc/types';
 
 export type ScanState =
   | { status: 'idle' }
@@ -13,7 +13,16 @@ export type ScanState =
       progress: ProgressEvent | null;
       cancelling: boolean;
     }
-  | { status: 'done'; scanId: number; event: FinishedEvent }
+  | {
+      status: 'done';
+      scanId: number;
+      event: FinishedEvent;
+      /**
+       * El escaneo no se pudo guardar en disco (REQ-082). Llega con `scan://saved`, después de
+       * `scan://finished`: el guardado va en segundo plano.
+       */
+      saveError?: SavedEvent['save_error'];
+    }
   | { status: 'cancelled' }
   | { status: 'failed'; busy: boolean };
 
@@ -24,7 +33,7 @@ export interface ScanControls {
   /** Unidad del escaneo que `state` describe, o `null` si no hubo ninguno. */
   letter: string | null;
   state: ScanState;
-  start: (letter: string) => void;
+  start: (letter: string, elevated?: boolean) => void;
   cancel: () => void;
 }
 
@@ -39,7 +48,8 @@ export function isScanActive(state: ScanState): boolean {
 }
 
 /**
- * Escaneo de la sesión: arranca, sigue `scan://progress` y `scan://finished` y permite cancelar.
+ * Escaneo de la sesión: arranca, sigue `scan://progress`, `scan://finished` y `scan://saved` y
+ * permite cancelar.
  * Vive en `AppProvider`, no en una pantalla: sigue contando aunque se mire otra unidad o vista.
  */
 export function useScan(
@@ -64,6 +74,18 @@ export function useScan(
   }, []);
   // El evento final puede llegar antes de que `startScan` responda: se guarda por id.
   const early = useRef(new Map<number, FinishedEvent>());
+  const earlySaved = useRef(new Map<number, SavedEvent>());
+
+  const saved = useCallback(
+    (event: SavedEvent) => {
+      const saveError = event.save_error;
+      if (saveError === undefined) return;
+      setState((prev) =>
+        prev.status === 'done' && prev.scanId === event.scan_id ? { ...prev, saveError } : prev,
+      );
+    },
+    [setState],
+  );
 
   const finish = useCallback(
     (event: FinishedEvent) => {
@@ -92,25 +114,36 @@ export function useScan(
         else early.current.set(event.scan_id, event);
       })
       .then((fn) => (alive ? unlisten.push(fn) : fn()));
+    void api
+      .onScanSaved((event) => {
+        if (!alive) return;
+        if (event.scan_id === scanId.current) saved(event);
+        else earlySaved.current.set(event.scan_id, event);
+      })
+      .then((fn) => (alive ? unlisten.push(fn) : fn()));
     return () => {
       alive = false;
       unlisten.forEach((fn) => fn());
     };
-  }, [api, finish, setState]);
+  }, [api, finish, saved, setState]);
 
   const start = useCallback(
-    (letter: string) => {
+    (letter: string, elevated = false) => {
       scanLetter.current = letter;
       scanId.current = null;
       const startedAt = Date.now();
       setState({ status: 'starting', startedAt });
-      api.startScan(letter).then(
+      (elevated ? api.startScanElevated(letter) : api.startScan(letter)).then(
         ({ scan_id }) => {
           scanId.current = scan_id;
           const done = early.current.get(scan_id);
           early.current.delete(scan_id);
-          if (done !== undefined) finish(done);
-          else
+          const doneSaved = earlySaved.current.get(scan_id);
+          earlySaved.current.delete(scan_id);
+          if (done !== undefined) {
+            finish(done);
+            if (doneSaved !== undefined) saved(doneSaved);
+          } else
             setState({
               status: 'scanning',
               scanId: scan_id,
@@ -120,13 +153,23 @@ export function useScan(
             });
         },
         (error: unknown) => {
+          // El usuario canceló el aviso de Windows: no es un fallo.
+          if (
+            typeof error === 'object' &&
+            error !== null &&
+            'code' in error &&
+            error.code === 'Cancelled'
+          ) {
+            setState({ status: 'cancelled' });
+            return;
+          }
           const busy =
             typeof error === 'object' && error !== null && 'code' in error && error.code === 'Busy';
           setState({ status: 'failed', busy });
         },
       );
     },
-    [api, finish, setState],
+    [api, finish, saved, setState],
   );
 
   const cancel = useCallback(() => {

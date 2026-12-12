@@ -120,8 +120,8 @@ fn expand(template: &str) -> String {
 /// A sample path inside every kind of entry of the compiled list.
 fn samples() -> Vec<String> {
     let mut out = Vec::new();
-    for rule in PROTECTED_RULES {
-        match *rule {
+    for entry in PROTECTED_RULES {
+        match entry.rule {
             Rule::Tree(t) => {
                 let base = expand(t);
                 out.push(base.clone());

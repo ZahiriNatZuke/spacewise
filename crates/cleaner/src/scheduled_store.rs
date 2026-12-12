@@ -34,6 +34,14 @@ pub const DEFAULT_BRAKE_FACTOR: u32 = 3;
 pub const DEFAULT_BRAKE_MIN_BYTES: u64 = 1024 * 1024 * 1024;
 /// Default number of past runs behind the median (REQ-068).
 pub const DEFAULT_BRAKE_RUNS: u32 = 5;
+/// Largest approved-set file read before parsing.
+pub const MAX_APPROVED_BYTES: u64 = 8 * 1024 * 1024;
+/// Most items one approved set holds (the same bound as a stored plan of the CLI).
+pub const MAX_APPROVED_ITEMS: usize = 20_000;
+/// Longest approved path, in UTF-16-ish characters (Windows' own long-path limit).
+pub const MAX_APPROVED_PATH_CHARS: usize = 32_767;
+/// Longest approval id.
+pub const MAX_APPROVAL_ID_LEN: usize = 64;
 
 /// What an unattended run does.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
@@ -93,6 +101,73 @@ pub struct ScheduledTask {
     /// run (REQ-068).
     #[serde(default)]
     pub preview_bytes: BTreeMap<String, u64>,
+    /// What the user saw and approved when saving a «clean» task: the reference of
+    /// `scheduled\approved\<id>.<approval>.json`. A «clean» task without it (saved by 0.2.x or
+    /// an early 0.3.0) cleans nothing until it is saved again from the app.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub approval: Option<Approval>,
+}
+
+/// Reference from a task to its approved set, with the figures that must agree with the file.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Approval {
+    /// Id of this approval (lower-case hex); a new one on every save of the task.
+    pub id: String,
+    /// Number of approved items.
+    pub items: u32,
+    /// Bytes the preview showed for them, in total.
+    pub bytes: u64,
+}
+
+/// One item the user approved: the rule and the path the app's preview listed, with its size.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ApprovedItem {
+    /// Rule id.
+    pub rule_id: String,
+    /// Path as the preview listed it.
+    pub path: String,
+    /// Bytes on disk the preview showed.
+    pub bytes: u64,
+}
+
+/// The approved set of a «clean» task (`scheduled\approved\<task>.<approval>.json`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ApprovedSet {
+    /// Task it belongs to.
+    pub task_id: String,
+    /// Approval id the task references.
+    pub approval_id: String,
+    /// The items.
+    pub items: Vec<ApprovedItem>,
+}
+
+impl ApprovedSet {
+    /// Total bytes of the items.
+    #[must_use]
+    pub fn total_bytes(&self) -> u64 {
+        self.items
+            .iter()
+            .fold(0u64, |sum, i| sum.saturating_add(i.bytes))
+    }
+
+    /// The [`Approval`] a task stores for this set.
+    #[must_use]
+    pub fn approval(&self) -> Approval {
+        Approval {
+            id: self.approval_id.clone(),
+            items: u32::try_from(self.items.len()).unwrap_or(u32::MAX),
+            bytes: self.total_bytes(),
+        }
+    }
+}
+
+fn is_valid_approval_id(id: &str) -> bool {
+    !id.is_empty()
+        && id.len() <= MAX_APPROVAL_ID_LEN
+        && id.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
 }
 
 fn default_target() -> String {
@@ -110,6 +185,7 @@ impl ScheduledTask {
             rules: rules.iter().map(|r| (*r).to_owned()).collect(),
             brake: Brake::default(),
             preview_bytes: BTreeMap::new(),
+            approval: None,
         }
     }
 }
@@ -184,6 +260,16 @@ pub fn validate_task(task: &ScheduledTask) -> Result<(), StoreError> {
     if !(1..=50).contains(&task.brake.runs) {
         return Err(bad("the brake runs must be between 1 and 50".into()));
     }
+    if let Some(approval) = &task.approval {
+        if !is_valid_approval_id(&approval.id) {
+            return Err(bad("the approval id is not valid".into()));
+        }
+        if approval.items as usize > MAX_APPROVED_ITEMS {
+            return Err(bad(format!(
+                "more than {MAX_APPROVED_ITEMS} approved items"
+            )));
+        }
+    }
     let seed = load_embedded().map_err(|e| bad(format!("the embedded rules failed: {e}")))?;
     for id in &task.rules {
         match seed.active().find(|r| &r.id == id) {
@@ -199,19 +285,57 @@ pub fn validate_task(task: &ScheduledTask) -> Result<(), StoreError> {
     Ok(())
 }
 
+/// Checks an approved set against its task: ids, limits and rules (REQ-062: untrusted input).
+fn check_approved(task: &ScheduledTask, set: &ApprovedSet) -> Result<(), StoreError> {
+    let bad = |reason: String| StoreError::Invalid {
+        task: task.id.chars().take(MAX_ID_LEN).collect(),
+        reason,
+    };
+    if set.task_id != task.id || !is_valid_task_id(&set.task_id) {
+        return Err(bad("the approved set belongs to another task".into()));
+    }
+    if !is_valid_approval_id(&set.approval_id) {
+        return Err(bad("the approval id is not valid".into()));
+    }
+    if set.items.len() > MAX_APPROVED_ITEMS {
+        return Err(bad(format!(
+            "more than {MAX_APPROVED_ITEMS} approved items"
+        )));
+    }
+    for item in &set.items {
+        if !task.rules.contains(&item.rule_id) {
+            return Err(bad(format!(
+                "the approved set holds rule `{}`, which the task does not list",
+                item.rule_id.chars().take(MAX_ID_LEN).collect::<String>()
+            )));
+        }
+        if item.path.trim().is_empty()
+            || item.path.chars().count() > MAX_APPROVED_PATH_CHARS
+            || item.path.contains('\0')
+        {
+            return Err(bad("an approved path is empty, too long or invalid".into()));
+        }
+    }
+    Ok(())
+}
+
 /// Reads a JSON file with a size limit before parsing.
 ///
 /// # Errors
 /// [`StoreError::TooLarge`] or [`StoreError::Io`].
 pub fn read_limited(path: &Path) -> Result<Option<String>, StoreError> {
+    read_limited_to(path, MAX_JSON_BYTES)
+}
+
+fn read_limited_to(path: &Path, max: u64) -> Result<Option<String>, StoreError> {
     let file = match fs::File::open(path) {
         Ok(f) => f,
         Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(None),
         Err(e) => return Err(e.into()),
     };
     let mut text = String::new();
-    let read = file.take(MAX_JSON_BYTES + 1).read_to_string(&mut text)?;
-    if read as u64 > MAX_JSON_BYTES {
+    let read = file.take(max + 1).read_to_string(&mut text)?;
+    if read as u64 > max {
         return Err(StoreError::TooLarge(read as u64));
     }
     Ok(Some(text))
@@ -372,6 +496,86 @@ impl ScheduledStore {
     #[must_use]
     pub fn results_dir(&self) -> PathBuf {
         self.dir.join("results")
+    }
+
+    /// Folder of the approved sets.
+    #[must_use]
+    pub fn approved_dir(&self) -> PathBuf {
+        self.dir.join("approved")
+    }
+
+    /// File of the approved set `approval_id` of `task_id`. Both ids are checked by the callers
+    /// (they become part of a file name).
+    fn approved_path(&self, task_id: &str, approval_id: &str) -> PathBuf {
+        self.approved_dir()
+            .join(format!("{task_id}.{approval_id}.json"))
+    }
+
+    /// Writes an approved set (before the task that references it is saved).
+    ///
+    /// # Errors
+    /// An invalid set (ids, limits, a rule the task does not list) or an I/O error.
+    pub fn save_approved(&self, task: &ScheduledTask, set: &ApprovedSet) -> Result<(), StoreError> {
+        check_approved(task, set)?;
+        let json = serde_json::to_vec(set).map_err(|e| StoreError::Malformed(e.to_string()))?;
+        if json.len() as u64 > MAX_APPROVED_BYTES {
+            return Err(StoreError::Invalid {
+                task: task.id.clone(),
+                reason: "the approved set is too large".into(),
+            });
+        }
+        write_atomic(&self.approved_path(&set.task_id, &set.approval_id), &json)?;
+        Ok(())
+    }
+
+    /// The approved set a «clean» task references, checked against the task: same task and
+    /// approval id, the same number of items and bytes, only rules the task lists. `Ok(None)`
+    /// when the task has no approval (a task saved before approvals existed).
+    ///
+    /// # Errors
+    /// The file is missing, too large, malformed or does not agree with the task.
+    pub fn load_approved(&self, task: &ScheduledTask) -> Result<Option<ApprovedSet>, StoreError> {
+        let Some(approval) = &task.approval else {
+            return Ok(None);
+        };
+        let bad = |reason: &str| StoreError::Invalid {
+            task: task.id.clone(),
+            reason: reason.to_owned(),
+        };
+        if !is_valid_task_id(&task.id) || !is_valid_approval_id(&approval.id) {
+            return Err(bad("the approval id is not valid"));
+        }
+        let path = self.approved_path(&task.id, &approval.id);
+        let Some(text) = read_limited_to(&path, MAX_APPROVED_BYTES)? else {
+            return Err(bad("the approved set of the task is missing"));
+        };
+        let set: ApprovedSet =
+            serde_json::from_str(&text).map_err(|e| StoreError::Malformed(e.to_string()))?;
+        check_approved(task, &set)?;
+        if set.approval() != *approval {
+            return Err(bad("the approved set does not match the task"));
+        }
+        Ok(Some(set))
+    }
+
+    /// Removes the approved sets that no task in `tasks` references (best effort).
+    pub fn prune_approved(&self, tasks: &[ScheduledTask]) {
+        let keep: std::collections::BTreeSet<String> = tasks
+            .iter()
+            .filter_map(|t| {
+                let a = t.approval.as_ref()?;
+                Some(format!("{}.{}.json", t.id, a.id))
+            })
+            .collect();
+        let Ok(read) = fs::read_dir(self.approved_dir()) else {
+            return;
+        };
+        for entry in read.filter_map(Result::ok) {
+            let name = entry.file_name().to_string_lossy().into_owned();
+            if name.ends_with(".json") && !keep.contains(&name) {
+                let _ = fs::remove_file(entry.path());
+            }
+        }
     }
 
     /// All the definitions; each one is validated. A missing file is an empty list.
@@ -722,5 +926,65 @@ mod tests {
             fs::read_dir(s.results_dir()).unwrap().count(),
             MAX_RESULTS_PER_TASK
         );
+    }
+
+    fn approved_set(task: &ScheduledTask, id: &str, bytes: &[u64]) -> ApprovedSet {
+        ApprovedSet {
+            task_id: task.id.clone(),
+            approval_id: id.to_owned(),
+            items: bytes
+                .iter()
+                .enumerate()
+                .map(|(n, b)| ApprovedItem {
+                    rule_id: "crashdumps".into(),
+                    path: format!(r"C:\x\{n}"),
+                    bytes: *b,
+                })
+                .collect(),
+        }
+    }
+
+    /// The approved set of a «clean» task round-trips through its own file and must agree with
+    /// the task; a task without approval has none; unreferenced files are pruned.
+    #[test]
+    fn approved_sets_round_trip_must_match_the_task_and_are_pruned() {
+        let (_d, s) = store();
+        let mut t = ScheduledTask::new("daily", &["crashdumps"]);
+        t.mode = TaskMode::Clean;
+        assert!(s.load_approved(&t).unwrap().is_none());
+
+        let set = approved_set(&t, "abc1", &[10, 20]);
+        s.save_approved(&t, &set).unwrap();
+        t.approval = Some(set.approval());
+        assert_eq!(t.approval.as_ref().unwrap().bytes, 30);
+        s.save_tasks(std::slice::from_ref(&t)).unwrap();
+        assert_eq!(s.load_task("daily").unwrap(), t);
+        assert_eq!(s.load_approved(&t).unwrap().unwrap(), set);
+
+        // Figures that do not agree, a missing file, a foreign rule, a bad id.
+        let mut wrong = t.clone();
+        wrong.approval.as_mut().unwrap().items = 3;
+        assert!(s.load_approved(&wrong).is_err());
+        let mut missing = t.clone();
+        missing.approval.as_mut().unwrap().id = "def2".into();
+        assert!(s.load_approved(&missing).is_err());
+        let mut foreign = approved_set(&t, "abc3", &[1]);
+        foreign.items[0].rule_id = "d3d-shader-cache".into();
+        assert!(s.save_approved(&t, &foreign).is_err());
+        let mut bad_id = t.clone();
+        bad_id.approval.as_mut().unwrap().id = "..\\x".into();
+        assert!(validate_task(&bad_id).is_err());
+        assert!(s.load_approved(&bad_id).is_err());
+
+        // Another save of the task leaves the old file until it is pruned.
+        let newer = approved_set(&t, "abc4", &[5]);
+        s.save_approved(&t, &newer).unwrap();
+        assert_eq!(fs::read_dir(s.approved_dir()).unwrap().count(), 2);
+        t.approval = Some(newer.approval());
+        s.prune_approved(std::slice::from_ref(&t));
+        assert_eq!(fs::read_dir(s.approved_dir()).unwrap().count(), 1);
+        assert_eq!(s.load_approved(&t).unwrap().unwrap(), newer);
+        s.prune_approved(&[]);
+        assert_eq!(fs::read_dir(s.approved_dir()).unwrap().count(), 0);
     }
 }

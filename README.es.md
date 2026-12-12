@@ -6,6 +6,8 @@ abierto, con licencia MIT.
 
 > English version: [README.md](README.md)
 
+![Resumen de Spacewise tras analizar el disco C: una barra reparte el espacio usado entre juegos, aplicaciones, sistema, otros y archivos personales, y debajo una tabla lista lo que se puede recuperar, con su tamaño, su riesgo y si se regenera](docs/screenshot.es.png)
+
 Hecho con Tauri 2, Rust y React.
 
 ## Qué hace
@@ -18,8 +20,8 @@ Hecho con Tauri 2, Rust y React.
 - **Protege las carpetas sensibles**: las zonas protegidas se miden y se muestran con un candado, pero nunca
   ofrecen acciones.
 - **No envía telemetría.** La única petición de red es la comprobación de actualizaciones, que puedes apagar.
-- **Funciona sin permisos de administrador.** Algunas zonas del sistema necesitan administrador; se muestran como
-  información.
+- **Funciona sin permisos de administrador.** Los restos del propio Windows sí los necesitan: se limpian solo cuando
+  lo pides, con un ayudante aparte y tras el aviso de Windows.
 - **Se ofrece como instalador o como zip portable** que guarda sus datos junto al programa.
 
 ## Documentación
@@ -40,7 +42,7 @@ Descarga la última versión desde la [página de Releases](https://github.com/Z
   mantiene al día (tú confirmas cada actualización) y puede programar limpiezas.
 - **Portable** (`Spacewise-<versión>-portable-x64.zip`): descomprímelo en una carpeta propia y vacía y abre
   `Spacewise.exe`. Para guardar todos sus datos junto al programa, crea un fichero vacío llamado `portable` (sin
-  extensión) junto a `Spacewise.exe` antes de abrirlo. No programa tareas ni se actualiza solo. La portable funciona desde cualquier carpeta; solo se escanean unidades NTFS.
+  extensión) junto a `Spacewise.exe` antes de abrirlo. Con el fichero `portable` y en una unidad fija puede programar tareas con su propio CLI, y puede descargar y aplicar una actualización firmada cuando lo confirmas. La portable funciona desde cualquier carpeta; solo se escanean unidades NTFS.
 
 **Comprueba la descarga.** Cada release trae un fichero `SHA256SUMS`. En PowerShell, calcula el hash y compáralo con
 la línea que corresponde:

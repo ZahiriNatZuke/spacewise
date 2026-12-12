@@ -19,6 +19,7 @@ const INFO: UpdateInfoDto = {
   notes: 'Arregla cosas',
   portable: false,
   releases_url: null,
+  portable_package: false,
   message: null,
 };
 
@@ -189,6 +190,31 @@ describe('Diálogo de actualización portable', () => {
     expect(await screen.findByRole('alert')).toBeTruthy();
   });
 
+  // REQ-101: con el zip portable firmado en la versión, la portable lo descarga y lo deja listo.
+  it('con el paquete portable firmado ofrece descargar y avisa de que se aplica al reabrir', async () => {
+    const { api, controls } = createMockIpc();
+    controls.setPortable(true);
+    controls.setPortablePackage(true);
+    controls.setAvailableUpdate('1.2.0');
+    const user = userEvent.setup();
+    const onClose = vi.fn();
+    renderWith(
+      api,
+      <UpdateDialog info={{ ...INFO, portable: true, portable_package: true }} onClose={onClose} />,
+    );
+    expect(screen.queryByRole('button', { name: 'Instalar' })).toBeNull();
+    await user.click(screen.getByRole('button', { name: 'Descargar' }));
+    expect(await screen.findByText(/la versión 1.2.0 se aplicará la próxima vez/)).toBeTruthy();
+    expect(controls.calls().some((c) => c.command === 'install_update')).toBe(true);
+    expect(onClose).not.toHaveBeenCalled();
+  });
+
+  it('sin el paquete portable no ofrece descargar', () => {
+    const { api } = createMockIpc();
+    renderWith(api, <UpdateDialog info={{ ...INFO, portable: true }} onClose={() => undefined} />);
+    expect(screen.queryByRole('button', { name: 'Descargar' })).toBeNull();
+  });
+
   it('la versión instalada no ofrece el botón de descargas', () => {
     const { api } = createMockIpc();
     renderWith(api, <UpdateDialog info={INFO} onClose={() => undefined} />);
@@ -234,6 +260,7 @@ describe('Comprobación al abrir', () => {
       updates_enabled: false,
       language: 'es',
       theme: 'system',
+      exclusions: [],
     });
     renderWith(withOverrides(api, {}), <UpdateGate />);
     await waitFor(() =>

@@ -1,6 +1,7 @@
 //! Settings and local data commands (REQ-049, REQ-062).
 
 use serde::Serialize;
+use spacewise_rules::exclusions::{MAX_EXCLUSIONS, MAX_PATTERN_CHARS};
 
 use super::error::{IpcError, IpcResult};
 use super::validate;
@@ -20,6 +21,9 @@ pub struct SettingsDto {
     /// "Borrar datos locales" leaves `scheduled` alone (portable build on the shared
     /// `%LOCALAPPDATA%` data): the dialog must say so (REQ-079).
     pub keeps_scheduled: bool,
+    /// Scheduled tasks can be created: there is a CLI for them (the installed one, or the
+    /// portable one on a fixed drive, REQ-100).
+    pub scheduling: bool,
 }
 
 /// Result of `pick_marker_folder`.
@@ -65,6 +69,7 @@ pub fn get_settings(state: &AppState) -> SettingsDto {
         rejected: held.rejected.clone(),
         portable: state.data_dir.mode() == DataMode::Portable,
         keeps_scheduled: state.data_dir.keeps_scheduled(),
+        scheduling: state.cli_path.is_some(),
     }
 }
 
@@ -84,11 +89,21 @@ pub fn set_settings(state: &AppState, new: &Settings) -> IpcResult<SettingsDto> 
             validate::MAX_MARKER_VALUE_CHARS,
         )?;
     }
+    // REQ-097: the list and each pattern are bounded before they are parsed.
+    if new.exclusions.len() > MAX_EXCLUSIONS {
+        return Err(IpcError::invalid(format!(
+            "hay {} exclusiones y el máximo es {MAX_EXCLUSIONS}",
+            new.exclusions.len()
+        )));
+    }
+    for pattern in &new.exclusions {
+        validate::text("exclusión", pattern, MAX_PATTERN_CHARS)?;
+    }
     let ctx = state.platform.validation_context();
     let mut held = state.lock_settings();
     settings::save(&state.data_dir.settings_file(), new, &ctx, held.read_only)
         .map_err(map_error)?;
-    let mut stored = new.clone();
+    let mut stored = settings::normalized(new).map_err(map_error)?;
     stored.version = settings::CURRENT_VERSION;
     held.settings = stored;
     held.rejected = None;
@@ -98,6 +113,7 @@ pub fn set_settings(state: &AppState, new: &Settings) -> IpcResult<SettingsDto> 
         rejected: None,
         portable: state.data_dir.mode() == DataMode::Portable,
         keeps_scheduled: state.data_dir.keeps_scheduled(),
+        scheduling: state.cli_path.is_some(),
     })
 }
 
@@ -141,7 +157,8 @@ pub fn pick_marker_folder(state: &AppState, marker: &str) -> IpcResult<PickedFol
 /// recreates it. Settings go back to the defaults; the log stays closed until the next start.
 ///
 /// # Errors
-/// `Busy` while a scan runs, `Failed` when the folder is not usable.
+/// `Busy` while a scan runs or a finished scan is still being saved, `Failed` when the folder is
+/// not usable.
 pub fn delete_local_data(state: &AppState) -> IpcResult<DeleteLocalDataDto> {
     if state.lock_cleanup_run().is_some() {
         return Err(IpcError::busy("hay una limpieza en curso"));
@@ -151,8 +168,10 @@ pub fn delete_local_data(state: &AppState) -> IpcResult<DeleteLocalDataDto> {
     // the mutex and holds the hub lock for the whole deletion, so no scan can start in between
     // (T23 C3).
     let (report, tasks) = super::clean::with_mutex(state, |_guard| {
-        state.hub.while_idle(|| delete_under_locks(state))
+        state.hub.while_idle_and_saved(|| delete_under_locks(state))
     })?;
+    // The saved scans went with the folder (REQ-085): a saved tree in memory goes too.
+    state.hub.forget_saved();
     let tasks_failed_count = tasks.failed.len() as u64;
     Ok(DeleteLocalDataDto {
         tasks_removed: tasks.removed,
@@ -175,12 +194,10 @@ struct TasksOutcome {
 /// `remove_all` as `spacewise-cli tasks remove-all`. A failure never stops the deletion of the
 /// data: it is returned so the UI can report it.
 fn remove_user_tasks(state: &AppState) -> TasksOutcome {
-    // The portable build never touches the Task Scheduler (REQ-079).
+    // The portable build removes only the tasks that run its own CLI (REQ-100): the folder may
+    // also hold the tasks of an installed build.
     if state.data_dir.mode() == DataMode::Portable {
-        return TasksOutcome {
-            removed: 0,
-            failed: Vec::new(),
-        };
+        return remove_portable_tasks(state);
     }
     match spacewise_scheduler::remove_all(state.scheduler.as_ref()) {
         Ok(report) => TasksOutcome {
@@ -196,6 +213,43 @@ fn remove_user_tasks(state: &AppState) -> TasksOutcome {
             failed: vec![error.to_string()],
         },
     }
+}
+
+/// The tasks of the user's folder that point at this portable CLI, removed one by one.
+fn remove_portable_tasks(state: &AppState) -> TasksOutcome {
+    let mut outcome = TasksOutcome {
+        removed: 0,
+        failed: Vec::new(),
+    };
+    let Some(cli) = state.cli_path.as_deref() else {
+        return outcome;
+    };
+    let mine = |command: &std::path::Path| {
+        command
+            .to_string_lossy()
+            .eq_ignore_ascii_case(&cli.to_string_lossy())
+    };
+    let entries = match state.scheduler.list() {
+        Ok(entries) => entries,
+        Err(error) => {
+            outcome.failed.push(error.to_string());
+            return outcome;
+        }
+    };
+    for entry in entries {
+        let Ok(definition) = &entry.definition else {
+            continue;
+        };
+        if !mine(&definition.command) {
+            continue;
+        }
+        match state.scheduler.delete(&entry.id) {
+            Ok(true) => outcome.removed += 1,
+            Ok(false) => {}
+            Err(error) => outcome.failed.push(format!("{}: {error}", entry.id)),
+        }
+    }
+    outcome
 }
 
 /// The deletion itself, with the cleanup mutex and the idle hub held by the caller.

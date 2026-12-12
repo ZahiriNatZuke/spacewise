@@ -20,12 +20,14 @@ use spacewise_cleaner::engine::{
 use spacewise_cleaner::lock::{CleanupGuard, TryAcquire};
 use spacewise_cleaner::oplog::{MAX_FILES, OpRecord};
 use spacewise_cleaner::plan::{CleanupPlan, PlanBuilder, PlanError, PlanId, PlannedAction};
+use spacewise_cleaner::revalidate::RemovableGrant;
 use spacewise_cleaner::verify::hash::parse_hex;
 use spacewise_rules::load::load_embedded;
 use spacewise_rules::model::Rule;
 use spacewise_rules::normalize::normalize;
 use spacewise_rules::policy::Actionability;
 use spacewise_rules::resolve::Resolver;
+use spacewise_scanner::volumes::VolumeClass;
 
 use super::error::{IpcError, IpcResult};
 use super::scan::{Loaded, with_rule_resolver};
@@ -198,6 +200,7 @@ fn clean_report_dto(report: &CleanReport) -> CleanReportDto {
                 recycled,
                 kept,
                 failed,
+                ..
             } => (None, Some((*recycled, *kept, *failed))),
             _ => (None, None),
         };
@@ -268,23 +271,34 @@ fn stored_plan(state: &AppState, plan_id: &PlanId) -> IpcResult<CleanupPlan> {
 
 /// Runs `body` with an engine over the backend's parts and the shared plans.
 fn with_cleaner<T>(state: &AppState, body: impl FnOnce(&Cleaner<'_>) -> T) -> IpcResult<T> {
+    with_cleaner_on(state, None, body)
+}
+
+/// [`with_cleaner`], with the removable drive the user confirmed by name, when there is one.
+fn with_cleaner_on<T>(
+    state: &AppState,
+    grant: Option<RemovableGrant>,
+    body: impl FnOnce(&Cleaner<'_>) -> T,
+) -> IpcResult<T> {
     let lock = state.backend.lock().map_err(IpcError::failed)?;
     let mut body = Some(body);
     let mut out = None;
-    state
-        .backend
-        .with_executor(&mut |executor| {
-            if let Some(body) = body.take() {
-                let cleaner = Cleaner::with_plans(
-                    lock,
-                    state.backend.oplog(),
-                    executor,
-                    Arc::clone(&state.plans),
-                );
-                out = Some(body(&cleaner));
-            }
-        })
-        .map_err(IpcError::failed)?;
+    let mut run = |executor: &dyn spacewise_cleaner::engine::Executor| {
+        if let Some(body) = body.take() {
+            let cleaner = Cleaner::with_plans(
+                lock,
+                state.backend.oplog(),
+                executor,
+                Arc::clone(&state.plans),
+            );
+            out = Some(body(&cleaner));
+        }
+    };
+    match grant {
+        Some(grant) => state.backend.with_removable_executor(grant, &mut run),
+        None => state.backend.with_executor(&mut run),
+    }
+    .map_err(IpcError::failed)?;
     out.ok_or_else(IpcError::internal)
 }
 
@@ -316,7 +330,7 @@ pub(super) fn with_mutex<T>(
 }
 
 /// Whether a cleanup is running, here or in another process (REQ-078).
-fn is_busy(state: &AppState) -> IpcResult<bool> {
+pub(super) fn is_busy(state: &AppState) -> IpcResult<bool> {
     if state.lock_cleanup_run().is_some() {
         return Ok(true);
     }
@@ -328,12 +342,12 @@ fn is_busy(state: &AppState) -> IpcResult<bool> {
 }
 
 /// Marks a cleanup as running in this process until dropped.
-struct RunSlot<'a> {
+pub(super) struct RunSlot<'a> {
     state: &'a AppState,
 }
 
 impl<'a> RunSlot<'a> {
-    fn take(state: &'a AppState, token: &CancelToken) -> IpcResult<Self> {
+    pub(super) fn take(state: &'a AppState, token: &CancelToken) -> IpcResult<Self> {
         let mut slot = state.lock_cleanup_run();
         if slot.is_some() {
             return Err(IpcError::busy("hay otra limpieza en curso"));
@@ -382,7 +396,7 @@ fn plan_error(error: &PlanError) -> IpcError {
 /// its id with the listing the user confirms (REQ-026). Nothing on disk changes.
 ///
 /// # Errors
-/// `InvalidArgument` (empty, repeated or too many ids), `NoScan`/`NotFound` (scan),
+/// `InvalidArgument` (empty, repeated or too many ids), `Rejected` (not the live scan, REQ-084),
 /// `NotFound` (unknown candidate), `Rejected` (not executable, tool missing), `Failed`.
 pub fn build_preview(
     state: &AppState,
@@ -396,7 +410,29 @@ pub fn build_preview(
     if ids.iter().collect::<BTreeSet<_>>().len() != ids.len() {
         return Err(IpcError::invalid("hay candidatos repetidos"));
     }
-    let loaded: Arc<Loaded> = state.hub.loaded(scan_id)?;
+    // REQ-084: only the live scan of this session can originate a cleanup.
+    let loaded: Arc<Loaded> = super::scan::require_live_scan(state, scan_id)?;
+    // REQ-097: a candidate under an exclusion saved after the scan leaves the preview.
+    let patterns = state.lock_settings().settings.exclusions.clone();
+    let excluded = loaded.exclusion_env.matcher(&patterns);
+    let ids: Vec<u32> = ids
+        .iter()
+        .copied()
+        .filter(|&id| {
+            excluded.is_empty()
+                || loaded
+                    .report
+                    .candidates
+                    .get(id as usize)
+                    .is_none_or(|c| !excluded.is_excluded(&c.path))
+        })
+        .collect();
+    if ids.is_empty() {
+        return Err(IpcError::rejected(
+            "los candidatos elegidos están en rutas excluidas",
+        ));
+    }
+    let ids = ids.as_slice();
     let rules =
         load_embedded().map_err(|e| IpcError::failed(format!("reglas no disponibles: {}", e.0)))?;
 
@@ -558,9 +594,13 @@ pub fn run_cleanup(
         permanent_confirmed = true;
     }
 
+    // A removable drive is cleaned only after a native confirmation that names it, and only
+    // while it is still the drive of the preview (REQ-098).
+    let grant = removable_grant(state, &plan, chosen_ids)?;
+
     let cancel = CancelToken::new();
     let _slot = RunSlot::take(state, &cancel)?;
-    let report = with_cleaner(state, |cleaner| {
+    let report = with_cleaner_on(state, grant, |cleaner| {
         cleaner.confirm(
             &ConfirmRequest {
                 plan_id: id.as_str(),
@@ -575,6 +615,82 @@ pub fn run_cleanup(
     })?
     .map_err(confirm_error)?;
     Ok(clean_report_dto(&report))
+}
+
+/// The drive of the chosen file items when it is removable: asks the native confirmation that
+/// names it and returns the grant for that drive with the volume serial the preview read
+/// (REQ-098). `None` when every item is on a fixed drive. A removable drive without an active
+/// Recycle Bin, or a plan spread over several removable drives, is refused before any dialog.
+fn removable_grant(
+    state: &AppState,
+    plan: &CleanupPlan,
+    chosen_ids: &[u32],
+) -> IpcResult<Option<RemovableGrant>> {
+    let volumes = state.platform.volumes();
+    let mut grant: Option<RemovableGrant> = None;
+    let (mut count, mut bytes) = (0_u64, 0_u64);
+    for id in chosen_ids {
+        let Some(item) = plan.items.get(*id as usize) else {
+            continue;
+        };
+        let Some(identity) = item.identity else {
+            continue;
+        };
+        let Some(letter) = item.path.chars().next().map(|c| c.to_ascii_uppercase()) else {
+            continue;
+        };
+        let Some(volume) = volumes.iter().find(|v| v.letter == letter) else {
+            continue;
+        };
+        if !volume.class.is_removable() {
+            continue;
+        }
+        if volume.class != VolumeClass::RemovableWithBin {
+            return Err(IpcError::rejected(format!(
+                "la unidad {letter}: es extraíble y no tiene una Papelera activa; no se limpia"
+            )));
+        }
+        let this = RemovableGrant {
+            letter,
+            volume_serial: identity.volume_serial,
+        };
+        match grant {
+            None => grant = Some(this),
+            Some(g) if g == this => {}
+            Some(_) => {
+                return Err(IpcError::rejected(
+                    "los elementos están en más de una unidad extraíble",
+                ));
+            }
+        }
+        count += 1;
+        bytes = bytes.saturating_add(item.size_on_disk);
+    }
+    let Some(grant) = grant else {
+        return Ok(None);
+    };
+    if is_busy(state)? {
+        return Err(IpcError::busy("hay otra limpieza en curso"));
+    }
+    let label = volumes
+        .iter()
+        .find(|v| v.letter == grant.letter)
+        .map(|v| v.label.clone())
+        .unwrap_or_default();
+    if !native_confirm::confirm_removable_cleanup(
+        state.dialog.as_ref(),
+        state.lock_settings().settings.language,
+        grant.letter,
+        &label,
+        count,
+        bytes,
+    ) {
+        return Err(IpcError::cancelled(format!(
+            "se canceló la confirmación de la unidad {}:; no se limpió nada",
+            grant.letter
+        )));
+    }
+    Ok(Some(grant))
 }
 
 /// The checks of the engine, ahead of the dialog so a bad order never shows one. Returns the
@@ -869,6 +985,8 @@ mod item_dto_tests {
                 recycled: 4,
                 kept: 2,
                 failed: 1,
+                kept_paths: Vec::new(),
+                failed_paths: Vec::new(),
             },
             ItemResult::DryRun,
         ]));

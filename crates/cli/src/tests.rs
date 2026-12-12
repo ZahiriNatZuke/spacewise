@@ -28,7 +28,7 @@ use spacewise_cleaner::plan::{PlannedCommand, PlannedItem};
 use spacewise_cleaner::recycle::{RecycleOutcome, Recycler};
 use spacewise_cleaner::revalidate::{Context, SystemVolumes};
 use spacewise_cleaner::scheduled_store::{
-    Outcome, ScheduledStore, ScheduledTask, TaskMode, TaskResult,
+    ApprovedItem, ApprovedSet, Outcome, ScheduledStore, ScheduledTask, TaskMode, TaskResult,
 };
 use spacewise_cleaner::unattended::History;
 use spacewise_rules::detect::RealProbe;
@@ -161,6 +161,8 @@ impl Fx {
             upcase: || Box::new(UnicodeUpCase),
             short_names: || Box::new(NoShortNames),
             links: Box::new(SystemLinks),
+            exclusions: spacewise_rules::exclusions::ExclusionSet::empty(),
+            markers: spacewise_rules::resolve::MarkerSettings::new(),
         };
         let lock_name = unique_lock_name();
         Self {
@@ -216,6 +218,36 @@ impl Fx {
         let mut t = ScheduledTask::new(id, rules);
         t.mode = mode;
         t.target = self.target();
+        t
+    }
+
+    /// What the app does when the user saves a «clean» task: the preview of the task's rules
+    /// over the tree as it is now becomes its approved set (stored next to `tasks.json`).
+    fn approve(&self, task: &mut ScheduledTask, runner: Option<&Runner<'_>>) {
+        let scanned = scan_target(&task.target).unwrap();
+        let only = task.rules.iter().cloned().collect();
+        let built = build_items(&scanned, &self.rules, runner, Some(&only)).unwrap();
+        let set = ApprovedSet {
+            task_id: task.id.clone(),
+            approval_id: format!("{:x}", 0x5eed_u32 + u32::try_from(task.id.len()).unwrap()),
+            items: built
+                .items
+                .iter()
+                .map(|i| ApprovedItem {
+                    rule_id: i.rule_id.clone(),
+                    path: i.path.clone(),
+                    bytes: i.size_on_disk,
+                })
+                .collect(),
+        };
+        task.approval = Some(set.approval());
+        self.store().save_approved(task, &set).unwrap();
+    }
+
+    /// A «clean» task approved for the tree as it is now.
+    fn approved_task(&self, id: &str, rules: &[&str]) -> ScheduledTask {
+        let mut t = self.task(id, TaskMode::Clean, rules);
+        self.approve(&mut t, None);
         t
     }
 
@@ -561,7 +593,7 @@ fn a_clean_task_runs_only_its_rules_and_records_history_result_and_toast() {
     let fx = Fx::new();
     fx.local_file(r"CrashDumps\a.dmp", 40 * KB);
     fx.local_file(r"D3DSCache\b.bin", 20 * KB);
-    fx.write_tasks(&[fx.task("daily", TaskMode::Clean, &["crashdumps"])]);
+    fx.write_tasks(&[fx.approved_task("daily", &["crashdumps"])]);
 
     let r = run_task("daily", &fx.services(None));
     assert_eq!(r.outcome, Outcome::Cleaned, "{r:?}");
@@ -593,11 +625,7 @@ fn the_brake_skips_the_rule_that_grew_and_cleans_the_other() {
     let fx = Fx::new();
     fx.local_file(r"CrashDumps\a.dmp", 200 * KB);
     fx.local_file(r"D3DSCache\b.bin", 20 * KB);
-    let mut task = fx.task(
-        "brake",
-        TaskMode::Clean,
-        &["crashdumps", "d3d-shader-cache"],
-    );
+    let mut task = fx.approved_task("brake", &["crashdumps", "d3d-shader-cache"]);
     task.brake.min_bytes = 50 * 1024;
     fx.write_tasks(&[task]);
     let mut h = History::default();
@@ -630,7 +658,7 @@ fn the_brake_skips_the_rule_that_grew_and_cleans_the_other() {
 fn over_three_times_the_median_but_under_the_minimum_is_cleaned() {
     let fx = Fx::new();
     fx.local_file(r"CrashDumps\a.dmp", 200 * KB);
-    fx.write_tasks(&[fx.task("t", TaskMode::Clean, &["crashdumps"])]);
+    fx.write_tasks(&[fx.approved_task("t", &["crashdumps"])]);
     let mut h = History::default();
     h.record("crashdumps", 10 * 1024);
     fs::write(fx.history_path(), serde_json::to_vec(&h).unwrap()).unwrap();
@@ -645,7 +673,7 @@ fn over_three_times_the_median_but_under_the_minimum_is_cleaned() {
 fn the_first_run_uses_the_preview_and_a_disabled_brake_skips_nothing() {
     let fx = Fx::new();
     fx.local_file(r"CrashDumps\a.dmp", 200 * KB);
-    let mut t = fx.task("first", TaskMode::Clean, &["crashdumps"]);
+    let mut t = fx.approved_task("first", &["crashdumps"]);
     t.brake.min_bytes = 0;
     t.preview_bytes.insert("crashdumps".to_owned(), 10 * 1024);
     fx.write_tasks(&[t.clone()]);
@@ -670,7 +698,7 @@ fn a_protected_item_is_skipped_and_logged() {
     });
     fx.local_file(r"CrashDumps\a.dmp", 8 * KB);
     fx.local_file(r"D3DSCache\b.bin", 8 * KB);
-    fx.write_tasks(&[fx.task("p", TaskMode::Clean, &["crashdumps", "d3d-shader-cache"])]);
+    fx.write_tasks(&[fx.approved_task("p", &["crashdumps", "d3d-shader-cache"])]);
     let r = run_task("p", &fx.services(None));
     assert_eq!(r.items_total, 2);
     assert_eq!(r.items_done, 1);
@@ -690,7 +718,7 @@ fn a_protected_item_is_skipped_and_logged() {
 fn a_busy_mutex_skips_the_run_without_touching_anything() {
     let fx = Fx::new();
     let dumps = fx.local_file(r"CrashDumps\a.dmp", 8 * KB);
-    fx.write_tasks(&[fx.task("busy", TaskMode::Clean, &["crashdumps"])]);
+    fx.write_tasks(&[fx.approved_task("busy", &["crashdumps"])]);
     fs::write(fx.history_path(), b"{\"rules\":{}}").unwrap();
     let history_before = fs::read(fx.history_path()).unwrap();
 
@@ -728,6 +756,197 @@ fn a_busy_mutex_skips_the_run_without_touching_anything() {
     );
 }
 
+// --- scope and approval of scheduled cleanups (PC test 2026-12-12) ------------------------------
+
+/// An Angular project with `cache_bytes` in `.angular\cache`, under `folder` (relative to the
+/// tree root). Returns the cache file.
+fn angular_project(fx: &Fx, folder: &str, cache_bytes: usize) -> PathBuf {
+    fx.tree
+        .file(&format!(r"{folder}\angular.json"), b"{}")
+        .unwrap();
+    fx.tree
+        .file(
+            &format!(r"{folder}\.angular\cache\build.bin"),
+            &vec![7u8; cache_bytes],
+        )
+        .unwrap()
+}
+
+fn chosen_projects(fx: &Fx, rel: &str) -> spacewise_rules::resolve::MarkerSettings {
+    let folder = fx.tree.root().join(rel).to_string_lossy().into_owned();
+    spacewise_rules::resolve::MarkerSettings::from_names([("Projects", folder.as_str())])
+}
+
+/// The bug: Settings point `{Projects}` at `Elegida`, but the scheduled run resolved it to the
+/// detected `Projects` folder and planned the caches of the user's real projects. With the
+/// markers of the settings, the scheduled run plans and cleans only the chosen folder.
+#[test]
+fn a_scheduled_run_uses_the_projects_folder_chosen_in_settings() {
+    let mut fx = Fx::new();
+    let chosen = angular_project(&fx, r"usuario\Elegida\app", 6 * KB);
+    let real = angular_project(&fx, r"usuario\Projects\real", 60 * KB);
+
+    // Without the settings the detected `Projects` folder wins: that is what the old CLI did.
+    let scanned = scan_target(&fx.target()).unwrap();
+    let only = ["angular-cache".to_owned()].into_iter().collect();
+    let detected = build_items(&scanned, &fx.rules, None, Some(&only)).unwrap();
+    assert!(
+        detected.items.iter().all(|i| i.path.contains("Projects")),
+        "{:?}",
+        detected.items
+    );
+    assert_eq!(detected.items.len(), 1);
+
+    fx.rules.markers = chosen_projects(&fx, r"usuario\Elegida");
+    let planned = build_items(&scanned, &fx.rules, None, Some(&only)).unwrap();
+    assert_eq!(planned.items.len(), 1, "{:?}", planned.items);
+    assert!(planned.items[0].path.contains("Elegida"));
+
+    fx.write_tasks(&[fx.approved_task("scope", &["angular-cache"])]);
+    let r = run_task("scope", &fx.services(None));
+    assert_eq!(r.outcome, Outcome::Cleaned, "{r:?}");
+    assert_eq!(r.items_done, 1);
+    let cleaned = fx.exec.cleaned.borrow();
+    assert_eq!(cleaned.len(), 1);
+    assert!(cleaned[0].contains("Elegida"), "{cleaned:?}");
+    assert!(
+        exists(&chosen) && exists(&real),
+        "the executor double moves nothing"
+    );
+}
+
+/// Defence in depth: even if the run's scope diverged again (here the markers are dropped after
+/// approving, so `{Projects}` falls back to the detected folder), nothing outside the approved
+/// set is cleaned: it is reported per rule and logged, and the approved item still runs.
+#[test]
+fn a_scheduled_run_never_cleans_what_was_not_approved() {
+    let mut fx = Fx::new();
+    angular_project(&fx, r"usuario\Elegida\app", 6 * KB);
+    angular_project(&fx, r"usuario\Elegida\otro", 4 * KB);
+    angular_project(&fx, r"usuario\Projects\real", 60 * KB);
+    fx.rules.markers = chosen_projects(&fx, r"usuario\Elegida");
+    let mut task = fx.task("approved", TaskMode::Clean, &["angular-cache"]);
+    fx.approve(&mut task, None);
+    fx.write_tasks(&[task]);
+    // A new project in the chosen folder after the approval: not seen, not cleaned.
+    angular_project(&fx, r"usuario\Elegida\nuevo", 5 * KB);
+
+    let r = run_task("approved", &fx.services(None));
+    assert_eq!(r.outcome, Outcome::Cleaned, "{r:?}");
+    assert_eq!(r.items_done, 2);
+    assert_eq!(r.items_skipped, 1);
+    assert!(
+        fx.exec
+            .cleaned
+            .borrow()
+            .iter()
+            .all(|p| !p.contains("nuevo"))
+    );
+
+    fx.rules.markers = spacewise_rules::resolve::MarkerSettings::new();
+    let r = run_task("approved", &fx.services(None));
+    let cleaned = fx.exec.cleaned.borrow();
+    assert!(
+        cleaned.iter().all(|p| p.contains("Elegida")),
+        "only approved paths reach the executor: {cleaned:?}"
+    );
+    assert!(cleaned.iter().all(|p| !p.contains(r"\Projects\")));
+    assert_eq!(r.items_done, 0, "{r:?}");
+    assert!(
+        r.warnings
+            .iter()
+            .any(|w| w.contains("fuera de lo que aprobaste")),
+        "{:?}",
+        r.warnings
+    );
+    assert!(
+        fx.oplog_lines()
+            .iter()
+            .any(|l| l["rule"] == "angular-cache" && l["result"] == "unattended_skip")
+    );
+}
+
+/// A «clean» task saved by an earlier version has no approved set: it scans nothing, cleans
+/// nothing, and the result and the toast say to save it again.
+#[test]
+fn a_clean_task_of_an_earlier_version_cleans_nothing_until_saved_again() {
+    let fx = Fx::new();
+    let dumps = fx.local_file(r"CrashDumps\a.dmp", 40 * KB);
+    fs::create_dir_all(fx.store().dir()).unwrap();
+    fs::write(
+        fx.store().tasks_path(),
+        r#"{"tasks":[{"id":"old","mode":"clean","rules":["crashdumps"],"preview_bytes":{"crashdumps":40960}}]}"#,
+    )
+    .unwrap();
+    let mut t = fx.store().load_task("old").unwrap();
+    t.target = fx.target();
+    fx.write_tasks(&[t]);
+
+    let r = run_task("old", &fx.services(None));
+    assert_eq!(r.outcome, Outcome::Skipped, "{r:?}");
+    assert!(r.reason.as_deref().unwrap().contains("versión anterior"));
+    assert!(fx.exec.cleaned.borrow().is_empty());
+    assert!(exists(&dumps));
+    let body = &fx.notifier.received.borrow()[0].1;
+    assert!(body.contains("guárdala de nuevo"), "{body}");
+    assert_eq!(
+        fx.store().latest_result("old").unwrap().unwrap().outcome,
+        Outcome::Skipped
+    );
+}
+
+/// An approved set that does not agree with the task (edited, or of another save) is refused:
+/// the run fails and touches nothing.
+#[test]
+fn an_approved_set_that_does_not_match_the_task_is_refused() {
+    let fx = Fx::new();
+    fx.local_file(r"CrashDumps\a.dmp", 40 * KB);
+    let mut t = fx.approved_task("tampered", &["crashdumps"]);
+    if let Some(a) = t.approval.as_mut() {
+        a.bytes += 1;
+    }
+    fx.write_tasks(&[t]);
+    let r = run_task("tampered", &fx.services(None));
+    assert_eq!(r.outcome, Outcome::Failed, "{r:?}");
+    assert!(r.reason.unwrap().contains("does not match"));
+    assert!(fx.exec.cleaned.borrow().is_empty());
+}
+
+/// The approval brake: approved 8 KB of crash dumps, then 300 MiB appear in the same folder. The
+/// run would move more than the approved total plus max(10 %, 256 MiB): it stops as a whole,
+/// nothing reaches the executor, and the result names the rule with planned and approved bytes.
+#[test]
+fn a_run_over_the_approved_estimate_moves_nothing() {
+    let fx = Fx::new();
+    fx.local_file(r"CrashDumps\a.dmp", 8 * KB);
+    let task = fx.approved_task("grew", &["crashdumps"]);
+    let approved = task.approval.as_ref().unwrap().bytes;
+    fx.write_tasks(&[task]);
+    let big = fx.local_file(r"CrashDumps\big.dmp", KB);
+    {
+        use std::io::Write;
+        let mut file = fs::OpenOptions::new().append(true).open(&big).unwrap();
+        let block = vec![1u8; 1024 * KB];
+        for _ in 0..300 {
+            file.write_all(&block).unwrap();
+        }
+        file.sync_all().unwrap();
+    }
+
+    let r = run_task("grew", &fx.services(None));
+    assert_eq!(r.outcome, Outcome::Skipped, "{r:?}");
+    assert!(r.reason.as_deref().unwrap().starts_with("frenada"), "{r:?}");
+    assert!(fx.exec.cleaned.borrow().is_empty());
+    assert_eq!(r.items_done, 0);
+    let braked = r.braked.iter().find(|b| b.rule_id == "crashdumps").unwrap();
+    assert_eq!(braked.reference_bytes, approved);
+    assert!(braked.planned_bytes > approved + 256 * 1024 * 1024);
+    assert!(
+        !exists(&fx.history_path()),
+        "a braked run records no history"
+    );
+}
+
 // --- command rules -----------------------------------------------------------------------------
 
 /// Plans and runs the `uv-cache` command rule with a tool whose verdict is `status`.
@@ -748,7 +967,9 @@ fn run_uv_task(status: VerificationStatus) -> (Vec<String>, Vec<String>, TaskRes
         &verifier,
         RunConfig::default(),
     );
-    fx.write_tasks(&[fx.task("cmd", TaskMode::Clean, &["uv-cache"])]);
+    let mut task = fx.task("cmd", TaskMode::Clean, &["uv-cache"]);
+    fx.approve(&mut task, Some(&runner));
+    fx.write_tasks(&[task]);
     let result = run_task("cmd", &fx.services(Some(&runner)));
     let commands = fx.exec.commands.borrow().clone();
     (commands, result.warnings.clone(), result)

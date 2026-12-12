@@ -1,0 +1,149 @@
+//! Starting the helper and the checks of both ends (REQ-092).
+//!
+//! - The pipe has a random name, refuses remote clients, accepts a single instance and its ACL
+//!   only lets the SID of the user in.
+//! - The app checks that the client of the pipe is the process it has just started.
+//! - The helper checks that the server of the pipe is the process that says to be its parent and
+//!   that it runs the app that sits in its own folder.
+//!
+//! When the UAC prompt is answered with the password of *another* account, the helper runs as
+//! that account and the ACL keeps it out: the action fails and nothing is done.
+
+use std::io;
+use std::path::{Path, PathBuf};
+use std::time::Duration;
+
+use spacewise_cleaner::ffi::mutex::current_user_sid;
+
+use crate::client::{HelperError, SILENCE, Session};
+use crate::ffi::pipe::{self, Pipe};
+use crate::ffi::process::{self, Process};
+use crate::protocol::Scope;
+
+/// File name of the helper, next to the app.
+pub const HELPER_EXE: &str = "spacewise-helper.exe";
+/// File names of the app the helper answers to. The development build has its own.
+const APP_EXE: &[&str] = if cfg!(debug_assertions) {
+    &["Spacewise.exe", "spacewise-app.exe"]
+} else {
+    &["Spacewise.exe"]
+};
+/// Prefix of the pipe names.
+pub const PIPE_PREFIX: &str = r"\\.\pipe\spacewise-";
+/// From accepting the UAC prompt to the connection.
+const CONNECT: Duration = Duration::from_secs(30);
+
+/// Path of the helper of this installation, if it is there.
+#[must_use]
+pub fn installed_helper() -> Option<PathBuf> {
+    let exe = std::env::current_exe().ok()?;
+    let helper = exe.parent()?.join(HELPER_EXE);
+    helper.is_file().then_some(helper)
+}
+
+/// A pipe for one launch, only for the current user.
+///
+/// # Errors
+/// The SID, the random name or the pipe itself.
+pub fn create_pipe() -> io::Result<(String, Pipe)> {
+    let name = format!("{PIPE_PREFIX}{:032x}", process::random_u128()?);
+    let pipe = pipe::create(&name, &current_user_sid()?)?;
+    Ok((name, pipe))
+}
+
+/// Starts the helper with a UAC prompt over the active window of this process, and connects. It
+/// will only answer to the orders of `scope`.
+///
+/// # Errors
+/// [`HelperError::Declined`] when the user says no; otherwise what failed.
+pub fn start(scope: &Scope) -> Result<Session, HelperError> {
+    const ERROR_CANCELLED: i32 = 1223;
+    let helper = installed_helper().ok_or_else(|| io::Error::from(io::ErrorKind::NotFound))?;
+    let (name, pipe) = create_pipe()?;
+    let scope = scope.to_string();
+    if Scope::parse(&scope).is_none() {
+        return Err(io::Error::from(io::ErrorKind::InvalidInput).into());
+    }
+    // No value has spaces or quotes.
+    let arguments = format!(
+        "--pipe {name} --parent {} --scope {scope}",
+        std::process::id()
+    );
+    let process = process::run_elevated(&helper, &arguments).map_err(|e| {
+        if e.raw_os_error() == Some(ERROR_CANCELLED) {
+            HelperError::Declined
+        } else {
+            HelperError::Io(e)
+        }
+    })?;
+    pipe.accept(CONNECT, &|| process.is_running())?;
+    if pipe.client_pid()? != process.pid() {
+        return Err(HelperError::Untrusted("another process took the pipe"));
+    }
+    Session::greet(pipe, Some(process), SILENCE)
+}
+
+/// Command line of the helper: exactly `--pipe <name> --parent <pid> --scope <scope>`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct HelperArgs {
+    pub pipe: String,
+    pub parent: u32,
+    pub scope: Scope,
+}
+
+/// Parses the command line (without the program name). `None` for anything else.
+#[must_use]
+pub fn parse_args(args: &[String]) -> Option<HelperArgs> {
+    let [a, pipe, b, parent, c, scope] = args else {
+        return None;
+    };
+    if a != "--pipe" || b != "--parent" || c != "--scope" {
+        return None;
+    }
+    let random = pipe.strip_prefix(PIPE_PREFIX)?;
+    if random.len() != 32 || !random.bytes().all(|c| c.is_ascii_hexdigit()) {
+        return None;
+    }
+    Some(HelperArgs {
+        pipe: pipe.clone(),
+        parent: parent.parse().ok()?,
+        scope: Scope::parse(scope)?,
+    })
+}
+
+/// The helper's end: connects to the pipe and checks who is on the other side.
+///
+/// # Errors
+/// The pipe cannot be opened, or its server is not the app of this folder.
+pub fn connect(args: &HelperArgs) -> io::Result<Pipe> {
+    let own = std::env::current_exe()?;
+    let dir = own.parent().ok_or(io::ErrorKind::NotFound)?;
+    connect_to(args, &|image| is_app_of(dir, image))
+}
+
+/// [`connect`] with the check of the image of the server supplied by the caller.
+///
+/// # Errors
+/// As [`connect`].
+pub fn connect_to(args: &HelperArgs, trusted: &dyn Fn(&Path) -> bool) -> io::Result<Pipe> {
+    let denied = |what: &str| io::Error::new(io::ErrorKind::PermissionDenied, what.to_owned());
+    // The handle keeps the pid from being reused between the checks.
+    let parent = Process::open(args.parent)?;
+    let pipe = pipe::open(&args.pipe)?;
+    if pipe.server_pid()? != parent.pid() || !parent.is_running() {
+        return Err(denied("the pipe belongs to another process"));
+    }
+    if !trusted(&parent.image()?) {
+        return Err(denied("the other end is not Spacewise"));
+    }
+    Ok(pipe)
+}
+
+/// `image` is the app in `dir`. Windows paths: the case does not count.
+#[must_use]
+pub fn is_app_of(dir: &Path, image: &Path) -> bool {
+    let same = |a: &Path, b: &Path| {
+        a.to_string_lossy().to_lowercase() == b.to_string_lossy().to_lowercase()
+    };
+    APP_EXE.iter().any(|name| same(&dir.join(name), image))
+}

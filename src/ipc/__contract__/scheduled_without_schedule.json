@@ -1,5 +1,9 @@
 {
   "full": {
+    "approval": {
+      "bytes": 4096,
+      "items": 2
+    },
     "brake": {
       "enabled": true,
       "factor": 3,

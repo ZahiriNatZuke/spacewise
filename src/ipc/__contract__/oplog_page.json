@@ -3,7 +3,7 @@
     "items": [
       {
         "event": "item",
-        "result": "recycled"
+        "result": "moved_to_recycle_bin"
       }
     ],
     "offset": 0,

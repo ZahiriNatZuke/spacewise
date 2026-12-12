@@ -199,7 +199,7 @@ ode.exe`; o se comprueba `x.` por handle y el shell manda a la Papelera `x`. | F
 | F6-1 | E | AT2 | Una tarea programada con privilegios altos o contraseña guardada. | Tarea del propio usuario, `LeastPrivilege`, `TASK_LOGON_INTERACTIVE_TOKEN`, sin contraseña, carpeta `\Spacewise\`. | REQ-067 | T22 |
 | F6-2 | E | AT1 | Inyección en la línea de `schtasks` con texto del usuario. | API COM `ITaskService` (o XML generado con tipos); ningún camino invoca `schtasks.exe`; la acción solo lleva el id de la tarea. | REQ-067 | T22 |
 | F6-3 | T | AT1 | El CLI borra rutas pasadas en la línea de comandos. | `clean` solo ejecuta un plan o una definición de tarea; una ruta como argumento → error de uso. | REQ-066 | T18 |
-| F6-4 | E | AT1 | Una tarea desatendida borra de más (regla `revisar`, borrado definitivo, crecimiento anómalo). | Por defecto solo escanea y avisa; en «limpiar», solo reglas `seguro` elegidas, siempre a la Papelera, freno relativo por regla. | REQ-068 | T18 |
+| F6-4 | E | AT1 | Una tarea desatendida borra de más (regla `revisar`, borrado definitivo, crecimiento anómalo). | Por defecto solo escanea y avisa; en «limpiar», solo reglas `seguro` elegidas, siempre a la Papelera, freno relativo por regla y, desde la 0.3.0, solo lo aprobado en la vista previa con el freno de lo aprobado (F6-11). | REQ-068, REQ-105 | T18 |
 | F6-5 | T | AT2 | La acción de la tarea apunta a otro `spacewise-cli.exe`. | La ruta del CLI sale de `InstallLocation` de `HKCU` y nunca de `current_exe`; la app la revalida al abrirse y tras actualizar. Un test lanza una copia del CLI fuera de la carpeta de instalación y comprueba que no se registra (en curso, T23 B2). | REQ-070, REQ-079 | T22 |
 | F6-10 | E, T | AT2 | `\Spacewise\` es común a todo el equipo: otro usuario puede crear la carpeta antes con permisos hostiles, y un administrador puede reescribir o borrar tareas ajenas. | Una subcarpeta por SID con permisos propios y un filtro por `UserId` en `list`, `correct_cli_paths` y `remove_all` (en curso, T23 B3). | REQ-067, REQ-070, REQ-072 | T22 |
 | F6-6 | D | AT2 | Limpieza manual y programada a la vez corrompen `history.json` o el registro. | Mutex `Local\Spacewise-<SID>-cleanup`; rotación solo con el mutex tomado; mutex abandonado se toma y se registra. | REQ-078 | T17, T18 |
@@ -359,3 +359,57 @@ T23/T38 encuentran un comando cuya validación en Rust no puede ser completa. La
 | REQ-073 a REQ-076 | T40, T41, T31 |
 | REQ-079 | T42 |
 | REQ-055 (este documento) | T4; revisión en T19, T23 y T38 |
+
+## 12. Cambios de la 0.3.0 (`.sdd/changes/spacewise-0.3/`)
+
+Esta sección amplía las fronteras F4, F6 y F8 y añade F9. Lo anterior sigue vigente salvo donde se dice.
+
+### F4 — Sistema de archivos (ampliado)
+
+| Amenaza | STRIDE | Mitigación |
+|---|---|---|
+| F4-10 El modo experto se usa para borrar datos del sistema o credenciales | Tampering | Nivel Sistema compilado y siempre bloqueado (REQ-089); la orden manda ids de nodo, nunca rutas; el backend comprueba el nivel y los descendientes y revalida con REQ-031 por elemento (REQ-091) |
+| F4-11 Una carpeta se sustituye por un junction entre el escaneo y la orden del modo experto o de duplicados | Tampering | Identidad `FileId` + volumen + `FILE_FLAG_OPEN_REPARSE_POINT` como en REQ-031; siempre a la Papelera |
+| F4-12 El WebView comprometido enciende el modo experto y ordena borrados | Elevation | Encender exige TaskDialog nativo del backend; cada orden también (REQ-090, REQ-091); el modo se apaga al cerrar; tope de 50 elementos |
+| F4-13 Deshidratar provoca pérdida de datos de la nube | Tampering | Solo atributos `PINNED`/`UNPINNED`, nunca borrar ni abrir; solo archivos `IN_SYNC` en raíces registradas (REQ-088) |
+| F4-14 Borrar en un USB que se cambió por otro con la misma letra | Tampering | Serial del volumen de la vista previa comprobado en la revalidación (REQ-098) |
+| F4-15 Borrado definitivo accidental en unidades de red (sin Papelera) | Tampering | Las unidades de red nunca son accionables (REQ-099) |
+
+### F8 — Datos locales (ampliado)
+
+| Amenaza | STRIDE | Mitigación |
+|---|---|---|
+| F8-6 El escaneo guardado expone nombres de archivos del usuario | Information disclosure | Fichero en `%LOCALAPPDATA%\Spacewise\scans\`, sin contenido de archivos, nunca sale del equipo; borrable desde Ajustes y con «Borrar datos locales»; política de privacidad actualizada (REQ-085) |
+| F8-7 Un `.sws` manipulado hace fallar o engaña al motor | Tampering / DoS | Validación estricta al cargar (versión, tamaños, SHA-256, rangos, ciclos); un guardado es de solo lectura y no puede originar limpiezas (REQ-084, REQ-085) |
+| F8-8 La actualización portable instala un zip ajeno | Tampering | Firma verificada con la clave pública incrustada del updater antes de tocar nada; cambio de `.exe` atómico en el arranque (REQ-101) |
+
+### F6 — Programador de tareas y CLI desatendido (ampliado)
+
+| Amenaza | STRIDE | Mitigación |
+|---|---|---|
+| F6-11 La limpieza programada actúa fuera de lo que el usuario vio: el CLI resolvía `{Projects}` con la carpeta detectada y no con la elegida en Ajustes (prueba en la PC del 2026-12-12: se aprobaron 60 MB y la tarea iba a mover 21,3 GB), o el ámbito vuelve a divergir por otra causa | Tampering | El CLI lee los marcadores del mismo `settings.json` y con la misma función que la app (`MarkerSettings`), junto a las exclusiones. Al guardar una tarea «limpiar», el backend guarda como conjunto aprobado los elementos (regla + ruta + tamaño) de la vista previa de esta sesión, por id de plan y nunca con rutas de la WebView; al ejecutarse solo actúa sobre esos elementos y lo demás se salta, se registra y se avisa. Freno de lo aprobado: si lo que va a mover supera lo aprobado en más de max(10 %, 256 MiB), no mueve nada. Una tarea «limpiar» de una versión anterior, sin conjunto aprobado, no limpia nada hasta guardarla de nuevo (REQ-105) |
+
+### F9 — Ayudante elevado (nuevo)
+
+| Amenaza | STRIDE | Mitigación |
+|---|---|---|
+| F9-1 Otro proceso del usuario o de otro usuario se conecta a la tubería y manda órdenes con admin | Elevation | La app crea la tubería: nombre aleatorio por lanzamiento, una sola instancia, sin clientes remotos y ACL solo para el SID del usuario. La app comprueba que quien se conecta es el proceso que acaba de lanzar; el ayudante comprueba que el otro extremo es su proceso padre y que su imagen es la app de su misma carpeta (REQ-092). Si la UAC se acepta con otra cuenta, la ACL deja fuera al ayudante y no se hace nada |
+| F9-2 La app comprometida pide al ayudante borrar una ruta arbitraria | Elevation | Protocolo cerrado y tipado: solo ids de regla con `requires_admin` y volúmenes; nunca rutas ni argumentos; la acción de cada regla y su excepción a la lista protegida están compiladas (`crates/rules/src/elevated.rs`); las carpetas del sistema no se leen del entorno; lista protegida y REQ-031 vueltos a comprobar dentro del ayudante (REQ-092, REQ-093) |
+| F9-3 Se sustituye `spacewise-helper.exe` en disco | Tampering | Instalación por usuario en `%LOCALAPPDATA%`: el atacante ya tendría la cuenta del usuario; la UAC muestra la ruta del binario. Sin firma de pago la UAC dice «editor desconocido» (riesgo residual aceptado por el usuario el 2026-12-12) |
+| F9-4 El ayudante se queda vivo con admin | Elevation | Sale al terminar o tras 60 s sin órdenes; la app lo termina si no responde en 30 s; sin servicio ni tarea elevada |
+| F9-5 Registros USN manipulados corrompen el árbol | Tampering | Solo se leen con el ayudante sobre el volumen local; si `UsnJournalID` no coincide o hay huecos, escaneo completo (REQ-094) |
+| F9-6 Otro proceso del usuario se hace con la tubería de una sesión abierta para analizar y manda limpiezas | Elevation | El alcance (unidades y reglas) va fijado en la línea de comandos del ayudante, que es lo que acepta la UAC; lo que se sale se rechaza y cierra la sesión, y cada regla se ejecuta una sola vez (REQ-092) |
+| F9-7 Una carpeta que cualquiera puede escribir (`C:\Windows\Temp`) queda vacía tras limpiarla y se convierte en un enlace | Elevation | Queda siempre un archivo `spacewise-keep-*` vacío que solo un administrador puede borrar: una carpeta con contenido no admite un punto de reanálisis (REQ-093) |
+| F9-8 DISM u otra herramienta ejecuta lo que extrae en una carpeta temporal donde otros escriben | Elevation | `TEMP` es una carpeta de nombre aleatorio creada por lanzamiento con ACL solo para SYSTEM y Administradores; el resto del entorno se construye, no se hereda (REQ-093) |
+| F9-9 Se cambia un disco virtual del perfil por un enlace mientras se compacta | Tampering | Las carpetas superiores quedan abiertas sin permitir renombrarlas y el archivo se vuelve a comprobar antes de tocarlo (REQ-093) |
+| F9-10 El ayudante lee el disco en bruto: datos de archivos que el usuario no puede abrir, o una MFT dañada que lo haga fallar | Information disclosure / DoS | El volumen y el disco (`\\.\X:`, `\\.\PhysicalDriveN`) se abren solo para leer, con el número de disco que da Windows y sin salir del tramo del volumen. Solo se leen los clústeres de la MFT, su mapa de bits y sus listas de atributos; a la app solo van nombres, tamaños, fechas, atributos e ids. Cada desplazamiento del registro se comprueba (tests con registros dañados byte a byte); si no se entiende, escaneo normal (REQ-094) |
+
+| Requisito | Tarea |
+|---|---|
+| REQ-082 a REQ-085 | T1, T2, T3 |
+| REQ-088 | T10 |
+| REQ-089 a REQ-091 | T5, T6 |
+| REQ-092 a REQ-094 | T-PC2, T-PC3 |
+| REQ-098, REQ-099 | T11 |
+| REQ-101 | T12 |
+| REQ-105 | T-FIX-SCHED |

@@ -37,7 +37,8 @@ Lo que **no** hace:
 - **Por defecto, todo va a la Papelera.** Puedes recuperarlo desde ahí. El borrado definitivo existe solo para unas
   pocas reglas seguras y pide una confirmación extra (ver [Limpieza](#5-limpieza)).
 - **No usa la red,** salvo para comprobar si hay una versión nueva (y eso se puede apagar en Ajustes).
-- No necesita permisos de administrador. Lo que los pida se muestra solo como información.
+- La app funciona siempre sin permisos de administrador. Solo si tú pides algo que los necesita, Windows te pregunta
+  antes (ver [Limpiar con permisos de administrador](#limpiar-con-permisos-de-administrador)).
 - **No limpia unidades extraíbles** (memorias USB, por ejemplo): se escanean y se muestran, para que veas qué
   ocupan, pero sin botón de limpiar. Las unidades de red, de CD y de RAM no entran en el escaneo.
 
@@ -65,12 +66,15 @@ La versión portable es un zip que no se instala. Descomprímelo en una carpeta 
 
 **Puedes ponerla en cualquier carpeta**: el Escritorio, Descargas, `D:\Herramientas`, una USB. La portable no se niega a arrancar por los permisos de su carpeta ni por el disco donde está. Su carpeta `data\` se protege con permisos propios en cuanto se puede (en un disco FAT32 o exFAT no se puede, y se queda sin protección). Lo que sí exige NTFS es el disco que **escaneas**: las unidades FAT32 o exFAT se ven en la lista, con «Formato no compatible», pero no se pueden escanear.
 
-Qué no hace la versión portable:
+Lo que cambia en la versión portable:
 
-- **No crea tareas programadas** (la sección [Limpieza programada](#6-limpieza-programada) solo funciona en la
-  versión instalada).
-- **No se actualiza sola.** Si hay una versión nueva, te avisa y te ofrece «Abrir la página de descargas»; la app no
-  descarga ni instala nada. Cómo actualizarla a mano está más abajo.
+- **Tareas programadas solo en una carpeta propia de una unidad fija.** Con el fichero `portable`, en una unidad fija
+  (no en una memoria USB ni en red) y en una carpeta en la que solo tu usuario puede escribir, la sección
+  [Limpieza programada](#6-limpieza-programada) funciona con el `spacewise-cli.exe` de esa carpeta. Si mueves la
+  carpeta, esas tareas no hacen nada y Spacewise te avisa la próxima vez que lo abras.
+- **Se actualiza sola solo si lo confirmas.** Si hay una versión nueva, te avisa. Si la versión trae el zip portable
+  firmado, «Descargar» lo baja, comprueba su firma y cambia los programas la próxima vez que abras Spacewise; si el
+  cambio falla, se quedan los de antes. Si no, te ofrece «Abrir la página de descargas».
 - **No añade su carpeta a la búsqueda de DLL:** el programa nunca carga bibliotecas desde ahí. Eso no quita la
   necesidad de ponerla en una carpeta de tu perfil.
 
@@ -93,7 +97,8 @@ secciones **Resumen**, **Explorar**, **Limpieza** y **Ajustes**.
 
 1. Elige un disco. Si no hay ninguno elegido, la app dice «Elige un disco para empezar».
 2. Pulsa **Escanear este disco**. Verás cuánto se ha leído hasta ahora y «Lo más grande por ahora». Puedes pulsar
-   **Cancelar** en cualquier momento; si cancelas no se guarda ningún resultado.
+   **Cancelar** en cualquier momento; si cancelas no se guarda nada y se conserva el escaneo guardado anterior del
+   disco.
 3. Al terminar, el Resumen muestra:
    - **En qué se usa el disco:** una barra por categorías (Juegos, Aplicaciones, Sistema, Desarrollo, Otros,
      Temporales y cachés, Archivos personales, Nube, Libre y «Sistema y no contabilizado»). Con **Ver como tabla**
@@ -104,19 +109,41 @@ secciones **Resumen**, **Explorar**, **Limpieza** y **Ajustes**.
 El escaneo solo lee nombres y tamaños: no abre tus archivos. Los archivos de la nube (por ejemplo OneDrive) que no
 están descargados cuentan como 0 bytes en tu disco y no se descargan.
 
+### Escaneos guardados
+
+Al terminar un escaneo, Spacewise lo guarda en tu equipo, uno por disco. La próxima vez que abras la app, o tras
+escanear otro disco, el Resumen de ese disco dice **Último escaneo del** con su fecha, su barra por categorías y un
+botón **Explorar**. En memoria se guarda un solo escaneo a la vez: **Explorar** carga ese escaneo guardado en lugar del
+que hay en memoria, que también sigue guardado.
+
+Un escaneo guardado es para mirar, no para limpiar: sus recomendaciones salen como «estimadas a partir del análisis
+del» día en que se hizo, y **Limpieza** dice «Estos datos son del … y pueden haber cambiado. Vuelve a analizar para
+limpiar» con un botón **Analizar ahora**.
+
+### Análisis con permisos de administrador
+
+El enlace **Análisis con permisos de administrador** lee el índice de archivos de la unidad en lugar de recorrer carpeta
+por carpeta. Windows te pide permiso antes. El resultado es el mismo, y además incluye las carpetas que tu usuario no
+puede leer. También suele ser más rápido. Si el índice de una unidad no se puede leer, Spacewise hace el análisis
+normal, que sigue siendo el de siempre y no pide nada.
+
+El siguiente análisis con permisos de administrador de esa unidad lee solo lo que cambió desde el anterior, mientras
+Windows conserve el registro de esos cambios; si no, vuelve a leer el índice entero.
+
 ## 4. Explorar
 
 **Explorar** te deja ver carpeta por carpeta qué ocupa más. Necesitas haber escaneado el disco antes (si no, dice
-«Escanea un disco en Resumen para explorarlo»). Al cerrar la app, o tras escanear otro disco, Explorar enseña las
-carpetas grandes del último escaneo del disco, con su fecha; los archivos no se guardan, y para abrir una carpeta en el
-Explorador de Windows hay que volver a escanear.
+«Escanea un disco en Resumen para explorarlo»). Al cerrar la app, o tras escanear otro disco, Explorar ofrece el
+escaneo guardado del disco, con su fecha: pulsa **Explorar** para cargarlo. Puedes bajar a cualquier profundidad, y
+**Mostrar en el Explorador** sigue funcionando con las carpetas que todavía existen.
 
 - Puedes cambiar el **Tipo de gráfico** entre **Anillos** y **Mosaico**.
 - Pulsa un bloque para entrar en esa carpeta; arriba, la **Ruta** te permite volver atrás.
 - Las cosas pequeñas se agrupan en «Otros (N elementos)» y no se pueden abrir.
 - Las zonas del sistema salen como «Zona protegida: solo se mide, sin acciones».
 
-Aquí solo se mira: desde Explorar no se borra nada.
+Aquí solo se mira: desde Explorar no se borra nada. Sobre un escaneo guardado, Explorar no ofrece añadir nada a la
+limpieza.
 
 ## 5. Limpieza
 
@@ -137,10 +164,27 @@ Las recomendaciones seguras vienen marcadas; las de riesgo las tienes que marcar
 
 ### Reglas solo informativas
 
-Algunas reglas no se limpian desde Spacewise y solo te informan: una unidad extraíble, algo que pide permisos de
-administrador o algo peligroso de tocar. Otras son **solo guía**: Spacewise no ejecuta nada, te da el comando
+Algunas reglas no se limpian desde Spacewise y solo te informan: una unidad extraíble o algo peligroso de tocar que no
+tiene una herramienta oficial que lo limpie. Otras son **solo guía**: Spacewise no ejecuta nada, te da el comando
 oficial y un botón **Copiar** para que lo pegues tú en tu terminal, si quieres. Y algunas traen el botón **Abrir Configuración**, que abre la página
 de Configuración de Windows que corresponde (la app solo abre páginas de una lista cerrada).
+
+### Limpiar con permisos de administrador
+
+Lo que pertenece a Windows (sus temporales, las descargas de Windows Update ya instaladas, los informes de errores, la
+instalación anterior…) aparece en un grupo aparte, **Necesitan permisos de administrador**, siempre sin marcar.
+
+1. Marca lo que quieras y pulsa **Limpiar con permisos de administrador**.
+2. Spacewise te enseña la lista y te pide que confirmes. **Nada de esto pasa por la Papelera**: no se puede deshacer. Lo
+   más delicado (la hibernación y el almacén de componentes de Windows) pide además marcar una casilla, y se hace con la herramienta oficial de Windows.
+3. Windows muestra su propio aviso para `spacewise-helper.exe`, un programa pequeño que va junto a la app. Mientras no
+   haya firma de pago, dirá «Editor desconocido». Si dices que no, no se hace nada.
+
+Al terminar ves el resultado de cada regla. El ayudante se cierra solo al acabar, o tras un minuto sin trabajo: no queda
+ningún servicio ni tarea con permisos de administrador.
+
+Si en el aviso de Windows tienes que escribir la contraseña de **otra** cuenta, la acción no se hará: el ayudante solo
+atiende a la cuenta que abrió Spacewise.
 
 ### Revisar limpieza
 
@@ -233,7 +277,9 @@ app aparece el aviso «Última ejecución programada:», que puedes quitar con *
   (Steam, o las de desarrollo) no se encuentra, **Limpieza** lo avisa en su pantalla con el botón **Elegir carpeta**;
   si la herramienta no está instalada, sus reglas simplemente no aparecen.
 - **Actualizaciones:** ver [Actualizaciones](#8-actualizaciones).
-- **Datos locales → Borrar datos locales…:** borra las preferencias, el último escaneo y el registro de
+- **Escaneos guardados:** cuántos escaneos guardados hay y cuánto ocupan, con **Borrar escaneos guardados**. Borrarlos
+  no toca nada de tus discos; el siguiente escaneo de cada disco lo vuelve a guardar.
+- **Datos locales → Borrar datos locales…:** borra las preferencias, los escaneos guardados y el registro de
   operaciones, y los ajustes vuelven a los de fábrica. En la versión instalada también quita las tareas programadas
   de Spacewise en Windows; en la portable no se toca ninguna tarea (no crea ninguna). **No borra** lo que ya enviaste
   a la Papelera ni desinstala el programa. Al terminar, te dice cuántos archivos y carpetas quitó.

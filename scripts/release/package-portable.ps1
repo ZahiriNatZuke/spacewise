@@ -1,6 +1,6 @@
 <#
 .SYNOPSIS
-  Arma el zip portable (REQ-079) con Spacewise.exe y spacewise-cli.exe firmados igual que el instalador.
+  Arma el zip portable (REQ-079) con Spacewise.exe, spacewise-cli.exe y spacewise-helper.exe firmados igual que el instalador.
 
 .DESCRIPTION
   `tauri build` firma una COPIA de Spacewise.exe (la que parchea con el tipo de bundle NSIS y mete en
@@ -23,7 +23,7 @@ param(
 $ErrorActionPreference = 'Stop'
 $repo = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
 if (-not $Release) { $Release = Join-Path $repo 'target\release' }
-$exes = @('Spacewise.exe', 'spacewise-cli.exe') | ForEach-Object { Join-Path $Release $_ }
+$exes = @('Spacewise.exe', 'spacewise-cli.exe', 'spacewise-helper.exe') | ForEach-Object { Join-Path $Release $_ }
 foreach ($e in $exes) { if (-not (Test-Path $e)) { throw "Falta $e" } }
 
 $stage = Join-Path ([IO.Path]::GetTempPath()) ("portable-stage-" + [guid]::NewGuid().ToString('N'))
@@ -32,7 +32,7 @@ try {
   Copy-Item $exes $stage
   Copy-Item (Join-Path $repo 'LICENSE') $stage
   Copy-Item (Join-Path $repo 'scripts\release\portable\LEEME.txt'), (Join-Path $repo 'scripts\release\portable\README.txt') $stage
-  foreach ($name in 'Spacewise.exe', 'spacewise-cli.exe') {
+  foreach ($name in 'Spacewise.exe', 'spacewise-cli.exe', 'spacewise-helper.exe') {
     $file = Join-Path $stage $name
     if ((Get-AuthenticodeSignature $file).Status -eq 'NotSigned') {
       & pwsh -NoProfile -ExecutionPolicy Bypass -File (Join-Path $repo 'scripts\signing\sign.ps1') $file
@@ -47,7 +47,7 @@ try {
   $archive = [System.IO.Compression.ZipFile]::OpenRead($zip)
   $names = @($archive.Entries | ForEach-Object { $_.FullName } | Sort-Object)
   $archive.Dispose()
-  $expected = @('LEEME.txt', 'LICENSE', 'README.txt', 'Spacewise.exe', 'spacewise-cli.exe') | Sort-Object
+  $expected = @('LEEME.txt', 'LICENSE', 'README.txt', 'Spacewise.exe', 'spacewise-cli.exe', 'spacewise-helper.exe') | Sort-Object
   if (($names -join '|') -ne ($expected -join '|')) {
     throw "El zip portable debe llevar exactamente $($expected -join ', ') y lleva $($names -join ', ')"
   }

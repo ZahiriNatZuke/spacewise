@@ -153,6 +153,49 @@ impl MarkerSettings {
             self.configured.insert(marker, value.trim().to_owned());
         }
     }
+
+    /// The `markers` map of the app's settings (`Projects` to a path...). Unknown names are
+    /// ignored. The app and the CLI both build their marker values here, so a scheduled run
+    /// resolves `{Projects}` to the folder the user chose in Settings, never to a detected one
+    /// when a value is configured.
+    #[must_use]
+    pub fn from_names<'a>(pairs: impl IntoIterator<Item = (&'a str, &'a str)>) -> Self {
+        let mut settings = Self::new();
+        for (name, value) in pairs {
+            if let Some(marker) = Marker::from_name(name) {
+                settings.set(marker, value);
+            }
+        }
+        settings
+    }
+
+    /// The marker values saved in the app's settings file (`<data>\settings.json`), for the
+    /// processes that do not hold the settings in memory (the CLI of the scheduled tasks). A
+    /// missing file or a file without `markers` configures nothing (detection then applies, as
+    /// in the app).
+    ///
+    /// # Errors
+    /// The file cannot be read, is too large, is not JSON or its `markers` is not a map of text:
+    /// the caller must not clean then, because the user's choice cannot be honoured.
+    pub fn read_from_settings(path: &std::path::Path) -> Result<Self, String> {
+        let Some(value) = crate::exclusions::read_settings_json(path)? else {
+            return Ok(Self::new());
+        };
+        let Some(markers) = value.get("markers") else {
+            return Ok(Self::new());
+        };
+        let markers: BTreeMap<String, String> = serde_json::from_value(markers.clone())
+            .map_err(|e| format!("settings markers are not a map of text: {e}"))?;
+        Ok(Self::from_names(
+            markers.iter().map(|(k, v)| (k.as_str(), v.as_str())),
+        ))
+    }
+
+    /// The configured value of `marker`, if any.
+    #[must_use]
+    pub fn get(&self, marker: Marker) -> Option<&str> {
+        self.configured.get(&marker).map(String::as_str)
+    }
 }
 
 /// Where the effective value of a marker comes from.
@@ -313,6 +356,15 @@ impl<'a> Resolver<'a> {
     fn normalize(&self, text: &str) -> Result<NormalizedPath, RootProblem> {
         normalize(text, self.upcase.as_ref(), self.short.as_ref())
             .map_err(|e| RootProblem::Invalid(e.to_string()))
+    }
+
+    /// The path lies in the folder of the user. `false` when either cannot be normalized.
+    #[must_use]
+    pub fn in_profile(&self, path: &str) -> bool {
+        match (&self.profile, self.normalize(path)) {
+            (Some(profile), Ok(p)) => p.starts_with(profile),
+            _ => false,
+        }
     }
 
     /// Shared safety checks for a root.

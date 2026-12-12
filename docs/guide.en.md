@@ -37,7 +37,8 @@ What it **does not** do:
 - **By default, everything goes to the Recycle Bin.** You can recover it from there. Permanent deletion exists only
   for a few safe rules and asks for an extra confirmation (see [Cleanup](#5-cleanup)).
 - **It does not use the network,** except to check for a new version (and that can be turned off in Settings).
-- It does not need administrator rights. Anything that would need them is shown as information only.
+- The app always runs without administrator rights. Only when you ask for something that needs them does Windows ask
+  you first (see [Cleaning with administrator rights](#cleaning-with-administrator-rights)).
 - **It does not clean removable drives** (a USB stick, for example): they are scanned and shown, so you can see what
   they hold, but with no clean button. Network drives, CD drives and RAM disks are not scanned.
 
@@ -65,12 +66,15 @@ The portable version is a zip that is not installed. Unzip it into a folder of i
 
 **You can put it in any folder**: the Desktop, Downloads, `D:\Tools`, a USB stick. The portable version does not refuse to start because of the permissions of its folder or the drive it sits on. Its `data\` folder gets its own permissions whenever that is possible (on a FAT32 or exFAT drive it is not, so it stays unprotected). What does need NTFS is the drive you **scan**: FAT32 and exFAT drives are listed, marked "Unsupported format", but cannot be scanned.
 
-What the portable version does not do:
+What is different in the portable version:
 
-- **It creates no scheduled tasks** (the [Scheduled cleanup](#6-scheduled-cleanup) section only works in the
-  installed version).
-- **It does not update itself.** If there is a new version, it tells you and offers "Open the downloads page"; the
-  app downloads and installs nothing. How to update it by hand is below.
+- **Scheduled tasks only in a folder of its own on a fixed drive.** With the `portable` file, on a fixed drive (not a
+  USB stick or a network drive) and in a folder only your user can write to, the
+  [Scheduled cleanup](#6-scheduled-cleanup) section works with the `spacewise-cli.exe` of that folder. If you move the
+  folder, those tasks do nothing and Spacewise tells you the next time you open it.
+- **It updates itself only when you confirm.** If there is a new version, it tells you. When the release carries the
+  signed portable zip, "Download" fetches it, checks its signature and swaps the programs the next time you open
+  Spacewise; if the swap fails, the previous programs stay. Otherwise it offers "Open the downloads page".
 - **It does not add its folder to the DLL search path:** the program never loads libraries from there. That does not
   remove the need to put it in a folder of your profile.
 
@@ -93,7 +97,7 @@ When you open Spacewise you see the list of **Drives** on the left (with how muc
 
 1. Pick a drive. If none is picked, the app says "Pick a drive to start."
 2. Click **Scan this drive**. You see how much has been read so far and "Largest so far". You can click **Cancel**
-   at any time; if you cancel, no result is saved.
+   at any time; if you cancel, nothing is saved and the drive's previous saved scan is kept.
 3. When it finishes, the Summary shows:
    - **What the drive is used for:** a bar by category (Games, Apps, System, Development, Other, Temporary files
      and caches, Personal files, Cloud, Free and "System and unaccounted"). **View as table** gives the same as a
@@ -104,19 +108,39 @@ When you open Spacewise you see the list of **Drives** on the left (with how muc
 The scan only reads names and sizes: it does not open your files. Cloud files (OneDrive, for example) that are not
 downloaded count as 0 bytes on your drive and are not downloaded.
 
+### Saved scans
+
+When a scan finishes, Spacewise saves it on your computer, one per drive. The next time you open the app, or after
+scanning another drive, the Summary of that drive shows **Last scan of** with its date, its bar by category and an
+**Explore** button. Only one scan is kept in memory at a time: **Explore** loads that saved scan in place of the one in
+memory, which stays saved too.
+
+A saved scan is for looking, not for cleaning: its recommendations are marked "estimated from the scan of" its date,
+and **Cleanup** says "These results are from … and may have changed. Scan again to clean" with a **Scan now** button.
+
+### Scan with administrator permissions
+
+The **Scan with administrator permissions** link reads the drive's file index instead of going folder by folder. Windows
+asks you first. The result is the same, and it also includes the folders your user cannot read. It is usually faster too.
+If the index of a drive cannot be read, Spacewise does the normal scan, which is still the default and asks for nothing.
+
+The next scan with administrator permissions of the same drive reads only what changed since the last one, as long as
+Windows still keeps the record of those changes; otherwise it reads the whole index again.
+
 ## 4. Explore
 
 **Explore** lets you see, folder by folder, what takes the most room. You need to have scanned the drive first
 (otherwise it says "Scan a drive in Summary to explore it"). After closing the app, or after scanning another drive,
-Explore shows the large folders of the drive's last scan, with its date; files are not kept, and to open a folder in
-Windows Explorer you need to scan again.
+Explore offers the drive's saved scan, with its date: click **Explore** to load it. You can go down to any depth, and
+**Show in Explorer** still works for the folders that still exist.
 
 - You can change the **Chart type** between **Rings** and **Tiles**.
 - Click a block to go into that folder; the **Path** at the top lets you go back.
 - Small things are grouped as "Others (N items)" and cannot be opened.
 - System areas appear as "Protected area: measured only, no actions."
 
-This is look-only: nothing is deleted from Explore.
+This is look-only: nothing is deleted from Explore. On a saved scan, Explore does not offer to add anything to the
+cleanup.
 
 ## 5. Cleanup
 
@@ -137,10 +161,27 @@ Safe recommendations come ticked; risky ones you have to tick on purpose.
 
 ### Informational-only rules
 
-Some rules are not cleaned from Spacewise and only inform you: a removable drive, something that needs
-administrator rights, or something dangerous to touch. Others are **guide only**: Spacewise runs nothing, it gives
+Some rules are not cleaned from Spacewise and only inform you: a removable drive, or something dangerous to touch that
+has no official tool to clean it. Others are **guide only**: Spacewise runs nothing, it gives
 you the official command and a **Copy** button so you paste it yourself in your terminal, if you want. And some have the **Open Settings** button,
 which opens the matching Windows Settings page (the app only opens pages from a closed list).
+
+### Cleaning with administrator rights
+
+What belongs to Windows (its temporary files, Windows Update downloads that are already installed, error reports, the
+previous installation…) is in a separate group, **Need administrator permissions**, never ticked for you.
+
+1. Tick what you want and click **Clean with administrator permissions**.
+2. Spacewise shows the list and asks you to confirm. **None of this goes to the Recycle Bin**: it cannot be undone. The
+   most delicate items (hibernation and the Windows component store) also ask you to tick a box, and are done with the official Windows tool.
+3. Windows shows its own prompt for `spacewise-helper.exe`, a small program that sits next to the app. While there is no
+   paid signature it says "Unknown publisher". If you say no, nothing is done.
+
+When it ends you see the result of each rule. The helper closes by itself when it is done, or after a minute without
+work: no service or task is left with administrator rights.
+
+If the Windows prompt makes you type the password of **another** account, the action is not done: the helper only
+answers to the account that opened Spacewise.
 
 ### Review cleanup
 
@@ -232,7 +273,9 @@ braked rules and the warnings. A result you have not seen is marked **Unseen**, 
   development tools) cannot be found, **Cleanup** says so on its screen with a **Choose folder** button; if the tool
   is not installed, its rules simply do not appear.
 - **Updates:** see [Updates](#8-updates).
-- **Local data → Delete local data…:** deletes the preferences, the last scan and the operations log, and the
+- **Saved scans:** how many saved scans there are and how much they take, with **Delete saved scans**. Deleting them
+  touches nothing on your drives; the next scan of each drive saves it again.
+- **Local data → Delete local data…:** deletes the preferences, the saved scans and the operations log, and the
   settings go back to the defaults. In the installed version it also removes Spacewise's scheduled tasks in Windows;
   in the portable one no task is touched (it creates none). It **does not delete** what you already sent to the
   Recycle Bin and does not uninstall the program. When done, it tells you how many files and folders it removed.

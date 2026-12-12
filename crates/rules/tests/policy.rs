@@ -31,7 +31,7 @@ fn rule(id: &str) -> Rule {
 }
 
 #[test]
-fn req022_seed_has_30_actionable_25_executable_5_guide_17_informative() {
+fn req022_seed_has_30_actionable_25_executable_5_guide_13_elevated_4_informative() {
     let all = rules();
     assert_eq!(all.len(), 47);
     let class = |r: &Rule| classify(r, VolumeClass::Fixed);
@@ -82,14 +82,35 @@ fn req022_seed_has_30_actionable_25_executable_5_guide_17_informative() {
         ])
     );
     assert_eq!(executable.len() + guide.len(), 30);
-    assert_eq!(informative, 17);
+    // With admin, only through the helper (REQ-093).
+    let elevated = all
+        .iter()
+        .filter(|r| class(r) == Actionability::Elevated)
+        .count();
+    assert_eq!(elevated, 13);
+    assert_eq!(informative, 4);
 }
 
 #[test]
-fn req022_admin_and_dangerous_are_informative_with_their_reason() {
+fn req093_admin_rules_run_through_the_helper_or_stay_informative() {
+    for r in rules().iter().filter(|r| r.requires_admin) {
+        let expected = match r.id.as_str() {
+            // Dangerous, with no official tool that cleans them.
+            "prefetch" | "package-cache" | "pagefile" => {
+                Actionability::Informative(InformativeReason::RequiresAdmin)
+            }
+            _ => Actionability::Elevated,
+        };
+        assert_eq!(classify(r, VolumeClass::Fixed), expected, "{}", r.id);
+        assert!(!is_preselected(r, VolumeClass::Fixed), "{}", r.id);
+    }
+}
+
+#[test]
+fn req022_dangerous_rules_are_informative_with_their_reason() {
     assert_eq!(
         classify(&rule("windows-temp"), VolumeClass::Fixed),
-        Actionability::Informative(InformativeReason::RequiresAdmin)
+        Actionability::Elevated
     );
     assert_eq!(
         classify(&rule("messaging-media"), VolumeClass::Fixed),
@@ -114,6 +135,78 @@ fn req022_on_a_removable_volume_every_rule_is_informative() {
         );
         assert!(
             !permanent_delete_allowed(&r.id, VolumeClass::Removable),
+            "{}",
+            r.id
+        );
+    }
+}
+
+/// REQ-098: on a removable NTFS drive with an active Recycle Bin the file rules act like on a
+/// fixed drive (admin and `peligroso` stay informative), tool rules stay informative, nothing
+/// starts selected and permanent delete is never offered.
+#[test]
+fn req098_removable_with_bin_acts_only_with_file_rules() {
+    let mut executable = 0;
+    for r in rules() {
+        let on_fixed = classify(&r, VolumeClass::Fixed);
+        let on_usb = classify(&r, VolumeClass::RemovableWithBin);
+        if r.method == spacewise_rules::model::Method::Command {
+            assert_eq!(
+                on_usb,
+                Actionability::Informative(InformativeReason::RemovableVolume),
+                "{}",
+                r.id
+            );
+        } else if on_fixed == Actionability::Elevated {
+            // The helper only works on the system's own folders (REQ-093).
+            assert_eq!(
+                on_usb,
+                Actionability::Informative(InformativeReason::RequiresAdmin),
+                "{}",
+                r.id
+            );
+        } else {
+            assert_eq!(on_usb, on_fixed, "{}", r.id);
+            if on_usb == Actionability::Executable {
+                executable += 1;
+            }
+        }
+        assert!(
+            !is_preselected(&r, VolumeClass::RemovableWithBin),
+            "{}",
+            r.id
+        );
+        assert!(
+            !permanent_delete_eligible(&r, VolumeClass::RemovableWithBin),
+            "{}",
+            r.id
+        );
+        assert!(
+            !permanent_delete_allowed(&r.id, VolumeClass::RemovableWithBin),
+            "{}",
+            r.id
+        );
+    }
+    assert!(executable > 0);
+    assert_eq!(
+        classify(&rule("windows-temp"), VolumeClass::RemovableWithBin),
+        Actionability::Informative(InformativeReason::RequiresAdmin)
+    );
+}
+
+/// REQ-099: on a network drive every rule is informative, with that reason.
+#[test]
+fn req099_on_a_network_volume_every_rule_is_informative() {
+    for r in rules() {
+        assert_eq!(
+            classify(&r, VolumeClass::Network),
+            Actionability::Informative(InformativeReason::NetworkVolume),
+            "{}",
+            r.id
+        );
+        assert!(!is_preselected(&r, VolumeClass::Network), "{}", r.id);
+        assert!(
+            !permanent_delete_allowed(&r.id, VolumeClass::Network),
             "{}",
             r.id
         );

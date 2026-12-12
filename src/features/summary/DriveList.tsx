@@ -1,12 +1,25 @@
-import type { DriveDto } from '../../ipc/types';
+import type { CloudDrive, DriveDto } from '../../ipc/types';
 import { useI18n } from '../../i18n';
 import { UntrustedText } from '../../lib/UntrustedText';
 
-/** Solo se escanean unidades NTFS; un formato leído que no lo es (FAT32, exFAT...) no se escanea. */
+/**
+ * Formato que impide escanear la unidad (FAT32, exFAT...), o `null`. Lo decide el backend
+ * (`scannable`): NTFS en unidades fijas y extraíbles, cualquiera en red. Una unidad virtual de la
+ * nube tampoco se escanea, pero no por su formato (REQ-087).
+ */
 export function unsupportedFormat(d: DriveDto): string | null {
+  if (d.scannable || d.cloud !== undefined) return null;
   const fs = d.filesystem ?? '';
-  return fs !== '' && fs.toUpperCase() !== 'NTFS' ? fs : null;
+  return fs !== '' ? fs : null;
 }
+
+/** La unidad se puede escanear (REQ-087, REQ-099). */
+export function canScan(d: DriveDto): boolean {
+  return d.scannable && d.cloud === undefined;
+}
+
+/** Nombre del proveedor de una unidad virtual de la nube. */
+export const CLOUD_DRIVE_NAME: Record<CloudDrive, string> = { google_drive: 'Google Drive' };
 
 interface Props {
   drives: DriveDto[];
@@ -33,6 +46,12 @@ export function DriveList({ drives, selected, onSelect }: Props) {
               <span className="drive-name">
                 <UntrustedText value={`${d.letter}:`} />
                 {d.class === 'removable' && <span className="tag">{t('drives.removable')}</span>}
+                {d.class === 'network' && <span className="tag">{t('drives.network')}</span>}
+                {d.cloud !== undefined && (
+                  <span className="tag">
+                    {t('drives.cloud', { provider: CLOUD_DRIVE_NAME[d.cloud] })}
+                  </span>
+                )}
                 {unsupported !== null && (
                   <span className="tag">{t('drives.unsupportedFormat', { fs: unsupported })}</span>
                 )}

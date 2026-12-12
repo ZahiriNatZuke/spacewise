@@ -316,6 +316,31 @@ describe('Explorer: añadir a la limpieza', () => {
     expect(within(detail()).queryByRole('button', { name: 'Añadir a la limpieza' })).toBeNull();
   });
 
+  it('una carpeta excluida lleva su marca y no ofrece añadirla a la limpieza (REQ-097)', async () => {
+    const games = TREE[1]!.children![0]!;
+    games.excluded = true;
+    try {
+      const { user } = withCleanup([cand(11, 2)]);
+      await ready();
+      const block = screen.getByRole('button', { name: /Games/ });
+      expect(block.getAttribute('data-excluded')).toBe('true');
+      expect(block.getAttribute('aria-label')).toContain('Excluida');
+      expect(
+        screen.getByRole('button', { name: /Windows/ }).getAttribute('data-excluded'),
+      ).toBeNull();
+      // En la lista de contenido de la carpeta, la marca va junto al nombre.
+      const row = within(detail())
+        .getAllByRole('listitem')
+        .find((li) => li.textContent?.includes('Games'));
+      expect(row?.textContent).toContain('Excluida');
+      await user.hover(block);
+      await within(detail()).findByText(/Excluida en Ajustes/);
+      expect(within(detail()).queryByRole('button', { name: 'Añadir a la limpieza' })).toBeNull();
+    } finally {
+      delete games.excluded;
+    }
+  });
+
   it('con regla, el panel dice la regla y abre en el Explorador mandando solo ids', async () => {
     const { user, openInExplorer } = withCleanup([
       cand(11, 2, { name_es: 'Caché de juegos', name_en: 'Games cache' }),

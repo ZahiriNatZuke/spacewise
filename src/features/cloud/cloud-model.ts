@@ -38,3 +38,18 @@ export function drivefsDisplay(
   if (drivefs.drive.toUpperCase() !== letter.toUpperCase()) return null;
   return drivefs.content_cache_bytes >= DRIVEFS_NOTICE_BYTES ? 'full' : 'line';
 }
+
+/**
+ * Qué frase nombra dónde está la caché de Google Drive: «en esta unidad» solo si es la que se está
+ * mirando; si está en otra (la unidad virtual G: tiene la caché en C:), la nombra por su letra; sin
+ * letra conocida, «en este equipo».
+ */
+export function drivefsTextKey(
+  drivefs: DriveFsDto,
+  letter: string,
+): 'cloud.drivefsText' | 'cloud.drivefsTextOther' | 'cloud.drivefsTextUnknown' {
+  if (drivefs.drive === '') return 'cloud.drivefsTextUnknown';
+  return drivefs.drive.toUpperCase() === letter.toUpperCase()
+    ? 'cloud.drivefsText'
+    : 'cloud.drivefsTextOther';
+}

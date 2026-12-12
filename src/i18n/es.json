@@ -786,6 +786,8 @@
     "freeUpNeedsScan": "Escanea esta unidad para ver qué archivos se pueden liberar.",
     "drivefsTitle": "Caché de Google Drive",
     "drivefsText": "Google Drive para ordenadores guarda en esta unidad ({drive}:) su caché local, copias de lo que abres: {cache} de caché ({total} en total, {accounts}).",
+    "drivefsTextOther": "Google Drive para ordenadores guarda su caché local, copias de lo que abres, en la unidad {drive}:, no en esta. Ocupa {cache} de caché ({total} en total, {accounts}).",
+    "drivefsTextUnknown": "Google Drive para ordenadores guarda su caché local, copias de lo que abres, en este equipo: {cache} de caché ({total} en total, {accounts}).",
     "drivefsAccountsOne": "1 cuenta",
     "drivefsAccountsMany": "{count} cuentas",
     "drivefsLine": "Caché local de Google Drive para ordenadores en {drive}: {cache}.",

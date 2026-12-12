@@ -28,7 +28,9 @@ use spacewise_scanner::tree::{NodeId, Tree};
 
 use crate::candidates::{Candidate, CandidateReport};
 use crate::estimate::{self, LinkSource};
-use crate::normalize::{NormalizedPath, ShortNames, UnicodeUpCase, UpCase, normalize};
+use crate::normalize::{
+    NormalizedPath, ShortNames, UnicodeUpCase, UpCase, normalize, normalize_child,
+};
 use crate::policy::Actionability;
 use crate::protected::{EnvSource, MapEnv};
 
@@ -402,39 +404,55 @@ struct Compiled {
 }
 
 impl Compiled {
-    /// True when the pattern designates `parts` or one of its ancestors (simulation of the
-    /// pattern as an automaton, `O(parts * comps)`).
-    fn matches_prefix(&self, parts: &[&str]) -> bool {
-        let m = self.comps.len();
-        let mut states = vec![false; m + 1];
+    /// States before any component (with the `**` closure).
+    fn initial(&self) -> Vec<bool> {
+        let mut states = vec![false; self.comps.len() + 1];
         states[0] = true;
         self.close(&mut states);
-        if states[m] {
-            return true;
-        }
-        for part in parts {
-            let mut next = vec![false; m + 1];
-            for (i, active) in states.iter().enumerate().take(m) {
-                if !active {
-                    continue;
-                }
-                match &self.comps[i] {
-                    Comp::AnyDepth => next[i] = true,
-                    comp => {
-                        if comp.matches(part) {
-                            next[i + 1] = true;
-                        }
+        states
+    }
+
+    /// The pattern has reached its end: it designates the components read so far.
+    fn accepts(&self, states: &[bool]) -> bool {
+        states.get(self.comps.len()).copied().unwrap_or(false)
+    }
+
+    /// States after one more component.
+    fn advance(&self, states: &[bool], part: &str) -> Vec<bool> {
+        let m = self.comps.len();
+        let mut next = vec![false; m + 1];
+        for (i, active) in states.iter().enumerate().take(m) {
+            if !active {
+                continue;
+            }
+            match &self.comps[i] {
+                Comp::AnyDepth => next[i] = true,
+                comp => {
+                    if comp.matches(part) {
+                        next[i + 1] = true;
                     }
                 }
             }
-            self.close(&mut next);
-            if next[m] {
+        }
+        self.close(&mut next);
+        next
+    }
+
+    /// True when the pattern designates `parts` or one of its ancestors (simulation of the
+    /// pattern as an automaton, `O(parts * comps)`).
+    fn matches_prefix(&self, parts: &[&str]) -> bool {
+        let mut states = self.initial();
+        if self.accepts(&states) {
+            return true;
+        }
+        for part in parts {
+            states = self.advance(&states, part);
+            if self.accepts(&states) {
                 return true;
             }
-            if !next.iter().any(|s| *s) {
+            if !states.iter().any(|s| *s) {
                 return false;
             }
-            states = next;
         }
         false
     }
@@ -447,6 +465,23 @@ impl Compiled {
             }
         }
     }
+}
+
+/// Where the patterns of a set stand after the components of one path: `accepted` once a
+/// pattern designates the path or one of its ancestors, otherwise the states of the patterns
+/// that can still match something below it. With nothing `live` no entry below the path can be
+/// excluded, so its subtree needs no look at all.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct Progress {
+    accepted: bool,
+    live: Vec<(usize, Vec<bool>)>,
+}
+
+impl Progress {
+    const ACCEPTED: Self = Self {
+        accepted: true,
+        live: Vec::new(),
+    };
 }
 
 /// The user's exclusions, compiled for this machine. Empty by default.
@@ -542,6 +577,127 @@ impl ExclusionSet {
             return false;
         }
         normalize(path, upcase, short).map_or(true, |p| self.is_excluded(&p))
+    }
+
+    /// The patterns before any component.
+    fn start(&self) -> Progress {
+        let mut live = Vec::with_capacity(self.patterns.len());
+        for (index, pattern) in self.patterns.iter().enumerate() {
+            let states = pattern.initial();
+            if pattern.accepts(&states) {
+                return Progress::ACCEPTED;
+            }
+            live.push((index, states));
+        }
+        Progress {
+            accepted: false,
+            live,
+        }
+    }
+
+    /// `from` after the components of `tail` (a `\`-separated piece of a normalized path).
+    /// The same answer as matching the whole path again, without reading its start twice.
+    fn advance(&self, from: &Progress, tail: &str) -> Progress {
+        let mut current = from.clone();
+        for part in tail.split('\\').filter(|c| !c.is_empty()) {
+            if current.accepted || current.live.is_empty() {
+                break;
+            }
+            let mut live = Vec::with_capacity(current.live.len());
+            for (index, states) in &current.live {
+                let Some(pattern) = self.patterns.get(*index) else {
+                    continue;
+                };
+                let next = pattern.advance(states, part);
+                if pattern.accepts(&next) {
+                    return Progress::ACCEPTED;
+                }
+                if next.iter().any(|s| *s) {
+                    live.push((*index, next));
+                }
+            }
+            current.live = live;
+        }
+        current
+    }
+
+    /// The topmost excluded entries strictly below `node`, found in one pass over the subtree
+    /// that only goes where a pattern can still match. Each entry is normalized from its
+    /// parent's normalized path plus its own name and advances its parent's pattern states by
+    /// that one component, so an entry costs the same at any depth (testing the full path of
+    /// every entry made the cost grow with depth and normalized each path again). A folder that
+    /// no pattern can reach any more is not walked, so a list of exclusions outside the
+    /// candidate costs nothing per entry. Inside a folder a pattern can still reach, an entry
+    /// that cannot be normalized counts as excluded, like [`Self::is_excluded_path`]; below a
+    /// folder no pattern can reach, such an entry is left to the protected list, which fails
+    /// closed on it.
+    fn excluded_below(
+        &self,
+        tree: &Tree,
+        node: NodeId,
+        upcase: &dyn UpCase,
+        short: &dyn ShortNames,
+    ) -> HashSet<NodeId> {
+        let mut found = HashSet::new();
+        if self.patterns.is_empty() {
+            return found;
+        }
+        let Ok(root) = normalize(&tree.path(node), upcase, short) else {
+            // The candidate's own path cannot be normalized: nothing below it can be, either.
+            found.extend(tree.children(node));
+            return found;
+        };
+        let start = self.advance(&self.start(), root.as_str());
+        if start.accepted {
+            found.extend(tree.children(node));
+            return found;
+        }
+        if start.live.is_empty() {
+            return found;
+        }
+        // Level by level; `level` holds each entry with the index of its parent in `parents`.
+        let mut parents: Vec<(NormalizedPath, Progress)> = vec![(root, start)];
+        let mut level: Vec<(NodeId, usize)> = tree.children(node).map(|id| (id, 0)).collect();
+        while !level.is_empty() {
+            let mut next: Vec<(NodeId, usize)> = Vec::new();
+            let mut next_parents: Vec<(NormalizedPath, Progress)> = Vec::new();
+            for (id, at) in level {
+                let Some((parent_path, parent_progress)) = parents.get(at) else {
+                    continue;
+                };
+                let own = normalize_child(parent_path, &tree.name_lossy(id), upcase, short)
+                    .and_then(|path| {
+                        let tail = path.as_str().strip_prefix(parent_path.as_str())?.to_owned();
+                        Some((path, tail))
+                    });
+                let (path, progress) = match own {
+                    Some((path, tail)) => {
+                        let progress = self.advance(parent_progress, &tail);
+                        (path, progress)
+                    }
+                    None => match normalize(&tree.path(id), upcase, short) {
+                        Ok(path) => {
+                            let progress = self.advance(&self.start(), path.as_str());
+                            (path, progress)
+                        }
+                        Err(_) => {
+                            found.insert(id);
+                            continue;
+                        }
+                    },
+                };
+                if progress.accepted {
+                    found.insert(id);
+                } else if !progress.live.is_empty() && tree.is_dir(id) {
+                    let index = next_parents.len();
+                    next_parents.push((path, progress));
+                    next.extend(tree.children(id).map(|c| (c, index)));
+                }
+            }
+            level = next;
+            parents = next_parents;
+        }
+        found
     }
 }
 
@@ -697,7 +853,6 @@ pub fn apply_to_report(
         candidates,
         disabled,
     } = report;
-    let excluded_node = |id: NodeId| exclusions.is_excluded_path(&tree.path(id), upcase, short);
     let keep: Vec<bool> = candidates
         .iter()
         .map(|c| !exclusions.is_excluded_path(&c.path, upcase, short))
@@ -709,7 +864,7 @@ pub fn apply_to_report(
             continue;
         }
         if candidate.actionability == Actionability::Executable {
-            let below = excluded_below(tree, candidate.node, &excluded_node);
+            let below = exclusions.excluded_below(tree, candidate.node, upcase, short);
             if !below.is_empty() {
                 candidate.protected_inside = true;
                 candidate.contents_only = true;
@@ -767,29 +922,6 @@ pub fn apply_to_report(
         candidates,
         disabled,
     }
-}
-
-/// The topmost excluded entries below `node` (not `node` itself). An excluded subtree is not
-/// walked further.
-fn excluded_below(
-    tree: &Tree,
-    node: NodeId,
-    is_excluded: &dyn Fn(NodeId) -> bool,
-) -> HashSet<NodeId> {
-    let mut found = HashSet::new();
-    let mut level: Vec<NodeId> = tree.children(node).collect();
-    while !level.is_empty() {
-        let mut next = Vec::new();
-        for &id in &level {
-            if is_excluded(id) {
-                found.insert(id);
-            } else if tree.is_dir(id) {
-                next.extend(tree.children(id));
-            }
-        }
-        level = next;
-    }
-    found
 }
 
 #[cfg(test)]
@@ -865,5 +997,170 @@ mod tests {
         ] {
             assert_eq!(normalize_patterns(&[raw.to_owned()]).unwrap(), vec![want]);
         }
+    }
+
+    // ---- excluded entries below a candidate ---------------------------------------------------
+
+    use spacewise_scanner::tree::{NodeFlags, NodeInfo, TreeBuilder};
+    use std::cell::Cell;
+
+    /// Counts the components that are upper-cased: one per component normalized.
+    struct CountingUpCase(Cell<usize>);
+
+    impl UpCase for CountingUpCase {
+        fn upper(&self, component: &str) -> String {
+            self.0.set(self.0.get() + 1);
+            UnicodeUpCase.upper(component)
+        }
+    }
+
+    fn w(s: &str) -> Vec<u16> {
+        s.encode_utf16().collect()
+    }
+
+    const DIR: NodeInfo = NodeInfo {
+        flags: NodeFlags::DIR,
+        logical: 0,
+        on_disk: 0,
+    };
+    const FILE: NodeInfo = NodeInfo {
+        flags: NodeFlags::NONE,
+        logical: 1,
+        on_disk: 1,
+    };
+
+    /// What the walk did before: the full path of every entry, normalized and matched again, and
+    /// an excluded subtree not walked further.
+    fn by_full_path(set: &ExclusionSet, tree: &Tree, node: NodeId) -> HashSet<NodeId> {
+        let mut found = HashSet::new();
+        let mut level: Vec<NodeId> = tree.children(node).collect();
+        while !level.is_empty() {
+            let mut next = Vec::new();
+            for &id in &level {
+                if set.is_excluded_path(&tree.path(id), &UnicodeUpCase, &NoShortNames) {
+                    found.insert(id);
+                } else if tree.is_dir(id) {
+                    next.extend(tree.children(id));
+                }
+            }
+            level = next;
+        }
+        found
+    }
+
+    /// `C:\` with a few projects, logs, `node_modules` at several depths and a user profile.
+    fn sample() -> (Tree, Vec<NodeId>) {
+        let mut b = TreeBuilder::new();
+        let mut dirs = Vec::new();
+        let root = b.add(None, &w(r"C:\"), DIR).unwrap();
+        dirs.push(root);
+        for top in ["Temp", "Projects", "Users", "Cache. "] {
+            let t = b.add(Some(root), &w(top), DIR).unwrap();
+            dirs.push(t);
+            b.add(Some(t), &w("a.log"), FILE).unwrap();
+            for sub in ["keep", "node_modules", "app", "v1", "dist"] {
+                let s = b.add(Some(t), &w(sub), DIR).unwrap();
+                dirs.push(s);
+                b.add(Some(s), &w("b.LOG"), FILE).unwrap();
+                b.add(Some(s), &w("c.txt"), FILE).unwrap();
+                for deep in ["node_modules", "src", "Dist"] {
+                    let d = b.add(Some(s), &w(deep), DIR).unwrap();
+                    dirs.push(d);
+                    b.add(Some(d), &w("x.js"), FILE).unwrap();
+                }
+            }
+        }
+        let user = b.add(Some(dirs[3]), &w("usuario"), DIR).unwrap();
+        dirs.push(user);
+        let local = b.add(Some(user), &w("AppData"), DIR).unwrap();
+        let local = b.add(Some(local), &w("Local"), DIR).unwrap();
+        dirs.push(local);
+        let keep = b.add(Some(local), &w("keep"), DIR).unwrap();
+        b.add(Some(keep), &w("y"), FILE).unwrap();
+        (b.finish(), dirs)
+    }
+
+    // The walk that follows the pattern states gives the same entries as testing every path.
+    #[test]
+    fn excluded_below_matches_testing_every_full_path() {
+        let (tree, dirs) = sample();
+        let lists: &[&[&str]] = &[
+            &[r"C:\Temp\keep"],
+            &[r"**\node_modules"],
+            &[r"C:\*\*.log"],
+            &[r"C:\Projects\**\dist"],
+            &[r"C:\Projects\v?"],
+            &[r"%LOCALAPPDATA%\keep", r"D:\elsewhere"],
+            &[r"C:\Cache"],
+            &[r"**"],
+            &[r"C:\"],
+            &[r"D:\keep"],
+            &[r"**\src\*.js", r"C:\Users"],
+        ];
+        for list in lists {
+            let s = set(list);
+            for &dir in &dirs {
+                assert_eq!(
+                    s.excluded_below(&tree, dir, &UnicodeUpCase, &NoShortNames),
+                    by_full_path(&s, &tree, dir),
+                    "{list:?} below {}",
+                    tree.path(dir)
+                );
+            }
+        }
+    }
+
+    /// A folder chain `C:\d\d\...` `depth` levels deep with one file in each folder.
+    fn chain(depth: usize) -> (Tree, NodeId, usize) {
+        let mut b = TreeBuilder::new();
+        let root = b.add(None, &w(r"C:\"), DIR).unwrap();
+        let top = b.add(Some(root), &w("d"), DIR).unwrap();
+        let mut at = top;
+        let mut nodes = 1;
+        for _ in 0..depth {
+            b.add(Some(at), &w("f.tmp"), FILE).unwrap();
+            at = b.add(Some(at), &w("d"), DIR).unwrap();
+            nodes += 2;
+        }
+        (b.finish(), top, nodes)
+    }
+
+    // The cost of the walk grows with the number of entries, not with their depth: one component
+    // normalized per entry. Testing the full path of every entry normalized `depth` components for
+    // each one: `depth * depth` for this chain (about 250,000 here against about 1,000).
+    #[test]
+    fn excluded_below_normalizes_one_component_per_entry() {
+        let depth = 500;
+        let (tree, top, nodes) = chain(depth);
+        let count = CountingUpCase(Cell::new(0));
+        let list = [r"**\keep".to_owned()];
+        let s = ExclusionSet::compile(&list, &env(), &count, &NoShortNames).unwrap();
+        count.0.set(0);
+        let found = s.excluded_below(&tree, top, &count, &NoShortNames);
+        assert!(found.is_empty());
+        // The candidate's own path (`C:\d`) and then one component per entry below it.
+        assert!(
+            count.0.get() <= nodes + 2,
+            "{} for {nodes} entries",
+            count.0.get()
+        );
+        assert!(count.0.get() < depth * depth / 100);
+    }
+
+    // A candidate that no pattern can reach is not walked at all: an exclusion on another folder
+    // or drive costs nothing per entry.
+    #[test]
+    fn excluded_below_skips_a_candidate_no_pattern_can_reach() {
+        let (tree, top, _) = chain(500);
+        let count = CountingUpCase(Cell::new(0));
+        let list = [r"D:\Projects\keep".to_owned(), r"C:\Other\**\x".to_owned()];
+        let s = ExclusionSet::compile(&list, &env(), &count, &NoShortNames).unwrap();
+        count.0.set(0);
+        assert!(
+            s.excluded_below(&tree, top, &count, &NoShortNames)
+                .is_empty()
+        );
+        // Only the candidate's own path is normalized.
+        assert!(count.0.get() <= 2, "{}", count.0.get());
     }
 }

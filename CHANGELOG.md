@@ -27,7 +27,7 @@ All notable changes to Spacewise are recorded here. The format follows
 - **Cloud storage:** the Summary and Explore show, for OneDrive, Google Drive and other synced folders, how much is on
   this computer and how much is only online. **Free up space** turns synced OneDrive files into online-only files: they
   leave the disk but stay in the cloud, and nothing is deleted. The Google Drive for desktop drive is listed as cloud
-  storage, and its cache comes with the steps Google gives to make it smaller.
+  storage, and its local cache comes with the drive it is stored on and the steps Google gives to make it smaller.
 - **USB drives and network drives:** NTFS USB drives with a Recycle Bin can be cleaned after a confirmation that names
   the drive. Mapped network drives can be scanned and explored, but never cleaned.
 - **Portable version:** it can now create scheduled cleanups, when it sits on a fixed drive, and warns you if its folder
@@ -40,8 +40,9 @@ All notable changes to Spacewise are recorded here. The format follows
 - **Scan with administrator permissions:** an optional, faster scan that reads the drive's file index and includes the folders
   your user cannot read. The next one on the same drive reads only what changed since.
 - **Summary list, easier to follow:** while you scroll the list, a thin copy of the category bar stays at the top and
-  highlights the category of the row under the pointer. The list now follows the bar's order, by category and then by
-  size, and the "Frees up", "Risk" and "Comes back" headers sort it; click again to reverse, a third time to go back.
+  highlights the category of the row under the pointer; pointing at a category dims the other rows, protected folders
+  included. The list now follows the bar's order, by category and then by size, and the "Frees up", "Risk" and "Comes
+  back" headers sort it; click again to reverse, a third time to go back.
 
 ### Fixed
 

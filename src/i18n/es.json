@@ -618,7 +618,7 @@
     },
     "recsTitle": "Qué puedes recuperar",
     "recsEmpty": "No hay nada que recomendar en este disco.",
-    "recsHint": "Ordenado por espacio. Nada se borra sin pasar por la revisión.",
+    "recsHint": "En el orden de la barra; pulsa un título para cambiarlo. Nada se borra sin pasar por la revisión.",
     "usedOf": "usados de {total}",
     "fixed": "Disco fijo",
     "risk": {

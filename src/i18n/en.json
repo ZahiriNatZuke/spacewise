@@ -618,7 +618,7 @@
     },
     "recsTitle": "What you can recover",
     "recsEmpty": "There is nothing to recommend on this drive.",
-    "recsHint": "Sorted by size. Nothing is deleted without going through the review.",
+    "recsHint": "In the order of the bar; click a header to change it. Nothing is deleted without going through the review.",
     "usedOf": "used of {total}",
     "fixed": "Fixed drive",
     "risk": {

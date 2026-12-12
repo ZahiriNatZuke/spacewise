@@ -129,7 +129,7 @@ fn a_file_can_continue_in_other_records() {
     ]);
     index
         .join(vec![facts], vec![], |cluster| {
-            (cluster == 0x33).then_some(0x8000_0017)
+            (cluster == 0x33).then_some(0x8000_0013)
         })
         .unwrap();
     let row = |name: &str| {
@@ -139,7 +139,7 @@ fn a_file_can_continue_in_other_records() {
             5000,
             8192,
             ATTR_REPARSE_POINT,
-            0x8000_0017,
+            0x8000_0013,
         )
     };
     assert_eq!(sent(index), [row("one"), row("two")]);

@@ -1331,7 +1331,7 @@ export function createMockIpc(options: MockOptions = {}): MockIpc {
       enter('expert_recycle', { scanId, nodeIds });
       if (nodeIds.length > 50) throw new IpcError('InvalidArgument', '«node_ids» supera los 50');
       if (!expert) throw new IpcError('Rejected', 'el modo experto está apagado');
-      requireScan(scanId);
+      requireLive(scanId);
       if (nodeIds.length === 0) throw new IpcError('Rejected', 'no se eligió ningún elemento');
       const items = nodeIds.map((id) => {
         const node = byId.get(id);
@@ -1348,7 +1348,7 @@ export function createMockIpc(options: MockOptions = {}): MockIpc {
     findDuplicates(scanId, minSize) {
       enter('find_duplicates', { scanId, minSize });
       range('min_size', minSize, 64 * 1024, GIB);
-      requireScan(scanId);
+      requireLive(scanId);
       const event: DuplicatesProgressEvent = {
         scan_id: scanId,
         phase: 'full',
@@ -1380,7 +1380,7 @@ export function createMockIpc(options: MockOptions = {}): MockIpc {
     },
     recycleDuplicates(scanId, searchId, selections) {
       enter('recycle_duplicates', { scanId, searchId, selections });
-      requireScan(scanId);
+      requireLive(scanId);
       if (lastSearch === null || lastSearch.search_id !== searchId) {
         throw new IpcError('NotFound', 'esa búsqueda de duplicados ya no está disponible');
       }
@@ -1419,7 +1419,7 @@ export function createMockIpc(options: MockOptions = {}): MockIpc {
     },
     getFreeUp(scanId) {
       enter('get_free_up', { scanId });
-      requireScan(scanId);
+      requireLive(scanId);
       const groups = freeUpGroups.map((g) => ({ ...g }));
       const dto: FreeUpDto = {
         scan_id: scanId,
@@ -1432,7 +1432,7 @@ export function createMockIpc(options: MockOptions = {}): MockIpc {
     },
     runFreeUp(scanId, groupIds) {
       enter('run_free_up', { scanId, groupIds });
-      requireScan(scanId);
+      requireLive(scanId);
       if (groupIds.length === 0) throw new IpcError('InvalidArgument', 'no hay carpetas elegidas');
       const chosen = freeUpGroups.filter((g) => groupIds.includes(g.id));
       if (chosen.length !== new Set(groupIds).size) {

@@ -13,6 +13,7 @@ use spacewise_scanner::tree::NodeId;
 
 use super::super::app;
 use super::super::clean;
+use super::super::cloud;
 use super::super::error::ErrorCode;
 use super::super::open;
 use super::super::read;
@@ -314,4 +315,26 @@ fn deleting_local_data_deletes_the_saved_scans() {
         code(read::get_node(&saved_state, id, 0, None)),
         ErrorCode::NoScan
     );
+}
+
+#[test]
+fn free_up_is_rejected_on_a_saved_scan() {
+    let f = fixture();
+    populate(&f.tree);
+    let (_, finished, _) = scan_and_wait(&f, "R");
+    assert_eq!(finished.outcome, Outcome::Completed);
+    let (_, finished, _) = scan_and_wait(&f, "C");
+    assert_eq!(finished.outcome, Outcome::Completed);
+    let loaded = saved::load_saved_scan(&f.state, "R").expect("load R");
+    assert!(loaded.read_only);
+    // REQ-084, REQ-088: «Liberar espacio» needs the live scan; nothing is listed or freed.
+    assert_eq!(
+        code(cloud::get_free_up(&f.state, loaded.scan_id)),
+        ErrorCode::Rejected
+    );
+    assert_eq!(
+        code(cloud::run_free_up(&f.state, loaded.scan_id, &[0])),
+        ErrorCode::Rejected
+    );
+    assert!(f.state.lock_free_up().is_none());
 }

@@ -24,7 +24,7 @@ use spacewise_scanner::tree::NodeId;
 
 use super::clean::{RunSlot, is_busy};
 use super::error::{IpcError, IpcResult};
-use super::scan::Loaded;
+use super::scan::require_live_scan;
 use super::validate;
 use crate::native_confirm;
 use crate::state::AppState;
@@ -187,14 +187,6 @@ pub trait DuplicatesSink: Send + Sync {
 }
 
 // ---- helpers ----------------------------------------------------------------------------------
-
-/// The scan `scan_id`, only when it is the live one: a removal acts on what the user sees now.
-///
-/// T2 adds scans loaded from disk; such a scan must be refused here (its tree is not the disk
-/// of now). Until then the hub holds only the last finished scan, which is live.
-fn live_scan(state: &AppState, scan_id: u64) -> IpcResult<Arc<Loaded>> {
-    state.hub.loaded(scan_id)
-}
 
 fn tier_token(tier: Option<Tier>) -> Option<&'static str> {
     tier.map(Tier::token)
@@ -370,7 +362,7 @@ pub fn set_expert_mode(state: &AppState, on: bool) -> IpcResult<bool> {
 /// confirmation and checked again, with the System tier, right before acting.
 ///
 /// # Errors
-/// `InvalidArgument` (more than 50 ids), `NoScan`/`NotFound` (not the live scan), `Rejected`
+/// `InvalidArgument` (more than 50 ids), `Rejected` (not the live scan of this session: a saved, older or missing one, REQ-084), `Rejected`
 /// (expert mode off, a node not allowed, an item that changed since the scan), `Busy`,
 /// `Cancelled` (the dialog), `Failed`.
 pub fn expert_recycle(
@@ -383,7 +375,7 @@ pub fn expert_recycle(
     if !mode.is_on() {
         return Err(order_error(OrderRejected::ExpertModeOff));
     }
-    let loaded = live_scan(state, scan_id)?;
+    let loaded = require_live_scan(state, scan_id)?;
     if state.lock_cleanup_run().is_some() {
         return Err(IpcError::busy("hay otra limpieza en curso"));
     }
@@ -492,8 +484,8 @@ fn duplicates_dto(search: &Search, min_size: u64) -> DuplicatesDto {
 /// (only whole groups, each hashed in full).
 ///
 /// # Errors
-/// `InvalidArgument` (`min_size` outside 64 KiB..1 GiB), `NoScan`/`NotFound`, `Busy` (another
-/// search runs).
+/// `InvalidArgument` (`min_size` outside 64 KiB..1 GiB), `Rejected` (not the live scan of this
+/// session, REQ-084), `Busy` (another search runs).
 pub fn find_duplicates(
     state: &AppState,
     sink: &dyn DuplicatesSink,
@@ -507,7 +499,7 @@ pub fn find_duplicates(
             dupes::MAX_MIN_SIZE
         )));
     }
-    let loaded = live_scan(state, scan_id)?;
+    let loaded = require_live_scan(state, scan_id)?;
     let cancel = CancelToken::new();
     let _run = SearchRun::take(state, &cancel)?;
     let protected = state.platform.rule_env().protected;
@@ -569,8 +561,9 @@ pub fn cancel_duplicates(state: &AppState) -> IpcResult<()> {
 /// stays is still there.
 ///
 /// # Errors
-/// `InvalidArgument` (too many entries), `NoScan`/`NotFound` (not the live scan or not the last
-/// search), `Rejected` (the order breaks a rule), `Busy`, `Cancelled` (the dialog), `Failed`.
+/// `InvalidArgument` (too many entries), `Rejected` (not the live scan of this session, REQ-084,
+/// or the order breaks a rule), `NotFound` (not the last search), `Busy`, `Cancelled` (the
+/// dialog), `Failed`.
 pub fn recycle_duplicates(
     state: &AppState,
     scan_id: u64,
@@ -586,7 +579,7 @@ pub fn recycle_duplicates(
     for s in selections {
         validate::id_list("copies", &s.copies, manual::MAX_ITEMS)?;
     }
-    live_scan(state, scan_id)?;
+    require_live_scan(state, scan_id)?;
     let search = {
         let slot = state.manual.search_lock();
         if slot.running.is_some() {

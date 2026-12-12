@@ -208,9 +208,10 @@ fn req091_system_data_and_folders_that_hold_it_are_refused() {
 fn req091_only_the_live_scan_and_at_most_50_ids() {
     let cx = cx(vec![YES]);
     expert_on(&cx);
+    // No scan, or an older one: only the live scan of this session is acted on (REQ-084).
     assert_eq!(
         code(manual::expert_recycle(&cx.state, 1, &[1])),
-        ErrorCode::NoScan
+        ErrorCode::Rejected
     );
     let old = scan(&cx, "C");
     let docs = node_at(&cx, old, &["Users", "usuario", "Documents"]);
@@ -218,7 +219,7 @@ fn req091_only_the_live_scan_and_at_most_50_ids() {
     assert_ne!(old, live);
     assert_eq!(
         code(manual::expert_recycle(&cx.state, old, &[docs.id])),
-        ErrorCode::NotFound
+        ErrorCode::Rejected
     );
     let many: Vec<u32> = (1..=51).collect();
     assert_eq!(
@@ -328,7 +329,7 @@ fn req096_removal_orders_keep_a_copy_and_need_expert_mode_for_personal_ones() {
         ErrorCode::Rejected
     );
     assert_eq!(code(run(found.search_id, vec![docs])), ErrorCode::Rejected);
-    // Another search id, or another scan: not found.
+    // Another search id: not found. Another scan: not the live one (REQ-084).
     assert_eq!(code(run(found.search_id + 1, vec![a])), ErrorCode::NotFound);
     assert_eq!(
         code(manual::recycle_duplicates(
@@ -337,7 +338,7 @@ fn req096_removal_orders_keep_a_copy_and_need_expert_mode_for_personal_ones() {
             found.search_id,
             &order(vec![a])
         )),
-        ErrorCode::NotFound
+        ErrorCode::Rejected
     );
     assert_eq!(cx.dialog.count(), 0);
     // An allowed order: the dialog lists it; «Cancelar» touches nothing, yes reaches the engine.
@@ -353,4 +354,75 @@ fn req096_removal_orders_keep_a_copy_and_need_expert_mode_for_personal_ones() {
     }
     assert_eq!(code(run(found.search_id, vec![a, b])), ErrorCode::Failed);
     assert_eq!(manual_calls(&cx), 1);
+}
+
+// ---- REQ-084: a saved scan is read-only ----------------------------------------------------------
+
+/// Scans `R:` and then `C:` (both are saved), then loads the saved scan of `R:` into memory in
+/// place of the live scan of `C:`. Returns the id of the live scan of `C:` that was dropped and
+/// the id of the saved scan.
+fn load_saved_r(cx: &Cx) -> (u64, u64) {
+    scan(cx, "R");
+    let live = scan(cx, "C");
+    let loaded = crate::ipc::saved::load_saved_scan(&cx.state, "R").expect("load R");
+    assert!(loaded.read_only);
+    assert_ne!(loaded.scan_id, live);
+    (live, loaded.scan_id)
+}
+
+#[test]
+fn req084_expert_recycle_on_a_saved_scan_is_rejected_without_a_dialog() {
+    let cx = cx(vec![YES]);
+    expert_on(&cx);
+    let (_, saved) = load_saved_r(&cx);
+    let docs = node_at(&cx, saved, &["Users", "usuario", "Documents"]);
+    assert_eq!(
+        code(manual::expert_recycle(&cx.state, saved, &[docs.id])),
+        ErrorCode::Rejected
+    );
+    assert_eq!(
+        cx.dialog.count(),
+        1,
+        "only the dialog that turned the mode on"
+    );
+    assert_eq!(manual_calls(&cx), 0);
+}
+
+#[test]
+fn req084_duplicates_are_never_searched_or_recycled_on_a_saved_scan() {
+    let cx = cx(vec![YES]);
+    with_duplicates(&cx);
+    scan(&cx, "R");
+    let live = scan(&cx, "C");
+    let found = manual::find_duplicates(&cx.state, &NoSink, live, 64 * 1024).expect("search");
+    let a = index_of(&found.groups[0], "a.bin");
+    let saved = crate::ipc::saved::load_saved_scan(&cx.state, "R").expect("load R");
+    assert!(saved.read_only);
+    assert_eq!(
+        code(manual::find_duplicates(
+            &cx.state,
+            &NoSink,
+            saved.scan_id,
+            64 * 1024
+        )),
+        ErrorCode::Rejected
+    );
+    let order = vec![DuplicateSelection {
+        group: 0,
+        copies: vec![a],
+    }];
+    // Neither the saved scan nor the live scan the search ran on (no longer in memory).
+    for scan_id in [saved.scan_id, live] {
+        assert_eq!(
+            code(manual::recycle_duplicates(
+                &cx.state,
+                scan_id,
+                found.search_id,
+                &order
+            )),
+            ErrorCode::Rejected
+        );
+    }
+    assert_eq!(cx.dialog.count(), 0);
+    assert_eq!(manual_calls(&cx), 0);
 }

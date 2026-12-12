@@ -14,6 +14,7 @@ use spacewise_scanner::syncroots::{SyncRoot, is_within};
 
 use super::clean::with_mutex;
 use super::error::{IpcError, IpcResult};
+use super::scan::require_live_scan;
 use super::validate;
 use crate::native_confirm;
 use crate::state::AppState;
@@ -170,9 +171,10 @@ fn scan_drive(root_path: &str) -> Option<char> {
 /// for `run_free_up`; nothing on disk changes.
 ///
 /// # Errors
-/// `NoScan`/`NotFound` (not the live scan), `Failed`.
+/// `Rejected` (not the live scan of this session: a saved, older or missing one, REQ-084), `Failed`.
 pub fn get_free_up(state: &AppState, scan_id: u64) -> IpcResult<FreeUpDto> {
-    let loaded = state.hub.loaded(scan_id)?;
+    // REQ-084: only the live scan of this session; a saved scan is read-only.
+    let loaded = require_live_scan(state, scan_id)?;
     let drive = scan_drive(&loaded.tree.path(0))
         .ok_or_else(|| IpcError::rejected("el análisis no es de una unidad con letra"))?;
     let cancel = CancelToken::new();
@@ -238,7 +240,7 @@ fn provider_name(roots: &[&SyncRoot]) -> String {
 /// deleted, REQ-088), logs each file, then measures what the disk actually freed.
 ///
 /// # Errors
-/// `InvalidArgument` (ids), `NoScan`/`NotFound` (not the live scan), `Rejected` (no stored list
+/// `InvalidArgument` (ids), `Rejected` (not the live scan of this session: a saved, older or missing one, REQ-084), `Rejected` (no stored list
 /// for that scan, unknown id), `Cancelled` (the dialog), `Busy` (a cleanup runs), `Failed`.
 pub fn run_free_up(
     state: &AppState,
@@ -253,7 +255,7 @@ pub fn run_free_up(
         return Err(IpcError::invalid("hay carpetas repetidas"));
     }
     // The live scan still has to be the one of the list.
-    state.hub.loaded(scan_id)?;
+    require_live_scan(state, scan_id)?;
     let preview = state
         .lock_free_up()
         .clone()

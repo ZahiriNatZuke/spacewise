@@ -447,3 +447,18 @@ describe('mock scheduled tasks', () => {
     expect(new Date(task.next_run ?? '').getTime()).toBeGreaterThan(Date.now());
   });
 });
+
+describe('mock: un escaneo guardado es de solo lectura (REQ-084)', () => {
+  it('el modo experto, los duplicados y «Liberar espacio» lo rechazan', async () => {
+    const mock = createMockIpc({ savedScans: ['D'] });
+    await mock.api.setExpertMode(true);
+    const { scan_id } = await mock.api.loadSavedScan('D');
+    expect(await codeOf(mock.api.expertRecycle(scan_id, [1]))).toBe('Rejected');
+    expect(await codeOf(mock.api.findDuplicates(scan_id, 64 * 1024))).toBe('Rejected');
+    expect(await codeOf(mock.api.recycleDuplicates(scan_id, 1, [{ group: 0, copies: [0] }]))).toBe(
+      'Rejected',
+    );
+    expect(await codeOf(mock.api.getFreeUp(scan_id))).toBe('Rejected');
+    expect(await codeOf(mock.api.runFreeUp(scan_id, [0]))).toBe('Rejected');
+  });
+});

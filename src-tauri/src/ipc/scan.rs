@@ -5,11 +5,13 @@
 //! The UI never sends a path: it names a drive letter, and the root is built here.
 
 use std::panic::{self, AssertUnwindSafe};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
+use std::time::Duration;
 
 use serde::Serialize;
+use spacewise_helper::client::HelperError;
 use spacewise_rules::candidates::{CandidateInputs, CandidateReport, build_candidates};
 use spacewise_rules::load::load_embedded;
 use spacewise_rules::pattern::Marker;
@@ -17,13 +19,16 @@ use spacewise_rules::protected::ProtectedSet;
 use spacewise_rules::resolve::{MarkerSettings, Resolver};
 use spacewise_scanner::cancel::CancelToken;
 use spacewise_scanner::categorize::Category;
-use spacewise_scanner::progress::{Progress, SystemClock};
+use spacewise_scanner::mft::{self, Assembler};
+use spacewise_scanner::progress::{Progress, ProgressSink, SystemClock};
 use spacewise_scanner::tree::Tree;
+use spacewise_scanner::usn::{Changes, JournalCursor};
 use spacewise_scanner::volumes::VolumeClass;
 use spacewise_scanner::walk::{self, ScanConfig};
 
 use super::error::{IpcError, IpcResult};
 use super::zones::{self, ProtectedZoneDto};
+use crate::helper_client::ElevatedSession;
 use crate::platform::{Platform, RuleEnv};
 use crate::settings::Settings;
 
@@ -154,6 +159,13 @@ pub struct Loaded {
     pub rules_note: Option<String>,
     /// Settings the scan ran with: the markers that resolved the rule roots.
     pub settings: Settings,
+    /// Position of the USN journal this tree is up to date to: what a saved scan keeps to be
+    /// rescanned later (REQ-094). `None` when the volume has no journal.
+    #[cfg_attr(
+        not(test),
+        expect(dead_code, reason = "read when the scan is saved to a .sws file")
+    )]
+    pub journal: Option<JournalCursor>,
 }
 
 struct Running {
@@ -173,9 +185,20 @@ struct HubShared {
     state: Mutex<HubState>,
 }
 
+/// Where the folders come from. The result is the same tree.
+pub enum ScanSource {
+    /// Walking the folders, without admin.
+    Walk,
+    /// The helper: the MFT, or the changes since a saved scan (REQ-094).
+    Elevated(Box<dyn ElevatedSession>),
+}
+
 /// What a scan needs.
 pub struct ScanRequest {
     pub root: PathBuf,
+    /// Drive whose root is `root`; `None` in the tests that scan a folder.
+    pub letter: Option<char>,
+    pub source: ScanSource,
     pub volume: VolumeClass,
     /// Capacity of the volume in bytes (REQ-012 threshold); 0 when unknown.
     pub capacity: u64,
@@ -338,21 +361,56 @@ fn run_scan(
         }
         sink.progress(&ProgressEvent::from_progress(id, p));
     };
-    let result = walk::scan(
-        &request.root,
-        &request.config,
-        cancel,
-        &progress,
-        &SystemClock::new(),
-    );
-    let scan = match result {
-        Ok(scan) => scan,
-        Err(error) => return (failed(error.to_string()), None),
+    // Before reading anything: what changes from here on is for the next rescan.
+    let mut journal = request.letter.and_then(|l| platform.journal(l));
+    let tree = match request.source {
+        ScanSource::Walk => walk::scan(
+            &request.root,
+            &request.config,
+            cancel,
+            &progress,
+            &SystemClock::new(),
+        )
+        .map(|scan| (!scan.cancelled).then(|| Tree::from_scan(scan)))
+        .map_err(|e| e.to_string()),
+        ScanSource::Elevated(mut session) => {
+            let result = scan_elevated(
+                session.as_mut(),
+                request.letter.unwrap_or('C'),
+                &request.root,
+                platform,
+                cancel,
+                &progress,
+                request.config.progress_interval,
+            );
+            // The helper leaves now, not after the rules.
+            drop(session);
+            match result {
+                Ok(done) => {
+                    if let Some(next) = done.journal {
+                        journal = Some(next);
+                    }
+                    if done.rescan {
+                        files.store(count_files(&done.tree), Ordering::Relaxed);
+                    }
+                    Ok(Some(done.tree))
+                }
+                Err(HelperError::Cancelled) => Ok(None),
+                Err(error) => {
+                    tracing::warn!(%error, "el análisis con permisos de administrador falló");
+                    Err(
+                        "el ayudante con permisos de administrador no pudo leer la unidad"
+                            .to_owned(),
+                    )
+                }
+            }
+        }
     };
-    if scan.cancelled {
-        return (ended(Outcome::Cancelled, None), None);
-    }
-    let tree = Tree::from_scan(scan);
+    let tree = match tree {
+        Ok(Some(tree)) => tree,
+        Ok(None) => return (ended(Outcome::Cancelled, None), None),
+        Err(message) => return (failed(message), None),
+    };
     // One environment per scan: the `ProtectedSet` is built (and its cloud-root warnings logged)
     // once and shared by the report and by `Loaded`.
     let rule_env = platform.rule_env();
@@ -381,8 +439,75 @@ fn run_scan(
         zones,
         rules_note,
         settings: request.settings,
+        journal,
     };
     (event, Some(loaded))
+}
+
+/// A tree read through the helper.
+struct ElevatedScan {
+    tree: Tree,
+    /// Position reached by a rescan.
+    journal: Option<JournalCursor>,
+    /// Only the changes were read.
+    rescan: bool,
+}
+
+/// Reads the drive through the helper: the changes since a saved scan when there is one and the
+/// journal still covers it, otherwise the whole MFT.
+fn scan_elevated(
+    session: &mut dyn ElevatedSession,
+    letter: char,
+    root: &Path,
+    platform: &dyn Platform,
+    cancel: &CancelToken,
+    progress: &dyn ProgressSink,
+    interval: Duration,
+) -> Result<ElevatedScan, HelperError> {
+    let (serial, root_id) = mft::folder_identity(root)?;
+    if let Some(base) = platform.saved_base(letter, serial) {
+        let mut listings = Vec::new();
+        let end = session.read_usn(letter, base.journal, cancel, &mut |l| listings.push(l))?;
+        match end {
+            Changes::Done(next) => match base.tree.patched(root_id, listings) {
+                Ok(tree) => {
+                    return Ok(ElevatedScan {
+                        tree,
+                        journal: Some(next),
+                        rescan: true,
+                    });
+                }
+                Err(reason) => tracing::info!(?reason, "los cambios no encajan: análisis completo"),
+            },
+            Changes::Gap(reason) => {
+                tracing::info!(?reason, "el diario no sirve: análisis completo");
+            }
+            Changes::Stopped => return Err(HelperError::Cancelled),
+        }
+    }
+    let clock = SystemClock::new();
+    let mut assembler = Assembler::new(
+        &root.to_string_lossy(),
+        serial,
+        root_id,
+        progress,
+        &clock,
+        interval,
+    );
+    let result = session.scan_mft(letter, cancel, &mut |l| assembler.add(l));
+    let scan = assembler.finish(result.is_err());
+    result?;
+    Ok(ElevatedScan {
+        tree: Tree::from_scan(scan),
+        journal: None,
+        rescan: false,
+    })
+}
+
+fn count_files(tree: &Tree) -> u64 {
+    (0..u32::try_from(tree.len()).unwrap_or(u32::MAX))
+        .filter(|&id| !tree.is_dir(id))
+        .count() as u64
 }
 
 /// Runs `body` with a rule resolver over the platform's environment and the given settings

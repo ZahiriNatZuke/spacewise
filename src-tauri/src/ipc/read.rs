@@ -16,10 +16,9 @@ use spacewise_scanner::prune::PruneConfig;
 use spacewise_scanner::tree::NodeId;
 use spacewise_scanner::view::{self, ExplorerView};
 use spacewise_scanner::volumes::{Volume, VolumeClass, VolumeMedia};
-use spacewise_scanner::walk::ScanConfig;
 
 use super::error::{IpcError, IpcResult};
-use super::scan::{EventSink, ScanRequest};
+use super::scan::{EventSink, ScanRequest, ScanSource};
 use super::validate;
 use super::zones::ProtectedZoneDto;
 use crate::state::AppState;
@@ -76,7 +75,8 @@ pub struct ScanStarted {
 /// How the app can act on a candidate.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 pub struct ActionabilityDto {
-    /// `executable`, `guide` or `informative`.
+    /// `executable`, `guide`, `informative` or `elevated` (it runs through the helper, after a
+    /// native confirmation and the UAC prompt; it never enters a cleanup plan).
     pub kind: &'static str,
     /// Only for `informative`: `removable_volume`, `requires_admin` or `dangerous`.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -92,6 +92,10 @@ impl From<Actionability> for ActionabilityDto {
             },
             Actionability::Guide => Self {
                 kind: "guide",
+                reason: None,
+            },
+            Actionability::Elevated => Self {
+                kind: "elevated",
                 reason: None,
             },
             Actionability::Informative(reason) => Self {
@@ -136,7 +140,7 @@ pub struct CandidateDto {
     /// Only for `guide` candidates: the rule's `command` text to copy, never run (REQ-022).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub guide_text: Option<String>,
-    /// Only for `informative` candidates: the official action as text to copy (REQ-022).
+    /// Only for `informative` and `elevated` candidates: the official action as text to copy (REQ-022).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub official_action: Option<String>,
     pub node_id: NodeId,
@@ -183,8 +187,12 @@ impl CandidateDto {
             guide_text: command
                 .clone()
                 .filter(|_| matches!(c.actionability, Actionability::Guide)),
-            official_action: command
-                .filter(|_| matches!(c.actionability, Actionability::Informative(_))),
+            official_action: command.filter(|_| {
+                matches!(
+                    c.actionability,
+                    Actionability::Informative(_) | Actionability::Elevated
+                )
+            }),
             node_id: c.node,
             path: c.path.clone(),
             risk: c.risk,
@@ -200,7 +208,9 @@ impl CandidateDto {
             cloud_files: c.estimate.cloud_files,
             unreadable_files: c.estimate.unreadable_files,
             from_tree_only: c.estimate.from_tree_only,
-            protected: protected.is_protected(&c.path),
+            // The helper has its own list, with the exact exception of the rule (REQ-093).
+            protected: c.actionability != Actionability::Elevated
+                && protected.is_protected(&c.path),
             nested_in: c.nested_in.and_then(|i| u32::try_from(i).ok()),
         }
     }
@@ -257,6 +267,32 @@ pub fn start_scan(
     sink: Arc<dyn EventSink>,
     letter: &str,
 ) -> IpcResult<ScanStarted> {
+    let target = scan_target(state, letter)?;
+    start_scan_of(state, sink, target, ScanSource::Walk)
+}
+
+/// A drive that can be scanned.
+pub struct ScanTarget {
+    letter: char,
+    root: PathBuf,
+    class: VolumeClass,
+    capacity: u64,
+}
+
+impl ScanTarget {
+    /// Its drive letter.
+    #[must_use]
+    pub const fn letter(&self) -> char {
+        self.letter
+    }
+}
+
+/// Checks the letter of a scan order.
+///
+/// # Errors
+/// `InvalidArgument` for a bad letter, `NotFound` when no such drive is mounted, `Rejected`
+/// when it is not NTFS.
+pub fn scan_target(state: &AppState, letter: &str) -> IpcResult<ScanTarget> {
     let letter = validate::drive_letter(letter)?;
     let volume = state
         .platform
@@ -272,39 +308,35 @@ pub fn start_scan(
             volume.filesystem
         )));
     }
-    let config = state.platform.scan_config(letter);
-    start_scan_at(
-        state,
-        sink,
-        PathBuf::from(&volume.root),
-        volume.class,
-        volume.total_bytes,
-        config,
-    )
+    Ok(ScanTarget {
+        letter,
+        root: PathBuf::from(&volume.root),
+        class: volume.class,
+        capacity: volume.total_bytes,
+    })
 }
 
-/// Starts a scan of `root`. Not a command: the UI never reaches it; `start_scan` and the tests do.
+/// Starts the scan of a checked drive.
 ///
 /// # Errors
 /// `Busy` or `Failed`, see [`super::scan::ScanHub::start`].
-pub fn start_scan_at(
+pub fn start_scan_of(
     state: &AppState,
     sink: Arc<dyn EventSink>,
-    root: PathBuf,
-    volume: VolumeClass,
-    capacity: u64,
-    config: ScanConfig,
+    target: ScanTarget,
+    source: ScanSource,
 ) -> IpcResult<ScanStarted> {
-    let settings = state.lock_settings().settings.clone();
     let scan_id = state.hub.start(
         Arc::clone(&state.platform),
         sink,
         ScanRequest {
-            root,
-            volume,
-            capacity,
-            config,
-            settings,
+            root: target.root,
+            letter: Some(target.letter),
+            source,
+            volume: target.class,
+            capacity: target.capacity,
+            config: state.platform.scan_config(target.letter),
+            settings: state.lock_settings().settings.clone(),
         },
     )?;
     Ok(ScanStarted { scan_id })

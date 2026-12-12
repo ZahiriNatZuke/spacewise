@@ -11,6 +11,7 @@ use tauri::{AppHandle, Emitter, Runtime, State};
 
 use super::app::{self, DeleteLocalDataDto, PickedFolderDto, SettingsDto};
 use super::clean::{self, CleanReportDto, EmptiedBinDto, ExportDto, OplogPage, PreviewDto};
+use super::elevated::{self, ElevatedReportDto};
 use super::error::IpcResult;
 use super::guard;
 use super::open;
@@ -172,6 +173,31 @@ pub fn open_in_explorer(state: State<'_, AppState>, scan_id: u64, node_id: u32) 
     guard::run(|| open::open_in_explorer(&state, scan_id, node_id))
 }
 
+#[tauri::command]
+pub fn elevation_available(state: State<'_, AppState>) -> IpcResult<bool> {
+    guard::run(|| Ok(elevated::elevation_available(&state)))
+}
+
+/// Opens the native confirmation and the UAC prompt, and waits for the helper (async pool).
+#[tauri::command(async)]
+pub fn run_elevated_rules(
+    state: State<'_, AppState>,
+    scan_id: u64,
+    candidate_ids: Vec<u32>,
+) -> IpcResult<ElevatedReportDto> {
+    guard::run(|| elevated::run_elevated_rules(&state, scan_id, &candidate_ids))
+}
+
+/// Opens the UAC prompt and, once accepted, scans like `start_scan` (async pool).
+#[tauri::command(async)]
+pub fn start_scan_elevated<R: Runtime>(
+    app: AppHandle<R>,
+    state: State<'_, AppState>,
+    letter: String,
+) -> IpcResult<ScanStarted> {
+    guard::run(|| elevated::start_scan_elevated(&state, Arc::new(TauriSink(app)), &letter))
+}
+
 /// The UI has painted its first frame with content: shows the window created hidden. Takes no
 /// argument; the capability allows it only for the `main` window.
 #[tauri::command]
@@ -221,4 +247,7 @@ pub const COMMAND_NAMES: &[&str] = &[
     "mark_scheduled_result_seen",
     "check_for_update",
     "install_update",
+    "elevation_available",
+    "run_elevated_rules",
+    "start_scan_elevated",
 ];

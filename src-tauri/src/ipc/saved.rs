@@ -200,6 +200,8 @@ pub fn load_saved_scan(state: &AppState, letter: &str) -> IpcResult<LoadedScanDt
             zones,
             rules_note,
             settings,
+            // Explored only: a rescan reads the journal position from the file itself.
+            journal: None,
         })
     })?;
     Ok(dto(&loaded))

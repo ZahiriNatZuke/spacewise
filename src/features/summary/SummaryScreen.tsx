@@ -17,6 +17,7 @@ import { defaultSelection, isExecutable } from '../cleanup/cleanup-model';
 import { CloudPanel } from '../cloud/CloudPanel';
 import { CLOUD_DRIVE_NAME, canScan, DriveList, unsupportedFormat } from './DriveList';
 import { buildSegments, type Segment, type SegmentKey } from './model';
+import { ElevatedScan } from './ElevatedScan';
 import { Recommendations } from './Recommendations';
 import { ScanProgress } from './ScanProgress';
 import { StowBar, StowEmpty } from './StowBar';
@@ -166,6 +167,10 @@ export function SummaryScreen() {
   const { sizeMode } = state;
   const startScan = () => {
     if (drive !== undefined && canScan(drive)) scan.start(drive.letter);
+  };
+
+  const startElevated = (letter: string) => {
+    if (drive !== undefined && unsupportedFormat(drive) === null) scan.start(letter, true);
   };
 
   // Un escaneo que acabó mientras se miraba otra unidad se recoge al abrir la suya.
@@ -365,6 +370,13 @@ export function SummaryScreen() {
                 {t('summary.rescan')}
               </button>
             ) : null}
+            {scanState.status !== 'scanning' && (
+              <ElevatedScan
+                letter={drive.letter}
+                disabled={scanning || otherScan !== null}
+                onStart={startElevated}
+              />
+            )}
           </header>
           {otherScan !== null && doneId !== null && (
             <ScanElsewhere letter={otherScan} onGo={selectDrive} />
@@ -483,6 +495,11 @@ export function SummaryScreen() {
                       <RescanIcon />
                       {t('summary.rescan')}
                     </button>
+                    <ElevatedScan
+                      letter={drive.letter}
+                      disabled={otherScan !== null}
+                      onStart={startElevated}
+                    />
                     {otherScan !== null && <ScanElsewhere letter={otherScan} onGo={selectDrive} />}
                   </div>
                 )}
@@ -515,6 +532,11 @@ export function SummaryScreen() {
                     >
                       {t('summary.scan')}
                     </button>
+                    <ElevatedScan
+                      letter={drive.letter}
+                      disabled={otherScan !== null}
+                      onStart={startElevated}
+                    />
                     {otherScan !== null && <ScanElsewhere letter={otherScan} onGo={selectDrive} />}
                   </div>
                 )}

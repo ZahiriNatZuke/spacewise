@@ -12,6 +12,7 @@ use rayon::prelude::*;
 use spacewise_scanner::tree::{NodeId, Tree};
 use spacewise_scanner::volumes::VolumeClass;
 
+use crate::elevated::{self, ElevatedAction};
 use crate::estimate::{self, Estimate, LinkSource};
 use crate::load::{RuleEntry, RuleSet};
 use crate::manifest::{self, ProjectCheck};
@@ -208,6 +209,18 @@ pub fn build_candidates(inputs: &CandidateInputs<'_, '_>) -> CandidateReport {
                 if on_protected && !view_only {
                     continue;
                 }
+                // An admin rule that also designates a folder of the user (`%LOCALAPPDATA%` of
+                // `wer-reports`) needs no admin there: the app cleans it like any other rule, and
+                // the helper never deletes inside a folder the user can redirect (REQ-093).
+                let (actionability, view_only) = if actionability == Actionability::Elevated
+                    && elevated::action(&rule.id) == Some(ElevatedAction::DeleteContents)
+                    && !on_protected
+                    && inputs.resolver.in_profile(&path)
+                {
+                    (Actionability::Executable, false)
+                } else {
+                    (actionability, view_only)
+                };
                 let name = inputs.tree.name_lossy(node);
                 match manifest::check_for(&rule.id, &name, inputs.upcase) {
                     ProjectCheck::NotProjectRule => {}

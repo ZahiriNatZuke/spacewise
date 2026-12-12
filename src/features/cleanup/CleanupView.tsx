@@ -20,6 +20,7 @@ import {
   isExecutable,
   type CleanupCandidate,
 } from './cleanup-model';
+import { ElevatedGroup } from './ElevatedGroup';
 import { MissingFolders } from './MissingFolders';
 import { ResultsPanel } from './ResultsPanel';
 import { ReviewScreen } from './ReviewScreen';
@@ -129,6 +130,8 @@ export function CleanupView({
   const [report, setReport] = useState<CleanReportDto | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [reloadKey, setReloadKey] = useState(0);
+  const [elevatedReport, setElevatedReport] = useState(false);
+  const [elevationOn, setElevationOn] = useState(false);
   const reviewButton = useRef<HTMLButtonElement>(null);
   const backFromReview = useRef(false);
   /** La revisión se abrió desde el Resumen: «Volver» lleva allí. */
@@ -148,6 +151,17 @@ export function CleanupView({
       reviewButton.current?.focus();
     }
   }, [preview]);
+
+  useEffect(() => {
+    let alive = true;
+    api.elevationAvailable().then(
+      (ok) => alive && setElevationOn(ok),
+      () => alive && setElevationOn(false),
+    );
+    return () => {
+      alive = false;
+    };
+  }, [api]);
 
   useEffect(() => {
     if (scanId === null) return;
@@ -214,6 +228,18 @@ export function CleanupView({
     onFocusHandled?.();
   }, [items, focusId, onFocusHandled]);
 
+  // Con ayudante, los `elevated` van en su grupo; sin él, se ven como los informativos de administrador.
+  const elevatedItems = useMemo(
+    () => (elevationOn ? (items ?? []).filter((c) => c.actionability.kind === 'elevated') : []),
+    [items, elevationOn],
+  );
+  const tableItems = useMemo(
+    () =>
+      elevationOn
+        ? (items ?? []).filter((c) => c.actionability.kind !== 'elevated')
+        : (items ?? []),
+    [items, elevationOn],
+  );
   const byId = useMemo(() => new Map((items ?? []).map((c) => [c.id, c])), [items]);
   const chosen = (items ?? []).filter((c) => selected.has(c.id) && isExecutable(c));
   const chosenBytes = chosen.reduce((sum, c) => sum + c.freeable_bytes, 0);
@@ -323,6 +349,20 @@ export function CleanupView({
           )}
         </div>
       )}
+      {c.actionability.kind === 'elevated' && (
+        <div className="cand-extra">
+          <p>{t('cleanup.elevated.unavailable')}</p>
+          {c.official_action !== undefined && (
+            <div className="cand-cmd">
+              <span>
+                {t('cleanup.official')}
+                {':'} <UntrustedText value={c.official_action} />
+              </span>
+              <CopyButton text={c.official_action} />
+            </div>
+          )}
+        </div>
+      )}
       {c.actionability.kind === 'informative' && (
         <div className="cand-extra">
           <p>{t(`cleanup.informative.${c.actionability.reason ?? 'dangerous'}`)}</p>
@@ -365,9 +405,9 @@ export function CleanupView({
       <MissingFolders api={api} disabled={disabled} />
       {items === null && !failed && <StateMessage kind="loading" title={t('cleanup.loading')} />}
       {items !== null && items.length === 0 && <StateMessage title={t('cleanup.empty')} />}
-      {items !== null && items.length > 0 && (
+      {items !== null && tableItems.length > 0 && (
         <CandidateTable
-          items={items}
+          items={tableItems}
           renderSelect={renderSelect}
           renderDetail={renderDetail}
           zones={zones}
@@ -375,6 +415,15 @@ export function CleanupView({
         />
       )}
       {error !== null && <p role="alert">{error}</p>}
+      {(elevatedItems.length > 0 || elevatedReport) && (
+        <ElevatedGroup
+          api={api}
+          scanId={scanId}
+          items={elevatedItems}
+          onCleaned={(ids, freed) => onCleaned?.(ids, freed)}
+          onReportChange={setElevatedReport}
+        />
+      )}
       <div className="cleanup-dock">
         <p className="cleanup-dock-sum">
           {chosen.length > 0 &&

@@ -73,8 +73,9 @@ de componentes, se desactivan desde la configuración de la app.
 
 ## Permisos
 
-Spacewise no necesita permisos de administrador. Algunas zonas del sistema solo se pueden leer con administrador;
-en ese caso la app lo indica como información y no intenta saltarse el permiso.
+Spacewise funciona sin permisos de administrador. Solo cuando pides una limpieza o un análisis que los necesita, Windows
+te pregunta y, si aceptas, trabaja un programa aparte (`spacewise-helper.exe`) que se cierra al terminar. Tampoco envía
+nada: solo habla con la app, dentro de tu equipo.
 
 ## Cómo borrar tus datos
 

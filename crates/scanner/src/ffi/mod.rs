@@ -7,3 +7,4 @@ pub mod dir;
 pub mod r#enum;
 pub mod sha256;
 pub mod size;
+pub mod volume;

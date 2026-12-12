@@ -13,6 +13,7 @@ use spacewise_scheduler::{ComTaskScheduler, TaskScheduler};
 use crate::cleanup::{CleanupBackend, SystemBackend};
 use crate::cloud::{CloudSource, SystemCloud};
 use crate::data_dir::{DataDir, DataDirError, DataMode};
+use crate::helper_client::{Elevation, SystemElevation};
 use crate::ipc::cloud::FreeUpPreview;
 use crate::ipc::manual::ManualState;
 use crate::ipc::scan::ScanHub;
@@ -72,6 +73,8 @@ pub struct AppState {
     pub cloud: Arc<dyn CloudSource>,
     /// The «Liberar espacio» list of the live scan: the only source of paths for a free-up.
     pub free_up: Mutex<Option<FreeUpPreview>>,
+    /// Starts `spacewise-helper.exe` (REQ-092): the only way anything runs with admin.
+    pub elevation: Arc<dyn Elevation>,
 }
 
 /// The CLI the scheduled tasks point at: the installed one, or in portable mode the portable one
@@ -144,6 +147,7 @@ impl AppState {
             manual: ManualState::default(),
             cloud: Arc::new(SystemCloud),
             free_up: Mutex::new(None),
+            elevation: Arc::new(SystemElevation),
         }
     }
 

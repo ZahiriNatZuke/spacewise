@@ -18,8 +18,8 @@ Hecho con Tauri 2, Rust y React.
 - **Protege las carpetas sensibles**: las zonas protegidas se miden y se muestran con un candado, pero nunca
   ofrecen acciones.
 - **No envía telemetría.** La única petición de red es la comprobación de actualizaciones, que puedes apagar.
-- **Funciona sin permisos de administrador.** Algunas zonas del sistema necesitan administrador; se muestran como
-  información.
+- **Funciona sin permisos de administrador.** Los restos del propio Windows sí los necesitan: se limpian solo cuando
+  lo pides, con un ayudante aparte y tras el aviso de Windows.
 - **Se ofrece como instalador o como zip portable** que guarda sus datos junto al programa.
 
 ## Documentación

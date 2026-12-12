@@ -269,9 +269,10 @@ fn req022_actionability_of_matched_candidates() {
         find(&report, "playwright-browsers")[0].actionability,
         Actionability::Guide
     );
+    // An admin rule, but this folder is in the profile: it needs no admin (REQ-093).
     assert_eq!(
         find(&report, "wer-reports")[0].actionability,
-        Actionability::Informative(InformativeReason::RequiresAdmin)
+        Actionability::Executable
     );
 }
 
@@ -744,7 +745,7 @@ fn system_tree() -> Tree {
 }
 
 #[test]
-fn req022_informative_rules_over_protected_paths_are_shown_as_informative() {
+fn req022_rules_over_protected_paths_are_shown_but_never_executable() {
     let report = run_with(None, &system_tree(), VolumeClass::Fixed, &NoLinksAllowed);
     for (rule, size) in [
         ("windows-temp", 40 * MIB),
@@ -769,7 +770,7 @@ fn req022_informative_rules_over_protected_paths_are_shown_as_informative() {
         assert!(
             matches!(
                 c.actionability,
-                Actionability::Informative(_) | Actionability::Guide
+                Actionability::Informative(_) | Actionability::Guide | Actionability::Elevated
             ),
             "{rule}: {:?}",
             c.actionability

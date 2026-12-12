@@ -61,6 +61,9 @@ export const COMMANDS = [
   'find_duplicates',
   'cancel_duplicates',
   'recycle_duplicates',
+  'elevation_available',
+  'run_elevated_rules',
+  'start_scan_elevated',
 ] as const;
 
 export type CommandName = (typeof COMMANDS)[number];
@@ -92,6 +95,10 @@ export function createClient(): IpcApi {
   return {
     listDrives: () => call('list_drives'),
     startScan: (letter) => call('start_scan', { letter }),
+    startScanElevated: (letter) => call('start_scan_elevated', { letter }),
+    elevationAvailable: () => call('elevation_available'),
+    runElevatedRules: (scanId, candidateIds) =>
+      call('run_elevated_rules', { scanId, candidateIds }),
     cancelScan: (scanId) => call('cancel_scan', { scanId }),
     getNode: (scanId, nodeId, depth) => call('get_node', { scanId, nodeId, depth }),
     getRecommendations: (scanId, offset, limit) =>

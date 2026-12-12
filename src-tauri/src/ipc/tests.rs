@@ -15,6 +15,7 @@ use spacewise_rules::estimate::SystemLinks;
 use spacewise_rules::normalize::NoShortNames;
 use spacewise_rules::normalize::{ShortNames, UnicodeUpCase, UpCase, normalize_basic};
 use spacewise_rules::protected::{FixedSyncRoots, MapEnv, ProtectedSet};
+use spacewise_scanner::usn::JournalCursor;
 use spacewise_scanner::volumes::{Volume, VolumeClass, VolumeMedia};
 use spacewise_scanner::walk::ScanConfig;
 use spacewise_testkit::tree::SyntheticTree;
@@ -26,7 +27,7 @@ use super::read;
 use super::scan::{EventSink, FinishedEvent, Outcome, ProgressEvent, ScanRequest};
 use crate::data_dir::{DataDir, DataMode};
 use crate::logging::{RotatingLog, Sanitizer};
-use crate::platform::{Platform, RuleEnv};
+use crate::platform::{Platform, RuleEnv, SavedBase};
 use crate::settings::{Settings, ValidationContext};
 use crate::state::AppState;
 
@@ -91,6 +92,8 @@ struct TestPlatform {
     panic_on_volumes: AtomicBool,
     panic_on_rule_env: AtomicBool,
     rule_env_calls: AtomicUsize,
+    /// Saved scan the next elevated scan starts from.
+    base: Mutex<Option<SavedBase>>,
 }
 
 impl TestPlatform {
@@ -103,6 +106,7 @@ impl TestPlatform {
             panic_on_volumes: AtomicBool::new(false),
             panic_on_rule_env: AtomicBool::new(false),
             rule_env_calls: AtomicUsize::new(0),
+            base: Mutex::new(None),
         })
     }
 
@@ -193,6 +197,17 @@ impl Platform for TestPlatform {
     /// One serial per letter, so `C:` and `R:` (same folder) are two volumes with two saved scans.
     fn volume_serial(&self, volume: &Volume) -> Option<u64> {
         Some(0x5EED_0000 + u64::from(volume.letter))
+    }
+
+    fn journal(&self, _letter: char) -> Option<JournalCursor> {
+        Some(JournalCursor {
+            journal_id: 7,
+            next_usn: 100,
+        })
+    }
+
+    fn saved_base(&self, _letter: char, _volume_serial: u64) -> Option<SavedBase> {
+        self.base.lock().unwrap().take()
     }
 
     fn rule_env(&self) -> RuleEnv {
@@ -703,6 +718,7 @@ fn req049_a_scan_cannot_start_while_local_data_is_being_deleted() {
     let hub = f.state.hub.clone();
     let platform = Arc::clone(&f.state.platform);
     let request = ScanRequest {
+        method: super::scan::ScanMethod::Walk,
         root: f.tree.root().to_owned(),
         letter: None,
         volume: VolumeClass::Fixed,

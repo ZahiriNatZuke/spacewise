@@ -17,7 +17,8 @@ Built with Tauri 2, Rust and React.
 - **Deletes permanently only in a few cases**, and only after two confirmations (see the guide).
 - **Protects sensitive folders**: protected areas are measured and shown with a padlock, but never offer actions.
 - **Sends no telemetry.** The only network request is the update check, which you can turn off.
-- **Works without administrator rights.** Some system areas need admin rights; those are shown as information.
+- **Works without administrator rights.** Windows' own leftovers need admin rights: they are cleaned only when
+  you ask, through a separate helper and after the Windows prompt.
 - **Comes as an installer or as a portable zip** that keeps its data next to the program.
 
 ## Documentation

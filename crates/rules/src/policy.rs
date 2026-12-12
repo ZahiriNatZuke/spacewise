@@ -7,6 +7,7 @@ use std::sync::OnceLock;
 
 use spacewise_scanner::volumes::VolumeClass;
 
+use crate::elevated;
 use crate::load::{self, RuleSet};
 use crate::model::{Method, Risk, Rule};
 
@@ -31,6 +32,9 @@ pub enum Actionability {
     Executable,
     /// Shows a command to copy; the app never runs it.
     Guide,
+    /// Runs only through the elevated helper, after a native confirmation and the UAC prompt
+    /// (REQ-092, REQ-093). Never selected beforehand and never part of a normal cleanup plan.
+    Elevated,
     /// Shown with size and explanation, with no action button.
     Informative(InformativeReason),
 }
@@ -58,6 +62,9 @@ pub fn classify(rule: &Rule, volume: VolumeClass) -> Actionability {
         }
     }
     if rule.requires_admin {
+        if elevated::action(&rule.id).is_some() {
+            return Actionability::Elevated;
+        }
         return Actionability::Informative(InformativeReason::RequiresAdmin);
     }
     if rule.risk == Risk::Dangerous {

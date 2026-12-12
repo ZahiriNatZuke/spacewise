@@ -387,11 +387,15 @@ Esta sección amplía las fronteras F4 y F8 y añade F9. Lo anterior sigue vigen
 
 | Amenaza | STRIDE | Mitigación |
 |---|---|---|
-| F9-1 Otro proceso del usuario o de otro usuario se conecta a la tubería y manda órdenes con admin | Elevation | Nombre aleatorio por lanzamiento; ACL solo para el SID del usuario; el ayudante comprueba PID y ruta de imagen del cliente (REQ-092) |
-| F9-2 La app comprometida pide al ayudante borrar una ruta arbitraria | Elevation | Protocolo cerrado y tipado: solo ids de regla con `requires_admin` y volúmenes; nunca rutas ni argumentos; nivel Sistema y REQ-031 vueltos a comprobar dentro del ayudante (REQ-092, REQ-093) |
+| F9-1 Otro proceso del usuario o de otro usuario se conecta a la tubería y manda órdenes con admin | Elevation | La app crea la tubería: nombre aleatorio por lanzamiento, una sola instancia, sin clientes remotos y ACL solo para el SID del usuario. La app comprueba que quien se conecta es el proceso que acaba de lanzar; el ayudante comprueba que el otro extremo es su proceso padre y que su imagen es la app de su misma carpeta (REQ-092). Si la UAC se acepta con otra cuenta, la ACL deja fuera al ayudante y no se hace nada |
+| F9-2 La app comprometida pide al ayudante borrar una ruta arbitraria | Elevation | Protocolo cerrado y tipado: solo ids de regla con `requires_admin` y volúmenes; nunca rutas ni argumentos; la acción de cada regla y su excepción a la lista protegida están compiladas (`crates/rules/src/elevated.rs`); las carpetas del sistema no se leen del entorno; lista protegida y REQ-031 vueltos a comprobar dentro del ayudante (REQ-092, REQ-093) |
 | F9-3 Se sustituye `spacewise-helper.exe` en disco | Tampering | Instalación por usuario en `%LOCALAPPDATA%`: el atacante ya tendría la cuenta del usuario; la UAC muestra la ruta del binario. Sin firma de pago la UAC dice «editor desconocido» (riesgo residual aceptado por el usuario el 2026-12-12) |
 | F9-4 El ayudante se queda vivo con admin | Elevation | Sale al terminar o tras 60 s sin órdenes; la app lo termina si no responde en 30 s; sin servicio ni tarea elevada |
 | F9-5 Registros USN manipulados corrompen el árbol | Tampering | Solo se leen con el ayudante sobre el volumen local; si `UsnJournalID` no coincide o hay huecos, escaneo completo (REQ-094) |
+| F9-6 Otro proceso del usuario se hace con la tubería de una sesión abierta para analizar y manda limpiezas | Elevation | El alcance (unidades y reglas) va fijado en la línea de comandos del ayudante, que es lo que acepta la UAC; lo que se sale se rechaza y cierra la sesión, y cada regla se ejecuta una sola vez (REQ-092) |
+| F9-7 Una carpeta que cualquiera puede escribir (`C:\Windows\Temp`) queda vacía tras limpiarla y se convierte en un enlace | Elevation | Queda siempre un archivo `spacewise-keep-*` vacío que solo un administrador puede borrar: una carpeta con contenido no admite un punto de reanálisis (REQ-093) |
+| F9-8 DISM u otra herramienta ejecuta lo que extrae en una carpeta temporal donde otros escriben | Elevation | `TEMP` es una carpeta de nombre aleatorio creada por lanzamiento con ACL solo para SYSTEM y Administradores; el resto del entorno se construye, no se hereda (REQ-093) |
+| F9-9 Se cambia un disco virtual del perfil por un enlace mientras se compacta | Tampering | Las carpetas superiores quedan abiertas sin permitir renombrarlas y el archivo se vuelve a comprobar antes de tocarlo (REQ-093) |
 
 | Requisito | Tarea |
 |---|---|

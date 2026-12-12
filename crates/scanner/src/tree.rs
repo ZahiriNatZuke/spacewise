@@ -20,6 +20,9 @@ use crate::names::NameArena;
 use crate::sizing::{self, SizeFlags};
 use crate::walk::ScanResult;
 
+mod patch;
+pub use patch::PatchError;
+
 /// Index of a node. The root is [`ROOT`]; for a tree from a scan it equals
 /// the index of the entry in [`ScanResult::entries`].
 pub type NodeId = u32;

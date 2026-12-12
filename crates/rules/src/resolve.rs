@@ -315,6 +315,15 @@ impl<'a> Resolver<'a> {
             .map_err(|e| RootProblem::Invalid(e.to_string()))
     }
 
+    /// The path lies in the folder of the user. `false` when either cannot be normalized.
+    #[must_use]
+    pub fn in_profile(&self, path: &str) -> bool {
+        match (&self.profile, self.normalize(path)) {
+            (Some(profile), Ok(p)) => p.starts_with(profile),
+            _ => false,
+        }
+    }
+
     /// Shared safety checks for a root.
     ///
     /// `allow_inside_protected` is only for rules that can never run (`resolve_display_only`): a

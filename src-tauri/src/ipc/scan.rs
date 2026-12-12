@@ -8,8 +8,10 @@ use std::panic::{self, AssertUnwindSafe};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
+use std::time::Duration;
 
 use serde::Serialize;
+use spacewise_helper::client::HelperError;
 use spacewise_rules::candidates::{CandidateInputs, CandidateReport, build_candidates};
 use spacewise_rules::exclusions::{self, ExclusionSet};
 use spacewise_rules::load::load_embedded;
@@ -21,14 +23,17 @@ use spacewise_rules::resolve::{MarkerSettings, Resolver};
 use spacewise_scanner::cancel::CancelToken;
 use spacewise_scanner::categorize::Category;
 use spacewise_scanner::digest::{self, Digest};
+use spacewise_scanner::mft::{self, Assembler};
 use spacewise_scanner::persist::{self, ScanMeta};
-use spacewise_scanner::progress::{Progress, SystemClock};
+use spacewise_scanner::progress::{Progress, ProgressSink, SystemClock};
 use spacewise_scanner::tree::Tree;
+use spacewise_scanner::usn::{Changes, JournalCursor};
 use spacewise_scanner::volumes::VolumeClass;
 use spacewise_scanner::walk::{self, ScanConfig};
 
 use super::error::{IpcError, IpcResult};
 use super::zones::{self, ProtectedZoneDto};
+use crate::helper_client::ElevatedSession;
 use crate::platform::{Platform, RuleEnv};
 use crate::settings::Settings;
 use crate::state::AppState;
@@ -183,6 +188,13 @@ pub struct Loaded {
     pub settings: Settings,
     /// What the user's exclusions are compiled with after the scan (Explorer marks, preview).
     pub exclusion_env: ExclusionEnv,
+    /// Position of the USN journal this tree is up to date to: what a saved scan keeps to be
+    /// rescanned later (REQ-094). `None` when the volume has no journal.
+    #[cfg_attr(
+        not(test),
+        expect(dead_code, reason = "read when the scan is saved to a .sws file")
+    )]
+    pub journal: Option<JournalCursor>,
 }
 
 /// The environment the user's exclusions are compiled with, kept with a finished scan so that
@@ -278,11 +290,21 @@ struct HubShared {
     state: Mutex<HubState>,
 }
 
+/// How the folders are read. The result is the same tree.
+pub enum ScanMethod {
+    /// Walking the folders, without admin.
+    Walk,
+    /// The helper: the MFT, or the changes since a saved scan (REQ-094).
+    Elevated(Box<dyn ElevatedSession>),
+}
+
 /// What a scan needs.
 pub struct ScanRequest {
     pub root: PathBuf,
-    /// Drive letter of `root`; the scan is saved only when it is known (REQ-082).
+    /// Drive letter of `root`: the scan is saved only when it is known (REQ-082); `None` in the
+    /// tests that scan a folder.
     pub letter: Option<char>,
+    pub method: ScanMethod,
     pub volume: VolumeClass,
     /// Capacity of the volume in bytes (REQ-012 threshold); 0 when unknown.
     pub capacity: u64,
@@ -533,22 +555,57 @@ fn run_scan(
         }
         sink.progress(&ProgressEvent::from_progress(id, p));
     };
-    let result = walk::scan(
-        &request.root,
-        &request.config,
-        cancel,
-        &progress,
-        &SystemClock::new(),
-    );
-    let scan = match result {
-        Ok(scan) => scan,
-        Err(error) => return (failed(error.to_string()), None),
+    // Before reading anything: what changes from here on is for the next rescan.
+    let mut journal = request.letter.and_then(|l| platform.journal(l));
+    let read = match request.method {
+        ScanMethod::Walk => walk::scan(
+            &request.root,
+            &request.config,
+            cancel,
+            &progress,
+            &SystemClock::new(),
+        )
+        .map(|scan| (!scan.cancelled).then(|| (scan.volume_serial, Tree::from_scan(scan))))
+        .map_err(|e| e.to_string()),
+        ScanMethod::Elevated(mut session) => {
+            let result = scan_elevated(
+                session.as_mut(),
+                request.letter.unwrap_or('C'),
+                &request.root,
+                platform,
+                cancel,
+                &progress,
+                request.config.progress_interval,
+            );
+            // The helper leaves now, not after the rules.
+            drop(session);
+            match result {
+                Ok(done) => {
+                    if let Some(next) = done.journal {
+                        journal = Some(next);
+                    }
+                    if done.rescan {
+                        files.store(count_files(&done.tree), Ordering::Relaxed);
+                    }
+                    Ok(Some((Some(done.volume_serial), done.tree)))
+                }
+                Err(HelperError::Cancelled) => Ok(None),
+                Err(error) => {
+                    tracing::warn!(%error, "el análisis con permisos de administrador falló");
+                    Err(
+                        "el ayudante con permisos de administrador no pudo leer la unidad"
+                            .to_owned(),
+                    )
+                }
+            }
+        }
     };
-    if scan.cancelled {
-        return (ended(Outcome::Cancelled, None), None);
-    }
-    let volume_serial = request.volume_serial.or(scan.volume_serial);
-    let tree = Tree::from_scan(scan);
+    let (read_serial, tree) = match read {
+        Ok(Some(read)) => read,
+        Ok(None) => return (ended(Outcome::Cancelled, None), None),
+        Err(message) => return (failed(message), None),
+    };
+    let volume_serial = request.volume_serial.or(read_serial);
     // One environment per scan: the `ProtectedSet` is built (and its cloud-root warnings logged)
     // once and shared by the report and by `Loaded`.
     let rule_env = platform.rule_env();
@@ -604,6 +661,7 @@ fn run_scan(
         zones,
         rules_note,
         settings: request.settings,
+        journal,
     };
     (event, Some(loaded))
 }
@@ -642,6 +700,76 @@ fn record_history(target: &HistoryTarget, tree: &Tree, capacity: u64, finished_a
         Ok(true) => tracing::warn!("historial de análisis no válido; se empezó uno nuevo"),
         Err(error) => tracing::warn!("no se pudo guardar el historial de análisis: {error}"),
     }
+}
+
+/// A tree read through the helper.
+struct ElevatedScan {
+    tree: Tree,
+    /// Serial of the volume, as the root folder reports it.
+    volume_serial: u64,
+    /// Position reached by a rescan.
+    journal: Option<JournalCursor>,
+    /// Only the changes were read.
+    rescan: bool,
+}
+
+/// Reads the drive through the helper: the changes since a saved scan when there is one and the
+/// journal still covers it, otherwise the whole MFT.
+fn scan_elevated(
+    session: &mut dyn ElevatedSession,
+    letter: char,
+    root: &Path,
+    platform: &dyn Platform,
+    cancel: &CancelToken,
+    progress: &dyn ProgressSink,
+    interval: Duration,
+) -> Result<ElevatedScan, HelperError> {
+    let (serial, root_id) = mft::folder_identity(root)?;
+    if let Some(base) = platform.saved_base(letter, serial) {
+        let mut listings = Vec::new();
+        let end = session.read_usn(letter, base.journal, cancel, &mut |l| listings.push(l))?;
+        match end {
+            Changes::Done(next) => match base.tree.patched(root_id, listings) {
+                Ok(tree) => {
+                    return Ok(ElevatedScan {
+                        tree,
+                        volume_serial: serial,
+                        journal: Some(next),
+                        rescan: true,
+                    });
+                }
+                Err(reason) => tracing::info!(?reason, "los cambios no encajan: análisis completo"),
+            },
+            Changes::Gap(reason) => {
+                tracing::info!(?reason, "el diario no sirve: análisis completo");
+            }
+            Changes::Stopped => return Err(HelperError::Cancelled),
+        }
+    }
+    let clock = SystemClock::new();
+    let mut assembler = Assembler::new(
+        &root.to_string_lossy(),
+        serial,
+        root_id,
+        progress,
+        &clock,
+        interval,
+    );
+    let result = session.scan_mft(letter, cancel, &mut |l| assembler.add(l));
+    let scan = assembler.finish(result.is_err());
+    result?;
+    Ok(ElevatedScan {
+        tree: Tree::from_scan(scan),
+        volume_serial: serial,
+        journal: None,
+        rescan: false,
+    })
+}
+
+fn count_files(tree: &Tree) -> u64 {
+    (0..u32::try_from(tree.len()).unwrap_or(u32::MAX))
+        .filter(|&id| !tree.is_dir(id))
+        .count() as u64
 }
 
 /// Runs `body` with a rule resolver over the platform's environment and the given settings

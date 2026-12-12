@@ -31,7 +31,7 @@ fn rule(id: &str) -> Rule {
 }
 
 #[test]
-fn req022_seed_has_30_actionable_25_executable_5_guide_17_informative() {
+fn req022_seed_has_30_actionable_25_executable_5_guide_13_elevated_4_informative() {
     let all = rules();
     assert_eq!(all.len(), 47);
     let class = |r: &Rule| classify(r, VolumeClass::Fixed);
@@ -82,14 +82,35 @@ fn req022_seed_has_30_actionable_25_executable_5_guide_17_informative() {
         ])
     );
     assert_eq!(executable.len() + guide.len(), 30);
-    assert_eq!(informative, 17);
+    // With admin, only through the helper (REQ-093).
+    let elevated = all
+        .iter()
+        .filter(|r| class(r) == Actionability::Elevated)
+        .count();
+    assert_eq!(elevated, 13);
+    assert_eq!(informative, 4);
 }
 
 #[test]
-fn req022_admin_and_dangerous_are_informative_with_their_reason() {
+fn req093_admin_rules_run_through_the_helper_or_stay_informative() {
+    for r in rules().iter().filter(|r| r.requires_admin) {
+        let expected = match r.id.as_str() {
+            // Dangerous, with no official tool that cleans them.
+            "prefetch" | "package-cache" | "pagefile" => {
+                Actionability::Informative(InformativeReason::RequiresAdmin)
+            }
+            _ => Actionability::Elevated,
+        };
+        assert_eq!(classify(r, VolumeClass::Fixed), expected, "{}", r.id);
+        assert!(!is_preselected(r, VolumeClass::Fixed), "{}", r.id);
+    }
+}
+
+#[test]
+fn req022_dangerous_rules_are_informative_with_their_reason() {
     assert_eq!(
         classify(&rule("windows-temp"), VolumeClass::Fixed),
-        Actionability::Informative(InformativeReason::RequiresAdmin)
+        Actionability::Elevated
     );
     assert_eq!(
         classify(&rule("messaging-media"), VolumeClass::Fixed),

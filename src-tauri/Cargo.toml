@@ -17,6 +17,7 @@ spacewise-scanner = { workspace = true }
 spacewise-cleaner = { workspace = true }
 spacewise-scheduler = { workspace = true }
 spacewise-diaglog = { workspace = true }
+spacewise-helper = { workspace = true }
 serde ={ workspace = true, features = ["derive"] }
 serde_json = { workspace = true }
 thiserror = { workspace = true }

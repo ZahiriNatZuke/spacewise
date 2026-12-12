@@ -48,6 +48,9 @@ const COMMANDS: &[&str] = &[
     "find_duplicates",
     "cancel_duplicates",
     "recycle_duplicates",
+    "elevation_available",
+    "run_elevated_rules",
+    "start_scan_elevated",
 ];
 
 fn main() {
@@ -55,7 +58,9 @@ fn main() {
     // only when first used, from System32. Only the DLLs this binary really imports (see
     // `dumpbin /imports`); `/DEPENDENTLOADFLAG:0x800` is in `.cargo/config.toml`.
     println!("cargo:rustc-link-arg-bin=spacewise-app=delayimp.lib");
-    for dll in ["dwmapi", "msimg32", "bcrypt", "crypt32", "wintrust"] {
+    for dll in [
+        "dwmapi", "msimg32", "bcrypt", "crypt32", "wintrust", "userenv", "virtdisk",
+    ] {
         println!("cargo:rustc-link-arg-bin=spacewise-app=/DELAYLOAD:{dll}.dll");
     }
 

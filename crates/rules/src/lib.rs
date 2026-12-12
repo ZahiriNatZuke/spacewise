@@ -2,6 +2,7 @@
 
 pub mod candidates;
 pub mod detect;
+pub mod elevated;
 pub mod estimate;
 pub mod exclusions;
 pub mod ffi;

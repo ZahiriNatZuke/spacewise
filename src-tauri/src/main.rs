@@ -7,6 +7,7 @@ mod cleanup;
 mod cloud;
 mod data_dir;
 mod ffi;
+mod helper_client;
 mod ipc;
 mod logging;
 mod native_confirm;
@@ -117,6 +118,9 @@ fn main() {
             ipc::commands::find_duplicates,
             ipc::commands::cancel_duplicates,
             ipc::commands::recycle_duplicates,
+            ipc::commands::elevation_available,
+            ipc::commands::run_elevated_rules,
+            ipc::commands::start_scan_elevated,
         ])
         .setup(|app| {
             // After the plugin has had its say: only the first instance touches the data folder.

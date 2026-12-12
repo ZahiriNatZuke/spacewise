@@ -12,6 +12,7 @@
 use std::fmt;
 use std::sync::OnceLock;
 
+use spacewise_rules::elevated::{self, ElevatedAction};
 use spacewise_rules::load::{self, RuleSet};
 use spacewise_rules::model::{Method, Rule};
 use spacewise_rules::policy::{self, Actionability, InformativeReason};
@@ -200,7 +201,12 @@ pub fn decide(order: &Order<'_>, check: Result<VolumeClass, Refusal>) -> Decisio
         Actionability::Informative(InformativeReason::NetworkVolume) => {
             return Decision::Rejected(RejectReason::NetworkVolume);
         }
-        Actionability::Informative(_) | Actionability::Guide => {
+        // The user's own folder of an admin rule (`wer-reports` in `%LOCALAPPDATA%`): the preview
+        // offers it without admin and this process has none. The admin folders of the same rule
+        // are protected or never reach a plan (`candidates.rs`).
+        Actionability::Elevated
+            if elevated::action(order.rule_id) == Some(ElevatedAction::DeleteContents) => {}
+        Actionability::Informative(_) | Actionability::Guide | Actionability::Elevated => {
             return Decision::Rejected(RejectReason::NotExecutable);
         }
     }

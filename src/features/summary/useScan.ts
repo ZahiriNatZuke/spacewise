@@ -24,7 +24,7 @@ export interface ScanControls {
   /** Unidad del escaneo que `state` describe, o `null` si no hubo ninguno. */
   letter: string | null;
   state: ScanState;
-  start: (letter: string) => void;
+  start: (letter: string, elevated?: boolean) => void;
   cancel: () => void;
 }
 
@@ -99,12 +99,12 @@ export function useScan(
   }, [api, finish, setState]);
 
   const start = useCallback(
-    (letter: string) => {
+    (letter: string, elevated = false) => {
       scanLetter.current = letter;
       scanId.current = null;
       const startedAt = Date.now();
       setState({ status: 'starting', startedAt });
-      api.startScan(letter).then(
+      (elevated ? api.startScanElevated(letter) : api.startScan(letter)).then(
         ({ scan_id }) => {
           scanId.current = scan_id;
           const done = early.current.get(scan_id);
@@ -120,6 +120,16 @@ export function useScan(
             });
         },
         (error: unknown) => {
+          // El usuario canceló el aviso de Windows: no es un fallo.
+          if (
+            typeof error === 'object' &&
+            error !== null &&
+            'code' in error &&
+            error.code === 'Cancelled'
+          ) {
+            setState({ status: 'cancelled' });
+            return;
+          }
           const busy =
             typeof error === 'object' && error !== null && 'code' in error && error.code === 'Busy';
           setState({ status: 'failed', busy });

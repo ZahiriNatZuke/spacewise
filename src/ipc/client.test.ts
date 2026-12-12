@@ -39,7 +39,7 @@ describe('command names', () => {
       .map((m) => m[1])
       .filter((n) => n !== 'splash_painted');
     expect(commandsRs).toContain('"splash_painted"');
-    expect(names).toHaveLength(45);
+    expect(names).toHaveLength(48);
     expect([...COMMANDS]).toEqual(names);
   });
 });
@@ -48,6 +48,14 @@ describe('client calls invoke with the exact name and arguments', () => {
   const cases: [string, (c: IpcApi) => Promise<unknown>, string, unknown][] = [
     ['listDrives', (c) => c.listDrives(), 'list_drives', undefined],
     ['startScan', (c) => c.startScan('C'), 'start_scan', { letter: 'C' }],
+    ['startScanElevated', (c) => c.startScanElevated('C'), 'start_scan_elevated', { letter: 'C' }],
+    ['elevationAvailable', (c) => c.elevationAvailable(), 'elevation_available', undefined],
+    [
+      'runElevatedRules',
+      (c) => c.runElevatedRules(7, [1, 2]),
+      'run_elevated_rules',
+      { scanId: 7, candidateIds: [1, 2] },
+    ],
     ['cancelScan', (c) => c.cancelScan(7), 'cancel_scan', { scanId: 7 }],
     ['getNode', (c) => c.getNode(7, 3, 4), 'get_node', { scanId: 7, nodeId: 3, depth: 4 }],
     [

@@ -61,7 +61,7 @@ try {
   if (-not $Zip) {
     $stage = Join-Path $Work 'stage'
     New-Item -ItemType Directory -Path $stage | Out-Null
-    foreach ($f in 'Spacewise.exe', 'spacewise-cli.exe') {
+    foreach ($f in 'Spacewise.exe', 'spacewise-cli.exe', 'spacewise-helper.exe') {
       $src = Join-Path $repo "target\release\$f"
       if (-not (Test-Path $src)) { throw "Falta $src (compila en release o pasa -Zip)" }
       Copy-Item $src $stage

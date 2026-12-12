@@ -84,12 +84,13 @@ Cada tarea posee sus ficheros; si dos tareas tocan el mismo, la segunda espera a
 
 ### Grupo E — Fase 2 (PC)
 
-- [ ] T-PC2 — Crate `helper` y binario `spacewise-helper.exe`: tubería con ACL, protocolo cerrado, UAC,
+- [x] T-PC2 — Crate `helper` y binario `spacewise-helper.exe`: tubería con ACL, protocolo cerrado, UAC,
   ejecución de las 16 reglas con admin (REQ-092, REQ-093, REQ-022 ampliado) + `docs/security` F9
   - Files or modules: `crates/helper/` (nuevo), `src-tauri/src/helper_client.rs` (nuevo), `src-tauri/tauri.conf.json` (recurso), `.github/workflows/release.yml` (incluir el binario)
   - Depends on: T0
   - Where: PC (UAC y admin)
 - [ ] T-PC3 — Escaneo por MFT y rescaneo por USN sobre el `.sws` (REQ-094)
+  - Estado: hecho y probado sobre un `Tree`; falta que `Platform::saved_base` lea el `.sws` cuando T1 esté fusionado
   - Files or modules: `crates/scanner/src/mft.rs`, `crates/scanner/src/usn.rs` (nuevos), comandos del ayudante
   - Depends on: T1, T-PC2
   - Where: PC

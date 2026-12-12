@@ -428,6 +428,29 @@
       "error": "The folder could not be saved: {reason}",
       "region": "Missing folders"
     },
+    "elevated": {
+      "title": "Need administrator permissions",
+      "intro": "Windows will ask for permission before starting. What is deleted here does not go through the Recycle Bin, so it cannot be recovered.",
+      "how": "With administrator permissions",
+      "unavailable": "You need to be an administrator and this copy of Spacewise cannot ask for that permission: only the official action is shown.",
+      "selected": "{count} chosen · {size} will be freed",
+      "button": "Clean with administrator permissions",
+      "working": "Cleaning…",
+      "cancelled": "Nothing was done: the permission was cancelled.",
+      "failedCall": "Could not clean: {message}",
+      "resultsTitle": "Result of the cleanup with administrator permissions",
+      "freedTotal": "Space freed: {size}",
+      "detail": "{deleted} deleted, {kept} kept, {failed} with errors",
+      "dismiss": "OK",
+      "result": {
+        "done": "Done: {size} freed.",
+        "partial": "Partly done: {size} freed; something could not be deleted.",
+        "nothing": "There was nothing to delete.",
+        "in_use": "Some files are in use. Close the programs using them and try again.",
+        "failed": "Could not finish.",
+        "cancelled": "The permission was cancelled: nothing was done."
+      }
+    },
     "savedTitle": "These results are from {date} and may have changed.",
     "savedText": "Scan again to clean.",
     "scanNow": "Scan now"
@@ -629,6 +652,8 @@
     "lastScanTitle": "The drive as of the last scan",
     "lastScanText": "Back then {size} could be recovered. To see today's space and clean, scan again.",
     "lastScanCleaned": "After that scan you cleaned {size}.",
+    "elevatedScan": "Scan with administrator permissions",
+    "elevatedScanHint": "Windows will ask for permission. Also looks inside protected system folders.",
     "savedTitle": "Last scan of {date}",
     "savedText": "You can explore it as it was then. The space may have changed since: scan again to see today's state and clean.",
     "explore": "Explore",

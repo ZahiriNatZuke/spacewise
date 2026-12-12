@@ -16,6 +16,13 @@ const FILE_DIRECTORY_FILE: u32 = 0x0000_0001;
 const FILE_SYNCHRONOUS_IO_NONALERT: u32 = 0x0000_0020;
 const FILE_OPEN_FOR_BACKUP_INTENT: u32 = 0x0000_4000;
 const FILE_OPEN_REPARSE_POINT: u32 = 0x0020_0000;
+const FILE_OPEN_BY_FILE_ID: u32 = 0x0000_2000;
+const FILE_OPEN_NO_RECALL: u32 = 0x0040_0000;
+const FILE_READ_ATTRIBUTES: u32 = 0x80;
+/// `FileHardLinkInformation`: every name of the file with the id of its folder.
+const FILE_HARD_LINK_INFORMATION: u32 = 46;
+/// `STATUS_BUFFER_OVERFLOW`: the buffer holds only part of the answer.
+const STATUS_BUFFER_OVERFLOW: i32 = 0x8000_0005_u32.cast_signed();
 const OBJ_CASE_INSENSITIVE: u32 = 0x40;
 
 const BACKSLASH: u16 = b'\\' as u16;
@@ -73,6 +80,13 @@ unsafe extern "system" {
         share: u32,
         options: u32,
     ) -> i32;
+    fn NtQueryInformationFile(
+        handle: isize,
+        io_status: *mut [usize; 2],
+        buf: *mut c_void,
+        len: u32,
+        class: u32,
+    ) -> i32;
     fn RtlNtStatusToDosError(status: i32) -> u32;
 }
 
@@ -114,30 +128,116 @@ pub fn open_dir(path: &[u16]) -> Result<DirHandle, u32> {
         maximum_length: bytes,
         buffer: nt.as_ptr(),
     };
+    nt_open(&name, 0, DIR_ACCESS, DIR_OPTIONS)
+}
+
+/// Opens a folder by its 64-bit file id, with the rights and the options of [`open_dir`].
+/// `volume` is an open handle on the volume or on any folder of it.
+pub(super) fn open_dir_by_id(volume: isize, id: u64) -> Result<DirHandle, u32> {
+    open_by_id(volume, id, DIR_ACCESS, DIR_OPTIONS)
+}
+
+/// Ids of the folders that hold a name of the file or folder `id`: one per hardlink. It only
+/// asks for attributes, follows no reparse point and recalls nothing from the cloud.
+pub(super) fn parents_of_id(volume: isize, id: u64) -> Result<Vec<u64>, u32> {
+    let options = FILE_SYNCHRONOUS_IO_NONALERT
+        | FILE_OPEN_FOR_BACKUP_INTENT
+        | FILE_OPEN_REPARSE_POINT
+        | FILE_OPEN_NO_RECALL;
+    let handle = open_by_id(volume, id, FILE_READ_ATTRIBUTES | SYNCHRONIZE, options)?;
+    let mut buf = vec![0u64; 128];
+    // A second round is enough unless links appear meanwhile; the bound keeps it finite.
+    for _ in 0..8 {
+        let mut io = [0usize; 2];
+        let len = u32::try_from(std::mem::size_of_val(buf.as_slice())).unwrap_or(0);
+        // SAFETY: the handle is open and synchronous; `io` and `buf` are live and writable,
+        // `buf` is 8-byte aligned and holds `len` bytes.
+        let status = unsafe {
+            NtQueryInformationFile(
+                handle.0,
+                &mut io,
+                buf.as_mut_ptr().cast(),
+                len,
+                FILE_HARD_LINK_INFORMATION,
+            )
+        };
+        if status == STATUS_BUFFER_OVERFLOW {
+            // FILE_LINKS_INFORMATION starts with the bytes needed.
+            let needed = (buf[0] & u64::from(u32::MAX)) as usize;
+            buf = vec![0u64; (needed / 8 + 64).max(buf.len() * 2)];
+            continue;
+        }
+        if status < 0 {
+            // SAFETY: pure translation of a status code; no pointers involved.
+            return Err(unsafe { RtlNtStatusToDosError(status) });
+        }
+        return Ok(link_parents(&buf));
+    }
+    Err(ERROR_INVALID_PARAMETER)
+}
+
+/// Parses `FILE_LINKS_INFORMATION`: bytes needed, entry count, then the entries, each with the
+/// offset of the next one and, 8 bytes in, the id of its folder.
+fn link_parents(buf: &[u64]) -> Vec<u64> {
+    let count = (buf.first().copied().unwrap_or(0) >> 32) as usize;
+    let mut out = Vec::new();
+    let mut at = 1usize;
+    for _ in 0..count {
+        let (Some(&head), Some(&parent)) = (buf.get(at), buf.get(at + 1)) else {
+            break;
+        };
+        out.push(parent);
+        let next = (head & u64::from(u32::MAX)) as usize;
+        if next == 0 || !next.is_multiple_of(8) {
+            break;
+        }
+        at += next / 8;
+    }
+    out
+}
+
+fn open_by_id(volume: isize, id: u64, access: u32, options: u32) -> Result<DirHandle, u32> {
+    let id = id.to_ne_bytes().map(u16::from);
+    // The name of an open by id is the 8 bytes of the id itself.
+    let units: [u16; 4] = std::array::from_fn(|i| id[i * 2] | (id[i * 2 + 1] << 8));
+    let name = UnicodeString {
+        length: 8,
+        maximum_length: 8,
+        buffer: units.as_ptr(),
+    };
+    nt_open(&name, volume, access, options | FILE_OPEN_BY_FILE_ID)
+}
+
+const DIR_ACCESS: u32 = FILE_LIST_DIRECTORY | SYNCHRONIZE;
+const DIR_OPTIONS: u32 = FILE_DIRECTORY_FILE
+    | FILE_SYNCHRONOUS_IO_NONALERT
+    | FILE_OPEN_FOR_BACKUP_INTENT
+    | FILE_OPEN_REPARSE_POINT;
+
+/// `name.buffer` must point at `name.length` live bytes.
+fn nt_open(name: &UnicodeString, root: isize, access: u32, options: u32) -> Result<DirHandle, u32> {
     let attrs = ObjectAttributes {
         length: std::mem::size_of::<ObjectAttributes>() as u32,
-        root_directory: 0,
-        object_name: &name,
+        root_directory: root,
+        object_name: name,
         attributes: OBJ_CASE_INSENSITIVE,
         security_descriptor: std::ptr::null(),
         security_quality_of_service: std::ptr::null(),
     };
     let mut handle: isize = 0;
     let mut io = [0usize; 2];
-    // SAFETY: `attrs` and `name` are live locals; `name.buffer` points at
-    // `nt`, which outlives the call and holds exactly `bytes` bytes; `handle`
-    // and `io` are live writable locals; null security fields are valid.
+    // SAFETY: `attrs` is a live local; `name` and the buffer it points at are kept alive by
+    // the two callers above for the whole call and hold `name.length` bytes; `root` is null or
+    // an open handle of the caller; `handle` and `io` are live writable locals; null security
+    // fields are valid.
     let status = unsafe {
         NtOpenFile(
             &mut handle,
-            FILE_LIST_DIRECTORY | SYNCHRONIZE,
+            access,
             &attrs,
             &mut io,
             FILE_SHARE_ALL,
-            FILE_DIRECTORY_FILE
-                | FILE_SYNCHRONOUS_IO_NONALERT
-                | FILE_OPEN_FOR_BACKUP_INTENT
-                | FILE_OPEN_REPARSE_POINT,
+            options,
         )
     };
     if status < 0 {
@@ -173,6 +273,12 @@ impl DirHandle {
     /// Volume serial number from `FileIdInfo`, if the file system reports it.
     #[must_use]
     pub fn volume_serial(&self) -> Option<u64> {
+        self.id_info().map(|(serial, _)| serial)
+    }
+
+    /// Volume serial number and low 64 bits of the file id (all of it on NTFS).
+    #[must_use]
+    pub fn id_info(&self) -> Option<(u64, u64)> {
         // FILE_ID_INFO: u64 VolumeSerialNumber, then a 16-byte FILE_ID_128.
         let mut info = [0u64; 3];
         // SAFETY: `self.0` is a valid open handle; `info` is a live, 8-byte
@@ -185,7 +291,7 @@ impl DirHandle {
                 std::mem::size_of_val(&info) as u32,
             )
         };
-        (ok != 0).then_some(info[0])
+        (ok != 0).then_some((info[0], info[1]))
     }
 }
 

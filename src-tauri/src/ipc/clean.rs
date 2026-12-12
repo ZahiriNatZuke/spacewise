@@ -382,7 +382,7 @@ fn plan_error(error: &PlanError) -> IpcError {
 /// its id with the listing the user confirms (REQ-026). Nothing on disk changes.
 ///
 /// # Errors
-/// `InvalidArgument` (empty, repeated or too many ids), `NoScan`/`NotFound` (scan),
+/// `InvalidArgument` (empty, repeated or too many ids), `Rejected` (not the live scan, REQ-084),
 /// `NotFound` (unknown candidate), `Rejected` (not executable, tool missing), `Failed`.
 pub fn build_preview(
     state: &AppState,
@@ -396,7 +396,8 @@ pub fn build_preview(
     if ids.iter().collect::<BTreeSet<_>>().len() != ids.len() {
         return Err(IpcError::invalid("hay candidatos repetidos"));
     }
-    let loaded: Arc<Loaded> = state.hub.loaded(scan_id)?;
+    // REQ-084: only the live scan of this session can originate a cleanup.
+    let loaded: Arc<Loaded> = super::scan::require_live_scan(state, scan_id)?;
     let rules =
         load_embedded().map_err(|e| IpcError::failed(format!("reglas no disponibles: {}", e.0)))?;
 

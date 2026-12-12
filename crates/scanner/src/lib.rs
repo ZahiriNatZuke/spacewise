@@ -8,6 +8,7 @@ pub mod entry;
 pub mod ffi;
 pub mod hardlinks;
 pub mod names;
+pub mod persist;
 pub mod progress;
 pub mod prune;
 pub mod reparse;

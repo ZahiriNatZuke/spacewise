@@ -33,6 +33,7 @@ use crate::state::AppState;
 mod clean;
 mod contract;
 mod open;
+mod saved;
 mod scheduled;
 
 const WAIT: Duration = Duration::from_secs(30);
@@ -183,6 +184,11 @@ impl Platform for TestPlatform {
         let env = self.map_env();
         let protected = ProtectedSet::build_basic(&env, &FixedSyncRoots::default());
         ValidationContext::new(Box::new(env), protected, Box::new(probe()))
+    }
+
+    /// One serial per letter, so `C:` and `R:` (same folder) are two volumes with two saved scans.
+    fn volume_serial(&self, volume: &Volume) -> Option<u64> {
+        Some(0x5EED_0000 + u64::from(volume.letter))
     }
 
     fn rule_env(&self) -> RuleEnv {
@@ -692,8 +698,12 @@ fn req049_a_scan_cannot_start_while_local_data_is_being_deleted() {
     let platform = Arc::clone(&f.state.platform);
     let request = ScanRequest {
         root: f.tree.root().to_owned(),
+        letter: None,
         volume: VolumeClass::Fixed,
         capacity: 0,
+        free_bytes: 0,
+        volume_serial: None,
+        scans_dir: None,
         config: platform.scan_config('c'),
         settings: Settings::default(),
     };

@@ -416,7 +416,7 @@ describe('un resultado por disco', () => {
     expect(within(head).getByText(/Analizado hoy a las/)).toBeTruthy();
   });
 
-  it('si D: termina bien, C: dice que se descartó y no que nunca se analizó', async () => {
+  it('si D: termina bien, C: enseña su último escaneo guardado y no un aviso de descarte', async () => {
     const mock = await scanC();
     await userEvent.click(screen.getByRole('button', { name: /Datos/ }));
     await userEvent.click(await screen.findByRole('button', { name: /Escanear este disco/ }));
@@ -426,15 +426,102 @@ describe('un resultado por disco', () => {
     });
     await screen.findByRole('group', { name: 'En qué se usa el disco' });
     await userEvent.click(screen.getAllByRole('button', { name: /Windows/ })[0]!);
-    // C: tiene su último análisis guardado: el título habla de él y una nota dice por qué ya no
-    // está su detalle, sin presentarlo como si la barra fuera de D:.
-    expect(await screen.findByText('Así estaba el disco en el último análisis')).toBeTruthy();
-    expect(screen.getByText(/Sus detalles se descartaron al analizar D:/)).toBeTruthy();
-    expect(screen.queryByText('Se descartó al analizar D:')).toBeNull();
+    // C: conserva en disco su último escaneo completo (REQ-080): «Último escaneo del …».
+    expect(
+      await screen.findByRole('heading', { level: 2, name: /^Último escaneo del / }),
+    ).toBeTruthy();
+    expect(within(savedSection()).getByRole('button', { name: 'Explorar' })).toBeTruthy();
+    expect(screen.queryByText(/descart/)).toBeNull();
     expect(screen.queryByText('Este disco aún no se ha analizado')).toBeNull();
     // Y al volver a D: su resultado sigue ahí.
     await userEvent.click(screen.getByRole('button', { name: /Datos/ }));
     expect(await screen.findByRole('group', { name: 'En qué se usa el disco' })).toBeTruthy();
+  });
+});
+
+/** El bloque del Resumen con el último escaneo guardado del disco elegido. */
+function savedSection(): HTMLElement {
+  return screen
+    .getByRole('heading', { level: 2, name: /^Último escaneo del / })
+    .closest('section')!;
+}
+
+async function findSavedSection(): Promise<HTMLElement> {
+  return (await screen.findByRole('heading', { level: 2, name: /^Último escaneo del / })).closest(
+    'section',
+  )!;
+}
+
+describe('escaneos guardados (REQ-083, REQ-084)', () => {
+  it('cada disco con escaneo guardado enseña su reparto, su fecha y «Explorar»', async () => {
+    const mock = createMockIpc({ savedScans: ['C', 'D'] });
+    render(<App api={mock.api} language="es" />);
+    for (const name of [/Windows/, /Datos/]) {
+      await userEvent.click((await screen.findAllByRole('button', { name }))[0]!);
+      expect(
+        await screen.findByRole('heading', { level: 2, name: /^Último escaneo del / }),
+      ).toBeTruthy();
+      expect(screen.getByRole('group', { name: 'En qué se usa el disco' })).toBeTruthy();
+      expect(within(savedSection()).getByRole('button', { name: 'Explorar' })).toBeTruthy();
+      expect(
+        within(savedSection()).getByRole('button', { name: /Volver a analizar/ }),
+      ).toBeTruthy();
+    }
+    // Nada se carga hasta pulsar «Explorar»: el árbol en memoria no cambia por mirar.
+    expect(mock.controls.calls().some((c) => c.command === 'load_saved_scan')).toBe(false);
+  });
+
+  it('«Explorar» carga el guardado: se navega, pero no se limpia nada', async () => {
+    const mock = createMockIpc({ savedScans: ['C'] });
+    render(<App api={mock.api} language="es" />);
+    await userEvent.click(
+      within(await findSavedSection()).getByRole('button', { name: 'Explorar' }),
+    );
+    expect(await screen.findByText(/^Escaneo guardado del /)).toBeTruthy();
+    expect(await screen.findByRole('group', { name: /^Uso del espacio, / })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Añadir a la limpieza' })).toBeNull();
+    expect(mock.controls.calls().filter((c) => c.command === 'load_saved_scan')).toHaveLength(1);
+
+    // El Resumen marca las recomendaciones como estimadas y no deja elegir.
+    await userEvent.keyboard('{Alt>}1{/Alt}');
+    expect(
+      await screen.findByText(/^Recomendaciones estimadas a partir del análisis del /),
+    ).toBeTruthy();
+    expect(screen.queryAllByRole('checkbox')).toHaveLength(0);
+    expect(document.querySelector('.summary-dock')).toBeNull();
+
+    // Limpieza: el aviso y «Analizar ahora», sin vista previa.
+    await userEvent.keyboard('{Alt>}3{/Alt}');
+    expect(
+      await screen.findByText(/^Estos datos son del .* y pueden haber cambiado\.$/),
+    ).toBeTruthy();
+    expect(screen.getByText('Vuelve a analizar para limpiar.')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: /Revisar limpieza/ })).toBeNull();
+    await userEvent.click(screen.getByRole('button', { name: 'Analizar ahora' }));
+    await waitFor(() =>
+      expect(mock.controls.calls().some((c) => c.command === 'start_scan')).toBe(true),
+    );
+    expect(mock.controls.calls().some((c) => c.command === 'build_preview')).toBe(false);
+  });
+
+  it('un guardado que no se puede leer se aparta con un aviso', async () => {
+    const mock = createMockIpc({ savedScans: ['C'] });
+    mock.controls.failNext('load_saved_scan', 'NotFound');
+    render(<App api={mock.api} language="es" />);
+    await userEvent.click(
+      within(await findSavedSection()).getByRole('button', { name: 'Explorar' }),
+    );
+    expect(
+      await screen.findByText(/No se pudo leer el escaneo guardado de este disco/),
+    ).toBeTruthy();
+  });
+
+  it('si el análisis no se pudo guardar por falta de espacio, lo dice', async () => {
+    const mock = createMockIpc();
+    mock.controls.failNextSave('disk_full');
+    render(<App api={mock.api} language="es" />);
+    await userEvent.click(await screen.findByRole('button', { name: /Escanear este disco/ }));
+    expect(await screen.findByText(/no se pudo guardar porque el disco está lleno/)).toBeTruthy();
   });
 });
 

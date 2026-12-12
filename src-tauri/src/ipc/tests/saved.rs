@@ -1,0 +1,317 @@
+//! T2 (REQ-082 to REQ-085, REQ-041): a finished scan is saved per volume, listed, loaded into the
+//! single tree slot as read-only, navigated at any depth, measured and deleted. Cancelled and
+//! failed scans never touch the saved file, and nothing acts on a scan that is not the live one.
+#![allow(clippy::expect_used, clippy::unwrap_used)]
+
+use std::fs;
+use std::path::PathBuf;
+use std::sync::Arc;
+use std::sync::atomic::Ordering;
+
+use spacewise_scanner::persist;
+use spacewise_scanner::tree::NodeId;
+
+use super::super::app;
+use super::super::clean;
+use super::super::error::ErrorCode;
+use super::super::open;
+use super::super::read;
+use super::super::saved;
+use super::super::scan::{self, EventSink, Outcome};
+use super::{Fixture, WAIT, code, fixture, populate, recorder, scan_and_wait, state_over};
+use crate::shell_open::testing::RecordingShell;
+
+/// Where the test platform's volume at `letter` keeps its saved scan.
+fn saved_path(f: &Fixture, letter: char) -> PathBuf {
+    f.data
+        .path()
+        .join("scans")
+        .join(persist::file_name(0x5EED_0000 + u64::from(letter)))
+}
+
+/// The node of `path` (names from the root down) in the tree in memory.
+fn find(f: &Fixture, scan_id: u64, path: &[&str]) -> NodeId {
+    let loaded = f.state.hub.loaded(scan_id).expect("loaded");
+    let mut node: NodeId = 0;
+    for name in path {
+        node = loaded
+            .tree
+            .children(node)
+            .find(|&c| loaded.tree.name_lossy(c) == *name)
+            .unwrap_or_else(|| panic!("{name} not found"));
+    }
+    node
+}
+
+#[test]
+fn a_finished_scan_is_saved_and_listed_per_drive() {
+    let f = fixture();
+    let total = populate(&f.tree);
+    let (_, finished, _) = scan_and_wait(&f, "C");
+    assert_eq!(finished.outcome, Outcome::Completed);
+    assert_eq!(finished.save_error, None);
+    assert!(saved_path(&f, 'C').is_file());
+    assert!(!saved_path(&f, 'R').exists());
+
+    let list = saved::list_saved_scans(&f.state);
+    assert_eq!(list.len(), 1);
+    let c = &list[0];
+    assert_eq!(c.letter, "C");
+    assert_eq!(c.logical_bytes, total);
+    assert!(c.finished_at_ms > 0);
+    assert_eq!((c.total_bytes, c.free_bytes), (1000, 400));
+    assert_eq!(c.category_bytes.logical.iter().sum::<u64>(), total);
+    assert!(c.file_bytes > 0);
+
+    let size = saved::get_saved_scans_size(&f.state);
+    assert_eq!(size.files, 1);
+    assert_eq!(size.bytes, c.file_bytes);
+}
+
+#[test]
+fn cancelled_and_failed_scans_never_touch_the_saved_file() {
+    let f = fixture();
+    populate(&f.tree);
+    let (_, finished, _) = scan_and_wait(&f, "C");
+    assert_eq!(finished.outcome, Outcome::Completed);
+    let before = fs::read(saved_path(&f, 'C')).expect("saved");
+    f.tree.file(r"nuevo\y.bin", &[1u8; 4_000]).expect("file");
+
+    let (sink, rx) = recorder();
+    f.platform.gate.set(false);
+    let started = read::start_scan(&f.state, sink, "C").expect("start");
+    read::cancel_scan(&f.state, started.scan_id).expect("cancel");
+    f.platform.gate.set(true);
+    assert_eq!(
+        rx.recv_timeout(WAIT).expect("finished").outcome,
+        Outcome::Cancelled
+    );
+    assert_eq!(fs::read(saved_path(&f, 'C')).expect("saved"), before);
+
+    let (sink, rx) = recorder();
+    f.platform.panic_on_rule_env.store(true, Ordering::SeqCst);
+    read::start_scan(&f.state, sink, "C").expect("start");
+    assert_eq!(
+        rx.recv_timeout(WAIT).expect("finished").outcome,
+        Outcome::Failed
+    );
+    assert_eq!(fs::read(saved_path(&f, 'C')).expect("saved"), before);
+}
+
+#[test]
+fn loading_a_saved_scan_drops_the_live_tree_but_not_its_file() {
+    let f = fixture();
+    populate(&f.tree);
+    let (_, finished, _) = scan_and_wait(&f, "R");
+    assert_eq!(finished.outcome, Outcome::Completed);
+    let (live, finished, _) = scan_and_wait(&f, "C");
+    assert_eq!(finished.outcome, Outcome::Completed);
+    let c_file = fs::read(saved_path(&f, 'C')).expect("saved C");
+
+    let loaded = saved::load_saved_scan(&f.state, "r").expect("load R");
+    assert!(loaded.read_only);
+    assert_ne!(loaded.scan_id, live);
+    // One tree in memory (REQ-041): the live scan of C: is gone, its saved file is not.
+    assert_eq!(
+        code(read::get_node(&f.state, live, 0, None)),
+        ErrorCode::NotFound
+    );
+    assert_eq!(fs::read(saved_path(&f, 'C')).expect("saved C"), c_file);
+
+    // The saved tree answers through the same path as a live one, recommendations as estimates.
+    let root = read::get_node(&f.state, loaded.scan_id, 0, None).expect("root");
+    assert_eq!(root.root.kind, "dir");
+    let page = read::get_recommendations(&f.state, loaded.scan_id, 0, 50).expect("page");
+    assert_eq!(page.estimated_from_ms, Some(loaded.finished_at_ms));
+    assert!(page.items.iter().any(|c| c.rule_id == "crashdumps"));
+
+    // Nothing acts on it (REQ-084).
+    let ids: Vec<u32> = page.items.iter().map(|c| c.id).collect();
+    assert_eq!(
+        code(clean::build_preview(&f.state, loaded.scan_id, &ids)),
+        ErrorCode::Rejected
+    );
+    assert_eq!(code(open::open_settings(&f.state, 0)), ErrorCode::Rejected);
+    assert_eq!(
+        code(scan::require_live_scan(&f.state, loaded.scan_id).map(|l| l.scan_id)),
+        ErrorCode::Rejected
+    );
+
+    // Loading the same saved scan again reuses the tree in memory.
+    let again = saved::load_saved_scan(&f.state, "R").expect("load again");
+    assert_eq!(again.scan_id, loaded.scan_id);
+}
+
+#[test]
+fn loading_the_drive_of_the_live_scan_returns_the_live_scan() {
+    let f = fixture();
+    populate(&f.tree);
+    let (live, _, _) = scan_and_wait(&f, "C");
+    let loaded = saved::load_saved_scan(&f.state, "C").expect("load");
+    assert_eq!(loaded.scan_id, live);
+    assert!(!loaded.read_only);
+    assert!(scan::require_live_scan(&f.state, live).is_ok());
+    let page = read::get_recommendations(&f.state, live, 0, 50).expect("page");
+    assert_eq!(page.estimated_from_ms, None);
+}
+
+#[test]
+fn a_saved_scan_is_navigated_at_any_depth_after_a_restart() {
+    let f = fixture();
+    populate(&f.tree);
+    let levels: Vec<String> = (1..=12).map(|i| format!("n{i}")).collect();
+    let deep = levels.join("\\");
+    f.tree
+        .file(&format!(r"hondo\{deep}\f.bin"), &[3u8; 6_000])
+        .expect("deep file");
+    let (_, finished, _) = scan_and_wait(&f, "C");
+    assert_eq!(finished.outcome, Outcome::Completed);
+
+    // A new session over the same data folder: nothing in memory, the saved scan on disk.
+    let mut restarted = Fixture {
+        state: state_over(f.data.path(), &f.platform),
+        ..f
+    };
+    let shell = Arc::new(RecordingShell::default());
+    restarted.state.shell = Arc::clone(&shell) as _;
+    let f = restarted;
+    assert_eq!(saved::list_saved_scans(&f.state).len(), 1);
+    let loaded = saved::load_saved_scan(&f.state, "C").expect("load");
+    assert!(loaded.read_only);
+
+    let mut path = vec!["hondo"];
+    path.extend(levels.iter().map(String::as_str));
+    for depth in 1..=path.len() {
+        let id = find(&f, loaded.scan_id, &path[..depth]);
+        let view = read::get_node(&f.state, loaded.scan_id, id, Some(3)).expect("node");
+        assert_eq!(view.root.logical, 6_000, "level {depth}");
+    }
+    let leaf = find(&f, loaded.scan_id, &path);
+    let file = find(
+        &f,
+        loaded.scan_id,
+        &path.iter().copied().chain(["f.bin"]).collect::<Vec<_>>(),
+    );
+    assert_eq!(
+        f.state
+            .hub
+            .loaded(loaded.scan_id)
+            .unwrap()
+            .tree
+            .parent(file),
+        Some(leaf)
+    );
+
+    // Open in Explorer works while the path exists, and not once it is gone (REQ-083).
+    open::open_in_explorer(&f.state, loaded.scan_id, leaf).expect("reveal");
+    assert_eq!(shell.calls().len(), 1);
+    fs::remove_dir_all(f.tree.root().join("hondo")).expect("remove");
+    assert_eq!(
+        code(open::open_in_explorer(&f.state, loaded.scan_id, leaf)),
+        ErrorCode::NotFound
+    );
+    assert_eq!(shell.calls().len(), 1);
+}
+
+#[test]
+fn a_saved_scan_that_fails_its_checks_is_discarded() {
+    let f = fixture();
+    populate(&f.tree);
+    scan_and_wait(&f, "C");
+    let path = saved_path(&f, 'C');
+    let mut bytes = fs::read(&path).expect("saved");
+    let last = bytes.len() - 1;
+    bytes[last] ^= 0xFF;
+    fs::write(&path, &bytes).expect("tamper");
+
+    // A fresh session: the tamper is caught when the file is read.
+    let state = state_over(f.data.path(), &f.platform);
+    assert_eq!(
+        code(saved::load_saved_scan(&state, "C")),
+        ErrorCode::NotFound
+    );
+    assert!(!path.exists());
+    assert!(saved::list_saved_scans(&state).is_empty());
+    assert_eq!(code(read::get_node(&state, 1, 0, None)), ErrorCode::NoScan);
+}
+
+#[test]
+fn a_drive_without_a_saved_scan_is_not_found() {
+    let f = fixture();
+    assert!(saved::list_saved_scans(&f.state).is_empty());
+    assert_eq!(
+        code(saved::load_saved_scan(&f.state, "C")),
+        ErrorCode::NotFound
+    );
+    assert_eq!(
+        code(saved::load_saved_scan(&f.state, "Q")),
+        ErrorCode::NotFound
+    );
+    assert_eq!(
+        code(saved::load_saved_scan(&f.state, "C:\\")),
+        ErrorCode::InvalidArgument
+    );
+}
+
+#[test]
+fn loading_while_a_scan_runs_is_busy() {
+    let f = fixture();
+    populate(&f.tree);
+    scan_and_wait(&f, "R");
+    let (sink, rx) = recorder();
+    f.platform.gate.set(false);
+    read::start_scan(&f.state, Arc::clone(&sink) as Arc<dyn EventSink>, "C").expect("start");
+    assert_eq!(code(saved::load_saved_scan(&f.state, "R")), ErrorCode::Busy);
+    assert_eq!(code(saved::delete_saved_scans(&f.state)), ErrorCode::Busy);
+    f.platform.gate.set(true);
+    assert_eq!(
+        rx.recv_timeout(WAIT).expect("finished").outcome,
+        Outcome::Completed
+    );
+}
+
+#[test]
+fn deleting_saved_scans_frees_them_and_drops_a_saved_tree() {
+    let f = fixture();
+    populate(&f.tree);
+    scan_and_wait(&f, "R");
+    let (live, _, _) = scan_and_wait(&f, "C");
+    let size = saved::get_saved_scans_size(&f.state);
+    assert_eq!(size.files, 2);
+
+    // The live scan stays in memory.
+    let deleted = saved::delete_saved_scans(&f.state).expect("delete");
+    assert_eq!(deleted, size);
+    assert!(read::get_node(&f.state, live, 0, None).is_ok());
+    assert_eq!(saved::get_saved_scans_size(&f.state).files, 0);
+    assert!(saved::list_saved_scans(&f.state).is_empty());
+
+    // A saved tree in memory goes with its file.
+    scan_and_wait(&f, "R");
+    scan_and_wait(&f, "C");
+    let loaded = saved::load_saved_scan(&f.state, "R").expect("load");
+    saved::delete_saved_scans(&f.state).expect("delete");
+    assert_eq!(
+        code(read::get_node(&f.state, loaded.scan_id, 0, None)),
+        ErrorCode::NoScan
+    );
+}
+
+#[test]
+fn deleting_local_data_deletes_the_saved_scans() {
+    let f = fixture();
+    populate(&f.tree);
+    scan_and_wait(&f, "C");
+    // A new session with the saved scan of C: loaded.
+    let saved_state = state_over(f.data.path(), &f.platform);
+    let id = saved::load_saved_scan(&saved_state, "C")
+        .expect("load")
+        .scan_id;
+    app::delete_local_data(&saved_state).expect("delete");
+    assert!(!saved_path(&f, 'C').exists());
+    assert_eq!(saved::get_saved_scans_size(&saved_state).files, 0);
+    assert_eq!(
+        code(read::get_node(&saved_state, id, 0, None)),
+        ErrorCode::NoScan
+    );
+}

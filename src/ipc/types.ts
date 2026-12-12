@@ -213,6 +213,11 @@ export interface RecommendationsPage {
   protected_zones?: ProtectedZoneDto[];
   disabled: DisabledRuleDto[];
   rules_note?: string;
+  /**
+   * Only for a saved scan loaded from disk (REQ-083): when that scan ended. The recommendations
+   * are estimates from it and cannot be acted on (REQ-084).
+   */
+  estimated_from_ms?: number;
 }
 
 /** Settings file contents (format version 2): markers and the update switch. */
@@ -378,6 +383,42 @@ export interface FinishedEvent {
   elapsed_ms: number;
   /** When the scan ended, in milliseconds since the Unix epoch: format it in local time. */
   finished_at_ms: number;
+  /**
+   * Only when a completed scan could not be saved to disk (REQ-082): `disk_full` or `failed`. The
+   * previous saved scan of the drive is kept.
+   */
+  save_error?: 'disk_full' | 'failed';
+}
+
+/** The saved scan of one drive, read from its header (`SavedScanDto` in ipc/saved.rs). */
+export interface SavedScanDto {
+  letter: string;
+  finished_at_ms: number;
+  elapsed_ms: number;
+  entries: number;
+  files: number;
+  logical_bytes: number;
+  allocated_bytes: number;
+  category_bytes: CategoryBytes;
+  /** Capacity and free space of the volume when it was scanned. */
+  total_bytes: number;
+  free_bytes: number;
+  /** Size of the saved file. */
+  file_bytes: number;
+}
+
+/** Answer of `load_saved_scan`: the id to read the tree with. */
+export interface LoadedScanDto {
+  scan_id: number;
+  /** `false` when the drive's live scan of this session was already in memory. */
+  read_only: boolean;
+  finished_at_ms: number;
+}
+
+/** What the saved scans take on disk (or what was deleted). */
+export interface SavedScansSizeDto {
+  files: number;
+  bytes: number;
 }
 
 export const PROGRESS_EVENT = 'scan://progress';
@@ -498,6 +539,16 @@ export interface IpcApi {
   checkForUpdate(): Promise<UpdateInfoDto>;
   /** Asks in a native dialog, then downloads and installs; `Cancelled` if the user says no. */
   installUpdate(): Promise<void>;
+  /** The saved scan of every mounted drive that has one (REQ-083). */
+  listSavedScans(): Promise<SavedScanDto[]>;
+  /**
+   * Loads the saved scan of a drive into the single tree slot (REQ-041): the tree in memory is
+   * dropped. `NotFound` when there is none or it failed its checks (it is then discarded).
+   */
+  loadSavedScan(letter: string): Promise<LoadedScanDto>;
+  getSavedScansSize(): Promise<SavedScansSizeDto>;
+  /** Deletes every saved scan (REQ-085); a saved tree in memory goes too. */
+  deleteSavedScans(): Promise<SavedScansSizeDto>;
   onScanProgress(handler: (event: ProgressEvent) => void): Promise<Unlisten>;
   onScanFinished(handler: (event: FinishedEvent) => void): Promise<Unlisten>;
 }

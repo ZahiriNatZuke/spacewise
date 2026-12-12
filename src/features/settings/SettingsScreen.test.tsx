@@ -312,3 +312,53 @@ describe('Ajustes: patrones para daltonismo', () => {
     expect(window.localStorage.getItem('spacewise.colorPatterns')).toBeNull();
   });
 });
+
+describe('Ajustes: escaneos guardados (REQ-085)', () => {
+  it('enseña cuánto ocupan y los borra', async () => {
+    const mock = createMockIpc({ savedScans: ['C', 'D'] });
+    const user = userEvent.setup();
+    setup(mock.api);
+    const section = (await screen.findByRole('heading', { name: 'Escaneos guardados' })).closest(
+      'section',
+    )!;
+    expect(await within(section).findByText(/^Escaneos guardados: 2, ocupan /)).toBeTruthy();
+    await user.click(within(section).getByRole('button', { name: 'Borrar escaneos guardados' }));
+    expect(await within(section).findByText('Se borraron los escaneos guardados.')).toBeTruthy();
+    expect(within(section).getByText('No hay escaneos guardados.')).toBeTruthy();
+    expect(
+      (
+        within(section).getByRole('button', {
+          name: 'Borrar escaneos guardados',
+        }) as HTMLButtonElement
+      ).disabled,
+    ).toBe(true);
+    expect(await mock.api.listSavedScans()).toEqual([]);
+  });
+
+  it('«Borrar datos locales» se lleva también los escaneos guardados', async () => {
+    const mock = createMockIpc({ savedScans: ['C'] });
+    const user = userEvent.setup();
+    setup(mock.api);
+    const section = (await screen.findByRole('heading', { name: 'Escaneos guardados' })).closest(
+      'section',
+    )!;
+    await within(section).findByText(/^Escaneos guardados: 1, ocupan /);
+    await user.click(await screen.findByRole('button', { name: 'Borrar datos locales…' }));
+    const dialog = await screen.findByRole('dialog');
+    await user.click(within(dialog).getByRole('button', { name: 'Borrar' }));
+    expect(await within(section).findByText('No hay escaneos guardados.')).toBeTruthy();
+  });
+
+  it('si no se pueden borrar, dice por qué', async () => {
+    const mock = createMockIpc({ savedScans: ['C'] });
+    mock.controls.failNext('delete_saved_scans', 'Busy', 'hay un análisis en curso');
+    const user = userEvent.setup();
+    setup(mock.api);
+    const section = (await screen.findByRole('heading', { name: 'Escaneos guardados' })).closest(
+      'section',
+    )!;
+    await within(section).findByText(/^Escaneos guardados: 1, ocupan /);
+    await user.click(within(section).getByRole('button', { name: 'Borrar escaneos guardados' }));
+    expect(await within(section).findByRole('alert')).toBeTruthy();
+  });
+});

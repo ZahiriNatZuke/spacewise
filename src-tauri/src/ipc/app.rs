@@ -153,6 +153,8 @@ pub fn delete_local_data(state: &AppState) -> IpcResult<DeleteLocalDataDto> {
     let (report, tasks) = super::clean::with_mutex(state, |_guard| {
         state.hub.while_idle(|| delete_under_locks(state))
     })?;
+    // The saved scans went with the folder (REQ-085): a saved tree in memory goes too.
+    state.hub.forget_saved();
     let tasks_failed_count = tasks.failed.len() as u64;
     Ok(DeleteLocalDataDto {
         tasks_removed: tasks.removed,

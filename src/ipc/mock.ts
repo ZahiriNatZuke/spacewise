@@ -20,6 +20,7 @@ import {
   type PreviewItemDto,
   type ProgressEvent,
   type ProtectedZoneDto,
+  type SavedScanDto,
   type ScanOutcome,
   type ScheduleDto,
   type Weekday,
@@ -69,6 +70,13 @@ export interface MockControls {
   setScheduledResult(taskId: string, result: Omit<TaskResultDto, 'seen'> | null): void;
   /** The version `checkForUpdate` finds on the simulated release (`null`: up to date). */
   setAvailableUpdate(version: string | null): void;
+  /**
+   * Puts (or, with `null`, removes) a saved scan of `letter` on the simulated disk, as if a scan
+   * of that drive had finished at `finishedAtMs` in an earlier session (REQ-082).
+   */
+  setSavedScan(letter: string, finishedAtMs: number | null): void;
+  /** The next completed scan cannot be saved: its finished event carries this `save_error`. */
+  failNextSave(error: 'disk_full' | 'failed'): void;
   /** Every command call so far, in order. */
   calls(): readonly MockCall[];
 }
@@ -78,6 +86,8 @@ export interface MockOptions {
   autoFinishScan?: boolean;
   /** Add a candidate that admits permanent delete, to see its option and dialog (default false). */
   permanentDeleteCandidate?: boolean;
+  /** Drives that start with a saved scan from an earlier session (default none). */
+  savedScans?: readonly string[];
 }
 
 export interface MockIpc {
@@ -435,6 +445,37 @@ export function createMockIpc(options: MockOptions = {}): MockIpc {
   let scanCounter = 0;
   let currentScan = 0;
   let readableScan = 0;
+  /** Drive of the scan in progress, and of the live tree in memory. */
+  let currentLetter = '';
+  let readableLetter = '';
+  /** The tree in memory is a saved scan (REQ-083): read-only, nothing acts on it (REQ-084). */
+  let readOnly = false;
+  let readableFinishedAt = 0;
+  let nextSaveError: 'disk_full' | 'failed' | null = null;
+  const savedScans = new Map<string, SavedScanDto>();
+  const totalSize = byId.get(0)?.size ?? 0;
+  const savedScan = (letter: string, finishedAtMs: number): SavedScanDto => {
+    const drive = DRIVES.find((d) => d.letter === letter);
+    return {
+      letter,
+      finished_at_ms: finishedAtMs,
+      elapsed_ms: 38_000,
+      entries: byId.size,
+      files: fileCount,
+      logical_bytes: totalSize,
+      allocated_bytes: totalSize,
+      category_bytes: {
+        logical: [0.35, 0.1, 0.12, 0, 0.08, 0.05, 0.3, 0].map((f) => Math.round(totalSize * f)),
+        on_disk: [0.35, 0.1, 0.12, 0, 0.08, 0.05, 0.3, 0].map((f) => Math.round(totalSize * f)),
+      },
+      total_bytes: drive?.total_bytes ?? 0,
+      free_bytes: drive?.free_bytes ?? 0,
+      file_bytes: 3 * MIB,
+    };
+  };
+  for (const letter of options.savedScans ?? []) {
+    savedScans.set(letter, savedScan(letter, Date.now() - 3 * 24 * 3600 * 1000));
+  }
   let planCounter = 0;
   let settings: Settings = {
     version: 4,
@@ -519,6 +560,15 @@ export function createMockIpc(options: MockOptions = {}): MockIpc {
     if (readableScan === 0) throw new IpcError('NoScan', 'no hay un análisis terminado');
     if (scanId !== readableScan) throw new IpcError('NotFound', 'el análisis ya no existe');
   };
+  /** Like `require_live_scan` (REQ-084): only the live scan of this session can be acted on. */
+  const requireLive = (scanId: number): void => {
+    if (readableScan === 0 || scanId !== readableScan || readOnly) {
+      throw new IpcError(
+        'Rejected',
+        'estos datos no son de un análisis hecho en esta sesión y pueden haber cambiado: vuelve a analizar para limpiar',
+      );
+    }
+  };
   const range = (name: string, value: number, min: number, max: number): void => {
     if (!Number.isInteger(value) || value < min || value > max) {
       throw new IpcError('InvalidArgument', `${name} fuera de rango`);
@@ -553,7 +603,16 @@ export function createMockIpc(options: MockOptions = {}): MockIpc {
     });
   };
   const finishScan = (outcome: ScanOutcome = 'completed', message?: string): void => {
-    if (outcome === 'completed') readableScan = currentScan;
+    const finishedAt = Date.now();
+    const saveError = outcome === 'completed' ? nextSaveError : null;
+    if (outcome === 'completed') {
+      readableScan = currentScan;
+      readableLetter = currentLetter;
+      readOnly = false;
+      readableFinishedAt = finishedAt;
+      if (saveError === null) savedScans.set(currentLetter, savedScan(currentLetter, finishedAt));
+      nextSaveError = null;
+    }
     emitProgress({ done: true, cancelled: outcome === 'cancelled', current_path: undefined });
     const event: FinishedEvent = {
       scan_id: currentScan,
@@ -561,8 +620,9 @@ export function createMockIpc(options: MockOptions = {}): MockIpc {
       entries: outcome === 'completed' ? byId.size : 0,
       files: outcome === 'completed' ? fileCount : 0,
       elapsed_ms: 38_000,
-      finished_at_ms: Date.now(),
+      finished_at_ms: finishedAt,
       ...(message === undefined ? {} : { message }),
+      ...(saveError === null ? {} : { save_error: saveError }),
     };
     finishedListeners.forEach((handler) => {
       handler(event);
@@ -603,6 +663,7 @@ export function createMockIpc(options: MockOptions = {}): MockIpc {
       guardBusy();
       scanCounter += 1;
       currentScan = scanCounter;
+      currentLetter = letter.toUpperCase();
       if (autoFinish)
         queueMicrotask(() => {
           finishScan('completed');
@@ -635,6 +696,7 @@ export function createMockIpc(options: MockOptions = {}): MockIpc {
         total_freeable_bytes: CANDIDATES.reduce((s, c) => s + c.freeable_bytes, 0),
         items: CANDIDATES.slice(offset, offset + limit).map((c) => ({ ...c })),
         protected_zones: protectedZones(),
+        ...(readOnly ? { estimated_from_ms: readableFinishedAt } : {}),
         disabled: [
           {
             id: 'regla-sin-marcador',
@@ -701,6 +763,8 @@ export function createMockIpc(options: MockOptions = {}): MockIpc {
     deleteLocalData() {
       enter('delete_local_data');
       guardBusy();
+      savedScans.clear();
+      if (readOnly) readableScan = 0;
       return Promise.resolve({
         removed_files: 4,
         removed_dirs: 2,
@@ -716,7 +780,7 @@ export function createMockIpc(options: MockOptions = {}): MockIpc {
       if (candidateIds.length === 0 || new Set(candidateIds).size !== candidateIds.length) {
         throw new IpcError('InvalidArgument', 'ids vacíos o repetidos');
       }
-      requireScan(scanId);
+      requireLive(scanId);
       const items: PreviewItemDto[] = candidateIds.map((cid, index) => {
         const c = CANDIDATES[cid];
         if (!c) throw new IpcError('NotFound', 'candidato desconocido');
@@ -850,6 +914,7 @@ export function createMockIpc(options: MockOptions = {}): MockIpc {
     },
     openSettings(candidateId) {
       enter('open_settings', { candidateId });
+      if (readableScan === 0 || readOnly) requireLive(-1);
       const found = CANDIDATES.find((c) => c.id === candidateId);
       if (!found) throw new IpcError('NotFound', `el candidato ${candidateId} no existe`);
       if (!found.has_settings_action) {
@@ -972,6 +1037,65 @@ export function createMockIpc(options: MockOptions = {}): MockIpc {
       availableUpdate = null;
       return Promise.resolve();
     },
+    listSavedScans() {
+      enter('list_saved_scans');
+      return Promise.resolve(
+        DRIVES.flatMap((d) => {
+          const saved = savedScans.get(d.letter);
+          return saved === undefined ? [] : [structuredClone(saved)];
+        }),
+      );
+    },
+    loadSavedScan(letter) {
+      enter('load_saved_scan', { letter });
+      if (!/^[A-Za-z]$/.test(letter)) throw new IpcError('InvalidArgument', 'letra no válida');
+      const upper = letter.toUpperCase();
+      guardBusy();
+      const saved = savedScans.get(upper);
+      if (saved === undefined) {
+        throw new IpcError('NotFound', 'no hay un escaneo guardado de esta unidad');
+      }
+      if (
+        readableScan !== 0 &&
+        readableLetter === upper &&
+        readableFinishedAt === saved.finished_at_ms
+      ) {
+        return Promise.resolve({
+          scan_id: readableScan,
+          read_only: readOnly,
+          finished_at_ms: saved.finished_at_ms,
+        });
+      }
+      scanCounter += 1;
+      readableScan = scanCounter;
+      readableLetter = upper;
+      readOnly = true;
+      readableFinishedAt = saved.finished_at_ms;
+      return Promise.resolve({
+        scan_id: readableScan,
+        read_only: true,
+        finished_at_ms: saved.finished_at_ms,
+      });
+    },
+    getSavedScansSize() {
+      enter('get_saved_scans_size');
+      const files = [...savedScans.values()];
+      return Promise.resolve({
+        files: files.length,
+        bytes: files.reduce((sum, f) => sum + f.file_bytes, 0),
+      });
+    },
+    deleteSavedScans() {
+      enter('delete_saved_scans');
+      guardBusy();
+      const files = [...savedScans.values()];
+      savedScans.clear();
+      if (readOnly) readableScan = 0;
+      return Promise.resolve({
+        files: files.length,
+        bytes: files.reduce((sum, f) => sum + f.file_bytes, 0),
+      });
+    },
     onScanProgress(handler) {
       progressListeners.add(handler);
       return Promise.resolve(() => {
@@ -1023,6 +1147,13 @@ export function createMockIpc(options: MockOptions = {}): MockIpc {
     setScheduledResult(taskId, result) {
       if (result) taskResults.set(taskId, result);
       else taskResults.delete(taskId);
+    },
+    setSavedScan(letter, finishedAtMs) {
+      if (finishedAtMs === null) savedScans.delete(letter);
+      else savedScans.set(letter, savedScan(letter, finishedAtMs));
+    },
+    failNextSave(error) {
+      nextSaveError = error;
     },
     emitProgress,
     finishScan,

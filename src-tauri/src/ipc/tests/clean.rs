@@ -420,7 +420,7 @@ fn req057_build_preview_checks_its_arguments_and_stores_nothing_on_error() {
     let cx = cx(vec![]);
     assert_eq!(
         code(clean::build_preview(&cx.state, 1, &[0])),
-        ErrorCode::NoScan
+        ErrorCode::Rejected
     );
     let scan_id = scan(&cx, "C");
     let crash = candidate(&cx, scan_id, "crashdumps");
@@ -441,7 +441,7 @@ fn req057_build_preview_checks_its_arguments_and_stores_nothing_on_error() {
     }
     assert_eq!(
         code(clean::build_preview(&cx.state, scan_id + 9, &[crash])),
-        ErrorCode::NotFound
+        ErrorCode::Rejected
     );
     assert!(cx.state.plans.is_empty());
     // A removable drive only informs: nothing there is executable.

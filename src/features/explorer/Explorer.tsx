@@ -43,7 +43,7 @@ export interface ExplorerProps {
   /** Sin esta función el panel no ofrece nada de limpieza ni consulta candidatos. */
   onAddToCleanup?: (candidateId: number) => void;
   onGoToCleanup?: () => void;
-  /** Sin el análisis en memoria (mapa guardado) no hay ruta que abrir en el Explorador de Windows. */
+  /** Ofrecer «Mostrar en el Explorador» (el backend comprueba que la ruta aún existe). */
   canOpen?: boolean;
 }
 

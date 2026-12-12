@@ -77,13 +77,15 @@
     "ruleSuffix": "{category} · regla «{rule}»",
     "openInExplorer": "Abrir en el Explorador",
     "openFailed": "No se pudo abrir el Explorador de Windows.",
-    "savedStrip": "Último análisis guardado, del {date}. No es el estado de ahora: vuelve a analizar para limpiar o abrir carpetas.",
     "contentOf": "Contenido de {name} · {size}",
     "keyEnter": "Intro",
     "keyBack": "Retroceso",
     "hintEnter": "entra",
     "hintUp": "sube",
-    "hintMove": "recorren"
+    "hintMove": "recorren",
+    "savedTitle": "Último escaneo del {date}",
+    "savedText": "Explora el disco tal como estaba entonces. En memoria se guarda un solo análisis: al cargar este se aparta el que hay ahora, que sigue guardado en este equipo.",
+    "readOnlyStrip": "Escaneo guardado del {date}. Los tamaños pueden haber cambiado desde entonces: vuelve a analizar para limpiar."
   },
   "titlebar": {
     "minimize": "Minimizar",
@@ -136,10 +138,10 @@
     },
     "data": {
       "heading": "Datos locales",
-      "hint": "Preferencias, último escaneo y registro de operaciones se guardan solo en este equipo.",
+      "hint": "Las preferencias, los escaneos guardados de cada disco y el registro de operaciones se guardan solo en este equipo.",
       "delete": "Borrar datos locales…",
       "confirmTitle": "¿Borrar los datos locales?",
-      "confirmBody": "Se borran las preferencias, el último escaneo y el registro de operaciones. Los ajustes vuelven a los de fábrica.",
+      "confirmBody": "Se borran las preferencias, los escaneos guardados y el registro de operaciones. Los ajustes vuelven a los de fábrica.",
       "confirmTasks": "También se quitan las tareas programadas de Spacewise en Windows.",
       "confirmTasksKept": "No se tocan las tareas programadas de Windows: esta versión portable no crea ninguna.",
       "tasksKept": "Las tareas programadas no se han tocado.",
@@ -154,6 +156,18 @@
       "tasksRemoved": "Tareas programadas quitadas: {count}",
       "tasksFailed": "No se pudieron quitar {count} tareas programadas:",
       "close": "Cerrar"
+    },
+    "saved": {
+      "heading": "Escaneos guardados",
+      "hint": "El último escaneo completo de cada disco se guarda en este equipo para poder explorarlo después. Contiene nombres y tamaños de carpetas y archivos, nunca lo que hay dentro de los archivos, y nunca sale de este equipo.",
+      "reading": "Midiendo los escaneos guardados…",
+      "readError": "No se pudo leer cuánto ocupan los escaneos guardados.",
+      "none": "No hay escaneos guardados.",
+      "size": "Escaneos guardados: {count}, ocupan {size}.",
+      "delete": "Borrar escaneos guardados",
+      "working": "Borrando…",
+      "deleted": "Se borraron los escaneos guardados.",
+      "error": "No se pudieron borrar los escaneos guardados: {reason}"
     }
   },
   "update": {
@@ -385,7 +399,10 @@
       "cancelled": "No se eligió ninguna carpeta.",
       "error": "No se pudo guardar la carpeta: {reason}",
       "region": "Carpetas que faltan"
-    }
+    },
+    "savedTitle": "Estos datos son del {date} y pueden haber cambiado.",
+    "savedText": "Vuelve a analizar para limpiar.",
+    "scanNow": "Analizar ahora"
   },
   "schedule": {
     "title": "Limpieza programada",
@@ -500,8 +517,6 @@
     "selectedNone": "Nada seleccionado. Marca lo que quieras limpiar.",
     "reviewButton": "Revisar limpieza",
     "emptyTitle": "Este disco aún no se ha analizado",
-    "discardedTitle": "Se descartó al analizar {letter}:",
-    "discarded": "Solo se guarda un resultado a la vez. Vuelve a analizar este disco para ver su resumen.",
     "emptyText": "Analizarlo lee los nombres y tamaños de las carpetas para mostrar en qué se usa el espacio y qué se puede recuperar. No se cambia ni se borra nada.",
     "reading": "Leyendo {path}",
     "starting": "Preparando el escaneo…",
@@ -585,8 +600,15 @@
     "lastScanStrip": "{when}. Es el último análisis guardado, no el estado de ahora.",
     "lastScanTitle": "Así estaba el disco en el último análisis",
     "lastScanText": "Entonces se podían recuperar {size}. Para ver el espacio de hoy y limpiar, vuelve a analizar.",
-    "lastScanDiscarded": "Sus detalles se descartaron al analizar {letter}:, porque solo se guarda un análisis en memoria a la vez.",
-    "lastScanCleaned": "Después de ese análisis limpiaste {size}."
+    "lastScanCleaned": "Después de ese análisis limpiaste {size}.",
+    "savedTitle": "Último escaneo del {date}",
+    "savedText": "Puedes explorarlo tal como estaba entonces. El espacio puede haber cambiado: vuelve a analizar para ver el de hoy y limpiar.",
+    "explore": "Explorar",
+    "savedLoadError": "No se pudo leer el escaneo guardado de este disco y se apartó. Vuelve a analizarlo.",
+    "savedStrip": "Último escaneo del {date}. Así estaba el disco entonces, no ahora.",
+    "estimated": "Recomendaciones estimadas a partir del análisis del {date}.",
+    "saveDiskFull": "Este análisis no se pudo guardar porque el disco está lleno. Se conserva el escaneo guardado anterior de este disco.",
+    "saveFailed": "Este análisis no se pudo guardar en este equipo. Se conserva el escaneo guardado anterior de este disco."
   },
   "unit": {
     "B": "B",

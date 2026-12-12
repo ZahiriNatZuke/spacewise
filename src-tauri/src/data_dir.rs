@@ -172,6 +172,12 @@ impl DataDir {
         self.root.join("logs")
     }
 
+    /// Saved scans, one per volume (REQ-082); emptied by "Borrar datos locales" like the rest.
+    #[must_use]
+    pub fn scans_dir(&self) -> PathBuf {
+        self.root.join("scans")
+    }
+
     /// Definitions and history of scheduled tasks (T22); kept by the portable delete.
     #[cfg(test)]
     #[must_use]

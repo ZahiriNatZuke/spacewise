@@ -449,8 +449,8 @@ describe('mock scheduled tasks', () => {
 });
 
 describe('mock: un escaneo guardado es de solo lectura (REQ-084)', () => {
-  it('el modo experto, los duplicados y «Liberar espacio» lo rechazan', async () => {
-    const mock = createMockIpc({ savedScans: ['D'] });
+  it('el modo experto, los duplicados, «Liberar espacio» y las reglas de administrador lo rechazan', async () => {
+    const mock = createMockIpc({ savedScans: ['D'], elevatedCandidates: true });
     await mock.api.setExpertMode(true);
     const { scan_id } = await mock.api.loadSavedScan('D');
     expect(await codeOf(mock.api.expertRecycle(scan_id, [1]))).toBe('Rejected');
@@ -460,6 +460,7 @@ describe('mock: un escaneo guardado es de solo lectura (REQ-084)', () => {
     );
     expect(await codeOf(mock.api.getFreeUp(scan_id))).toBe('Rejected');
     expect(await codeOf(mock.api.runFreeUp(scan_id, [0]))).toBe('Rejected');
+    expect(await codeOf(mock.api.runElevatedRules(scan_id, [7]))).toBe('Rejected');
   });
 });
 

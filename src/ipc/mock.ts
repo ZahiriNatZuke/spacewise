@@ -912,6 +912,12 @@ export function createMockIpc(options: MockOptions = {}): MockIpc {
     },
     startScanElevated(letter) {
       enter('start_scan_elevated', { letter });
+      if (currentDrives().find((d) => d.letter === letter.toUpperCase())?.class === 'network') {
+        throw new IpcError(
+          'Rejected',
+          'una unidad de red se analiza sin permisos de administrador',
+        );
+      }
       if (dialog === 'cancel') throw new IpcError('Cancelled', 'cancelado por el usuario');
       return raw.startScan(letter);
     },
@@ -924,7 +930,7 @@ export function createMockIpc(options: MockOptions = {}): MockIpc {
       if (candidateIds.length === 0 || new Set(candidateIds).size !== candidateIds.length) {
         throw new IpcError('InvalidArgument', 'ids vacíos o repetidos');
       }
-      requireScan(scanId);
+      requireLive(scanId);
       const rules = new Map<string, number>();
       for (const cid of candidateIds) {
         const c = CANDIDATES.find((x) => x.id === cid);

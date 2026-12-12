@@ -14,13 +14,16 @@ use spacewise_helper::client::HelperError;
 use spacewise_helper::protocol::{Outcome, RuleReport, Scope};
 use spacewise_rules::elevated;
 use spacewise_rules::load::load_embedded;
+use spacewise_rules::matcher::find_matches;
 use spacewise_rules::model::Risk;
 use spacewise_rules::policy::Actionability;
+use spacewise_scanner::tree::{NodeId, Tree};
+use spacewise_scanner::volumes::VolumeClass;
 
 use super::clean::{self, RunSlot};
 use super::error::{IpcError, IpcResult};
 use super::read::{self, ScanStarted};
-use super::scan::{EventSink, ScanMethod};
+use super::scan::{self, EventSink, ExclusionMatcher, Loaded, ScanMethod, require_live_scan};
 use super::validate;
 use crate::helper_client::ElevatedSession;
 use crate::native_confirm::{self, ElevatedItem};
@@ -166,9 +169,10 @@ pub fn run_elevated_rules(
     })
 }
 
-/// The rules of the candidates, each once, in the order of the list.
+/// The rules of the candidates, each once, in the order of the list. Only the live scan of this
+/// session can originate them (REQ-084).
 fn chosen_rules(state: &AppState, scan_id: u64, ids: &[u32]) -> IpcResult<Vec<Chosen>> {
-    let loaded = state.hub.loaded(scan_id)?;
+    let loaded = require_live_scan(state, scan_id)?;
     let mut chosen: Vec<Chosen> = Vec::new();
     for id in ids {
         let c = loaded
@@ -191,7 +195,59 @@ fn chosen_rules(state: &AppState, scan_id: u64, ids: &[u32]) -> IpcResult<Vec<Ch
             }),
         }
     }
+    refuse_excluded_rules(state, &loaded, &chosen)?;
     Ok(chosen)
+}
+
+/// REQ-097: the helper runs a whole rule from what is compiled into it and takes no paths, so it
+/// cannot clean around an exclusion. A rule is refused, before the dialog, when anything it
+/// would reach in the scanned tree is excluded or lies inside an exclusion.
+fn refuse_excluded_rules(state: &AppState, loaded: &Loaded, chosen: &[Chosen]) -> IpcResult<()> {
+    let patterns = state.lock_settings().settings.exclusions.clone();
+    let excluded = loaded.exclusion_env.matcher(&patterns);
+    if excluded.is_empty() {
+        return Ok(());
+    }
+    let rules = load_embedded().map_err(|e| IpcError::failed(e.0))?;
+    let touched = scan::with_rule_resolver(
+        state.platform.as_ref(),
+        &loaded.settings,
+        |resolver, rule_env| {
+            let upcase = (rule_env.upcase)();
+            chosen.iter().find_map(|c| {
+                let rule = rules.active().find(|r| r.id == c.rule_id)?;
+                let reaches = excluded.is_excluded(&c.path)
+                    || rule
+                        .path_patterns
+                        .iter()
+                        .flat_map(|p| resolver.expand_drives(p))
+                        .filter_map(|pattern| resolver.resolve_display_only(&pattern).ok())
+                        .flat_map(|m| find_matches(&loaded.tree, &m, upcase.as_ref()))
+                        .any(|node| holds_excluded(&loaded.tree, node, &excluded));
+                reaches.then(|| rule.name_es.clone())
+            })
+        },
+    );
+    match touched {
+        Some(name) => Err(IpcError::rejected(format!(
+            "«{name}» limpiaría rutas que excluiste en Ajustes; no se ejecuta"
+        ))),
+        None => Ok(()),
+    }
+}
+
+/// Whether `node` or anything below it is excluded.
+fn holds_excluded(tree: &Tree, node: NodeId, excluded: &ExclusionMatcher) -> bool {
+    let mut pending = vec![node];
+    while let Some(id) = pending.pop() {
+        if excluded.is_excluded(&tree.path(id)) {
+            return true;
+        }
+        if tree.is_dir(id) {
+            pending.extend(tree.children(id));
+        }
+    }
+    false
 }
 
 fn dialog_items(chosen: &[Chosen]) -> IpcResult<Vec<ElevatedItem>> {
@@ -245,13 +301,21 @@ fn log(state: &AppState, guard: &CleanupGuard<'_>, rule: &Chosen, item: &Elevate
 /// there is a saved scan to start from) through the helper.
 ///
 /// # Errors
-/// Those of `start_scan`, and `Cancelled` when the user says no to the UAC prompt.
+/// Those of `start_scan`, `Rejected` for a network drive, and `Cancelled` when the user says no
+/// to the UAC prompt.
 pub fn start_scan_elevated(
     state: &AppState,
     sink: Arc<dyn EventSink>,
     letter: &str,
 ) -> IpcResult<ScanStarted> {
     let target = read::scan_target(state, letter)?;
+    // A network drive has no MFT to read: it is only walked (REQ-099).
+    if target.class() == VolumeClass::Network {
+        return Err(IpcError::rejected(format!(
+            "la unidad {}: es de red; se analiza sin permisos de administrador",
+            target.letter()
+        )));
+    }
     // Before the prompt: the answer would be wasted. `start` checks again.
     state.hub.while_idle(|| Ok(()))?;
     let session = open(state, &Scope::scan(target.letter()))?;

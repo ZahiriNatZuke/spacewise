@@ -310,6 +310,12 @@ impl ScanTarget {
     pub const fn letter(&self) -> char {
         self.letter
     }
+
+    /// The kind of drive.
+    #[must_use]
+    pub const fn class(&self) -> VolumeClass {
+        self.class
+    }
 }
 
 /// Checks the letter of a scan order.

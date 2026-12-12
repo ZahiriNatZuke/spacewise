@@ -94,6 +94,8 @@ struct TestPlatform {
     rule_env_calls: AtomicUsize,
     /// Saved scan the next elevated scan starts from.
     base: Mutex<Option<SavedBase>>,
+    /// Also mounts the tree as the network drive `N:`.
+    network: AtomicBool,
 }
 
 impl TestPlatform {
@@ -107,6 +109,7 @@ impl TestPlatform {
             panic_on_rule_env: AtomicBool::new(false),
             rule_env_calls: AtomicUsize::new(0),
             base: Mutex::new(None),
+            network: AtomicBool::new(false),
         })
     }
 
@@ -147,7 +150,7 @@ impl Platform for TestPlatform {
             "volumes exploded"
         );
         let root = self.root.to_string_lossy().into_owned();
-        vec![
+        let mut volumes = vec![
             Volume {
                 letter: 'C',
                 root: root.clone(),
@@ -181,7 +184,21 @@ impl Platform for TestPlatform {
                 media: VolumeMedia::Removable,
                 cloud: None,
             },
-        ]
+        ];
+        if self.network.load(Ordering::SeqCst) {
+            volumes.push(Volume {
+                letter: 'N',
+                root: self.root.to_string_lossy().into_owned(),
+                class: VolumeClass::Network,
+                total_bytes: 500,
+                free_bytes: 100,
+                label: String::new(),
+                filesystem: "NTFS".to_owned(),
+                media: VolumeMedia::Network,
+                cloud: None,
+            });
+        }
+        volumes
     }
 
     fn scan_config(&self, _letter: char) -> ScanConfig {

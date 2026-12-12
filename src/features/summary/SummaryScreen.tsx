@@ -372,7 +372,7 @@ export function SummaryScreen() {
             ) : null}
             {scanState.status !== 'scanning' && (
               <ElevatedScan
-                letter={drive.letter}
+                drive={drive}
                 disabled={scanning || otherScan !== null}
                 onStart={startElevated}
               />
@@ -496,7 +496,7 @@ export function SummaryScreen() {
                       {t('summary.rescan')}
                     </button>
                     <ElevatedScan
-                      letter={drive.letter}
+                      drive={drive}
                       disabled={otherScan !== null}
                       onStart={startElevated}
                     />
@@ -533,7 +533,7 @@ export function SummaryScreen() {
                       {t('summary.scan')}
                     </button>
                     <ElevatedScan
-                      letter={drive.letter}
+                      drive={drive}
                       disabled={otherScan !== null}
                       onStart={startElevated}
                     />

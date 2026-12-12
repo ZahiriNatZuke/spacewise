@@ -350,3 +350,55 @@ fn without_the_helper_installed_nothing_is_offered() {
     );
     assert!(asked(&calls).is_empty());
 }
+
+#[test]
+fn req084_admin_rules_are_rejected_on_a_saved_scan() {
+    let (cx, calls) = with_helper(cx(vec![YES]), |_| {});
+    scan(&cx, "C");
+    let loaded = crate::ipc::saved::load_saved_scan(&cx.state, "C").expect("load C");
+    assert!(loaded.read_only);
+    let id = candidate(&cx, loaded.scan_id, "wer-reports");
+    let err = run_elevated_rules(&cx.state, loaded.scan_id, &[id]).expect_err("saved");
+    assert_eq!(err.code, ErrorCode::Rejected);
+    assert_eq!(cx.dialog.count(), 0);
+    assert!(asked(&calls).is_empty());
+    assert!(oplog_lines(&cx).is_empty());
+}
+
+#[test]
+fn req097_an_admin_rule_that_reaches_an_excluded_path_is_refused() {
+    let (cx, calls) = with_helper(cx(vec![YES]), |h| {
+        h.reports = Mutex::new(VecDeque::from([Ok(report(RuleOutcome::Done, 40_960))]));
+    });
+    let scan_id = scan(&cx, "C");
+    let id = candidate(&cx, scan_id, "wer-reports");
+    // An exclusion saved after the scan, on a file inside the folder the rule empties: the helper
+    // cannot clean around it, so the rule does not run.
+    let inside = cx.tree.root().join(WER).join("r.wer");
+    cx.state.lock_settings().settings.exclusions = vec![inside.to_string_lossy().into_owned()];
+    let err = run_elevated_rules(&cx.state, scan_id, &[id]).expect_err("excluded");
+    assert_eq!(err.code, ErrorCode::Rejected);
+    assert_eq!(cx.dialog.count(), 0);
+    assert!(asked(&calls).is_empty());
+
+    // An exclusion elsewhere leaves the rule alone.
+    let elsewhere = cx.tree.root().join(r"Users\usuario\Documents");
+    cx.state.lock_settings().settings.exclusions = vec![elsewhere.to_string_lossy().into_owned()];
+    let done = run_elevated_rules(&cx.state, scan_id, &[id]).expect("run");
+    assert_eq!(done.items[0].result, "done");
+    assert_eq!(asked(&calls), ["open wer-reports", "rule wer-reports"]);
+}
+
+#[test]
+fn req099_a_network_drive_is_never_scanned_with_admin() {
+    let (cx, calls) = with_helper(cx(vec![]), |_| {});
+    cx.backend.platform.network.store(true, Ordering::SeqCst);
+    let (sink, _rx) = recorder();
+    let err = start_scan_elevated(&cx.state, sink, "N").expect_err("network");
+    assert_eq!(err.code, ErrorCode::Rejected);
+    assert!(asked(&calls).is_empty(), "no UAC prompt");
+    assert!(!cx.state.hub.is_running());
+    // The normal scan still walks it.
+    let walked = scan(&cx, "N");
+    assert!(total(&cx, walked) > 0);
+}

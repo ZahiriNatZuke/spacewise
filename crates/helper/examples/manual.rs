@@ -24,7 +24,7 @@ use spacewise_scanner::walk::{self, ScanConfig};
 
 fn show(name: &str, t: &Tree, since: Instant) {
     println!(
-        "{name}: {} entries, {} logical, {} on disk, {:.1} s",
+        "{name}: {} entries, {} logical, {} on disk, {:.2} s",
         t.len(),
         t.logical(0),
         t.on_disk(0),
@@ -43,6 +43,25 @@ fn walk(root: &str) -> Tree {
     Tree::from_scan(scan.unwrap())
 }
 
+fn from_mft(session: &mut Session, letter: char, serial: u64, root_id: u64) -> Tree {
+    let clock = SystemClock::new();
+    let start = Instant::now();
+    let mut assembler = Assembler::new(
+        &format!(r"{letter}:\"),
+        serial,
+        root_id,
+        &NoProgress,
+        &clock,
+        Duration::from_millis(500),
+    );
+    session
+        .scan_mft(letter, &CancelToken::new(), &mut |l| assembler.add(l))
+        .expect("MFT scan");
+    let tree = Tree::from_scan(assembler.finish(false));
+    show("MFT", &tree, start);
+    tree
+}
+
 fn scan(session: &mut Session, letter: char) {
     let root = format!(r"{letter}:\");
     let cancel = CancelToken::new();
@@ -50,23 +69,13 @@ fn scan(session: &mut Session, letter: char) {
     let before = usn::cursor(letter);
     println!("{root} journal: {before:?}");
     let (serial, id) = mft::root_identity(letter).unwrap();
-    let clock = SystemClock::new();
-    let start = Instant::now();
-    let mut assembler = Assembler::new(
-        &root,
-        serial,
-        id,
-        &NoProgress,
-        &clock,
-        Duration::from_millis(500),
-    );
-    session
-        .scan_mft(letter, &cancel, &mut |l| assembler.add(l))
-        .expect("MFT scan");
-    let base = Tree::from_scan(assembler.finish(false));
-    show("MFT", &base, start);
+    // Taking turns, so that what one leaves in the caches helps both.
     let start = Instant::now();
     show("walk", &walk(&root), start);
+    drop(from_mft(session, letter, serial, id));
+    let start = Instant::now();
+    show("walk", &walk(&root), start);
+    let base = from_mft(session, letter, serial, id);
     let Some(before) = before else { return };
 
     let folder = std::env::temp_dir().join(format!("spacewise-manual-{}", std::process::id()));

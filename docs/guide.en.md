@@ -121,8 +121,8 @@ and **Cleanup** says "These results are from … and may have changed. Scan agai
 ### Scan with administrator permissions
 
 The **Scan with administrator permissions** link reads the drive's file index instead of going folder by folder. Windows
-asks you first. The result is the same, and it also includes the folders your user cannot read. The normal scan is still
-the default and asks for nothing.
+asks you first. The result is the same, and it also includes the folders your user cannot read. It is usually faster too.
+If the index of a drive cannot be read, Spacewise does the normal scan, which is still the default and asks for nothing.
 
 The next scan with administrator permissions of the same drive reads only what changed since the last one, as long as
 Windows still keeps the record of those changes; otherwise it reads the whole index again.

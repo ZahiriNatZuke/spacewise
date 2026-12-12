@@ -124,7 +124,8 @@ limpiar» con un botón **Analizar ahora**.
 
 El enlace **Análisis con permisos de administrador** lee el índice de archivos de la unidad en lugar de recorrer carpeta
 por carpeta. Windows te pide permiso antes. El resultado es el mismo, y además incluye las carpetas que tu usuario no
-puede leer. El análisis normal sigue siendo el de siempre y no pide nada.
+puede leer. También suele ser más rápido. Si el índice de una unidad no se puede leer, Spacewise hace el análisis
+normal, que sigue siendo el de siempre y no pide nada.
 
 El siguiente análisis con permisos de administrador de esa unidad lee solo lo que cambió desde el anterior, mientras
 Windows conserve el registro de esos cambios; si no, vuelve a leer el índice entero.

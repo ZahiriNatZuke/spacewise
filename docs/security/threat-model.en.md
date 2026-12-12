@@ -385,6 +385,7 @@ This section extends boundaries F4 and F8 and adds F9. Everything above still ho
 | F9-7 A folder anybody can write to (`C:\Windows\Temp`) is left empty by a cleanup and turned into a link | Elevation | An empty `spacewise-keep-*` file that only an administrator can delete always stays: a folder with contents takes no reparse point (REQ-093) |
 | F9-8 DISM or another tool runs what it extracts to a temporary folder others can write to | Elevation | `TEMP` is a randomly named folder created per launch with an ACL only for SYSTEM and Administrators; the rest of the environment is built, not inherited (REQ-093) |
 | F9-9 A virtual disk in the profile is swapped for a link while it is compacted | Tampering | The folders above it are held open so they cannot be renamed, and the file is checked again before it is changed (REQ-093) |
+| F9-10 The helper reads the raw disk: contents of files the user may not open, or a damaged MFT that makes it fail | Information disclosure / DoS | The volume and the disk (`\\.\X:`, `\\.\PhysicalDriveN`) are opened for reading only, with the disk number Windows gives and never outside the extent of the volume. Only the clusters of the MFT, its bitmap and its attribute lists are read; only names, sizes, dates, attributes and ids reach the app. Every offset of a record is checked (tests with records damaged byte by byte); if it cannot be understood, normal scan (REQ-094) |
 
 | Requirement | Task |
 |---|---|

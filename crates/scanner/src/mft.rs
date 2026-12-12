@@ -2,11 +2,9 @@
 //!
 //! Two halves that run in different processes:
 //!
-//! - [`produce`] runs in the elevated helper. `FSCTL_ENUM_USN_DATA` gives every folder of the
-//!   volume at once, without walking paths; each folder is then listed by its id, which is where
-//!   the names, sizes, attributes and ids of its entries come from (the MFT enumeration has no
-//!   sizes and only one name per file, so it cannot see hardlinks). Folders are sent parents
-//!   first.
+//! - [`produce`] runs in the elevated helper. It reads the `$MFT` itself from the volume, in
+//!   large blocks ([`index`]), and puts together the entries of each folder: names, sizes,
+//!   attributes and ids. Folders are sent parents first.
 //! - [`Assembler`] runs in the app, without admin. It turns the listings into the very same
 //!   [`ScanResult`] the directory walk gives, with the same decisions about reparse points, so
 //!   [`crate::tree::Tree::from_scan`] and everything after it do not know which scan it was.
@@ -19,8 +17,6 @@ use std::path::Path;
 use std::sync::Arc;
 use std::time::Duration;
 
-use rayon::prelude::*;
-
 use crate::cancel::CancelToken;
 use crate::categorize::{self, Category};
 use crate::chunked::Entries;
@@ -29,15 +25,17 @@ use crate::entry::{
 };
 use crate::ffi::dir::{self, InfoClass};
 use crate::ffi::volume::VolumeHandle;
+use crate::mft::index::Index;
 use crate::names::NameArena;
 use crate::progress::{Clock, ProgressSink, Reporter, TopSlot};
-use crate::reparse::{self, ATTR_DIRECTORY, ATTR_RECALL_ON_OPEN, Decision};
+use crate::reparse::{self, ATTR_DIRECTORY, Decision};
 use crate::walk::{DEFAULT_MAX_DEPTH, MAX_PATH_CHARS, ScanResult, to_extended};
 
-/// Bytes of one buffer of the MFT enumeration and of one folder listing.
+pub mod index;
+pub mod record;
+
+/// Bytes of the buffer of one folder listing.
 const BUFFER_BYTES: usize = 64 * 1024;
-/// Folders listed in parallel before their listings are sent, in order.
-const CHUNK: usize = 1024;
 /// Fixed part of an encoded entry.
 const RECORD_BYTES: usize = 42;
 const HEADER_BYTES: usize = 17;
@@ -149,9 +147,11 @@ fn take<const N: usize>(bytes: &mut &[u8]) -> Option<[u8; N]> {
 pub struct UsnRecord {
     pub file_id: u64,
     pub parent_id: u64,
-    /// `USN_REASON_*` bits; zero in the MFT enumeration.
+    /// `USN_REASON_*` bits.
     pub reason: u32,
     pub attributes: u32,
+    /// `FILETIME` of the change.
+    pub time: i64,
 }
 
 impl UsnRecord {
@@ -162,7 +162,7 @@ impl UsnRecord {
     }
 }
 
-/// Splits an output buffer of the two USN control codes into its leading `u64` (the next start)
+/// Splits an output buffer of `FSCTL_READ_USN_JOURNAL` into its leading `u64` (the next start)
 /// and its records. Malformed input ends the list and never panics; a record of another version
 /// is an error, because skipping it would lose a change without notice.
 ///
@@ -192,9 +192,10 @@ pub fn parse_usn(bytes: &[u8]) -> io::Result<(u64, Vec<UsnRecord>)> {
         let (Some(record), Some(after)) = (rest.get(..len), rest.get(len..)) else {
             return Err(bad("cut USN record"));
         };
-        let (Some(file_id), Some(parent_id), Some(reason), Some(attributes)) = (
+        let (Some(file_id), Some(parent_id), Some(time), Some(reason), Some(attributes)) = (
             u64_at(record, 8),
             u64_at(record, 16),
+            u64_at(record, 32),
             u32_at(record, 40),
             u32_at(record, 52),
         ) else {
@@ -205,6 +206,7 @@ pub fn parse_usn(bytes: &[u8]) -> io::Result<(u64, Vec<UsnRecord>)> {
             parent_id,
             reason,
             attributes,
+            time: time.cast_signed(),
         });
         rest = after;
     }
@@ -243,94 +245,18 @@ pub fn list_folder(volume: &VolumeHandle, id: u64) -> DirListing {
     }
 }
 
-/// `(file id, parent id)` of every folder in the MFT.
-fn folders_of(volume: &VolumeHandle, cancel: &CancelToken) -> io::Result<Vec<(u64, u64)>> {
-    let mut buf = vec![0u64; BUFFER_BYTES / 8];
-    let mut start = 0u64;
-    let mut out = Vec::new();
-    while !cancel.is_cancelled() {
-        let Some(n) = volume.enum_usn(start, &mut buf)? else {
-            break;
-        };
-        let (next, records) = parse_usn(dir::as_bytes(&buf).get(..n).unwrap_or(&[]))?;
-        out.extend(
-            records
-                .iter()
-                // Opening a folder that needs a recall would download it: the walk skips it too.
-                .filter(|r| r.is_dir() && r.attributes & ATTR_RECALL_ON_OPEN == 0)
-                .map(|r| (r.file_id, r.parent_id)),
-        );
-        // The enumeration only moves forward; anything else would loop for ever.
-        if next <= start {
-            break;
-        }
-        start = next;
-    }
-    Ok(out)
-}
-
-/// Ids of the folders reachable from `root`, parents always before their children.
-#[must_use]
-pub fn parents_first(mut folders: Vec<(u64, u64)>, root: u64) -> Vec<u64> {
-    // The root is its own parent in the MFT.
-    folders.retain(|&(id, _)| id != root);
-    folders.sort_unstable_by_key(|&(id, parent)| (parent, id));
-    folders.dedup();
-    let mut order = Vec::with_capacity(folders.len() + 1);
-    order.push(root);
-    let mut at = 0;
-    while let Some(&parent) = order.get(at) {
-        at += 1;
-        let from = folders.partition_point(|&(_, p)| p < parent);
-        let children = folders.get(from..).unwrap_or(&[]);
-        order.extend(
-            children
-                .iter()
-                .take_while(|&&(_, p)| p == parent)
-                .map(|&(id, _)| id),
-        );
-    }
-    order
-}
-
-/// Lists `ids` in parallel and hands the listings to `emit` in the order of `ids`. Stops when
-/// `emit` returns `false` or the token is cancelled; returns whether it got to the end.
-pub fn list_all(
-    volume: &VolumeHandle,
-    ids: &[u64],
-    cancel: &CancelToken,
-    emit: &mut dyn FnMut(DirListing) -> bool,
-) -> bool {
-    for chunk in ids.chunks(CHUNK) {
-        if cancel.is_cancelled() {
-            return false;
-        }
-        let listed: Vec<DirListing> = chunk
-            .par_iter()
-            .map(|&id| list_folder(volume, id))
-            .collect();
-        for listing in listed {
-            if !emit(listing) {
-                return false;
-            }
-        }
-    }
-    true
-}
-
-/// The elevated half: lists every folder of the volume, parents first.
+/// The elevated half: gives the listing of every folder of the volume, parents first. Returns
+/// whether it got to the end.
 ///
 /// # Errors
-/// The volume cannot be opened (it needs admin) or its MFT cannot be read.
+/// The volume is not NTFS, it cannot be opened (it needs admin) or its MFT cannot be read. Nothing
+/// was given to `emit` then.
 pub fn produce(
     letter: char,
     cancel: &CancelToken,
     emit: &mut dyn FnMut(DirListing) -> bool,
 ) -> io::Result<bool> {
-    let volume = VolumeHandle::open_volume(letter)?;
-    let (_, root) = root_identity(letter)?;
-    let ids = parents_first(folders_of(&volume, cancel)?, root);
-    Ok(list_all(&volume, &ids, cancel, emit))
+    Ok(Index::read(letter, cancel)?.is_some_and(|index| index.send(cancel, emit)))
 }
 
 /// [`folder_identity`] of the root folder of a drive.

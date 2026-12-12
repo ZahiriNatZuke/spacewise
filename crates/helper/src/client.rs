@@ -1,6 +1,7 @@
 //! The side of the app: sends orders and reads the answers.
 
 use std::io;
+use std::sync::mpsc;
 use std::time::Duration;
 
 use spacewise_scanner::cancel::CancelToken;
@@ -122,26 +123,52 @@ impl Session {
         }
     }
 
-    /// `&mut self`: one order at a time.
+    /// `&mut self`: one order at a time. Another thread reads the pipe and decodes while `each`
+    /// works here, so that the helper does not wait for it.
     fn order(
         &mut self,
         request: &Request,
         cancel: &CancelToken,
         each: &mut dyn FnMut(DirListing),
     ) -> Result<Reply, HelperError> {
+        /// Messages decoded ahead: what the memory of the queue is worth.
+        const AHEAD: usize = 8;
         self.pipe
             .write_all(&protocol::encode_request(request)?, self.silence)?;
+        let this = &*self;
+        std::thread::scope(|s| {
+            let (send, receive) = mpsc::sync_channel::<Vec<DirListing>>(AHEAD);
+            let reader = s.spawn(move || this.answer(cancel, &send));
+            for listings in receive {
+                listings.into_iter().for_each(&mut *each);
+            }
+            reader
+                .join()
+                .unwrap_or(Err(HelperError::Untrusted("the reader failed")))
+        })
+    }
+
+    /// Reads up to the answer that ends an order.
+    fn answer(
+        &self,
+        cancel: &CancelToken,
+        listings: &mpsc::SyncSender<Vec<DirListing>>,
+    ) -> Result<Reply, HelperError> {
         loop {
             match self.next(cancel)? {
                 Message::Reply(Reply::Heartbeat) => {}
                 Message::Reply(reply) => return Ok(reply),
                 Message::Listings(bytes) => {
                     let mut left = bytes.as_slice();
+                    let mut block = Vec::new();
                     while !left.is_empty() {
-                        let listing = DirListing::decode(&mut left)
-                            .ok_or_else(|| protocol::invalid_data("damaged listing"))?;
-                        each(listing);
+                        block.push(
+                            DirListing::decode(&mut left)
+                                .ok_or_else(|| protocol::invalid_data("damaged listing"))?,
+                        );
                     }
+                    // The other end lasts as long as this thread.
+                    let _ = listings.send(block);
                 }
             }
         }

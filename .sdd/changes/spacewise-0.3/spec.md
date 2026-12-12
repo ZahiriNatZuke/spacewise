@@ -139,8 +139,10 @@ la sección «Cambios a requisitos del MVP» reescribe. Los nuevos empiezan en R
   - Verify: test por regla en sandbox del ayudante sin elevar (modo test); manual en la PC de `windows-temp`, `windows-update-cache` y `delivery-optimization` (T-PC2)
 
 - **REQ-094** — Con el ayudante disponible, el escaneo de una unidad NTFS puede usar la MFT
-  (`FSCTL_ENUM_USN_DATA`) en vez de recorrer directorios, con el mismo árbol de salida y los mismos tamaños
-  (los tamaños en disco se completan por directorio). Con un escaneo guardado de ese volumen cuyo `UsnJournalID`
+  en vez de recorrer directorios, con el mismo árbol de salida y los mismos tamaños. Se lee el `$MFT` en bruto, en
+  bloques grandes (cambiado el 2026-12-12 por petición del usuario: `FSCTL_ENUM_USN_DATA` no da tamaños y listar cada
+  carpeta era más lento que el escaneo normal), y tiene que ser más rápido que el escaneo normal. Si la unidad no se
+  puede leer así, escaneo normal. Con un escaneo guardado de ese volumen cuyo `UsnJournalID`
   coincide y cuyo USN final sigue en el diario, «Volver a analizar» aplica solo los cambios del diario
   (`FSCTL_READ_USN_JOURNAL`); si no coincide o el diario se desbordó, escaneo completo. El modo sin admin del MVP
   sigue siendo el de por defecto.

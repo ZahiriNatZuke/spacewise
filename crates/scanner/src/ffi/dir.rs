@@ -52,6 +52,8 @@ pub enum InfoClass {
 }
 
 const FILE_ID_INFO_CLASS: u32 = 18;
+const FILE_STANDARD_INFO_CLASS: u32 = 1;
+const FILE_ATTRIBUTE_TAG_INFO_CLASS: u32 = 9;
 
 #[repr(C)]
 struct UnicodeString {
@@ -137,14 +139,55 @@ pub(super) fn open_dir_by_id(volume: isize, id: u64) -> Result<DirHandle, u32> {
     open_by_id(volume, id, DIR_ACCESS, DIR_OPTIONS)
 }
 
-/// Ids of the folders that hold a name of the file or folder `id`: one per hardlink. It only
-/// asks for attributes, follows no reparse point and recalls nothing from the cloud.
-pub(super) fn parents_of_id(volume: isize, id: u64) -> Result<Vec<u64>, u32> {
+/// One name of a file and the id of the folder it is in.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Link {
+    pub parent: u64,
+    pub name: Vec<u16>,
+}
+
+/// What Windows says of a file or folder now, written to the disk or not.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FileNow {
+    pub logical: u64,
+    pub allocated: u64,
+    /// 0 when it is not a reparse point.
+    pub reparse_tag: u32,
+    pub links: Vec<Link>,
+}
+
+/// Opens by id to ask for attributes only. It follows no reparse point and recalls nothing from
+/// the cloud.
+fn open_to_ask(volume: isize, id: u64) -> Result<DirHandle, u32> {
     let options = FILE_SYNCHRONOUS_IO_NONALERT
         | FILE_OPEN_FOR_BACKUP_INTENT
         | FILE_OPEN_REPARSE_POINT
         | FILE_OPEN_NO_RECALL;
-    let handle = open_by_id(volume, id, FILE_READ_ATTRIBUTES | SYNCHRONIZE, options)?;
+    open_by_id(volume, id, FILE_READ_ATTRIBUTES | SYNCHRONIZE, options)
+}
+
+/// Ids of the folders that hold a name of the file or folder `id`: one per hardlink.
+pub(super) fn parents_of_id(volume: isize, id: u64) -> Result<Vec<u64>, u32> {
+    let links = links(&open_to_ask(volume, id)?)?;
+    Ok(links.into_iter().map(|l| l.parent).collect())
+}
+
+/// Sizes, reparse tag and names of the file or folder `id`.
+pub(super) fn file_by_id(volume: isize, id: u64) -> Result<FileNow, u32> {
+    let handle = open_to_ask(volume, id)?;
+    // FILE_STANDARD_INFO: allocated size, length, then fields not used here.
+    let [allocated, logical, _] = handle.info::<3>(FILE_STANDARD_INFO_CLASS)?;
+    // FILE_ATTRIBUTE_TAG_INFO: attributes and tag.
+    let [tag] = handle.info::<1>(FILE_ATTRIBUTE_TAG_INFO_CLASS)?;
+    Ok(FileNow {
+        logical,
+        allocated,
+        reparse_tag: (tag >> 32) as u32,
+        links: links(&handle)?,
+    })
+}
+
+fn links(handle: &DirHandle) -> Result<Vec<Link>, u32> {
     let mut buf = vec![0u64; 128];
     // A second round is enough unless links appear meanwhile; the bound keeps it finite.
     for _ in 0..8 {
@@ -171,22 +214,40 @@ pub(super) fn parents_of_id(volume: isize, id: u64) -> Result<Vec<u64>, u32> {
             // SAFETY: pure translation of a status code; no pointers involved.
             return Err(unsafe { RtlNtStatusToDosError(status) });
         }
-        return Ok(link_parents(&buf));
+        return Ok(parse_links(&buf));
     }
     Err(ERROR_INVALID_PARAMETER)
 }
 
-/// Parses `FILE_LINKS_INFORMATION`: bytes needed, entry count, then the entries, each with the
-/// offset of the next one and, 8 bytes in, the id of its folder.
-fn link_parents(buf: &[u64]) -> Vec<u64> {
+/// Parses `FILE_LINKS_INFORMATION`: bytes needed, entry count, then the entries. Each has the
+/// offset of the next one, at 8 the id of its folder, at 16 the length of the name and at 20 the
+/// name.
+fn parse_links(buf: &[u64]) -> Vec<Link> {
+    let bytes = as_bytes(buf);
     let count = (buf.first().copied().unwrap_or(0) >> 32) as usize;
     let mut out = Vec::new();
     let mut at = 1usize;
     for _ in 0..count {
-        let (Some(&head), Some(&parent)) = (buf.get(at), buf.get(at + 1)) else {
+        let (Some(&head), Some(&parent), Some(&text)) =
+            (buf.get(at), buf.get(at + 1), buf.get(at + 2))
+        else {
             break;
         };
-        out.push(parent);
+        let start = at * 8 + 20;
+        let len = (text & u64::from(u32::MAX)) as usize;
+        let name = len
+            .checked_mul(2)
+            .and_then(|len| bytes.get(start..start.checked_add(len)?))
+            .unwrap_or(&[]);
+        out.push(Link {
+            parent,
+            name: name
+                .as_chunks::<2>()
+                .0
+                .iter()
+                .map(|c| u16::from_le_bytes(*c))
+                .collect(),
+        });
         let next = (head & u64::from(u32::MAX)) as usize;
         if next == 0 || !next.is_multiple_of(8) {
             break;
@@ -270,6 +331,26 @@ impl DirHandle {
         }
     }
 
+    /// The fixed-size answer of an information class, as 8-byte fields.
+    fn info<const N: usize>(&self, class: u32) -> Result<[u64; N], u32> {
+        let mut info = [0u64; N];
+        // SAFETY: `self.0` is a valid open handle; `info` is a live, writable, 8-byte aligned
+        // buffer of the length passed.
+        let ok = unsafe {
+            GetFileInformationByHandleEx(
+                self.0,
+                class,
+                info.as_mut_ptr().cast(),
+                std::mem::size_of_val(&info) as u32,
+            )
+        };
+        if ok == 0 {
+            // SAFETY: no arguments; reads the calling thread's last error.
+            return Err(unsafe { GetLastError() });
+        }
+        Ok(info)
+    }
+
     /// Volume serial number from `FileIdInfo`, if the file system reports it.
     #[must_use]
     pub fn volume_serial(&self) -> Option<u64> {
@@ -280,18 +361,8 @@ impl DirHandle {
     #[must_use]
     pub fn id_info(&self) -> Option<(u64, u64)> {
         // FILE_ID_INFO: u64 VolumeSerialNumber, then a 16-byte FILE_ID_128.
-        let mut info = [0u64; 3];
-        // SAFETY: `self.0` is a valid open handle; `info` is a live, 8-byte
-        // aligned 24-byte buffer, the exact size of FILE_ID_INFO.
-        let ok = unsafe {
-            GetFileInformationByHandleEx(
-                self.0,
-                FILE_ID_INFO_CLASS,
-                info.as_mut_ptr().cast(),
-                std::mem::size_of_val(&info) as u32,
-            )
-        };
-        (ok != 0).then_some((info[0], info[1]))
+        let [serial, id, _] = self.info(FILE_ID_INFO_CLASS).ok()?;
+        Some((serial, id))
     }
 }
 

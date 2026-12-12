@@ -166,12 +166,6 @@ fn records_are_parsed_and_malformed_ones_refused() {
 }
 
 #[test]
-fn folders_are_ordered_parents_first_and_orphans_dropped() {
-    let order = mft::parents_first(vec![(9, 8), (8, 5), (5, 5), (70, 60), (6, 5)], 5);
-    assert_eq!(order, vec![5, 6, 8, 9]);
-}
-
-#[test]
 fn too_deep_a_folder_is_cut_like_in_the_walk() {
     let clock = SystemClock::new();
     let mut a = Assembler::new(r"C:\", 1, 5, &NoProgress, &clock, Duration::ZERO);
@@ -335,33 +329,193 @@ fn the_journal_gives_the_changed_folders() {
     assert_eq!(end, Changes::Gap(usn::Gap::JournalChanged));
 }
 
+/// Listings of the folders below `root` from the MFT of its whole volume. `None` without admin.
+fn from_mft(root: &Path) -> Option<Vec<DirListing>> {
+    let drive = letter(root);
+    if VolumeHandle::open_volume(drive).is_err() {
+        eprintln!("skipped, not elevated");
+        return None;
+    }
+    let mut below: std::collections::HashSet<u64> = std::iter::once(ident(root).1).collect();
+    let mut out = Vec::new();
+    let done = mft::produce(drive, &CancelToken::new(), &mut |l| {
+        if below.contains(&l.dir) {
+            below.extend(
+                l.entries
+                    .iter()
+                    .filter(|e| e.is_dir())
+                    .map(|e| e.file_id() as u64),
+            );
+            out.push(l);
+        }
+        true
+    })
+    .unwrap();
+    assert!(done);
+    Some(out)
+}
+
+/// The MFT says the same as the walk, also of files changed an instant before: they may not be on
+/// the disk yet.
 #[test]
-fn the_mft_holds_every_folder_of_the_volume() {
+fn the_mft_gives_the_tree_of_the_walk() {
     let t = fixture();
     let root = t.path("r");
-    let drive = letter(&root);
+    // So many names that they need more than one record.
+    let many = t.file(r"r\many\orig.bin", &vec![9; 20_000]).unwrap();
+    for i in 0..200 {
+        let name = format!(r"r\many\{i:03}-{}.bin", "a long name ".repeat(8));
+        t.hardlink(&name, &many).unwrap();
+    }
+    t.file(r"r\tiny\in the record ñ 字.txt", b"hello").unwrap();
+    t.file(r"r\tiny\empty", b"").unwrap();
+    t.file(r"r\tiny\gone.bin", &vec![7; 30_000]).unwrap();
+    fs::remove_file(t.path(r"r\tiny\gone.bin")).unwrap();
+    t.file(r"r\tiny\grown.bin", b"small").unwrap();
+    fs::write(t.path(r"r\tiny\grown.bin"), vec![8; 90_000]).unwrap();
+    fs::rename(t.path(r"r\same"), t.path(r"r\renamed")).unwrap();
+
+    let Some(listings) = from_mft(&root) else {
+        return;
+    };
+    let file = listings
+        .iter()
+        .flat_map(|l| l.entries.iter().map(move |e| (l.name(e), e)))
+        .find(|(name, _)| String::from_utf16_lossy(name) == "grown.bin")
+        .unwrap()
+        .1;
+    let meta = fs::metadata(t.path(r"r\tiny\grown.bin")).unwrap();
+    assert_eq!(
+        file.last_write,
+        i64::try_from(meta.last_write_time()).unwrap()
+    );
+
+    // The walk cannot enter the folder without permissions; the MFT has it, empty.
+    let drop_status = |rows: Vec<Row>| -> Vec<Row> {
+        rows.into_iter()
+            .filter(|r| !r.0.ends_with(r"\denied"))
+            .collect()
+    };
+    let got = drop_status(rows(&assemble(&root, listings)));
+    let want = drop_status(rows(&Tree::from_scan(common::scan_default(&root))));
+    assert!(got.len() > 220, "{}", got.len());
+    assert_eq!(got, want);
+}
+
+/// Every file of the volume, not only ours: what differs has to be what changes meanwhile.
+#[test]
+fn the_mft_gives_the_size_of_the_volume() {
+    let drive = letter(&std::env::temp_dir());
+    let root = format!(r"{drive}:\");
+    let Some(listings) = from_mft(Path::new(&root)) else {
+        return;
+    };
+    let mft = assemble(Path::new(&root), listings);
+    let walk = Tree::from_scan(common::scan_default(Path::new(&root)));
+    // What to look at if it fails: the large things the MFT scan lacks.
+    let large = |t: &Tree| -> std::collections::HashMap<String, u64> {
+        (0..u32::try_from(t.len()).unwrap())
+            .filter(|&n| t.on_disk(n) > 50_000_000)
+            .map(|n| (t.path(n), t.on_disk(n)))
+            .collect()
+    };
+    let have = large(&mft);
+    for (path, size) in large(&walk) {
+        let got = have.get(&path).copied().unwrap_or(0);
+        if got + 50_000_000 < size {
+            eprintln!("{path}: {got} of {size}");
+        }
+    }
+    // The walk lacks the folders nobody may open, so only the other direction is bounded.
+    assert!(
+        mft.len() as f64 > walk.len() as f64 * 0.999,
+        "{} {}",
+        mft.len(),
+        walk.len()
+    );
+    assert!(
+        mft.on_disk(0) as f64 > walk.on_disk(0) as f64 * 0.999,
+        "{} {}",
+        mft.on_disk(0),
+        walk.on_disk(0)
+    );
+}
+
+/// The listing of a folder may say that these files take nothing; the MFT knows.
+#[test]
+fn the_mft_gives_what_a_file_compressed_by_windows_takes() {
+    let t = SyntheticTree::new().unwrap();
+    let data: Vec<u8> = (0..2_000_000u32).map(|i| (i / 7 % 13) as u8).collect();
+    let file = t.file(r"r\packed.exe", &data).unwrap();
+    let done = std::process::Command::new("compact.exe")
+        .args(["/c", "/exe:xpress4k"])
+        .arg(&file)
+        .output()
+        .unwrap();
+    assert!(done.status.success());
+    let takes = spacewise_scanner::ffi::size::compressed_file_size(&file).unwrap();
+    assert!(takes > 0 && takes < 1_000_000, "{takes}");
+    let Some(listings) = from_mft(&t.path("r")) else {
+        return;
+    };
+    let e = &listings[0].entries[0];
+    assert_eq!((e.logical_size, e.allocation_size), (2_000_000, takes));
+    assert_eq!((e.is_reparse_point(), e.attributes & 0x200), (false, 0));
+}
+
+#[test]
+fn the_mft_scan_stops_when_asked() {
+    let drive = letter(&std::env::temp_dir());
     if VolumeHandle::open_volume(drive).is_err() {
         eprintln!("skipped, not elevated");
         return;
     }
-    let mut found = None;
-    let id = ident(&t.path(r"r\move\deep\er")).1;
-    let done = mft::produce(drive, &CancelToken::new(), &mut |l| {
-        if l.dir == id {
-            found = Some(l);
-        }
-        found.is_none()
-    })
-    .unwrap();
-    assert!(!done, "stopped by the callback");
-    let found = found.unwrap();
-    assert_eq!(found.entries.len(), 1);
-    assert_eq!(found.entries[0].logical_size, 40_000);
-    let meta = fs::metadata(t.path(r"r\move\deep\er\x.bin")).unwrap();
-    assert_eq!(
-        found.entries[0].last_write,
-        i64::try_from(meta.last_write_time()).unwrap()
-    );
+    let cancel = CancelToken::new();
+    let mut seen = 0;
+    let done = mft::produce(drive, &cancel, &mut |_| {
+        seen += 1;
+        seen < 3
+    });
+    assert!(!done.unwrap());
+    assert_eq!(seen, 3);
+    cancel.cancel();
+    assert!(!mft::produce(drive, &cancel, &mut |_| panic!("cancelled")).unwrap());
+}
+
+/// What is asked by id of the files whose record is not enough.
+#[test]
+fn a_file_asked_by_id_gives_its_names_and_sizes() {
+    let t = fixture();
+    let root = t.path("r");
+    let volume = VolumeHandle::open_root(letter(&root)).unwrap();
+    let many = t.file(r"r\many\orig.bin", &vec![9; 20_000]).unwrap();
+    let mut want = vec!["orig.bin".to_owned()];
+    for i in 0..200 {
+        want.push(format!("{i:03}-{}ñ.bin", "a long name ".repeat(8)));
+        t.hardlink(&format!(r"r\many\{}", want[i + 1]), &many)
+            .unwrap();
+    }
+    let folder = ident(&t.path(r"r\many")).1;
+    let listing = mft::list_folder(&volume, folder);
+    let entry = &listing.entries[0];
+    let now = volume.file_now(entry.file_id() as u64).unwrap();
+    assert_eq!(now.logical, 20_000);
+    assert_eq!(now.allocated, entry.allocation_size);
+    assert_eq!(now.reparse_tag, 0);
+    assert!(now.links.iter().all(|l| l.parent == folder));
+    let mut got: Vec<_> = now
+        .links
+        .iter()
+        .map(|l| String::from_utf16(&l.name).unwrap())
+        .collect();
+    got.sort();
+    want.sort();
+    assert_eq!(got, want);
+
+    let parent = mft::list_folder(&volume, ident(&t.path(r"r\a")).1);
+    let junction = parent.entries.iter().find(|e| e.reparse_tag != 0).unwrap();
+    let now = volume.file_now(junction.file_id() as u64).unwrap();
+    assert_eq!(now.reparse_tag, junction.reparse_tag);
 }
 
 /// Names of a file's folders through its id: what finds the other names of a changed file.

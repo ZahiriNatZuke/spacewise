@@ -388,6 +388,7 @@ mod tests {
             parent_id: 1,
             reason,
             attributes,
+            time: 0,
         };
         t.add(&rec(2, REASON_FILE_CREATE, reparse::ATTR_DIRECTORY));
         t.add(&rec(3, REASON_RENAME_NEW_NAME, reparse::ATTR_DIRECTORY));

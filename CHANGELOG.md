@@ -37,7 +37,7 @@ All notable changes to Spacewise are recorded here. The format follows
   previous Windows installation and other rules that were only shown can now be cleaned. Nothing runs until you confirm
   and accept the Windows prompt, a separate program does the work and closes when it ends, and none of it runs from a
   saved scan or over an excluded folder.
-- **Scan with administrator permissions:** an optional scan that reads the drive's file index and includes the folders
+- **Scan with administrator permissions:** an optional, faster scan that reads the drive's file index and includes the folders
   your user cannot read. The next one on the same drive reads only what changed since.
 - **Summary list, easier to follow:** while you scroll the list, a thin copy of the category bar stays at the top and
   highlights the category of the row under the pointer. The list now follows the bar's order, by category and then by

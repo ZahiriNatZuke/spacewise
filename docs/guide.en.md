@@ -37,7 +37,8 @@ What it **does not** do:
 - **By default, everything goes to the Recycle Bin.** You can recover it from there. Permanent deletion exists only
   for a few safe rules and asks for an extra confirmation (see [Cleanup](#5-cleanup)).
 - **It does not use the network,** except to check for a new version (and that can be turned off in Settings).
-- It does not need administrator rights. Anything that would need them is shown as information only.
+- The app always runs without administrator rights. Only when you ask for something that needs them does Windows ask
+  you first (see [Cleaning with administrator rights](#cleaning-with-administrator-rights)).
 - **It does not clean removable drives** (a USB stick, for example): they are scanned and shown, so you can see what
   they hold, but with no clean button. Network drives, CD drives and RAM disks are not scanned.
 
@@ -104,6 +105,12 @@ When you open Spacewise you see the list of **Drives** on the left (with how muc
 The scan only reads names and sizes: it does not open your files. Cloud files (OneDrive, for example) that are not
 downloaded count as 0 bytes on your drive and are not downloaded.
 
+### Scan with administrator permissions
+
+The **Scan with administrator permissions** link reads the drive's file index instead of going folder by folder. Windows
+asks you first. The result is the same, and it also includes the folders your user cannot read. The normal scan is still
+the default and asks for nothing.
+
 ## 4. Explore
 
 **Explore** lets you see, folder by folder, what takes the most room. You need to have scanned the drive first
@@ -137,10 +144,27 @@ Safe recommendations come ticked; risky ones you have to tick on purpose.
 
 ### Informational-only rules
 
-Some rules are not cleaned from Spacewise and only inform you: a removable drive, something that needs
-administrator rights, or something dangerous to touch. Others are **guide only**: Spacewise runs nothing, it gives
+Some rules are not cleaned from Spacewise and only inform you: a removable drive, or something dangerous to touch that
+has no official tool to clean it. Others are **guide only**: Spacewise runs nothing, it gives
 you the official command and a **Copy** button so you paste it yourself in your terminal, if you want. And some have the **Open Settings** button,
 which opens the matching Windows Settings page (the app only opens pages from a closed list).
+
+### Cleaning with administrator rights
+
+What belongs to Windows (its temporary files, Windows Update downloads that are already installed, error reports, the
+previous installation…) is in a separate group, **Need administrator permissions**, never ticked for you.
+
+1. Tick what you want and click **Clean with administrator permissions**.
+2. Spacewise shows the list and asks you to confirm. **None of this goes to the Recycle Bin**: it cannot be undone. The
+   most delicate items (hibernation and the Windows component store) also ask you to tick a box, and are done with the official Windows tool.
+3. Windows shows its own prompt for `spacewise-helper.exe`, a small program that sits next to the app. While there is no
+   paid signature it says "Unknown publisher". If you say no, nothing is done.
+
+When it ends you see the result of each rule. The helper closes by itself when it is done, or after a minute without
+work: no service or task is left with administrator rights.
+
+If the Windows prompt makes you type the password of **another** account, the action is not done: the helper only
+answers to the account that opened Spacewise.
 
 ### Review cleanup
 

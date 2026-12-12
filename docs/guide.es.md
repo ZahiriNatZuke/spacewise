@@ -37,7 +37,8 @@ Lo que **no** hace:
 - **Por defecto, todo va a la Papelera.** Puedes recuperarlo desde ahí. El borrado definitivo existe solo para unas
   pocas reglas seguras y pide una confirmación extra (ver [Limpieza](#5-limpieza)).
 - **No usa la red,** salvo para comprobar si hay una versión nueva (y eso se puede apagar en Ajustes).
-- No necesita permisos de administrador. Lo que los pida se muestra solo como información.
+- La app funciona siempre sin permisos de administrador. Solo si tú pides algo que los necesita, Windows te pregunta
+  antes (ver [Limpiar con permisos de administrador](#limpiar-con-permisos-de-administrador)).
 - **No limpia unidades extraíbles** (memorias USB, por ejemplo): se escanean y se muestran, para que veas qué
   ocupan, pero sin botón de limpiar. Las unidades de red, de CD y de RAM no entran en el escaneo.
 
@@ -104,6 +105,12 @@ secciones **Resumen**, **Explorar**, **Limpieza** y **Ajustes**.
 El escaneo solo lee nombres y tamaños: no abre tus archivos. Los archivos de la nube (por ejemplo OneDrive) que no
 están descargados cuentan como 0 bytes en tu disco y no se descargan.
 
+### Análisis con permisos de administrador
+
+El enlace **Análisis con permisos de administrador** lee el índice de archivos de la unidad en lugar de recorrer carpeta
+por carpeta. Windows te pide permiso antes. El resultado es el mismo, y además incluye las carpetas que tu usuario no
+puede leer. El análisis normal sigue siendo el de siempre y no pide nada.
+
 ## 4. Explorar
 
 **Explorar** te deja ver carpeta por carpeta qué ocupa más. Necesitas haber escaneado el disco antes (si no, dice
@@ -137,10 +144,27 @@ Las recomendaciones seguras vienen marcadas; las de riesgo las tienes que marcar
 
 ### Reglas solo informativas
 
-Algunas reglas no se limpian desde Spacewise y solo te informan: una unidad extraíble, algo que pide permisos de
-administrador o algo peligroso de tocar. Otras son **solo guía**: Spacewise no ejecuta nada, te da el comando
+Algunas reglas no se limpian desde Spacewise y solo te informan: una unidad extraíble o algo peligroso de tocar que no
+tiene una herramienta oficial que lo limpie. Otras son **solo guía**: Spacewise no ejecuta nada, te da el comando
 oficial y un botón **Copiar** para que lo pegues tú en tu terminal, si quieres. Y algunas traen el botón **Abrir Configuración**, que abre la página
 de Configuración de Windows que corresponde (la app solo abre páginas de una lista cerrada).
+
+### Limpiar con permisos de administrador
+
+Lo que pertenece a Windows (sus temporales, las descargas de Windows Update ya instaladas, los informes de errores, la
+instalación anterior…) aparece en un grupo aparte, **Necesitan permisos de administrador**, siempre sin marcar.
+
+1. Marca lo que quieras y pulsa **Limpiar con permisos de administrador**.
+2. Spacewise te enseña la lista y te pide que confirmes. **Nada de esto pasa por la Papelera**: no se puede deshacer. Lo
+   más delicado (la hibernación y el almacén de componentes de Windows) pide además marcar una casilla, y se hace con la herramienta oficial de Windows.
+3. Windows muestra su propio aviso para `spacewise-helper.exe`, un programa pequeño que va junto a la app. Mientras no
+   haya firma de pago, dirá «Editor desconocido». Si dices que no, no se hace nada.
+
+Al terminar ves el resultado de cada regla. El ayudante se cierra solo al acabar, o tras un minuto sin trabajo: no queda
+ningún servicio ni tarea con permisos de administrador.
+
+Si en el aviso de Windows tienes que escribir la contraseña de **otra** cuenta, la acción no se hará: el ayudante solo
+atiende a la cuenta que abrió Spacewise.
 
 ### Revisar limpieza
 

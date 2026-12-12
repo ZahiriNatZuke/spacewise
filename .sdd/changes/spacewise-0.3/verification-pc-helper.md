@@ -68,6 +68,12 @@ para leer atributos, y Windows da sus nombres, tamaños y etiqueta.
 Se usa el volumen, más lento pero correcto, si está cifrado (BitLocker), si no es un solo tramo de un disco o si el diario
 no llega a 10 minutos atrás. Si tampoco se puede, escaneo normal.
 
+### Archivos comprimidos por Windows (Compact OS, `compact /exe`)
+
+Su contenido está en un flujo aparte (`WofCompressedData`) y el principal figura vacío. CI lo detectó: en su imagen de
+Windows faltaban 5 GB. Ahora cuenta lo que ocupa ese flujo, igual que `GetCompressedFileSize`. El escaneo normal depende
+de lo que diga el listado de la carpeta: en este equipo, un archivo recién comprimido figura con 0 bytes en disco.
+
 ### Tests con admin
 
 Los 13 de `mft_usn.rs` pasan con admin en C: y en D: de este equipo, leyendo del disco (y en CI, que también lo tiene): mismo árbol que el recorrido con un

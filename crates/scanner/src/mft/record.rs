@@ -21,6 +21,9 @@ const STRIDE: usize = 512;
 const NAMESPACE_DOS: u8 = 2;
 /// Bits of the flags of an attribute: compressed (any method) and sparse.
 const COMPRESSED_OR_SPARSE: u16 = 0x80FF;
+/// Stream with the real contents of a file that Windows compressed as a whole (`compact /exe`,
+/// Compact OS): its main one is an empty shell with the original length.
+const WOF_STREAM: &str = "WofCompressedData";
 
 fn u16_at(b: &[u8], at: usize) -> Option<u16> {
     Some(u16::from_le_bytes(*b.get(at..)?.first_chunk()?))
@@ -172,6 +175,10 @@ pub enum Fact<'a> {
         logical: u64,
         allocated: u64,
     },
+    /// What the contents take, when they are in [`WOF_STREAM`].
+    Packed {
+        allocated: u64,
+    },
     ReparseTag(u32),
     /// The reparse data is outside the record, at the start of this cluster.
     ReparseAt {
@@ -216,6 +223,33 @@ impl<'a> Attribute<'a> {
             .flatten()
     }
 
+    fn is_named(&self, name: &str) -> bool {
+        let named = || {
+            let len = usize::from(*self.bytes.get(9)?) * 2;
+            let at = usize::from(u16_at(self.bytes, 10)?);
+            let units = self.bytes.get(at..at + len)?.as_chunks::<2>().0;
+            Some(
+                units
+                    .iter()
+                    .map(|c| u16::from_le_bytes(*c))
+                    .eq(name.encode_utf16()),
+            )
+        };
+        named().unwrap_or(false)
+    }
+
+    /// Length of the stream and what it takes; only the first part of a stream has them.
+    fn sizes(&self) -> Option<(u64, u64)> {
+        if let Some(v) = self.resident() {
+            let logical = v.len() as u64;
+            // What a folder listing says of contents kept in the record.
+            return Some((logical, logical.next_multiple_of(8)));
+        }
+        let logical = self.outside_size()?;
+        let holes = u16_at(self.bytes, 12)? & COMPRESSED_OR_SPARSE != 0;
+        Some((logical, u64_at(self.bytes, if holes { 64 } else { 40 })?))
+    }
+
     /// What it says, if it is one of the attributes the scan reads.
     #[must_use]
     pub fn fact(&self) -> Option<Fact<'a>> {
@@ -239,16 +273,12 @@ impl<'a> Attribute<'a> {
                 })
             }
             DATA if self.unnamed() => {
-                if let Some(v) = self.resident() {
-                    let logical = v.len() as u64;
-                    // What a folder listing says of contents kept in the record.
-                    let allocated = logical.next_multiple_of(8);
-                    return Some(Fact::Size { logical, allocated });
-                }
-                let logical = self.outside_size()?;
-                let holes = u16_at(self.bytes, 12)? & COMPRESSED_OR_SPARSE != 0;
-                let allocated = u64_at(self.bytes, if holes { 64 } else { 40 })?;
+                let (logical, allocated) = self.sizes()?;
                 Some(Fact::Size { logical, allocated })
+            }
+            DATA if self.is_named(WOF_STREAM) => {
+                let (_, allocated) = self.sizes()?;
+                Some(Fact::Packed { allocated })
             }
             REPARSE_POINT => {
                 if let Some(v) = self.resident() {

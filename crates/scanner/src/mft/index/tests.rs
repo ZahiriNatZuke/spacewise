@@ -210,6 +210,34 @@ fn links_are_listed_but_not_entered_and_cloud_files_are_marked() {
 }
 
 #[test]
+fn a_file_compressed_by_windows_takes_what_its_hidden_stream_takes() {
+    let shell = |b: Builder| b.outside(record::DATA, 0, (1 << 20, 900_000, Some(0)), &[0]);
+    let packed = |b: Builder| {
+        b.outside(record::DATA, 0, (200_704, 200_000, None), &[0x11, 49, 9, 0])
+            .named("WofCompressedData")
+    };
+    let other = |b: Builder| {
+        b.outside(record::DATA, 0, (4096, 50, None), &[0x11, 1, 9, 0])
+            .named("Zone.Identifier")
+    };
+    let head = |name| {
+        Builder::new(1, FILE, 0)
+            .standard(0, 0x20 | ATTR_REPARSE_POINT | ATTR_SPARSE)
+            .name(TOP, 3, name)
+            .resident(0xC0, &reparse::TAG_WOF.to_le_bytes())
+    };
+    let (mut index, facts) = blocks(vec![
+        root(),
+        (20, other(packed(shell(head("one record"))))),
+        (21, shell(head("two records"))),
+        (22, packed(Builder::new(1, FILE, at(21, 1).id()))),
+    ]);
+    index.join(vec![facts], vec![], |_| None).unwrap();
+    let row = |name: &str| (5, name.to_owned(), 900_000, 200_704, 0x20, 0);
+    assert_eq!(sent(index), [row("one record"), row("two records")]);
+}
+
+#[test]
 fn folders_that_contain_each_other_do_not_hang_the_scan() {
     let (mut index, facts) = blocks(vec![
         root(),

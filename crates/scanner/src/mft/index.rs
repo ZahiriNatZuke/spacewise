@@ -24,6 +24,7 @@ use crate::reparse::{
     self, ATTR_DIRECTORY, ATTR_RECALL_ON_DATA_ACCESS, ATTR_RECALL_ON_OPEN, ATTR_REPARSE_POINT,
     Decision,
 };
+use crate::sizing::ATTR_SPARSE;
 
 /// Bytes of the `$MFT` read and parsed at a time by each thread. Not less than the largest
 /// cluster [`VolumeHandle::ntfs_data`] accepts, so that every block starts in a cluster.
@@ -118,9 +119,16 @@ impl Facts {
                 Fact::Size { logical, allocated } => {
                     if record.base.is_none() {
                         node.logical = logical;
-                        node.allocated = allocated;
+                        node.allocated = node.allocated.saturating_add(allocated);
                     } else {
                         self.sizes.push((owner, logical, allocated));
+                    }
+                }
+                Fact::Packed { allocated } => {
+                    if record.base.is_none() {
+                        node.allocated = node.allocated.saturating_add(allocated);
+                    } else {
+                        self.sizes.push((owner, 0, allocated));
                     }
                 }
                 Fact::ReparseTag(tag) => self.tags.push((owner, tag)),
@@ -133,23 +141,27 @@ impl Facts {
 impl Facts {
     /// Adds a file or folder from its base record and, for what may be out of it, from `now`.
     fn add_open(&mut self, owner: Reference, record: &Record<'_>, now: &FileNow, node: &mut Node) {
-        // Only what is always in the base record.
+        // Windows hides the tag of the files it compressed; the record has it.
+        let mut tag = now.reparse_tag;
         for fact in record.attributes().filter_map(|a| a.fact()) {
-            if let Fact::Standard {
-                last_write,
-                attributes,
-            } = fact
-            {
-                node.last_write = last_write;
-                node.attributes = attributes;
+            match fact {
+                Fact::Standard {
+                    last_write,
+                    attributes,
+                } => {
+                    node.last_write = last_write;
+                    node.attributes = attributes;
+                }
+                Fact::ReparseTag(inside) if tag == 0 => tag = inside,
+                _ => {}
             }
         }
         node.sequence = record.sequence;
         node.flags |= IN_USE | if record.is_dir { DIR } else { 0 };
         node.logical = now.logical;
         node.allocated = now.allocated;
-        if now.reparse_tag != 0 {
-            self.tags.push((owner, now.reparse_tag));
+        if tag != 0 {
+            self.tags.push((owner, tag));
         }
         for link in &now.links {
             self.name(
@@ -412,8 +424,9 @@ impl Index {
                     && let Ok(at) = usize::try_from(owner.number)
                     && let Some(node) = self.nodes.get_mut(at)
                 {
-                    node.logical = logical;
-                    node.allocated = allocated;
+                    // A file has at most one of each: its length, and what one or two streams take.
+                    node.logical = node.logical.max(logical);
+                    node.allocated = node.allocated.saturating_add(allocated);
                 }
             }
             for (owner, tag) in f.tags {
@@ -499,6 +512,9 @@ impl Index {
         } else {
             self.tags.get(&number.into()).copied().unwrap_or(0)
         };
+        if tag == reparse::TAG_WOF {
+            return (attributes & !(ATTR_REPARSE_POINT | ATTR_SPARSE), 0);
+        }
         // The driver of cloud files adds this one when a folder is listed.
         if node.flags & DIR == 0
             && reparse::is_cloud(tag)

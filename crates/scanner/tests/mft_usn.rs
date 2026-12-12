@@ -441,6 +441,28 @@ fn the_mft_gives_the_size_of_the_volume() {
     );
 }
 
+/// The listing of a folder may say that these files take nothing; the MFT knows.
+#[test]
+fn the_mft_gives_what_a_file_compressed_by_windows_takes() {
+    let t = SyntheticTree::new().unwrap();
+    let data: Vec<u8> = (0..2_000_000u32).map(|i| (i / 7 % 13) as u8).collect();
+    let file = t.file(r"r\packed.exe", &data).unwrap();
+    let done = std::process::Command::new("compact.exe")
+        .args(["/c", "/exe:xpress4k"])
+        .arg(&file)
+        .output()
+        .unwrap();
+    assert!(done.status.success());
+    let takes = spacewise_scanner::ffi::size::compressed_file_size(&file).unwrap();
+    assert!(takes > 0 && takes < 1_000_000, "{takes}");
+    let Some(listings) = from_mft(&t.path("r")) else {
+        return;
+    };
+    let e = &listings[0].entries[0];
+    assert_eq!((e.logical_size, e.allocation_size), (2_000_000, takes));
+    assert_eq!((e.is_reparse_point(), e.attributes & 0x200), (false, 0));
+}
+
 #[test]
 fn the_mft_scan_stops_when_asked() {
     let drive = letter(&std::env::temp_dir());

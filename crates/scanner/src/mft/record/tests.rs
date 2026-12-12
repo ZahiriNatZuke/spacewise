@@ -6,6 +6,7 @@ use super::*;
 pub struct Builder {
     bytes: Vec<u8>,
     at: usize,
+    last: usize,
 }
 
 impl Builder {
@@ -18,11 +19,16 @@ impl Builder {
         bytes[20..22].copy_from_slice(&56u16.to_le_bytes());
         bytes[22..24].copy_from_slice(&flags.to_le_bytes());
         bytes[32..40].copy_from_slice(&base.to_le_bytes());
-        Self { bytes, at: 56 }
+        Self {
+            bytes,
+            at: 56,
+            last: 56,
+        }
     }
 
     fn push(&mut self, attribute: &[u8]) {
         self.bytes[self.at..self.at + attribute.len()].copy_from_slice(attribute);
+        self.last = self.at;
         self.at += attribute.len();
     }
 
@@ -62,6 +68,21 @@ impl Builder {
         a[64..72].copy_from_slice(&sizes.2.unwrap_or(0).to_le_bytes());
         a[head..head + runs.len()].copy_from_slice(runs);
         self.push(&a);
+        self
+    }
+
+    /// Gives a name to the stream added last, which has to be outside the record.
+    pub fn named(mut self, stream: &str) -> Self {
+        // At the end of the attribute, moving the end further.
+        let start = self.last;
+        let units: Vec<u8> = stream.encode_utf16().flat_map(u16::to_le_bytes).collect();
+        let len = self.at - start;
+        let total = (len + units.len()).next_multiple_of(8);
+        self.bytes[self.at..self.at + units.len()].copy_from_slice(&units);
+        self.bytes[start + 4..start + 8].copy_from_slice(&(total as u32).to_le_bytes());
+        self.bytes[start + 9] = (units.len() / 2) as u8;
+        self.bytes[start + 10..start + 12].copy_from_slice(&(len as u16).to_le_bytes());
+        self.at = start + total;
         self
     }
 

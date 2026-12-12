@@ -266,12 +266,12 @@ Then el ayudante ejecuta solo esa regla, la app muestra el resultado y el ayudan
 
 ## Open questions
 
-Para decidir en la aprobación de esta spec:
+Resueltas por el usuario el 2026-12-12 14:36 («Apruebo así», con las cuatro propuestas):
 
-- **Q1 — Modo experto persistente**: la spec lo apaga al cerrar la app (REQ-090). ¿Lo prefieres recordado?
-- **Q2 — Nivel de `.git` y `steamapps\common`**: la spec los pone en Datos del usuario. ¿Alguno al nivel Sistema?
-- **Q3 — Duplicados**: mínimo por defecto 1 MiB. ¿Otro valor?
-- **Q4 — Historial**: 30 extractos por volumen. ¿Más o menos?
+- **Q1 — Modo experto persistente**: no; se apaga al cerrar la app (REQ-090).
+- **Q2 — Nivel de `.git` y `steamapps\common`**: Datos del usuario, desbloqueables con el modo experto (REQ-089).
+- **Q3 — Duplicados**: mínimo por defecto 1 MiB (REQ-095).
+- **Q4 — Historial**: 30 extractos por volumen (REQ-086).
 
 ## Traceability
 

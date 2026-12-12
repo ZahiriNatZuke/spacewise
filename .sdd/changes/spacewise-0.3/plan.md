@@ -21,7 +21,7 @@ Cada tarea posee sus ficheros; si dos tareas tocan el mismo, la segunda espera a
 
 ### Grupo 0 — Diseño (antes de implementar)
 
-- [ ] T0 — Spec, research, plan y modelo de amenazas de la 0.3.0 aprobados por el usuario (REQ-081 a REQ-101)
+- [x] T0 — Spec, research, plan y modelo de amenazas de la 0.3.0 aprobados por el usuario (REQ-081 a REQ-101)
   - Files or modules: `.sdd/changes/spacewise-0.3/*`, `docs/security/threat-model.md`, `docs/security/threat-model.en.md`
   - Verification: el usuario aprueba los gates spec y plan; preguntas Q1–Q4 contestadas
   - Where: nube

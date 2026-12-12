@@ -4,20 +4,20 @@
   "title": "Spacewise 0.3.0: último escaneo completo, nube, modo experto, fase 2 y fase 3",
   "mode": "standard",
   "traceability": "strict",
-  "status": "specifying",
+  "status": "implementing",
   "createdAt": "2026-12-12T14:25:00.000Z",
-  "updatedAt": "2026-12-12T14:25:00.000Z",
+  "updatedAt": "2026-12-12T14:36:55.000Z",
   "gates": {
     "spec": {
-      "status": "pending",
-      "updatedAt": "2026-12-12T14:25:00.000Z",
-      "evidence": "",
+      "status": "approved",
+      "updatedAt": "2026-12-12T14:36:55.000Z",
+      "evidence": "El usuario aprobó spec y plan tal cual el 2026-12-12 14:36 («Apruebo así»): Q1 se apaga al cerrar, Q2 .git y steamapps\\common en Datos del usuario, Q3 1 MiB, Q4 30 extractos",
       "actor": "user"
     },
     "plan": {
-      "status": "pending",
-      "updatedAt": "2026-12-12T14:25:00.000Z",
-      "evidence": "",
+      "status": "approved",
+      "updatedAt": "2026-12-12T14:36:55.000Z",
+      "evidence": "El usuario aprobó spec y plan tal cual el 2026-12-12 14:36 («Apruebo así»): Q1 se apaga al cerrar, Q2 .git y steamapps\\common en Datos del usuario, Q3 1 MiB, Q4 30 extractos",
       "actor": "user"
     }
   },
@@ -42,6 +42,36 @@
       "to": "specifying",
       "at": "2026-12-12T14:25:00.000Z",
       "reason": "spec.md REQ-081 to REQ-101 plus rewritten MVP REQs; plan.md draft"
+    },
+    {
+      "type": "gate",
+      "gate": "spec",
+      "status": "approved",
+      "at": "2026-12-12T14:36:55.000Z",
+      "evidence": "El usuario aprobó spec y plan tal cual el 2026-12-12 14:36 («Apruebo así»): Q1 se apaga al cerrar, Q2 .git y steamapps\\common en Datos del usuario, Q3 1 MiB, Q4 30 extractos",
+      "actor": "user"
+    },
+    {
+      "type": "transition",
+      "from": "specifying",
+      "to": "planning",
+      "at": "2026-12-12T14:36:55.000Z",
+      "reason": "spec aprobada"
+    },
+    {
+      "type": "gate",
+      "gate": "plan",
+      "status": "approved",
+      "at": "2026-12-12T14:36:55.000Z",
+      "evidence": "El usuario aprobó spec y plan tal cual el 2026-12-12 14:36 («Apruebo así»): Q1 se apaga al cerrar, Q2 .git y steamapps\\common en Datos del usuario, Q3 1 MiB, Q4 30 extractos",
+      "actor": "user"
+    },
+    {
+      "type": "transition",
+      "from": "planning",
+      "to": "implementing",
+      "at": "2026-12-12T14:36:55.000Z",
+      "reason": "plan aprobado por el usuario"
     }
   ]
 }

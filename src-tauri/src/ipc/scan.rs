@@ -363,8 +363,8 @@ fn run_scan(
     };
     // Before reading anything: what changes from here on is for the next rescan.
     let mut journal = request.letter.and_then(|l| platform.journal(l));
-    let tree = match request.source {
-        ScanSource::Walk => walk::scan(
+    let walked = || {
+        walk::scan(
             &request.root,
             &request.config,
             cancel,
@@ -372,7 +372,10 @@ fn run_scan(
             &SystemClock::new(),
         )
         .map(|scan| (!scan.cancelled).then(|| Tree::from_scan(scan)))
-        .map_err(|e| e.to_string()),
+        .map_err(|e| e.to_string())
+    };
+    let tree = match request.source {
+        ScanSource::Walk => walked(),
         ScanSource::Elevated(mut session) => {
             let result = scan_elevated(
                 session.as_mut(),
@@ -396,6 +399,12 @@ fn run_scan(
                     Ok(Some(done.tree))
                 }
                 Err(HelperError::Cancelled) => Ok(None),
+                // The helper works but this drive cannot be read that way (it is not NTFS, or its
+                // index is damaged): the normal scan does not depend on it.
+                Err(error @ HelperError::Failed(_)) => {
+                    tracing::warn!(%error, "la MFT no se pudo leer: análisis normal");
+                    walked()
+                }
                 Err(error) => {
                     tracing::warn!(%error, "el análisis con permisos de administrador falló");
                     Err(
@@ -467,9 +476,16 @@ fn scan_elevated(
     let (serial, root_id) = mft::folder_identity(root)?;
     if let Some(base) = platform.saved_base(letter, serial) {
         let mut listings = Vec::new();
-        let end = session.read_usn(letter, base.journal, cancel, &mut |l| listings.push(l))?;
+        let end = match session.read_usn(letter, base.journal, cancel, &mut |l| listings.push(l)) {
+            Err(error @ HelperError::Failed(_)) => {
+                tracing::warn!(%error, "el diario no se pudo leer: análisis completo");
+                None
+            }
+            end => Some(end?),
+        };
         match end {
-            Changes::Done(next) => match base.tree.patched(root_id, listings) {
+            None => {}
+            Some(Changes::Done(next)) => match base.tree.patched(root_id, listings) {
                 Ok(tree) => {
                     return Ok(ElevatedScan {
                         tree,
@@ -479,10 +495,10 @@ fn scan_elevated(
                 }
                 Err(reason) => tracing::info!(?reason, "los cambios no encajan: análisis completo"),
             },
-            Changes::Gap(reason) => {
+            Some(Changes::Gap(reason)) => {
                 tracing::info!(?reason, "el diario no sirve: análisis completo");
             }
-            Changes::Stopped => return Err(HelperError::Cancelled),
+            Some(Changes::Stopped) => return Err(HelperError::Cancelled),
         }
     }
     let clock = SystemClock::new();

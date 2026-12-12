@@ -109,7 +109,8 @@ están descargados cuentan como 0 bytes en tu disco y no se descargan.
 
 El enlace **Análisis con permisos de administrador** lee el índice de archivos de la unidad en lugar de recorrer carpeta
 por carpeta. Windows te pide permiso antes. El resultado es el mismo, y además incluye las carpetas que tu usuario no
-puede leer. El análisis normal sigue siendo el de siempre y no pide nada.
+puede leer. También suele ser más rápido. Si el índice de una unidad no se puede leer, Spacewise hace el análisis
+normal, que sigue siendo el de siempre y no pide nada.
 
 ## 4. Explorar
 

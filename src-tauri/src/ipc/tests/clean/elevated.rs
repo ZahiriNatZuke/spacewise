@@ -36,6 +36,8 @@ struct FakeHelper {
     declined: bool,
     reports: Mutex<VecDeque<Result<RuleReport, HelperError>>>,
     gap: Option<Gap>,
+    /// The volume cannot be read: neither its journal nor its MFT.
+    unreadable: bool,
     root: PathBuf,
     calls: Calls,
 }
@@ -47,6 +49,7 @@ impl FakeHelper {
             declined: false,
             reports: Mutex::default(),
             gap: None,
+            unreadable: false,
             root: cx.tree.root().to_owned(),
             calls: Calls::default(),
         }
@@ -56,6 +59,8 @@ impl FakeHelper {
 struct FakeSession {
     reports: VecDeque<Result<RuleReport, HelperError>>,
     gap: Option<Gap>,
+    /// The volume cannot be read: neither its journal nor its MFT.
+    unreadable: bool,
     root: PathBuf,
     calls: Calls,
 }
@@ -73,6 +78,7 @@ impl Elevation for FakeHelper {
         Ok(Box::new(FakeSession {
             reports: std::mem::take(&mut self.reports.lock().unwrap()),
             gap: self.gap,
+            unreadable: self.unreadable,
             root: self.root.clone(),
             calls: Arc::clone(&self.calls),
         }))
@@ -112,6 +118,9 @@ impl ElevatedSession for FakeSession {
         each: &mut dyn FnMut(DirListing),
     ) -> Result<(), HelperError> {
         self.calls.lock().unwrap().push(format!("mft {volume}"));
+        if self.unreadable {
+            return Err(HelperError::Failed(Some(1)));
+        }
         self.list(each);
         Ok(())
     }
@@ -127,6 +136,9 @@ impl ElevatedSession for FakeSession {
             .lock()
             .unwrap()
             .push(format!("usn {volume} {}", from.next_usn));
+        if self.unreadable {
+            return Err(HelperError::Failed(Some(1)));
+        }
         if let Some(gap) = self.gap {
             return Ok(Changes::Gap(gap));
         }
@@ -335,6 +347,18 @@ fn req094_a_rescan_reads_the_changes_and_falls_back_to_a_full_scan() {
             assert_eq!(journal, Some(START), "the position before the scan");
         }
     }
+}
+
+#[test]
+fn req094_a_drive_without_a_readable_mft_gets_the_normal_scan() {
+    let (cx, calls) = with_helper(cx(vec![]), |h| h.unreadable = true);
+    let walked = scan(&cx, "C");
+    let want = total(&cx, walked);
+    let (scan_id, finished) = scan_elevated(&cx);
+    assert_eq!(finished.outcome, Outcome::Completed);
+    assert!(finished.files > 0);
+    assert_eq!(total(&cx, scan_id), want);
+    assert_eq!(asked(&calls), ["open C:", "mft C"]);
 }
 
 #[test]

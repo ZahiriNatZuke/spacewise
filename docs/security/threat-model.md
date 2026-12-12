@@ -396,6 +396,7 @@ Esta sección amplía las fronteras F4 y F8 y añade F9. Lo anterior sigue vigen
 | F9-7 Una carpeta que cualquiera puede escribir (`C:\Windows\Temp`) queda vacía tras limpiarla y se convierte en un enlace | Elevation | Queda siempre un archivo `spacewise-keep-*` vacío que solo un administrador puede borrar: una carpeta con contenido no admite un punto de reanálisis (REQ-093) |
 | F9-8 DISM u otra herramienta ejecuta lo que extrae en una carpeta temporal donde otros escriben | Elevation | `TEMP` es una carpeta de nombre aleatorio creada por lanzamiento con ACL solo para SYSTEM y Administradores; el resto del entorno se construye, no se hereda (REQ-093) |
 | F9-9 Se cambia un disco virtual del perfil por un enlace mientras se compacta | Tampering | Las carpetas superiores quedan abiertas sin permitir renombrarlas y el archivo se vuelve a comprobar antes de tocarlo (REQ-093) |
+| F9-10 El ayudante lee el disco en bruto: datos de archivos que el usuario no puede abrir, o una MFT dañada que lo haga fallar | Information disclosure / DoS | El volumen y el disco (`\\.\X:`, `\\.\PhysicalDriveN`) se abren solo para leer, con el número de disco que da Windows y sin salir del tramo del volumen. Solo se leen los clústeres de la MFT, su mapa de bits y sus listas de atributos; a la app solo van nombres, tamaños, fechas, atributos e ids. Cada desplazamiento del registro se comprueba (tests con registros dañados byte a byte); si no se entiende, escaneo normal (REQ-094) |
 
 | Requisito | Tarea |
 |---|---|

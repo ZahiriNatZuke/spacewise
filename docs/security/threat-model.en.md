@@ -381,6 +381,10 @@ This section extends boundaries F4 and F8 and adds F9. Everything above still ho
 | F9-3 `spacewise-helper.exe` is replaced on disk | Tampering | Per-user install under `%LOCALAPPDATA%`: the attacker would already own the user's account; UAC shows the binary path. Without paid signing UAC says "unknown publisher" (residual risk accepted by the user on 2026-12-12) |
 | F9-4 The helper stays alive with admin rights | Elevation | Exits when done or after 60 s idle; the app kills it if it doesn't answer in 30 s; no elevated service or task |
 | F9-5 Tampered USN records corrupt the tree | Tampering | Read only by the helper on the local volume; if `UsnJournalID` differs or there are gaps, full scan (REQ-094) |
+| F9-6 Another process of the user gets hold of the pipe of a session opened to scan and sends cleanups | Elevation | The scope (drives and rules) is fixed in the command line of the helper, which is what UAC accepts; anything else is refused and ends the session, and each rule runs only once (REQ-092) |
+| F9-7 A folder anybody can write to (`C:\Windows\Temp`) is left empty by a cleanup and turned into a link | Elevation | An empty `spacewise-keep-*` file that only an administrator can delete always stays: a folder with contents takes no reparse point (REQ-093) |
+| F9-8 DISM or another tool runs what it extracts to a temporary folder others can write to | Elevation | `TEMP` is a randomly named folder created per launch with an ACL only for SYSTEM and Administrators; the rest of the environment is built, not inherited (REQ-093) |
+| F9-9 A virtual disk in the profile is swapped for a link while it is compacted | Tampering | The folders above it are held open so they cannot be renamed, and the file is checked again before it is changed (REQ-093) |
 
 | Requirement | Task |
 |---|---|

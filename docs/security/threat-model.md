@@ -392,6 +392,10 @@ Esta sección amplía las fronteras F4 y F8 y añade F9. Lo anterior sigue vigen
 | F9-3 Se sustituye `spacewise-helper.exe` en disco | Tampering | Instalación por usuario en `%LOCALAPPDATA%`: el atacante ya tendría la cuenta del usuario; la UAC muestra la ruta del binario. Sin firma de pago la UAC dice «editor desconocido» (riesgo residual aceptado por el usuario el 2026-12-12) |
 | F9-4 El ayudante se queda vivo con admin | Elevation | Sale al terminar o tras 60 s sin órdenes; la app lo termina si no responde en 30 s; sin servicio ni tarea elevada |
 | F9-5 Registros USN manipulados corrompen el árbol | Tampering | Solo se leen con el ayudante sobre el volumen local; si `UsnJournalID` no coincide o hay huecos, escaneo completo (REQ-094) |
+| F9-6 Otro proceso del usuario se hace con la tubería de una sesión abierta para analizar y manda limpiezas | Elevation | El alcance (unidades y reglas) va fijado en la línea de comandos del ayudante, que es lo que acepta la UAC; lo que se sale se rechaza y cierra la sesión, y cada regla se ejecuta una sola vez (REQ-092) |
+| F9-7 Una carpeta que cualquiera puede escribir (`C:\Windows\Temp`) queda vacía tras limpiarla y se convierte en un enlace | Elevation | Queda siempre un archivo `spacewise-keep-*` vacío que solo un administrador puede borrar: una carpeta con contenido no admite un punto de reanálisis (REQ-093) |
+| F9-8 DISM u otra herramienta ejecuta lo que extrae en una carpeta temporal donde otros escriben | Elevation | `TEMP` es una carpeta de nombre aleatorio creada por lanzamiento con ACL solo para SYSTEM y Administradores; el resto del entorno se construye, no se hereda (REQ-093) |
+| F9-9 Se cambia un disco virtual del perfil por un enlace mientras se compacta | Tampering | Las carpetas superiores quedan abiertas sin permitir renombrarlas y el archivo se vuelve a comprobar antes de tocarlo (REQ-093) |
 
 | Requisito | Tarea |
 |---|---|

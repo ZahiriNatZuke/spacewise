@@ -196,6 +196,35 @@ la sección «Cambios a requisitos del MVP» reescribe. Los nuevos empiezan en R
   - Request: non-goal del MVP, fase 3: «autoactualización en la versión portable»
   - Verify: test de verificación con firma válida, alterada y de otra clave; test del cambio en el arranque con un fallo simulado (deja los `.exe` viejos); manual en la PC (T-PC6)
 
+### Revisión de UI del 2026-12-12
+
+- **REQ-102** — En el Resumen, cuando al desplazarse la barra por categorías sale de la vista por arriba, una
+  copia fina de solo la barra segmentada (sin «X usado de Y», sin escala ni leyenda) queda fijada arriba del área
+  de desplazamiento, con el ancho de la columna de contenido, y aparece y desaparece con una transición suave
+  (solo opacidad con «Reducir animaciones»). Señalar una categoría funciona en ella igual que en la barra
+  completa: al pasar el puntero por un segmento se atenúa el resto en las dos barras y en la tabla, y al pasar por
+  una fila se señala su categoría en las dos. La copia es solo visual (`aria-hidden`); la semántica sigue en la
+  barra de verdad. Usa los tokens de color existentes en tema claro y oscuro.
+  - Request: "Cuando haces scroll en la tabla … tiene el hover ese de que, cuando seleccionas un elemento, te selecciona todos los elementos de esa categoría y te selecciona en la parte de arriba, en la barra general, la categoría … Si esa barra se te quedara arriba, joya … solamente la barra. La parte de abajo que dice «tanto usado de tanto», no. Ni la parte de aplicaciones y sistema, no." y "cuando haces scroll, la barra se quede sticky y cambie el ancho … la puedes poner más finita, pero para que tengas una idea visual de dónde estás seleccionando." (revisión de un amigo que el usuario transmitió el 2026-12-12)
+  - Verify: tests de componente (`table-order.test.tsx`): con IntersectionObserver simulado la copia aparece solo cuando la barra sale por arriba, no lleva cifras, leyenda ni botones, y refleja el señalado desde la copia y desde fuera + manual en la PC desplazando una lista larga, en tema claro y oscuro y con «Reducir animaciones»
+
+- **REQ-103** — Las recomendaciones del Resumen se ordenan por defecto por categoría, en el orden de los
+  segmentos de la barra (el mismo `SEGMENT_ORDER` que la pinta), y dentro de cada categoría de mayor a menor
+  espacio recuperable. Sustituye al orden solo por espacio de REQ-015. La pestaña Limpieza, que no tiene barra,
+  conserva su orden.
+  - Request: "ya que esto aquí abajo es una tabla y está ordenada por espacio … sería ordenarlo por la barra de arriba. Por defecto … que primero esté todo lo que está ocupado en aplicaciones, después todo lo que está ocupado en sistema, después todo lo que está ocupado en «Otro», y por último todo lo que está ocupado en «Sistema y no contabilizado»." (revisión de un amigo que el usuario transmitió el 2026-12-12)
+  - Verify: tests de componente del orden por defecto y de `byBarOrder` (una fila sin categoría cuenta como «Otros») + manual en la PC
+
+- **REQ-104** — En la tabla de recomendaciones del Resumen, las cabeceras «Se libera», «Riesgo» y «Se regenera»
+  son botones que ordenan: «Se libera» de mayor a menor y, con otro clic, de menor a mayor; «Riesgo» primero lo de
+  más riesgo (protegido, peligroso, revisar, seguro) y, con otro clic, primero lo seguro; «Se regenera» primero
+  los que sí y, con otro clic, primero los que no. Un tercer clic o un clic en «Qué es» vuelve al orden de REQ-103.
+  La cabecera activa lleva `aria-sort` y una flecha pequeña; se manejan con el teclado. El orden es solo de la
+  vista, estable (dentro de un grupo sigue el orden de REQ-103) y no se guarda; la selección, el detalle abierto y
+  el señalado de la barra se conservan al reordenar.
+  - Request: "dar la opción … títulos en la tabla … «Qué es», «Se libera», «Riesgo», «Se regenera» … que tú le des en «Se libera» … y entonces te lo ponga por espacio, de mayor a menor o de menor a mayor. Por riesgo, todos los que están en riesgo para un lado, los que están sin riesgo para otro. «Se regenera», los que están en sí para un lado y los que están en no para otro." (revisión de un amigo que el usuario transmitió el 2026-12-12)
+  - Verify: tests de componente de cada cabecera y su segundo y tercer clic, `aria-sort`, teclado, orden estable y selección, detalle y señalado conservados + manual en la PC
+
 ## Cambios a requisitos del MVP
 
 - **REQ-018** (reescrito) — Las zonas protegidas se escanean y se miden como el resto y se ven con su tamaño y un
@@ -213,6 +242,8 @@ la sección «Cambios a requisitos del MVP» reescribe. Los nuevos empiezan en R
   Resumen de la anterior dice «Último escaneo del <fecha>» y su botón «Explorar» lo carga. El aviso «Se descartó
   al analizar X:» desaparece.
 - **REQ-079** (ampliado) — La portable gana tareas programadas y actualización según REQ-100 y REQ-101.
+- **REQ-015** (ampliado) — La lista de recomendaciones del Resumen se ordena por defecto como dice REQ-103 y se
+  puede reordenar por columnas según REQ-104.
 - **D1** (reescrito) — Zonas protegidas en dos niveles: Sistema nunca ofrece acciones; Datos del usuario solo con
   el modo experto y solo a la Papelera.
 

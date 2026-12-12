@@ -250,6 +250,10 @@
       "regenerates": "Se regenera",
       "details": "Ver detalles"
     },
+    "sort": {
+      "default": "Orden de la barra: por categoría y, dentro de cada una, por tamaño",
+      "by": "Ordenar por esta columna; otro clic invierte el orden y un tercero vuelve al orden de la barra"
+    },
     "where": "Dónde está",
     "how": "Cómo se limpia",
     "yes": "Sí",

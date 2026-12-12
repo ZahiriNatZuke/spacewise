@@ -336,23 +336,31 @@ describe('resumen de una unidad', () => {
     expect(segs.every((e) => e.dataset.dim === 'false')).toBe(true);
   });
 
-  it('muestra las recomendaciones de mayor a menor con sus campos', async () => {
+  it('muestra las recomendaciones en el orden de la barra con sus campos (REQ-103)', async () => {
     await scanned();
     const section = (await screen.findByRole('heading', { name: 'Qué puedes recuperar' })).closest(
       'section',
     )!;
     const table = within(section).getByRole('table', { name: 'Qué puedes recuperar' });
-    const items = Array.from(table.querySelectorAll<HTMLElement>('tbody tr.cand-row'));
+    const items = Array.from(
+      table.querySelectorAll<HTMLElement>('tbody tr.cand-row:not(.cand-zone)'),
+    );
     expect(items.length).toBeGreaterThanOrEqual(6);
-    const sizes = items.map((row) => row.querySelector('.cand-size')!.textContent);
-    expect(sizes[0]).toBe('6 GB');
+    // Por categoría en el orden de los segmentos de la barra.
+    const ranks = items.map((row) =>
+      SEGMENT_ORDER.indexOf(row.querySelector('.cand-sw')!.getAttribute('data-category') as never),
+    );
+    expect(ranks).toEqual([...ranks].sort((a, b) => a - b));
+    // La primera de Sistema es la más grande de su categoría.
+    expect(items[0]!.querySelector('.cand-size')!.textContent).toBe('6 GB');
     expect(within(items[0]!).getByText('Archivo de hibernación')).toBeTruthy();
     expect(within(items[0]!).getByText('Peligroso')).toBeTruthy();
-    expect(within(items[1]!).getByText('Imágenes y contenedores de Docker')).toBeTruthy();
-    expect(within(items[2]!).getByText('Archivos temporales del usuario')).toBeTruthy();
-    expect(within(items[2]!).getByText('Sí')).toBeTruthy();
+    const byName = (name: string) => items.find((r) => within(r).queryByText(name) !== null)!;
+    expect(byName('Imágenes y contenedores de Docker')).toBeTruthy();
+    const temp = byName('Archivos temporales del usuario');
+    expect(within(temp).getByText('Sí')).toBeTruthy();
     // Qué se pierde va en el detalle desplegable de la fila.
-    const expand = within(items[2]!).getByRole('button', { expanded: false });
+    const expand = within(temp).getByRole('button', { expanded: false });
     await userEvent.click(expand);
     const detail = document.getElementById(expand.getAttribute('aria-controls')!)!;
     expect(detail.hidden).toBe(false);
@@ -641,7 +649,9 @@ describe('recomendaciones protegidas', () => {
       </I18nProvider>,
     );
     expect(screen.getByRole('img', { name: 'Zona protegida' })).toBeTruthy();
-    expect(screen.queryAllByRole('button')).toHaveLength(0);
+    // Solo los botones de ordenar de la cabecera; la fila no tiene ninguno.
+    const body = document.querySelector('.cand-table tbody') as HTMLElement;
+    expect(within(body).queryAllByRole('button')).toHaveLength(0);
   });
 });
 

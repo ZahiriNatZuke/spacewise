@@ -555,6 +555,7 @@ export function SummaryScreen() {
                 onActive={setActive}
                 filter={filter}
                 onFilter={setFilter}
+                pin
               />
               <p className="summary-strip">
                 {t('summary.estimated', { date: date(readOnly.finishedAtMs) })}
@@ -589,6 +590,7 @@ export function SummaryScreen() {
                 animate={scanState.status === 'done'}
                 filter={filter}
                 onFilter={setFilter}
+                pin
               />
               <Recommendations
                 items={items ?? []}

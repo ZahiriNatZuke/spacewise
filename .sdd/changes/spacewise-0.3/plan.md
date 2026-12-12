@@ -108,6 +108,17 @@ Cada tarea posee sus ficheros; si dos tareas tocan el mismo, la segunda espera a
 - [ ] T-PC6 — Prueba manual de T12 y de REQ-081 con una actualización real
   - Where: PC
 
+### Grupo H — Revisión de UI
+
+- [x] T15 — Revisión de UI del 2026-12-12: barra fijada al desplazarse, orden por la barra y cabeceras que
+  ordenan en el Resumen (REQ-102, REQ-103, REQ-104, REQ-015 ampliado)
+  - Files or modules: `src/features/summary/StowBar.tsx`, `SummaryScreen.tsx`, `Recommendations.tsx`,
+    `model.ts`, `summary.css`, `src/features/cleanup/CandidateTable.tsx`, `candidate-sort.ts` (nuevo),
+    `candidate-table.css`, `src/i18n/*.json`
+  - Verification: `table-order.test.tsx` y `summary.test.tsx` en verde; manual en la PC (desplazamiento, temas,
+    «Reducir animaciones»)
+  - Where: nube
+
 ### Grupo G — Cierre
 
 - [ ] T13 — Versión 0.3.0 (Cargo, package.json, tauri.conf.json, lock), CHANGELOG con la 0.2.1 dentro, guías

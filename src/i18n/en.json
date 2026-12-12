@@ -250,6 +250,10 @@
       "regenerates": "Comes back",
       "details": "Show details"
     },
+    "sort": {
+      "default": "Bar order: by category and, within each one, by size",
+      "by": "Sort by this column; click again to reverse it and a third time to go back to the bar order"
+    },
     "where": "Where it is",
     "how": "How it is cleaned",
     "yes": "Yes",

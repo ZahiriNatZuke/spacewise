@@ -297,3 +297,40 @@
 .cand-row > td > * {
   transition: opacity var(--duration-hover) var(--ease-out);
 }
+
+/* Cabecera que ordena (REQ-104): el mismo texto de la cabecera, como botón sin aspecto de botón, con
+   una flecha pequeña; la columna ordenada va en tinta y las demás llevan las dos flechas tenues. */
+.cand-table thead .cand-sort {
+  gap: var(--space-1);
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  letter-spacing: inherit;
+  text-transform: inherit;
+  white-space: nowrap;
+}
+
+.cand-table thead .cand-sort:hover,
+.cand-table thead [aria-sort] .cand-sort {
+  background: none;
+  color: var(--color-ink);
+}
+
+.cand-sort-mark {
+  flex: none;
+  width: var(--size-icon);
+  height: var(--size-icon);
+  fill: none;
+  stroke: currentColor;
+  stroke-width: var(--stroke-icon);
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.cand-sort-mark[data-dir='none'] {
+  color: var(--color-ink-3);
+  opacity: var(--dim-opacity);
+}

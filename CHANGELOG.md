@@ -39,6 +39,9 @@ All notable changes to Spacewise are recorded here. The format follows
   saved scan or over an excluded folder.
 - **Scan with administrator permissions:** an optional scan that reads the drive's file index and includes the folders
   your user cannot read. The next one on the same drive reads only what changed since.
+- **Summary list, easier to follow:** while you scroll the list, a thin copy of the category bar stays at the top and
+  highlights the category of the row under the pointer. The list now follows the bar's order, by category and then by
+  size, and the "Frees up", "Risk" and "Comes back" headers sort it; click again to reverse, a third time to go back.
 
 ### Fixed
 

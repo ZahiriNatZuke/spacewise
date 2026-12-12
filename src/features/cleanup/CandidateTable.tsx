@@ -6,6 +6,7 @@ import type { CandidateDto, ProtectedZoneDto } from '../../ipc/types';
 import { UntrustedText } from '../../lib/UntrustedText';
 import { untrustedLabel } from '../../lib/untrusted-text';
 import { ruleLoses, ruleName } from '../rule-name';
+import { nextSort, sortCandidates, type SortKey, type SortState } from './candidate-sort';
 import './candidate-table.css';
 
 interface CandidateTableProps {
@@ -26,6 +27,11 @@ interface CandidateTableProps {
   isDimmed?: (candidate: CandidateDto) => boolean;
   /** Contenido de la cabecera de la columna de casillas («elegir todo»). */
   selectAll?: ReactNode;
+  /**
+   * Cabeceras que ordenan (REQ-104): «Se libera», «Riesgo» y «Se regenera» ordenan las filas y «Qué
+   * es» vuelve al orden en que llegan. Sin esta prop las cabeceras son texto.
+   */
+  sortable?: boolean;
 }
 
 /** Ruta acortada por el medio: la unidad, «…» y las dos últimas carpetas. */
@@ -52,6 +58,18 @@ function LockIcon() {
   );
 }
 
+/** Flecha de la cabecera ordenada: abajo `desc`, arriba `asc`; sin orden, las dos tenues. */
+function SortMark({ dir }: { dir: 'desc' | 'asc' | 'none' }) {
+  return (
+    <svg className="cand-sort-mark" data-dir={dir} viewBox="0 0 16 16" aria-hidden="true">
+      {dir !== 'asc' && <path d="M4.5 9.5 8 13l3.5-3.5" />}
+      {dir !== 'desc' && <path d="M4.5 6.5 8 3l3.5 3.5" />}
+    </svg>
+  );
+}
+
+type AriaSort = 'ascending' | 'descending' | 'other' | undefined;
+
 /**
  * Tabla «manifiesto» de candidatos a limpieza (maquetas resumen.html y limpieza.html): casilla,
  * filete, nombre y ruta, «se libera», riesgo y «se regenera», con una fila de detalle desplegable
@@ -67,10 +85,15 @@ export function CandidateTable({
   onRowActive,
   isDimmed,
   selectAll,
+  sortable = false,
 }: CandidateTableProps) {
   const { t, lang, bytes } = useI18n();
   const [open, setOpen] = useState<ReadonlySet<number>>(() => new Set(initialOpen));
+  // El orden es solo de la vista: las filas conservan su id, así que la casilla, el detalle abierto
+  // y el señalado de la barra siguen con su fila al reordenar.
+  const [sort, setSort] = useState<SortState>(null);
   const columns = renderSelect === undefined ? 5 : 6;
+  const rows = sortable ? sortCandidates(items, sort) : items;
 
   const toggle = (id: number) =>
     setOpen((prev) => {
@@ -104,22 +127,58 @@ export function CandidateTable({
       ? pickLocalized({ es: z.name_es, en: z.name_en }, lang)
       : z.name;
 
+  const ariaSort = (key: SortKey): AriaSort =>
+    sort?.key !== key ? undefined : sort.dir === 'desc' ? 'descending' : 'ascending';
+  const header = (
+    key: SortKey,
+    label: 'cleanup.col.frees' | 'cleanup.col.risk' | 'cleanup.col.regenerates',
+    className?: string,
+  ) => (
+    <th scope="col" className={className} aria-sort={sortable ? ariaSort(key) : undefined}>
+      {sortable ? (
+        <button
+          type="button"
+          className="cand-sort"
+          data-sort={key}
+          title={t('cleanup.sort.by')}
+          onClick={() => setSort((prev) => nextSort(prev, key))}
+        >
+          {t(label)}
+          <SortMark dir={sort?.key === key ? sort.dir : 'none'} />
+        </button>
+      ) : (
+        t(label)
+      )}
+    </th>
+  );
+
   return (
     <table className="cand-table" aria-labelledby={labelledBy}>
       <thead>
         <tr>
           {renderSelect !== undefined && <td className="cand-cb">{selectAll}</td>}
-          <th scope="col">{t('cleanup.col.what')}</th>
-          <th scope="col" className="cand-r">
-            {t('cleanup.col.frees')}
+          <th scope="col" aria-sort={sortable && sort === null ? 'other' : undefined}>
+            {sortable ? (
+              <button
+                type="button"
+                className="cand-sort"
+                title={t('cleanup.sort.default')}
+                onClick={() => setSort(null)}
+              >
+                {t('cleanup.col.what')}
+              </button>
+            ) : (
+              t('cleanup.col.what')
+            )}
           </th>
-          <th scope="col">{t('cleanup.col.risk')}</th>
-          <th scope="col">{t('cleanup.col.regenerates')}</th>
+          {header('size', 'cleanup.col.frees', 'cand-r')}
+          {header('risk', 'cleanup.col.risk')}
+          {header('regen', 'cleanup.col.regenerates')}
           <td className="cand-exp-col" />
         </tr>
       </thead>
       <tbody>
-        {items.map((c) => {
+        {rows.map((c) => {
           const name = ruleName(c, lang, t);
           const loses = ruleLoses(c, lang, t);
           const isOpen = open.has(c.id);

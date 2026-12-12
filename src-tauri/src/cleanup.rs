@@ -5,7 +5,7 @@
 //! [`SystemBackend`] is the production wiring (real Recycle Bin, real signature checks, the
 //! per-user mutex); the tests inject a double that touches nothing real.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use spacewise_cleaner::child_env::HostEnv;
 use spacewise_cleaner::command::{
@@ -61,6 +61,8 @@ pub struct SystemBackend {
     oplog: OpLog,
     approvals: ApprovalStore,
     bin: SystemRecycleBin,
+    /// `settings.json`: the user's exclusions are read from it right before each cleanup.
+    settings_file: PathBuf,
 }
 
 impl SystemBackend {
@@ -72,6 +74,7 @@ impl SystemBackend {
             oplog: OpLog::new(data_root.join("operations")),
             approvals: ApprovalStore::at(data_root.join("approved-tools.txt")),
             bin: SystemRecycleBin,
+            settings_file: data_root.join("settings.json"),
         }
     }
 }
@@ -107,7 +110,11 @@ impl CleanupBackend for SystemBackend {
     }
 
     fn with_executor(&self, body: &mut dyn FnMut(&dyn Executor)) -> Result<(), String> {
-        let protected = crate::logging::system_protected_set();
+        // REQ-097: the user's exclusions are layered on the protected list, so the revalidation and
+        // the folder walks keep excluded entries too. If they cannot be read, nothing is cleaned.
+        let exclusions = spacewise_rules::exclusions::system_from_settings(&self.settings_file)
+            .map_err(|e| format!("no se pudieron leer las exclusiones: {e}"))?;
+        let protected = crate::logging::system_protected_set().with_exclusions(exclusions);
         let ctx = Context {
             protected: &protected,
             upcase: &SystemUpCase,

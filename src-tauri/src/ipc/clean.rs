@@ -397,6 +397,27 @@ pub fn build_preview(
         return Err(IpcError::invalid("hay candidatos repetidos"));
     }
     let loaded: Arc<Loaded> = state.hub.loaded(scan_id)?;
+    // REQ-097: a candidate under an exclusion saved after the scan leaves the preview.
+    let patterns = state.lock_settings().settings.exclusions.clone();
+    let excluded = loaded.exclusion_env.matcher(&patterns);
+    let ids: Vec<u32> = ids
+        .iter()
+        .copied()
+        .filter(|&id| {
+            excluded.is_empty()
+                || loaded
+                    .report
+                    .candidates
+                    .get(id as usize)
+                    .is_none_or(|c| !excluded.is_excluded(&c.path))
+        })
+        .collect();
+    if ids.is_empty() {
+        return Err(IpcError::rejected(
+            "los candidatos elegidos están en rutas excluidas",
+        ));
+    }
+    let ids = ids.as_slice();
     let rules =
         load_embedded().map_err(|e| IpcError::failed(format!("reglas no disponibles: {}", e.0)))?;
 

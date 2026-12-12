@@ -44,6 +44,7 @@ export const COMMANDS = [
   'mark_scheduled_result_seen',
   'check_for_update',
   'install_update',
+  'get_scan_history',
 ] as const;
 
 export type CommandName = (typeof COMMANDS)[number];
@@ -105,6 +106,7 @@ export function createClient(): IpcApi {
     markScheduledResultSeen: (taskId) => call('mark_scheduled_result_seen', { taskId }),
     checkForUpdate: () => call('check_for_update'),
     installUpdate: () => call('install_update'),
+    getScanHistory: () => call('get_scan_history'),
     onScanProgress: (handler) =>
       listen<ProgressEvent>(PROGRESS_EVENT, (e) => {
         handler(e.payload);

@@ -161,7 +161,10 @@ fn plan_command(args: &plan::PlanArgs) -> ExitCode {
         Ok(d) => d,
         Err(e) => return fail(&e),
     };
-    let env = plan::RuleEnv::system();
+    let env = match plan::RuleEnv::system(&data.data_root().join("settings.json")) {
+        Ok(env) => env,
+        Err(e) => return fail(&e),
+    };
     json_result(services::with_runner(|runner| {
         plan::run(args, &env, Some(runner), data.data_root())
     }))

@@ -1,6 +1,7 @@
 //! Settings and local data commands (REQ-049, REQ-062).
 
 use serde::Serialize;
+use spacewise_rules::exclusions::{MAX_EXCLUSIONS, MAX_PATTERN_CHARS};
 
 use super::error::{IpcError, IpcResult};
 use super::validate;
@@ -84,11 +85,21 @@ pub fn set_settings(state: &AppState, new: &Settings) -> IpcResult<SettingsDto> 
             validate::MAX_MARKER_VALUE_CHARS,
         )?;
     }
+    // REQ-097: the list and each pattern are bounded before they are parsed.
+    if new.exclusions.len() > MAX_EXCLUSIONS {
+        return Err(IpcError::invalid(format!(
+            "hay {} exclusiones y el máximo es {MAX_EXCLUSIONS}",
+            new.exclusions.len()
+        )));
+    }
+    for pattern in &new.exclusions {
+        validate::text("exclusión", pattern, MAX_PATTERN_CHARS)?;
+    }
     let ctx = state.platform.validation_context();
     let mut held = state.lock_settings();
     settings::save(&state.data_dir.settings_file(), new, &ctx, held.read_only)
         .map_err(map_error)?;
-    let mut stored = new.clone();
+    let mut stored = settings::normalized(new).map_err(map_error)?;
     stored.version = settings::CURRENT_VERSION;
     held.settings = stored;
     held.rejected = None;

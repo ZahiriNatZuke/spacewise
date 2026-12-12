@@ -35,6 +35,7 @@
     "allow-mark-scheduled-result-seen",
     "allow-check-for-update",
     "allow-install-update",
+    "allow-get-scan-history",
     "core:event:allow-listen",
     "core:event:allow-unlisten",
     "core:window:allow-minimize",

@@ -452,3 +452,22 @@
   text-decoration: underline;
   cursor: pointer;
 }
+
+/* Ruta excluida por el usuario (REQ-097): marca de texto, sin color de serie. */
+.explorer-excluded-mark {
+  display: inline-block;
+  margin-inline-start: var(--space-2);
+  padding: 0 var(--space-1);
+  border: var(--stroke-rule) solid var(--color-rule-strong);
+  border-radius: var(--radius-check);
+  color: var(--color-ink-2);
+  font-size: var(--font-size-caps);
+  font-weight: var(--font-weight-semibold);
+  letter-spacing: var(--tracking-caps);
+  text-transform: uppercase;
+  vertical-align: 1px;
+}
+
+.explorer-detail-excluded {
+  color: var(--color-ink-2);
+}

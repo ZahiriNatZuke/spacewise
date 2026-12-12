@@ -14,6 +14,7 @@
 //! Store app packages protect their state folders, not `LocalCache` or `TempState`; and
 //! `Program Files` keeps a few exact cache paths of the seed carved out ([`Rule::Except`]).
 
+use crate::exclusions::ExclusionSet;
 use crate::matcher::{PatternMatcher, Piece};
 use crate::normalize::{
     NoShortNames, NormalizedPath, ShortNames, UnicodeUpCase, UpCase, normalize,
@@ -263,6 +264,9 @@ pub struct ProtectedSet {
     unresolved: Vec<&'static str>,
     /// Sync roots that could not be read when the set was built. Informational.
     warnings: Vec<String>,
+    /// The user's exclusions (REQ-097), only when the caller layered them on: they only add
+    /// protection. Empty for the set the explorer and the rules resolver use.
+    exclusions: ExclusionSet,
 }
 
 impl std::fmt::Debug for ProtectedSet {
@@ -316,6 +320,7 @@ impl ProtectedSet {
             short,
             unresolved: Vec::new(),
             warnings: Vec::new(),
+            exclusions: ExclusionSet::empty(),
         };
         for rule in PROTECTED_RULES {
             match *rule {
@@ -393,6 +398,22 @@ impl ProtectedSet {
         })
     }
 
+    /// The same set with the user's exclusions layered on top (REQ-097, REQ-030 rewritten): every
+    /// excluded path also counts as protected. Exclusions can only add protection; nothing in
+    /// them can make a protected path unprotected. Used by the cleaning executors, so the
+    /// revalidation and the folder walks of REQ-031 keep excluded entries too.
+    #[must_use]
+    pub fn with_exclusions(mut self, exclusions: ExclusionSet) -> Self {
+        self.exclusions = exclusions;
+        self
+    }
+
+    /// The exclusions layered with [`Self::with_exclusions`] (empty otherwise).
+    #[must_use]
+    pub fn exclusions(&self) -> &ExclusionSet {
+        &self.exclusions
+    }
+
     /// Normalized roots in the set (resolved templates plus sync roots).
     #[must_use]
     pub fn roots(&self) -> &[NormalizedPath] {
@@ -424,6 +445,9 @@ impl ProtectedSet {
     /// Same as [`Self::is_protected`] for an already normalized path.
     #[must_use]
     pub fn is_protected_normalized(&self, p: &NormalizedPath) -> bool {
+        if self.exclusions.is_excluded(p) {
+            return true;
+        }
         if self.tree_protects(p) || self.globs.iter().any(|g| g.is_within(p)) {
             return true;
         }

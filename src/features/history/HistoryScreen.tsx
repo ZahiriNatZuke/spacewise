@@ -7,6 +7,7 @@ import { UntrustedText } from '../../lib/UntrustedText';
 import { RESULT_LABEL } from '../cleanup/cleanup-model';
 import { RULES, ruleName } from '../rule-name';
 import { groupByDay, groupHistory, type Destination, type HistoryEntry } from './history-model';
+import { UsageHistory } from './UsageHistory';
 import './history.css';
 
 const PAGE = 100;
@@ -116,7 +117,9 @@ export function HistoryScreen({ api, scanId }: HistoryScreenProps) {
 
   return (
     <section className="history" aria-label={t('view.historyTitle')}>
+      <UsageHistory api={api} />
       <header className="history-head">
+        <h2 className="usage-heading">{t('history.logHeading')}</h2>
         <button type="button" className="history-export" onClick={() => void exportLog()}>
           {t('history.export')}
         </button>

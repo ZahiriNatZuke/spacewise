@@ -13,6 +13,7 @@ use super::app::{self, DeleteLocalDataDto, PickedFolderDto, SettingsDto};
 use super::clean::{self, CleanReportDto, EmptiedBinDto, ExportDto, OplogPage, PreviewDto};
 use super::error::IpcResult;
 use super::guard;
+use super::history::{self, ScanHistoryDto};
 use super::open;
 use super::read::{self, DriveDto, RecommendationsPage, ScanStarted};
 use super::scan::{EventSink, FINISHED_EVENT, FinishedEvent, PROGRESS_EVENT, ProgressEvent};
@@ -147,6 +148,12 @@ pub fn get_oplog(state: State<'_, AppState>, offset: u32, limit: u32) -> IpcResu
     guard::run(|| clean::get_oplog(&state, offset, limit))
 }
 
+/// Digests of the completed scans per drive (REQ-086); reads files: async pool.
+#[tauri::command(async)]
+pub fn get_scan_history(state: State<'_, AppState>) -> IpcResult<ScanHistoryDto> {
+    guard::run(|| history::get_scan_history(&state))
+}
+
 #[tauri::command(async)]
 pub fn export_oplog(state: State<'_, AppState>) -> IpcResult<ExportDto> {
     guard::run(|| clean::export_oplog(&state))
@@ -221,4 +228,5 @@ pub const COMMAND_NAMES: &[&str] = &[
     "mark_scheduled_result_seen",
     "check_for_update",
     "install_update",
+    "get_scan_history",
 ];

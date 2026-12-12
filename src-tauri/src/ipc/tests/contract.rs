@@ -26,6 +26,9 @@ use crate::ipc::clean::{
     PreviewDto, PreviewItemDto, ReasonDto,
 };
 use crate::ipc::error::{ErrorCode, IpcError};
+use crate::ipc::history::{
+    FolderDeltaDto, GrowthDto, HistoryPointDto, ScanHistoryDto, VolumeHistoryDto,
+};
 use crate::ipc::read::{
     ActionabilityDto, CandidateDto, DisabledRuleDto, DriveDto, RecommendationsPage, ScanStarted,
 };
@@ -96,6 +99,7 @@ fn node(id: u32, name: &str, kind: &'static str) -> NodeView {
         others: None,
         more: false,
         protected: false,
+        excluded: false,
     }
 }
 
@@ -206,6 +210,7 @@ fn cases() -> Vec<Case> {
     });
     parent.more = true;
     parent.protected = true;
+    parent.excluded = true;
     parent.children = vec![node(1, "Users", "dir"), node(2, "pagefile.sys", "file")];
     let minimal_node = node(0, r"C:\", "dir");
 
@@ -213,7 +218,43 @@ fn cases() -> Vec<Case> {
         markers: BTreeMap::from([("Projects".to_owned(), r"D:\Projects".to_owned())]),
         language: spacewise_cleaner::language::Language::En,
         theme: crate::settings::Theme::Dark,
+        exclusions: vec![r"%LOCALAPPDATA%\Keep\**".to_owned()],
         ..Settings::default()
+    };
+    let point = HistoryPointDto {
+        taken_at_ms: 1_765_000_000_000,
+        capacity: 1_000_000,
+        used: 600_000,
+        categories: [1, 2, 3, 4, 5, 6, 7, 8],
+    };
+    let history_full = ScanHistoryDto {
+        volumes: vec![VolumeHistoryDto {
+            letter: "C".to_owned(),
+            points: vec![point.clone()],
+            growth: Some(GrowthDto {
+                from_ms: 1_764_000_000_000,
+                to_ms: 1_765_000_000_000,
+                grew: vec![FolderDeltaDto {
+                    path: r"Users\user\Downloads".to_owned(),
+                    before: 100,
+                    after: 300,
+                }],
+                shrank: vec![FolderDeltaDto {
+                    path: "Games".to_owned(),
+                    before: 500,
+                    after: 0,
+                }],
+            }),
+            unreadable: true,
+        }],
+    };
+    let history_minimal = ScanHistoryDto {
+        volumes: vec![VolumeHistoryDto {
+            letter: "D".to_owned(),
+            points: vec![point],
+            growth: None,
+            unreadable: false,
+        }],
     };
     let delete_local = DeleteLocalDataDto {
         removed_files: 3,
@@ -320,6 +361,7 @@ fn cases() -> Vec<Case> {
     };
 
     vec![
+        case("scan_history", &history_full, Some(&history_minimal)),
         case(
             "explorer_view",
             &ExplorerView {

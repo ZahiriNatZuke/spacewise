@@ -37,7 +37,7 @@
     "settingsSubtitle": "Language, sizes, updates and scheduled tasks.",
     "noScan": "Scan a drive in Summary to explore it.",
     "historyTitle": "History",
-    "historySubtitle": "Every cleanup is kept here: what was cleaned, how much space it gave and where it went."
+    "historySubtitle": "How the used space of each drive changes, and every cleanup: what was cleaned, how much space it gave and where it went."
   },
   "explorer": {
     "label": "Space explorer",
@@ -83,7 +83,9 @@
     "keyBack": "Backspace",
     "hintEnter": "opens",
     "hintUp": "goes up",
-    "hintMove": "move"
+    "hintMove": "move",
+    "excluded": "Excluded",
+    "excludedNote": "Excluded in Settings: it is measured, but never proposed for cleaning."
   },
   "titlebar": {
     "minimize": "Minimize",
@@ -136,10 +138,10 @@
     },
     "data": {
       "heading": "Local data",
-      "hint": "Preferences, the last scan and the operations log are stored only on this computer.",
+      "hint": "Preferences, exclusions, a summary of each scan (used-space history) and the operations log are stored only on this computer.",
       "delete": "Delete local data…",
       "confirmTitle": "Delete local data?",
-      "confirmBody": "Preferences, the last scan and the operations log are deleted. Settings go back to the defaults.",
+      "confirmBody": "Preferences, exclusions, the scan history and the operations log are deleted. Settings go back to their defaults.",
       "confirmTasks": "The Spacewise scheduled tasks in Windows are removed as well.",
       "confirmTasksKept": "The Windows scheduled tasks are left alone: this portable build does not create any.",
       "tasksKept": "Scheduled tasks were not touched.",
@@ -154,6 +156,19 @@
       "tasksRemoved": "Scheduled tasks removed: {count}",
       "tasksFailed": "{count} scheduled tasks could not be removed:",
       "close": "Close"
+    },
+    "exclusions": {
+      "heading": "Exclusions",
+      "hint": "Excluded folders and files are still measured, but Spacewise never proposes them for cleaning or deletes them. An exclusion only adds protection: it never removes the protection of a protected zone.",
+      "syntax": "Type an absolute path. You can use * (any text within a name), ? (one character), ** (any number of folders) and variables such as %USERPROFILE% or %LOCALAPPDATA%. Case does not matter.",
+      "empty": "No exclusions.",
+      "listLabel": "Excluded paths",
+      "label": "Path or pattern",
+      "placeholder": "%LOCALAPPDATA%\\Projects\\**",
+      "add": "Add",
+      "remove": "Remove",
+      "count": "{count} of {max} exclusions",
+      "full": "There are already {max} exclusions, the maximum. Remove one to add another."
     }
   },
   "update": {
@@ -645,6 +660,33 @@
     "range": "{from} to {to} of {total}",
     "previous": "Previous",
     "next": "Next",
-    "partial": "Partial: some items were not cleaned"
+    "partial": "Partial: some items were not cleaned",
+    "logHeading": "Cleanups",
+    "usage": {
+      "heading": "Used space per drive",
+      "intro": "Every completed scan keeps a summary of the drive on this computer: used space, categories and the size of folders down to three levels. The last 30 per drive are kept.",
+      "loading": "Reading the saved scans…",
+      "error": "The saved scans could not be read.",
+      "empty": "No saved scans yet. Scan a drive and it will show up here.",
+      "drive": "Drive {letter}:",
+      "usedOf": "{used} of {capacity}",
+      "asTable": "View as table",
+      "asChart": "View as chart",
+      "chartLabel": "Used space on {letter}: scan by scan",
+      "point": "{date}: {used} used",
+      "unreadable": "The saved summary of this drive was not valid and is not shown. The next scan starts a new one.",
+      "onlyOne": "After a second scan you will see which folders grew.",
+      "since": "Changes since the scan of {date}",
+      "grew": "Grew the most",
+      "shrank": "Shrank the most",
+      "none": "Nothing.",
+      "noChange": "No folder changed noticeably.",
+      "fromTo": "{before} → {after}",
+      "col": {
+        "date": "Scan",
+        "used": "Used",
+        "capacity": "Capacity"
+      }
+    }
   }
 }

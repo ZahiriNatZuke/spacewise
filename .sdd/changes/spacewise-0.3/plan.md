@@ -7,7 +7,7 @@ Un cambio SDD sobre `main` (7b662ba), con trabajo en paralelo en dos sitios:
 - **Nube (Linux)**: todo lo que se escribe y se comprueba con `cargo check`/`clippy` para
   `x86_64-pc-windows-msvc`, vitest, eslint y tsc. Cada frente es una rama y un PR contra `main`; CI de
   `windows-latest` corre los `cargo test`. Se fusiona con CI verde.
-- **PC del usuario (Windows, desktop-lrnoj3v)**: lo que necesita Windows real, admin/UAC, OneDrive, Google
+- **PC del usuario (Windows, la PC de pruebas)**: lo que necesita Windows real, admin/UAC, OneDrive, Google
   Drive, USB, red o medir rendimiento; también los `cargo test` que no corren en CI (sandbox con junctions,
   ACL) y las pruebas manuales. La sesión de la PC trabaja en ramas propias y abre sus PRs.
 

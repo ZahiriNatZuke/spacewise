@@ -44,8 +44,8 @@
           "protected": false
         }
       ],
-      "excluded": true,
       "contains_system": true,
+      "excluded": true,
       "flags": [
         "hardlink",
         "cloud_only",

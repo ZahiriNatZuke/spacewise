@@ -354,10 +354,12 @@ fn without_the_helper_installed_nothing_is_offered() {
 #[test]
 fn req084_admin_rules_are_rejected_on_a_saved_scan() {
     let (cx, calls) = with_helper(cx(vec![YES]), |_| {});
-    scan(&cx, "C");
-    let loaded = crate::ipc::saved::load_saved_scan(&cx.state, "C").expect("load C");
+    // `R:` is saved, then `C:` (same folder) becomes the live scan: loading `R:` reads it from disk.
+    scan(&cx, "R");
+    let live = scan(&cx, "C");
+    let id = candidate(&cx, live, "wer-reports");
+    let loaded = crate::ipc::saved::load_saved_scan(&cx.state, "R").expect("load R");
     assert!(loaded.read_only);
-    let id = candidate(&cx, loaded.scan_id, "wer-reports");
     let err = run_elevated_rules(&cx.state, loaded.scan_id, &[id]).expect_err("saved");
     assert_eq!(err.code, ErrorCode::Rejected);
     assert_eq!(cx.dialog.count(), 0);

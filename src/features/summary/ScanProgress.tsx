@@ -122,7 +122,7 @@ export function ScanProgress({ drive, progress, elapsedMs }: Props) {
         <table className="scan-table">
           <thead>
             <tr>
-              <th scope="col">{t('summary.colFolder')}</th>
+              <th scope="col">{t('summary.colItem')}</th>
               <th scope="col">{t('summary.colCategory')}</th>
               <th scope="col" className="scan-size">
                 {t('summary.colSize')}

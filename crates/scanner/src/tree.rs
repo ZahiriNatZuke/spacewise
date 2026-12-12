@@ -400,8 +400,16 @@ impl Tree {
                         *a = a.saturating_add(b);
                     }
                 }
-                let ruled = n.parent != NO_NODE
-                    && categorize::dir_rule(names.get(n.name_off, n.name_len)).is_some();
+                let name = names.get(n.name_off, n.name_len);
+                // A direct child of the scan root with a fixed label (`Users`) keeps it.
+                let label = (n.parent != NO_NODE && nodes[n.parent as usize].parent == NO_NODE)
+                    .then(|| categorize::top_level_dir_label(name))
+                    .flatten();
+                if let Some(c) = label {
+                    nodes[i].category = c;
+                    continue;
+                }
+                let ruled = n.parent != NO_NODE && categorize::dir_rule(name).is_some();
                 let best = t
                     .iter()
                     .enumerate()
@@ -657,13 +665,17 @@ mod tests {
         let mut b = TreeBuilder::new();
         let root = b.add(None, &w(r"C:\"), dir()).unwrap();
         let users = b.add(Some(root), &w("Users"), dir()).unwrap();
-        let docs = b.add(Some(users), &w("Documents"), dir()).unwrap();
-        let tmp = b.add(Some(users), &w("Temp"), dir()).unwrap();
+        let me = b.add(Some(users), &w("me"), dir()).unwrap();
+        let docs = b.add(Some(me), &w("Documents"), dir()).unwrap();
+        let tmp = b.add(Some(me), &w("Temp"), dir()).unwrap();
         let d = b.add(Some(docs), &w("x.bin"), file(1, 100)).unwrap();
         let c = b.add(Some(tmp), &w("y.bin"), file(1, 200)).unwrap();
         let t = b.finish();
-        // `Users` has no rule: it takes the dominant category of what it holds.
-        assert_eq!(t.category(users), Category::Cache);
+        // A profile has no rule: it takes the dominant category of what it holds.
+        assert_eq!(t.category(me), Category::Cache);
+        // `Users` under the root holds every profile: it reads as personal files whatever weighs
+        // most inside.
+        assert_eq!(t.category(users), Category::Personal);
         assert_eq!(t.category(docs), Category::Personal);
         assert_eq!(t.category(d), Category::Personal);
         assert_eq!(t.category(c), Category::Cache);
@@ -671,6 +683,34 @@ mod tests {
         assert_eq!(totals[Category::Personal.bar_index()], 100);
         assert_eq!(totals[Category::Cache.bar_index()], 200);
         assert_eq!(totals.iter().sum::<u64>(), 300);
+    }
+
+    // On a real C: the apps data of the profiles (`AppData`) usually weighs most, but the live
+    // table and the Explorer must not call `C:\Users` «Aplicaciones».
+    #[test]
+    fn users_under_the_root_is_personal_even_when_appdata_weighs_most() {
+        let mut b = TreeBuilder::new();
+        let root = b.add(None, &w(r"C:\"), dir()).unwrap();
+        let users = b.add(Some(root), &w("Users"), dir()).unwrap();
+        let me = b.add(Some(users), &w("me"), dir()).unwrap();
+        let appdata = b.add(Some(me), &w("AppData"), dir()).unwrap();
+        b.add(Some(appdata), &w("big.dat"), file(1, 900)).unwrap();
+        let docs = b.add(Some(me), &w("Documents"), dir()).unwrap();
+        b.add(Some(docs), &w("a.docx"), file(1, 100)).unwrap();
+        // Deeper down, a folder named `Users` is like any other.
+        let app = b.add(Some(root), &w("Tool"), dir()).unwrap();
+        let inner = b.add(Some(app), &w("Users"), dir()).unwrap();
+        let pf = b.add(Some(inner), &w("Program Files"), dir()).unwrap();
+        b.add(Some(pf), &w("x.dll"), file(1, 50)).unwrap();
+        let t = b.finish();
+        assert_eq!(t.category(users), Category::Personal);
+        assert_eq!(t.category(me), Category::Apps);
+        assert_eq!(t.category(appdata), Category::Apps);
+        assert_eq!(t.category(inner), Category::Apps);
+        // The bar still counts each file in its own category.
+        let totals = t.category_totals();
+        assert_eq!(totals[Category::Apps.bar_index()], 950);
+        assert_eq!(totals[Category::Personal.bar_index()], 100);
     }
 
     #[test]

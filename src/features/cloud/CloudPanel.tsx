@@ -5,7 +5,7 @@ import { useI18n } from '../../i18n';
 import type { CloudStorageDto, IpcApi } from '../../ipc/types';
 import { UntrustedText } from '../../lib/UntrustedText';
 import { reasonOf } from '../settings/errors';
-import { PROVIDER_LABEL, rootsOnDrive } from './cloud-model';
+import { drivefsDisplay, PROVIDER_LABEL, rootsOnDrive } from './cloud-model';
 import { FreeUpDialog } from './FreeUpDialog';
 import './cloud.css';
 
@@ -96,11 +96,10 @@ export function CloudPanel({ letter, scanId, cloudDrive = false }: Props) {
   }
 
   const roots = rootsOnDrive(data.roots, letter);
-  const drivefs =
-    data.drivefs !== undefined &&
-    (cloudDrive || data.drivefs.drive.toUpperCase() === letter.toUpperCase())
-      ? data.drivefs
-      : undefined;
+  // Una caché pequeña en una unidad física no justifica la sección: como mucho, una línea.
+  const display = drivefsDisplay(data.drivefs, letter, cloudDrive);
+  const drivefs = display === 'full' ? data.drivefs : undefined;
+  const drivefsLine = display === 'line' && roots.length > 0 ? data.drivefs : undefined;
   if (roots.length === 0 && drivefs === undefined && !cloudDrive) return null;
 
   return (
@@ -175,13 +174,25 @@ export function CloudPanel({ letter, scanId, cloudDrive = false }: Props) {
           <h3>{t('cloud.drivefsTitle')}</h3>
           <p>
             {t('cloud.drivefsText', {
+              drive: drivefs.drive.toUpperCase(),
               cache: bytes(drivefs.content_cache_bytes),
               total: bytes(drivefs.total_bytes),
-              accounts: number(drivefs.accounts, 0),
+              accounts:
+                drivefs.accounts === 1
+                  ? t('cloud.drivefsAccountsOne')
+                  : t('cloud.drivefsAccountsMany', { count: number(drivefs.accounts, 0) }),
             })}
           </p>
           <p className="cloud-note">{t('cloud.drivefsGuidance')}</p>
         </div>
+      )}
+      {drivefsLine !== undefined && (
+        <p className="cloud-note">
+          {t('cloud.drivefsLine', {
+            drive: drivefsLine.drive.toUpperCase(),
+            cache: bytes(drivefsLine.content_cache_bytes),
+          })}
+        </p>
       )}
       {freeUp && scanId !== null && (
         <FreeUpDialog

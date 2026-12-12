@@ -6,7 +6,7 @@ import { AppProvider } from '../../app/state';
 import { I18nProvider } from '../../i18n';
 import { createMockIpc } from '../../ipc/mock';
 import type { CloudStorageDto, IpcApi, SyncRootDto } from '../../ipc/types';
-import { rootsOnDrive } from './cloud-model';
+import { DRIVEFS_NOTICE_BYTES, drivefsDisplay, rootsOnDrive } from './cloud-model';
 import { CloudPanel } from './CloudPanel';
 
 const GIB = 1024 ** 3;
@@ -89,6 +89,92 @@ describe('panel de la nube', () => {
       expect(controls.calls().some((c) => c.command === 'get_cloud_storage')).toBe(true),
     );
     expect(container.querySelector('.cloud-panel')).toBeNull();
+  });
+
+  it('nombra la unidad de la caché y la cuenta en singular', async () => {
+    const { api, controls } = createMockIpc();
+    controls.setCloudStorage(STORAGE);
+    renderPanel(api, { letter: 'C', scanId: null });
+    expect(await screen.findByText(/en esta unidad \(C:\)/)).toBeTruthy();
+    expect(screen.getByText(/en total, 1 cuenta\)/)).toBeTruthy();
+  });
+
+  it('varias cuentas, en plural y en inglés', async () => {
+    const { api, controls } = createMockIpc();
+    controls.setCloudStorage({ ...STORAGE, drivefs: { ...STORAGE.drivefs!, accounts: 3 } });
+    render(
+      <I18nProvider initial="en">
+        <AppProvider api={api}>
+          <CloudPanel letter="C" scanId={null} />
+        </AppProvider>
+      </I18nProvider>,
+    );
+    expect(await screen.findByText(/on this drive \(C:\).*in total, 3 accounts\)/)).toBeTruthy();
+  });
+
+  // Una caché de 120 MB en C: no merece una sección entera.
+  it('una caché pequeña sin otras carpetas de nube no pinta nada', async () => {
+    const { api, controls } = createMockIpc();
+    controls.setCloudStorage({
+      roots: [DROPBOX],
+      drivefs: {
+        drive: 'C',
+        content_cache_bytes: 120 * 1024 ** 2,
+        total_bytes: 380 * 1024 ** 2,
+        accounts: 1,
+      },
+    });
+    const { container } = renderPanel(api, { letter: 'C', scanId: null });
+    await waitFor(() =>
+      expect(controls.calls().some((c) => c.command === 'get_cloud_storage')).toBe(true),
+    );
+    await waitFor(() => expect(container.querySelector('.cloud-panel')).toBeNull());
+    expect(screen.queryByText(/Google Drive/)).toBeNull();
+  });
+
+  it('una caché pequeña junto a OneDrive queda en una línea, sin la guía', async () => {
+    const { api, controls } = createMockIpc();
+    controls.setCloudStorage({
+      roots: [ONEDRIVE],
+      drivefs: {
+        drive: 'C',
+        content_cache_bytes: 120 * 1024 ** 2,
+        total_bytes: 380 * 1024 ** 2,
+        accounts: 1,
+      },
+    });
+    renderPanel(api, { letter: 'C', scanId: null });
+    expect(await screen.findByText('OneDrive - Personal')).toBeTruthy();
+    expect(screen.getByText(/Caché local de Google Drive para ordenadores en C:/)).toBeTruthy();
+    expect(screen.queryByText('Caché de Google Drive')).toBeNull();
+    expect(screen.queryByText(/Transmitir archivos/)).toBeNull();
+  });
+
+  it('el umbral de la guía es 1 GiB de caché local', () => {
+    const at = (bytes: number) =>
+      drivefsDisplay(
+        { drive: 'C', content_cache_bytes: bytes, total_bytes: bytes, accounts: 1 },
+        'c',
+        false,
+      );
+    expect(DRIVEFS_NOTICE_BYTES).toBe(GIB);
+    expect(at(GIB)).toBe('full');
+    expect(at(GIB - 1)).toBe('line');
+    expect(
+      drivefsDisplay(
+        { drive: 'C', content_cache_bytes: 1, total_bytes: 1, accounts: 1 },
+        'G',
+        true,
+      ),
+    ).toBe('full');
+    expect(
+      drivefsDisplay(
+        { drive: 'C', content_cache_bytes: 2 * GIB, total_bytes: 1, accounts: 1 },
+        'D',
+        false,
+      ),
+    ).toBeNull();
+    expect(drivefsDisplay(undefined, 'C', true)).toBeNull();
   });
 
   it('la unidad virtual de Google Drive enseña la caché y cómo reducirla', async () => {

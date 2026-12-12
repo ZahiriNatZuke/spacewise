@@ -289,6 +289,27 @@ describe('resumen de una unidad', () => {
     expect(screen.queryByText(/ 99 %/)).toBeNull();
   });
 
+  it('«Lo más grande hasta ahora» lista carpetas y archivos bajo «Elemento»', async () => {
+    const mock = await scanned(false);
+    await screen.findAllByText('Esperando los primeros resultados…');
+    act(() => {
+      mock.controls.emitProgress({
+        top: [
+          { name: 'Users', allocated_bytes: 40 * GIB, category: 'personal' },
+          { name: 'pagefile.sys', allocated_bytes: 16 * GIB, category: 'system' },
+        ],
+      });
+    });
+    const table = (await screen.findByText('C:\\pagefile.sys')).closest('table')!;
+    expect(within(table).getByRole('columnheader', { name: 'Elemento' })).toBeTruthy();
+    expect(within(table).queryByRole('columnheader', { name: 'Carpeta' })).toBeNull();
+    const rows = within(table).getAllByRole('row').slice(1);
+    expect(rows.map((r) => r.textContent)).toEqual([
+      expect.stringContaining('C:\\UsersArchivos personales'),
+      expect.stringContaining('C:\\pagefile.sysSistema'),
+    ]);
+  });
+
   it('la leyenda solo lista las categorías con espacio (y Libre), con su porcentaje', async () => {
     await scanned();
     const bar = await screen.findByRole('group', { name: 'En qué se usa el disco' });

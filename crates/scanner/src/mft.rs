@@ -384,11 +384,16 @@ impl<'a> Assembler<'a> {
             };
             let slot = if top {
                 let initial = if e.is_dir() { 0 } else { e.allocation_size };
+                let label = e
+                    .is_dir()
+                    .then(|| categorize::top_level_dir_label(name))
+                    .flatten();
                 let index = self.slots.len();
                 self.slots.push(self.reporter.register_top(
                     String::from_utf16_lossy(name),
                     initial,
-                    category,
+                    label.unwrap_or(category),
+                    label.is_some(),
                 ));
                 u16::try_from(index).unwrap_or(NO_SLOT)
             } else {

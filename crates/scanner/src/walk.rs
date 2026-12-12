@@ -508,16 +508,24 @@ fn publish<'s>(scope: &rayon::Scope<'s>, sh: &'s Shared<'s>, task: &DirTask, bat
         local
             .iter()
             .map(|e| {
-                let (initial, cat) = if e.is_dir() {
-                    (0, categorize::classify_dir(task.category, name_in(e)))
+                let (initial, cat, fixed) = if e.is_dir() {
+                    match categorize::top_level_dir_label(name_in(e)) {
+                        Some(label) => (0, label, true),
+                        None => (
+                            0,
+                            categorize::classify_dir(task.category, name_in(e)),
+                            false,
+                        ),
+                    }
                 } else {
                     (
                         e.allocation_size,
                         categorize::classify_file(task.category, name_in(e)),
+                        false,
                     )
                 };
                 sh.reporter
-                    .register_top(String::from_utf16_lossy(name_in(e)), initial, cat)
+                    .register_top(String::from_utf16_lossy(name_in(e)), initial, cat, fixed)
             })
             .collect()
     } else {

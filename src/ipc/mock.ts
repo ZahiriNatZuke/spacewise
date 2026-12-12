@@ -766,7 +766,7 @@ export function createMockIpc(options: MockOptions = {}): MockIpc {
       elapsed_ms: 1500,
       top: [
         { name: 'Juegos', allocated_bytes: 6 * GIB, category: 'games' },
-        { name: 'Users', allocated_bytes: 3 * GIB, category: 'other' },
+        { name: 'Users', allocated_bytes: 3 * GIB, category: 'personal' },
       ],
       done: false,
       cancelled: false,

@@ -224,6 +224,18 @@ pub fn dir_rule(name: &[u16]) -> Option<Category> {
     }
 }
 
+/// Category a direct child of the scan root shows whatever its contents weigh, or `None` when
+/// it takes the dominant category of its bytes like any folder without a rule.
+///
+/// `Users` holds every profile: the documents of each person next to the data of their apps
+/// (`AppData`) and their caches. Naming it after whichever of those weighs most («Aplicaciones»)
+/// reads as wrong, so it is shown as the personal files it is. Only the label of the folder
+/// changes: the files inside keep their own category, so the bar is the same.
+#[must_use]
+pub fn top_level_dir_label(name: &[u16]) -> Option<Category> {
+    eq_ci(name, "users").then_some(Category::Personal)
+}
+
 /// Category of a directory named `name` whose parent has `parent`.
 #[must_use]
 pub fn classify_dir(parent: Category, name: &[u16]) -> Category {

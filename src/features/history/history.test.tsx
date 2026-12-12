@@ -116,7 +116,9 @@ describe('HistoryScreen', () => {
       record({ time: '2026-12-01T10:00:00Z' }),
     ]);
     const table = await screen.findByRole('table');
-    const rows = within(table).getAllByRole('row').slice(1);
+    const rows = within(table)
+      .getAllByRole('row')
+      .filter((r) => r.classList.contains('history-row'));
     expect(rows[0]?.textContent).toContain('Borrado para siempre');
     expect(rows[1]?.textContent).toContain('Por la propia herramienta');
     expect(rows[2]?.textContent).toContain('A la Papelera');

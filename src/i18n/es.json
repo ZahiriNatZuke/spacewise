@@ -580,7 +580,11 @@
     "filterOn": "Solo «{category}»: {shown} de {total} limpiezas.",
     "filterClear": "Ver todas",
     "filterEmpty": "No hay nada que recuperar en «{category}».",
-    "cleanedSince": "Ya limpiaste {size} desde este análisis. La barra muestra el reparto de antes de limpiar: vuelve a analizar para verlo al día."
+    "cleanedSince": "Ya limpiaste {size} desde este análisis. La barra muestra el reparto de antes de limpiar: vuelve a analizar para verlo al día.",
+    "lastScanStrip": "{when}. Es el último análisis guardado, no el estado de ahora.",
+    "lastScanTitle": "Así estaba el disco en el último análisis",
+    "lastScanText": "Entonces se podían recuperar {size}. Para ver el espacio de hoy y limpiar, vuelve a analizar.",
+    "lastScanCleaned": "Después de ese análisis limpiaste {size}."
   },
   "unit": {
     "B": "B",
@@ -590,6 +594,8 @@
     "TB": "TB"
   },
   "history": {
+    "dayFreed": "Liberaste {size}",
+    "dayUnknown": "Sin fecha",
     "loading": "Leyendo el historial…",
     "error": "No se pudo leer el historial.",
     "empty": {

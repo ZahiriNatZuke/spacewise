@@ -42,6 +42,20 @@
   text-align: right;
 }
 
+/* Cabecera de cada día: la fecha y lo liberado ese día, a la derecha. */
+.history-day th {
+  padding: var(--space-3) var(--space-3) var(--space-1);
+  border-bottom: var(--stroke-rule) solid var(--color-rule-strong);
+  font-weight: var(--font-weight-semibold);
+  text-align: left;
+}
+
+.history-day-total {
+  float: inline-end;
+  color: var(--color-ink-2);
+  font-variant-numeric: tabular-nums;
+}
+
 .history-row:hover,
 .history-row[data-open='true'],
 .history-row[data-open='true'] + .history-detail {

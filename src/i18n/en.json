@@ -580,7 +580,11 @@
     "filterOn": "Only “{category}”: {shown} of {total} cleanups.",
     "filterClear": "Show all",
     "filterEmpty": "Nothing to recover in “{category}”.",
-    "cleanedSince": "You already cleaned {size} since this scan. The bar shows the space as it was before: scan again to bring it up to date."
+    "cleanedSince": "You already cleaned {size} since this scan. The bar shows the space as it was before: scan again to bring it up to date.",
+    "lastScanStrip": "{when}. This is the last saved scan, not the current state.",
+    "lastScanTitle": "The drive as of the last scan",
+    "lastScanText": "Back then {size} could be recovered. To see today's space and clean, scan again.",
+    "lastScanCleaned": "After that scan you cleaned {size}."
   },
   "unit": {
     "B": "B",
@@ -590,6 +594,8 @@
     "TB": "TB"
   },
   "history": {
+    "dayFreed": "You freed {size}",
+    "dayUnknown": "No date",
     "loading": "Reading the history…",
     "error": "The history could not be read.",
     "empty": {

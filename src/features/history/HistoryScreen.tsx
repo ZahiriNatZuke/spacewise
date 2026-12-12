@@ -6,7 +6,7 @@ import type { IpcApi, OplogPage } from '../../ipc/types';
 import { UntrustedText } from '../../lib/UntrustedText';
 import { RESULT_LABEL } from '../cleanup/cleanup-model';
 import { RULES, ruleName } from '../rule-name';
-import { groupHistory, type Destination, type HistoryEntry } from './history-model';
+import { groupByDay, groupHistory, type Destination, type HistoryEntry } from './history-model';
 import './history.css';
 
 const PAGE = 100;
@@ -27,7 +27,7 @@ interface HistoryScreenProps {
 
 /** Historial de limpiezas: el registro de operaciones, legible y con el detalle de cada elemento. */
 export function HistoryScreen({ api, scanId }: HistoryScreenProps) {
-  const { t, lang, bytes, dateTime } = useI18n();
+  const { t, lang, bytes, date, dateTime } = useI18n();
   const [offset, setOffset] = useState(0);
   const [page, setPage] = useState<OplogPage | null>(null);
   const [failed, setFailed] = useState(false);
@@ -80,6 +80,7 @@ export function HistoryScreen({ api, scanId }: HistoryScreenProps) {
     () => (page === null ? [] : groupHistory(page.items, page.offset)),
     [page],
   );
+  const days = useMemo(() => groupByDay(entries), [entries]);
 
   const nameOf = (entry: HistoryEntry): string | null => {
     if (entry.ruleId === null) return null;
@@ -143,84 +144,100 @@ export function HistoryScreen({ api, scanId }: HistoryScreenProps) {
                 </th>
               </tr>
             </thead>
-            <tbody>
-              {entries.map((entry) => {
-                const isOpen = open.has(entry.key);
-                const detailId = `history-detail-${entry.key}`;
-                const count = entry.items.length;
-                return (
-                  <Fragment key={entry.key}>
-                    <tr className="history-row" data-open={isOpen}>
-                      <td className="num">{entry.time === null ? '' : dateTime(entry.time)}</td>
-                      <td>
-                        <span className="history-what">{title(entry)}</span>
-                        <span className="history-sub">
-                          {entry.drive !== null && <span className="num">{`${entry.drive}:`}</span>}
-                          {entry.drive !== null && count > 0 && ' / '}
-                          {entry.destination !== 'note' &&
-                            t(count === 1 ? 'history.itemsOne' : 'history.itemsMany', {
-                              count,
-                            })}
-                          {entry.dryRun && ` / ${t('history.dryRun')}`}
-                        </span>
-                      </td>
-                      <td>{t(DEST_LABEL[entry.destination])}</td>
-                      <td className="num history-r">
-                        {entry.movedBytes > 0 ? bytes(entry.movedBytes) : ''}
-                      </td>
-                      <td>
-                        <span className="history-state" data-kind={entry.kind}>
-                          {entry.kind === 'partial'
-                            ? t('history.partial')
-                            : t(RESULT_LABEL[entry.kind])}
-                        </span>
-                      </td>
-                      <td className="history-r">
-                        <button
-                          type="button"
-                          className="btn-ghost"
-                          aria-expanded={isOpen}
-                          aria-controls={detailId}
-                          onClick={() => toggle(entry.key)}
-                        >
-                          {isOpen ? t('history.hide') : t('history.show')}
-                          <span className="visually-hidden">{` ${title(entry)}`}</span>
-                        </button>
-                      </td>
-                    </tr>
-                    {isOpen && (
-                      <tr className="history-detail" id={detailId}>
-                        <td colSpan={6}>
-                          <ul className="history-items">
-                            {entry.items.map((item, index) => (
-                              <li key={index}>
-                                <span className="history-path">
-                                  {item.path !== null && <UntrustedText value={item.path} />}
-                                </span>
-                                <span className="num">{item.size > 0 ? bytes(item.size) : ''}</span>
-                                <span>
-                                  {t(RESULT_LABEL[item.kind])}
-                                  {item.reason !== null && ` (${t(item.reason)})`}
-                                </span>
-                                {item.untrustedAfter !== null && (
-                                  <span role="alert" className="history-warn">
-                                    {t('cleanup.results.untrustedAfter', { reason: '' })}
-                                    <UntrustedText value={item.untrustedAfter} />
-                                  </span>
-                                )}
-                              </li>
-                            ))}
-                          </ul>
-                          {entry.destination === 'recycle' && (
-                            <p className="history-note">{t('history.restoreHint')}</p>
-                          )}
+            {days.map((day) => (
+              <tbody key={day.key}>
+                <tr className="history-day">
+                  <th scope="rowgroup" colSpan={6}>
+                    <span>{day.time === null ? t('history.dayUnknown') : date(day.time)}</span>
+                    {day.freedBytes > 0 && (
+                      <span className="history-day-total">
+                        {t('history.dayFreed', { size: bytes(day.freedBytes) })}
+                      </span>
+                    )}
+                  </th>
+                </tr>
+                {day.entries.map((entry) => {
+                  const isOpen = open.has(entry.key);
+                  const detailId = `history-detail-${entry.key}`;
+                  const count = entry.items.length;
+                  return (
+                    <Fragment key={entry.key}>
+                      <tr className="history-row" data-open={isOpen}>
+                        <td className="num">{entry.time === null ? '' : dateTime(entry.time)}</td>
+                        <td>
+                          <span className="history-what">{title(entry)}</span>
+                          <span className="history-sub">
+                            {entry.drive !== null && (
+                              <span className="num">{`${entry.drive}:`}</span>
+                            )}
+                            {entry.drive !== null && count > 0 && ' / '}
+                            {entry.destination !== 'note' &&
+                              t(count === 1 ? 'history.itemsOne' : 'history.itemsMany', {
+                                count,
+                              })}
+                            {entry.dryRun && ` / ${t('history.dryRun')}`}
+                          </span>
+                        </td>
+                        <td>{t(DEST_LABEL[entry.destination])}</td>
+                        <td className="num history-r">
+                          {entry.movedBytes > 0 ? bytes(entry.movedBytes) : ''}
+                        </td>
+                        <td>
+                          <span className="history-state" data-kind={entry.kind}>
+                            {entry.kind === 'partial'
+                              ? t('history.partial')
+                              : t(RESULT_LABEL[entry.kind])}
+                          </span>
+                        </td>
+                        <td className="history-r">
+                          <button
+                            type="button"
+                            className="btn-ghost"
+                            aria-expanded={isOpen}
+                            aria-controls={detailId}
+                            onClick={() => toggle(entry.key)}
+                          >
+                            {isOpen ? t('history.hide') : t('history.show')}
+                            <span className="visually-hidden">{` ${title(entry)}`}</span>
+                          </button>
                         </td>
                       </tr>
-                    )}
-                  </Fragment>
-                );
-              })}
-            </tbody>
+                      {isOpen && (
+                        <tr className="history-detail" id={detailId}>
+                          <td colSpan={6}>
+                            <ul className="history-items">
+                              {entry.items.map((item, index) => (
+                                <li key={index}>
+                                  <span className="history-path">
+                                    {item.path !== null && <UntrustedText value={item.path} />}
+                                  </span>
+                                  <span className="num">
+                                    {item.size > 0 ? bytes(item.size) : ''}
+                                  </span>
+                                  <span>
+                                    {t(RESULT_LABEL[item.kind])}
+                                    {item.reason !== null && ` (${t(item.reason)})`}
+                                  </span>
+                                  {item.untrustedAfter !== null && (
+                                    <span role="alert" className="history-warn">
+                                      {t('cleanup.results.untrustedAfter', { reason: '' })}
+                                      <UntrustedText value={item.untrustedAfter} />
+                                    </span>
+                                  )}
+                                </li>
+                              ))}
+                            </ul>
+                            {entry.destination === 'recycle' && (
+                              <p className="history-note">{t('history.restoreHint')}</p>
+                            )}
+                          </td>
+                        </tr>
+                      )}
+                    </Fragment>
+                  );
+                })}
+              </tbody>
+            ))}
           </table>
           <footer className="history-pager">
             <p className="num">

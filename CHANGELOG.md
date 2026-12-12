@@ -4,32 +4,47 @@ All notable changes to Spacewise are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 [Semantic Versioning](https://semver.org/).
 
-## [Unreleased]
+## [0.3.0] - 2026-12-12
 
 ### Added
 
+- **The last scan of every drive, kept whole:** when a scan finishes, Spacewise saves all of it on this computer, one per
+  drive. On start, each drive shows its last scan with its date, its bar by category and an **Explore** button that
+  opens it at any depth, as it was then. Its recommendations are marked as estimates from that date, and nothing can be
+  cleaned from it: to clean, scan again. Settings shows how much room the saved scans take and can delete them, and
+  "Delete local data" removes them too. They never leave this computer.
+- **History of each drive:** History shows how the used space of a drive changed over its last 30 scans, and which
+  folders grew or shrank the most since the scan before.
+- **Exclusions:** Settings takes up to 100 folders or patterns (`*`, `?`, `**` and variables such as `%USERPROFILE%`)
+  that Spacewise must never touch. They are still measured and marked in Explore, but no cleanup, duplicate or expert
+  action reaches them. They can never unprotect a protected folder.
+- **Expert mode:** an optional mode, off by default and off again every time the app closes, that lets you send your own
+  folders and files from Explore to the Recycle Bin, including those blocked by default such as Documents, Downloads
+  or game installs. Windows, programs, credentials and other system folders stay blocked, nothing is deleted for good,
+  and every order is confirmed in a Windows dialog that lists what will move.
+- **Duplicate files:** Explore finds files with the same content (1 MiB and larger by default) and lets you send the
+  extra copies to the Recycle Bin. One copy always stays, and copies in your personal folders need expert mode.
+- **Cloud storage:** the Summary and Explore show, for OneDrive, Google Drive and other synced folders, how much is on
+  this computer and how much is only online. **Free up space** turns synced OneDrive files into online-only files: they
+  leave the disk but stay in the cloud, and nothing is deleted. The Google Drive for desktop drive is listed as cloud
+  storage, and its cache comes with the steps Google gives to make it smaller.
+- **USB drives and network drives:** NTFS USB drives with a Recycle Bin can be cleaned after a confirmation that names
+  the drive. Mapped network drives can be scanned and explored, but never cleaned.
+- **Portable version:** it can now create scheduled cleanups, when it sits on a fixed drive, and warns you if its folder
+  was moved. It can also update itself: it downloads the new version, checks its signature and finishes the update the
+  next time it starts, after asking you first.
 - **Clean what needs administrator rights:** Windows' temporary files, installed update downloads, error reports, the
   previous Windows installation and other rules that were only shown can now be cleaned. Nothing runs until you confirm
-  and accept the Windows prompt, and a separate program does the work and closes when it ends.
+  and accept the Windows prompt, a separate program does the work and closes when it ends, and none of it runs from a
+  saved scan or over an excluded folder.
 - **Scan with administrator permissions:** an optional scan that reads the drive's file index and includes the folders
-  your user cannot read.
-
-## [0.2.1] - 2026-12-12
-
-### Added
-
-- **Explore the last scan:** after restarting the app, or after scanning another drive, Explore shows the folders of the
-  drive's last scan, marked with its date. It is only for looking: to clean up or open a folder, scan again. To make
-  this possible, each drive now also keeps the names and sizes of its large folders on this computer. File names are
-  still never kept, and "Delete local data" removes the folder names too.
+  your user cannot read. The next one on the same drive reads only what changed since.
 
 ### Fixed
 
 - **Update notes:** the notes of a new version read as headings and lists, instead of raw text with "<U+000A>" marks.
 - **One update prompt:** pressing Install no longer leaves the app's update window open behind the Windows
   confirmation, and that confirmation no longer has gaps in its text.
-- **Summary of a drive whose details were discarded:** it shows its own last scan and explains in a note that its details
-  were cleared when another drive was scanned, instead of a title that seemed to talk about the other drive.
 - **Bar categories:** the Summary bar counts each file in its own category, so personal files, app data and caches
   inside Users no longer all count as "Other". AppData counts as Apps, and tool folders such as .npm, .vscode or conda
   count as Development.
@@ -137,6 +152,7 @@ First public release.
 - Only NTFS drives can be scanned; FAT32 and exFAT drives are listed as not supported.
 - To stay under 1 GB of memory, one drive's analysis is kept at a time; analysing another drive discards it.
 
+[0.3.0]: https://github.com/ZahiriNatZuke/spacewise/releases/tag/v0.3.0
 [0.2.0]: https://github.com/ZahiriNatZuke/spacewise/releases/tag/v0.2.0
 [0.1.1]: https://github.com/ZahiriNatZuke/spacewise/releases/tag/v0.1.1
 [0.1.0]: https://github.com/ZahiriNatZuke/spacewise/releases/tag/v0.1.0

@@ -163,8 +163,8 @@ fn asked(calls: &Calls) -> Vec<String> {
 
 fn scan_elevated(cx: &Cx) -> (u64, FinishedEvent) {
     let (sink, rx) = recorder();
-    let started = start_scan_elevated(&cx.state, sink, "c").expect("scan");
-    (started.scan_id, rx.recv_timeout(WAIT).expect("finished"))
+    let started = start_scan_elevated(&cx.state, Arc::clone(&sink) as _, "c").expect("scan");
+    (started.scan_id, sink.wait_done(&rx))
 }
 
 fn total(cx: &Cx, scan_id: u64) -> u64 {

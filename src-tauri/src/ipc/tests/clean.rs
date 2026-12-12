@@ -304,7 +304,7 @@ fn scan(cx: &Cx, letter: &str) -> u64 {
     let (sink, rx) = recorder();
     let started =
         read::start_scan(&cx.state, Arc::clone(&sink) as Arc<dyn EventSink>, letter).expect("scan");
-    rx.recv_timeout(WAIT).expect("finished");
+    sink.wait_done(&rx);
     started.scan_id
 }
 

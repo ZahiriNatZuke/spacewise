@@ -296,6 +296,15 @@ impl Recorder {
             .expect("saved event")
     }
 
+    /// The finished event from `rx` and, for a completed scan, waits until its files are written.
+    fn wait_done(&self, rx: &Receiver<FinishedEvent>) -> FinishedEvent {
+        let finished = rx.recv_timeout(WAIT).expect("finished event");
+        if finished.outcome == Outcome::Completed {
+            self.wait_saved(finished.scan_id);
+        }
+        finished
+    }
+
     /// The saved events received so far.
     fn saved_events(&self) -> Vec<SavedEvent> {
         self.saved.lock().unwrap().clone()
@@ -367,12 +376,9 @@ fn scan_and_wait(f: &Fixture, letter: &str) -> (u64, FinishedEvent, Arc<Recorder
     let (sink, rx) = recorder();
     let started =
         read::start_scan(&f.state, Arc::clone(&sink) as Arc<dyn EventSink>, letter).expect("start");
-    let finished = rx.recv_timeout(WAIT).expect("finished event");
-    assert_eq!(finished.scan_id, started.scan_id);
     // A completed scan writes its files after the finished event: the tests read them after.
-    if finished.outcome == Outcome::Completed {
-        sink.wait_saved(started.scan_id);
-    }
+    let finished = sink.wait_done(&rx);
+    assert_eq!(finished.scan_id, started.scan_id);
     (started.scan_id, finished, sink)
 }
 

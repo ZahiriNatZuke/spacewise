@@ -12,6 +12,7 @@ import { buildSegments, type Segment, type SegmentKey } from './model';
 import { Recommendations } from './Recommendations';
 import { ScanProgress } from './ScanProgress';
 import { StowBar, StowEmpty } from './StowBar';
+import { loadLastScan, saveLastScan, type SavedScan } from './last-scan';
 import { isScanActive, scanStateFor } from './useScan';
 import './summary.css';
 
@@ -22,6 +23,8 @@ interface Result {
   segments: Segment[];
   items: CandidateDto[];
   zones: readonly ProtectedZoneDto[];
+  /** Lo recuperable de todo el análisis, no solo de la primera página. */
+  freeable: number;
 }
 
 const MEDIA_LABEL: Partial<Record<NonNullable<DriveDto['media']>, MessageKey>> = {
@@ -121,6 +124,7 @@ export function SummaryScreen() {
             segments: buildSegments(view.root, drive, sizeMode),
             items: page.items,
             zones: page.protected_zones ?? [],
+            freeable: page.total_freeable_bytes,
           },
         });
       },
@@ -143,6 +147,26 @@ export function SummaryScreen() {
     const gone = new Set(cleaned.ids);
     return resultData.items.filter((c) => !gone.has(c.id));
   }, [resultData, cleaned]);
+  const stats = doneId !== null && state.scanStats?.scanId === doneId ? state.scanStats : null;
+
+  // El resumen del análisis queda guardado para enseñarlo la próxima vez que se abra la app.
+  const letter = drive?.letter ?? null;
+  const cleanedBytes = cleaned?.bytes ?? 0;
+  useEffect(() => {
+    if (resultData === null || stats === null || letter === null) return;
+    saveLastScan({
+      version: 1,
+      letter,
+      finishedAtMs: stats.finishedAtMs,
+      elapsedMs: stats.elapsedMs,
+      files: stats.files,
+      sizeMode,
+      segments: resultData.segments,
+      freeableBytes: resultData.freeable,
+      cleanedBytes,
+    });
+  }, [resultData, stats, letter, sizeMode, cleanedBytes]);
+
   const filter = filterBy !== null && filterBy.scanId === doneId ? filterBy.key : null;
   const setFilter = (key: SegmentKey | null) =>
     setFilterBy(key === null || doneId === null ? null : { scanId: doneId, key });
@@ -169,15 +193,17 @@ export function SummaryScreen() {
 
   if (state.drives.status !== 'ready') return null;
   const scanning = isScanActive(scanState);
-  const stats = doneId !== null && state.scanStats?.scanId === doneId ? state.scanStats : null;
-  const finished = stats === null ? null : new Date(stats.finishedAtMs);
-  const sameDay = finished !== null && finished.toDateString() === new Date().toDateString();
-  const time =
-    finished === null
-      ? ''
-      : new Intl.DateTimeFormat(localeOf(lang), { timeStyle: 'short' }).format(finished);
-  const duration = stats === null ? '' : formatDuration(stats.elapsedMs);
+  const analyzed = (at: { finishedAtMs: number; elapsedMs: number }) => {
+    const finished = new Date(at.finishedAtMs);
+    const time = new Intl.DateTimeFormat(localeOf(lang), { timeStyle: 'short' }).format(finished);
+    const duration = formatDuration(at.elapsedMs);
+    return finished.toDateString() === new Date().toDateString()
+      ? t('summary.analyzedToday', { time, duration })
+      : t('summary.analyzedOn', { date: date(at.finishedAtMs), time, duration });
+  };
   const showEmpty = doneId === null && !scanning;
+  const saved: SavedScan | null =
+    showEmpty && drive !== undefined ? loadLastScan(drive.letter) : null;
   const discardedBy = state.drive === null ? undefined : state.discarded[state.drive];
 
   return (
@@ -215,15 +241,7 @@ export function SummaryScreen() {
                     <span className="disk-sep" aria-hidden="true">
                       {'/'}
                     </span>
-                    <span>
-                      {sameDay
-                        ? t('summary.analyzedToday', { time, duration })
-                        : t('summary.analyzedOn', {
-                            date: date(stats.finishedAtMs),
-                            time,
-                            duration,
-                          })}
-                    </span>
+                    <span>{analyzed(stats)}</span>
                     <span className="disk-sep" aria-hidden="true">
                       {'/'}
                     </span>
@@ -287,7 +305,46 @@ export function SummaryScreen() {
             (result === null || (result !== 'error' && result.scanId !== doneId)) && (
               <StateMessage kind="loading" title={t('cleanup.loading')} />
             )}
-          {showEmpty && (
+          {showEmpty && saved !== null && (
+            <>
+              <p role="status" className="summary-strip">
+                {t('summary.lastScanStrip', { when: analyzed(saved) })}
+              </p>
+              <StowBar
+                segments={saved.segments}
+                capacity={drive.total_bytes}
+                active={active}
+                onActive={setActive}
+              />
+              <section className="unscanned" aria-labelledby="unscanned-title">
+                <h2 id="unscanned-title" className="unscanned-title">
+                  {discardedBy === undefined
+                    ? t('summary.lastScanTitle')
+                    : t('summary.discardedTitle', { letter: discardedBy })}
+                </h2>
+                <p className="unscanned-text">
+                  {t('summary.lastScanText', { size: bytes(saved.freeableBytes) })}
+                  {saved.cleanedBytes > 0 &&
+                    ` ${t('summary.lastScanCleaned', { size: bytes(saved.cleanedBytes) })}`}
+                </p>
+                {unsupportedFormat(drive) === null && (
+                  <div className="unscanned-action">
+                    <button
+                      type="button"
+                      className="btn-primary"
+                      disabled={otherScan !== null}
+                      onClick={startScan}
+                    >
+                      <RescanIcon />
+                      {t('summary.rescan')}
+                    </button>
+                    {otherScan !== null && <ScanElsewhere letter={otherScan} onGo={selectDrive} />}
+                  </div>
+                )}
+              </section>
+            </>
+          )}
+          {showEmpty && saved === null && (
             <>
               <StowEmpty capacity={drive.total_bytes} free={drive.free_bytes} />
               <section className="unscanned" aria-labelledby="unscanned-title">

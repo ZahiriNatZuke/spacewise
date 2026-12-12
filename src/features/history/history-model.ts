@@ -163,3 +163,29 @@ export function groupHistory(records: readonly OplogRecord[], pageOffset: number
   }
   return entries;
 }
+
+/** Las limpiezas de un mismo día, con lo que liberaron entre todas. */
+export interface HistoryDay {
+  key: string;
+  /** Hora de la entrada más reciente del día (ms), o `null` para las entradas sin fecha. */
+  time: number | null;
+  /** Bytes que salieron de su sitio ese día; las simulaciones no cuentan. */
+  freedBytes: number;
+  entries: HistoryEntry[];
+}
+
+/** Agrupa por día local las entradas, que llegan de la más reciente a la más antigua. */
+export function groupByDay(entries: readonly HistoryEntry[]): HistoryDay[] {
+  const days: HistoryDay[] = [];
+  for (const entry of entries) {
+    const key = entry.time === null ? 'unknown' : new Date(entry.time).toDateString();
+    let day = days.at(-1);
+    if (day === undefined || day.key !== key) {
+      day = { key, time: entry.time, freedBytes: 0, entries: [] };
+      days.push(day);
+    }
+    day.entries.push(entry);
+    if (!entry.dryRun) day.freedBytes += entry.movedBytes;
+  }
+  return days;
+}

@@ -4,6 +4,16 @@ All notable changes to Spacewise are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 [Semantic Versioning](https://semver.org/).
 
+## [0.2.0] - 2026-12-12
+
+### Added
+
+- **Last scan on start:** each drive remembers a summary of its last scan, so opening the app shows the bar as it was,
+  with the date, what could be recovered and what you cleaned afterwards. Only categories, sizes and dates are kept,
+  never file or folder names, and "Delete local data" removes them. Cleaning still needs a fresh scan.
+- **Daily totals in History:** cleanups are grouped by day, and each day shows how much space it freed. Dry runs do
+  not count.
+
 ## [0.1.1] - 2026-12-12
 
 ### Added
@@ -96,5 +106,6 @@ First public release.
 - Only NTFS drives can be scanned; FAT32 and exFAT drives are listed as not supported.
 - To stay under 1 GB of memory, one drive's analysis is kept at a time; analysing another drive discards it.
 
+[0.2.0]: https://github.com/ZahiriNatZuke/spacewise/releases/tag/v0.2.0
 [0.1.1]: https://github.com/ZahiriNatZuke/spacewise/releases/tag/v0.1.1
 [0.1.0]: https://github.com/ZahiriNatZuke/spacewise/releases/tag/v0.1.0

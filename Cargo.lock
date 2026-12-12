@@ -3579,6 +3579,8 @@ dependencies = [
  "serde",
  "serde_json",
  "spacewise-testkit",
+ "tempfile",
+ "thiserror 2.0.21",
 ]
 
 [[package]]

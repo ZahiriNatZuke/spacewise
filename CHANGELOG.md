@@ -4,6 +4,27 @@ All notable changes to Spacewise are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 [Semantic Versioning](https://semver.org/).
 
+## [0.2.1] - 2026-12-12
+
+### Added
+
+- **Explore the last scan:** after restarting the app, or after scanning another drive, Explore shows the folders of the
+  drive's last scan, marked with its date. It is only for looking: to clean up or open a folder, scan again. To make
+  this possible, each drive now also keeps the names and sizes of its large folders on this computer. File names are
+  still never kept, and "Delete local data" removes the folder names too.
+
+### Fixed
+
+- **Update notes:** the notes of a new version read as headings and lists, instead of raw text with "<U+000A>" marks.
+- **One update prompt:** pressing Install no longer leaves the app's update window open behind the Windows
+  confirmation, and that confirmation no longer has gaps in its text.
+- **Summary of a drive whose details were discarded:** it shows its own last scan and explains in a note that its details
+  were cleared when another drive was scanned, instead of a title that seemed to talk about the other drive.
+- **Bar categories:** the Summary bar counts each file in its own category, so personal files, app data and caches
+  inside Users no longer all count as "Other". AppData counts as Apps, and tool folders such as .npm, .vscode or conda
+  count as Development.
+- **Scan again button:** it stays on one line and its icon is drawn at its proper size.
+
 ## [0.2.0] - 2026-12-12
 
 ### Added

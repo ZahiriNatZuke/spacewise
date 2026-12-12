@@ -200,10 +200,10 @@ pub fn confirm_permanent_delete(
         content: tr(
             language,
             &format!(
-                "Se borrarán para siempre {items} elemento(s), {size}. No pasarán por la                  Papelera y no se podrán recuperar."
+                "Se borrarán para siempre {items} elemento(s), {size}. No pasarán por la Papelera y no se podrán recuperar."
             ),
             &format!(
-                "{items} item(s), {size}, will be deleted forever. They will not go through the                  Recycle Bin and cannot be recovered."
+                "{items} item(s), {size}, will be deleted forever. They will not go through the Recycle Bin and cannot be recovered."
             ),
         ),
         details: None,
@@ -302,8 +302,53 @@ pub fn confirm_empty_bin(
     answer.primary
 }
 
+/// Release notes as plain text for the native dialog: the `#` of the headings, the `**` of
+/// bold text and the `- ` of the bullets go away, bullets become `•` and a bullet or paragraph
+/// wrapped over several lines in CHANGELOG.md is joined into one. Nothing else is interpreted.
+#[must_use]
+pub fn plain_release_notes(notes: &str) -> String {
+    let mut lines: Vec<String> = Vec::new();
+    // Whether the last line is a bullet or paragraph that a wrapped line continues.
+    let mut open = false;
+    for raw in notes.lines() {
+        let line = raw.trim_end();
+        let trimmed = line.trim_start();
+        if trimmed.is_empty() {
+            open = false;
+            if lines.last().is_some_and(|l| !l.is_empty()) {
+                lines.push(String::new());
+            }
+            continue;
+        }
+        let text = trimmed.replace("**", "");
+        if let Some(rest) = trimmed.strip_prefix('#') {
+            lines.push(rest.trim_start_matches('#').trim().replace("**", ""));
+            open = false;
+        } else if let Some(rest) = ["- ", "* ", "+ "]
+            .iter()
+            .find_map(|bullet| trimmed.strip_prefix(bullet))
+        {
+            lines.push(format!("\u{2022} {}", rest.trim().replace("**", "")));
+            open = true;
+        } else if open {
+            if let Some(last) = lines.last_mut() {
+                last.push(' ');
+                last.push_str(&text);
+            }
+        } else {
+            lines.push(text);
+            open = true;
+        }
+    }
+    while lines.last().is_some_and(String::is_empty) {
+        lines.pop();
+    }
+    lines.join("\n")
+}
+
 /// Asks before an update is downloaded and installed (REQ-052). The version and the notes come
-/// from the checked offer, never from the UI. Only the primary button counts.
+/// from the checked offer, never from the UI: the app's own dialog is hidden while this one is
+/// open, so this is the only prompt on screen. Only the primary button counts.
 #[must_use]
 pub fn confirm_update(
     dialog: &dyn NativeDialog,
@@ -311,19 +356,20 @@ pub fn confirm_update(
     version: &str,
     notes: &str,
 ) -> bool {
-    let notes: String = untrusted_multiline(&notes.chars().take(2000).collect::<String>());
+    let notes: String = plain_release_notes(&notes.chars().take(2000).collect::<String>());
+    let notes = untrusted_multiline(&notes);
     let version = untrusted_text(version);
     let answer = dialog.show(&DialogSpec {
         title: TITLE.to_owned(),
         instruction: tr(
             language,
-            &format!("Hay una versión nueva: {version}"),
-            &format!("A new version is available: {version}"),
+            &format!("¿Instalar Spacewise {version}?"),
+            &format!("Install Spacewise {version}?"),
         ),
         content: tr(
             language,
-            "Se descargará de GitHub, se comprobará su firma y se instalará. Spacewise se              cerrará durante la instalación.",
-            "It will be downloaded from GitHub, its signature will be checked and it will be              installed. Spacewise will close during the installation.",
+            "Se descargará de GitHub, se comprobará su firma y se instalará. Spacewise se cerrará durante la instalación.",
+            "It will be downloaded from GitHub, its signature will be checked and it will be installed. Spacewise will close during the installation.",
         ),
         details: (!notes.trim().is_empty()).then_some(notes),
         checkbox: None,
@@ -536,6 +582,41 @@ mod tests {
             assert!(all.contains("U+202E"));
         }
         assert!(shown[1].details.as_deref().unwrap().contains("\nlinea 2"));
+    }
+
+    // No dialog text carries the indentation of the source: words are separated by one space.
+    #[test]
+    fn dialog_texts_have_no_runs_of_spaces() {
+        let dialog = ScriptedDialog::new(vec![YES, BUTTON_ONLY, BUTTON_ONLY]);
+        for language in [Language::Es, Language::En] {
+            let _ = confirm_permanent_delete(&dialog, language, 1, 10);
+            let _ = confirm_empty_bin(&dialog, language, None, None);
+            let _ = confirm_update(&dialog, language, "1.0.0", "notes");
+        }
+        for spec in dialog.shown.lock().unwrap().iter() {
+            for text in [&spec.instruction, &spec.content] {
+                assert!(!text.contains("  "), "{text:?}");
+            }
+        }
+    }
+
+    // The notes of CHANGELOG.md read as text in the native dialog: no Markdown marks and the
+    // wrapped lines of a bullet joined.
+    #[test]
+    fn release_notes_become_plain_text() {
+        let notes = "### Added\n\n- **Last scan on start:** each drive remembers,\n  with the date.\n- **Daily totals:** grouped by day.\n";
+        assert_eq!(
+            plain_release_notes(notes),
+            "Added\n\n\u{2022} Last scan on start: each drive remembers, with the date.\n\u{2022} Daily totals: grouped by day."
+        );
+        assert_eq!(plain_release_notes("Una línea\nsigue"), "Una línea sigue");
+        assert_eq!(plain_release_notes(""), "");
+        let dialog = ScriptedDialog::new(vec![BUTTON_ONLY]);
+        assert!(confirm_update(&dialog, Language::En, "0.2.1", notes));
+        let spec = dialog.shown.lock().unwrap()[0].clone();
+        assert_eq!(spec.instruction, "Install Spacewise 0.2.1?");
+        let details = spec.details.unwrap();
+        assert!(!details.contains("U+000A") && !details.contains("**") && !details.contains('#'));
     }
 
     // The reason of the npm case (unknown version) is composed in the language of the app: no

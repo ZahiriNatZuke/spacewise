@@ -77,6 +77,7 @@
     "ruleSuffix": "{category} · rule “{rule}”",
     "openInExplorer": "Show in Explorer",
     "openFailed": "Windows Explorer could not be opened.",
+    "savedStrip": "Last saved scan, from {date}. This is not the current state: scan again to clean up or open folders.",
     "contentOf": "Contents of {name} · {size}",
     "keyEnter": "Enter",
     "keyBack": "Backspace",
@@ -584,6 +585,7 @@
     "lastScanStrip": "{when}. This is the last saved scan, not the current state.",
     "lastScanTitle": "The drive as of the last scan",
     "lastScanText": "Back then {size} could be recovered. To see today's space and clean, scan again.",
+    "lastScanDiscarded": "Its details were cleared when {letter}: was scanned, because only one scan is kept in memory at a time.",
     "lastScanCleaned": "After that scan you cleaned {size}."
   },
   "unit": {

@@ -1,6 +1,6 @@
 // Lógica pura del resumen de una unidad: segmentos de la barra y umbral de «Otros» (REQ-011, REQ-014).
 import type { SizeMode } from '../../app/state';
-import type { Category, DriveDto, NodeView } from '../../ipc/types';
+import type { Category, CategoryBytes, DriveDto, NodeView } from '../../ipc/types';
 
 const MIB = 1024 * 1024;
 export const OTHERS_FRACTION_PPM = 10_000; // 1 % de la capacidad
@@ -46,23 +46,41 @@ function isColorCategory(category: Category): category is (typeof COLOR_CATEGORI
 }
 
 /**
- * Reparte los hijos de la raíz por categoría, manda a «Otros» lo que queda bajo el umbral relativo,
- * y cierra la cuenta con «Sistema y no contabilizado» y «Libre» para que todo sume la capacidad.
+ * Barra del resumen. Con `categoryBytes` (la vista de la raíz del análisis) cada archivo cuenta en
+ * su propia categoría, como en la barra en vivo del escaneo: una carpeta de primer nivel que mezcla
+ * documentos, datos de apps y cachés (`Users`) no se pinta de un solo color. Sin ellos (un backend
+ * antiguo) reparte los hijos de la raíz por categoría y manda a «Otros» lo que queda bajo el umbral
+ * relativo. En los dos casos cierra la cuenta con «Sistema y no contabilizado» y «Libre» para que
+ * todo sume la capacidad.
  */
-export function buildSegments(root: NodeView, drive: DriveDto, mode: SizeMode): Segment[] {
+export function buildSegments(
+  root: NodeView,
+  drive: DriveDto,
+  mode: SizeMode,
+  categoryBytes?: CategoryBytes,
+): Segment[] {
   const threshold = othersThreshold(drive.total_bytes);
   const totals = new Map<SegmentKey, number>();
   const add = (key: SegmentKey, bytes: number) => totals.set(key, (totals.get(key) ?? 0) + bytes);
   let scanned = 0;
-  for (const child of root.children ?? []) {
-    const bytes = sizeOf(child, mode);
-    scanned += bytes;
-    add(bytes < threshold || !isColorCategory(child.category) ? 'other' : child.category, bytes);
-  }
-  if (root.others !== undefined) {
-    const bytes = sizeOf(root.others, mode);
-    scanned += bytes;
-    add('other', bytes);
+  const perCategory = categoryBytes === undefined ? undefined : categoryBytes[sizeKey(mode)];
+  if (perCategory !== undefined && perCategory.length === COLOR_CATEGORIES.length) {
+    COLOR_CATEGORIES.forEach((key, i) => {
+      const bytes = Math.max(0, perCategory[i] ?? 0);
+      scanned += bytes;
+      add(key, bytes);
+    });
+  } else {
+    for (const child of root.children ?? []) {
+      const bytes = sizeOf(child, mode);
+      scanned += bytes;
+      add(bytes < threshold || !isColorCategory(child.category) ? 'other' : child.category, bytes);
+    }
+    if (root.others !== undefined) {
+      const bytes = sizeOf(root.others, mode);
+      scanned += bytes;
+      add('other', bytes);
+    }
   }
   const used = Math.max(0, drive.total_bytes - drive.free_bytes);
   add('unaccounted', Math.max(0, used - scanned));
@@ -72,6 +90,10 @@ export function buildSegments(root: NodeView, drive: DriveDto, mode: SizeMode): 
     const bytes = totals.get(key) ?? 0;
     return { key, bytes, fraction: bytes / capacity };
   });
+}
+
+function sizeKey(mode: SizeMode): keyof CategoryBytes {
+  return mode === 'disk' ? 'on_disk' : 'logical';
 }
 
 /** Segmento de la barra que le corresponde a un candidato: su categoría, o «Otros» si no tiene color propio. */

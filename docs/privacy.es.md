@@ -20,13 +20,15 @@ Todo se guarda en `%LOCALAPPDATA%\Spacewise\` (por ejemplo, `C:\Users\user\AppDa
 | Dato | Para qué sirve | Dónde | Cuánto dura |
 |---|---|---|---|
 | Preferencias | Recordar tus ajustes | `%LOCALAPPDATA%\Spacewise\` | Hasta que las cambies o borres los datos |
-| Último escaneo | Mostrar el resultado sin volver a escanear | `%LOCALAPPDATA%\Spacewise\` | Hasta el siguiente escaneo o hasta borrarlo |
+| Último escaneo | Mostrar el resultado sin volver a escanear y explorar sus carpetas grandes | `%LOCALAPPDATA%\Spacewise\` | Hasta el siguiente escaneo o hasta borrarlo |
 | Registro de operaciones | Saber qué se envió a la Papelera o se borró, y poder restaurar | `%LOCALAPPDATA%\Spacewise\` | Hasta borrarlo; rota por tamaño |
 | Diagnóstico de la app (`spacewise.log`) | Ayudar a encontrar errores | `%LOCALAPPDATA%\Spacewise\logs\` | Rota: 10 MB por fichero, 5 ficheros |
 | Diagnóstico del CLI (`spacewise-cli.log`) | Lo mismo, para la línea de comandos | `%LOCALAPPDATA%\Spacewise\logs\` | Rota: 10 MB por fichero, 5 ficheros |
 
 Notas sobre esos datos:
 
+- **El último escaneo guarda los nombres de las carpetas grandes**, con sus tamaños y categorías, para que Explorar
+  pueda enseñarlas con la app cerrada. Nunca guarda nombres de archivos. «Borrar datos locales» lo elimina.
 - **Las rutas de tus archivos aparecen en el registro de operaciones**, porque sin ellas no se puede restaurar
   nada. Ese registro nunca sale de tu equipo.
 - **Los logs de diagnóstico se sanean antes de escribirse**: se sustituyen tu nombre de usuario, el nombre del

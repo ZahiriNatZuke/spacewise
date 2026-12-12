@@ -343,6 +343,20 @@ describe('Explorer: añadir a la limpieza', () => {
     expect(await within(detail()).findByRole('alert')).toBeTruthy();
   });
 
+  it('sin el análisis en memoria (mapa guardado) no ofrece abrir en el Explorador', async () => {
+    const { api } = fakeApi();
+    const user = userEvent.setup();
+    render(
+      <I18nProvider initial="es">
+        <Explorer api={api} scanId={-1} rootId={1} canOpen={false} />
+      </I18nProvider>,
+    );
+    await ready();
+    await user.hover(screen.getByRole('button', { name: /Games/ }));
+    await waitFor(() => expect(detail().textContent).toMatch(/Games/));
+    expect(within(detail()).queryByRole('button', { name: 'Abrir en el Explorador' })).toBeNull();
+  });
+
   it('en un candidato solo guía muestra el aviso y un enlace a Limpieza', async () => {
     const { user, onGo } = withCleanup([
       cand(11, 2, { actionability: { kind: 'informative', reason: 'dangerous' } }),

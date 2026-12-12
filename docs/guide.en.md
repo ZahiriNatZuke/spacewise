@@ -107,7 +107,9 @@ downloaded count as 0 bytes on your drive and are not downloaded.
 ## 4. Explore
 
 **Explore** lets you see, folder by folder, what takes the most room. You need to have scanned the drive first
-(otherwise it says "Scan a drive in Summary to explore it").
+(otherwise it says "Scan a drive in Summary to explore it"). After closing the app, or after scanning another drive,
+Explore shows the large folders of the drive's last scan, with its date; files are not kept, and to open a folder in
+Windows Explorer you need to scan again.
 
 - You can change the **Chart type** between **Rings** and **Tiles**.
 - Click a block to go into that folder; the **Path** at the top lets you go back.

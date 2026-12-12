@@ -31,9 +31,9 @@ function renderWith(api: IpcApi, ui: React.ReactNode) {
 }
 
 describe('Diálogo de actualización', () => {
-  it('pinta las notas con HTML como texto literal, sin crear elementos', () => {
+  it('pinta las notas con HTML y enlaces como texto literal, sin crear elementos', () => {
     const { api } = createMockIpc();
-    const notes = '<img src=x onerror=alert(1)>\n<b>negrita</b> y **markdown** [x](http://a.b)';
+    const notes = '<img src=x onerror=alert(1)>\n<b>negrita</b> y [x](http://a.b) ![i](http://c.d)';
     const { baseElement } = renderWith(
       api,
       <UpdateDialog info={{ ...INFO, notes }} onClose={() => undefined} />,
@@ -41,8 +41,47 @@ describe('Diálogo de actualización', () => {
     const box = baseElement.querySelector('.settings-notes') as HTMLElement;
     expect(box.textContent).toContain('<img src=x onerror=alert(1)>');
     expect(box.textContent).toContain('<b>negrita</b>');
-    expect(box.textContent).toContain('**markdown** [x](http://a.b)');
-    expect(box.querySelector('img, b, a, strong')).toBeNull();
+    expect(box.textContent).toContain('[x](http://a.b) ![i](http://c.d)');
+    expect(box.querySelector('img, b, a')).toBeNull();
+  });
+
+  it('pinta títulos, viñetas y negrita de CHANGELOG.md sin marcas de salto de línea', () => {
+    const { api } = createMockIpc();
+    const notes = [
+      '### Added',
+      '',
+      '- **Last scan on start:** each drive remembers a summary of its last scan, so opening',
+      '  the app shows the bar as it was.',
+      '- **Daily totals in History:** cleanups are grouped by day. Dry runs do',
+      '  not count.',
+    ].join('\n');
+    const { baseElement } = renderWith(
+      api,
+      <UpdateDialog info={{ ...INFO, notes }} onClose={() => undefined} />,
+    );
+    const box = baseElement.querySelector('.settings-notes') as HTMLElement;
+    expect(box.textContent).not.toContain('U+000A');
+    expect(box.textContent).not.toContain('###');
+    expect(box.textContent).not.toContain('**');
+    expect(box.querySelector('h4')?.textContent).toBe('Added');
+    const items = [...box.querySelectorAll('li')].map((li) => li.textContent);
+    expect(items).toEqual([
+      'Last scan on start: each drive remembers a summary of its last scan, so opening the app shows the bar as it was.',
+      'Daily totals in History: cleanups are grouped by day. Dry runs do not count.',
+    ]);
+    expect(box.querySelectorAll('strong')).toHaveLength(2);
+  });
+
+  it('las notas siguen neutralizando caracteres bidi y de control', () => {
+    const { api } = createMockIpc();
+    const rlo = String.fromCodePoint(0x202e);
+    const { baseElement } = renderWith(
+      api,
+      <UpdateDialog info={{ ...INFO, notes: `- uno${rlo}dos` }} onClose={() => undefined} />,
+    );
+    const box = baseElement.querySelector('.settings-notes') as HTMLElement;
+    expect(box.textContent).not.toContain(rlo);
+    expect(box.textContent).toContain('U+202E');
   });
 
   it('Instalar llama a installUpdate y cierra', async () => {
@@ -66,7 +105,7 @@ describe('Diálogo de actualización', () => {
     expect(controls.calls().some((c) => c.command === 'install_update')).toBe(false);
   });
 
-  it('si el usuario dice que no en el diálogo nativo, no es un error y sigue abierto', async () => {
+  it('si el usuario dice que no en el diálogo nativo, no es un error y se cierra', async () => {
     const { api, controls } = createMockIpc();
     controls.setAvailableUpdate('1.2.0');
     controls.setDialogAnswer('cancel');
@@ -74,13 +113,35 @@ describe('Diálogo de actualización', () => {
     const user = userEvent.setup();
     renderWith(api, <UpdateDialog info={INFO} onClose={onClose} />);
     await user.click(screen.getByRole('button', { name: 'Instalar' }));
-    await waitFor(() =>
-      expect((screen.getByRole('button', { name: 'Instalar' }) as HTMLButtonElement).disabled).toBe(
-        false,
-      ),
-    );
-    expect(onClose).not.toHaveBeenCalled();
+    await waitFor(() => expect(onClose).toHaveBeenCalled());
     expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  it('mientras la confirmación nativa está abierta no hay un segundo aviso en la app', async () => {
+    const { api } = createMockIpc();
+    let answer: (() => void) | undefined;
+    const pending = new Promise<void>((resolve) => {
+      answer = resolve;
+    });
+    const user = userEvent.setup();
+    renderWith(
+      withOverrides(api, { installUpdate: () => pending }),
+      <UpdateDialog info={INFO} onClose={() => undefined} />,
+    );
+    expect(screen.getByRole('dialog')).toBeTruthy();
+    await user.click(screen.getByRole('button', { name: 'Instalar' }));
+    expect(screen.queryByRole('dialog')).toBeNull();
+    answer?.();
+  });
+
+  it('si la instalación falla, el diálogo vuelve con el motivo', async () => {
+    const { api, controls } = createMockIpc();
+    controls.failNext('install_update', 'Failed', 'firma no válida');
+    const user = userEvent.setup();
+    renderWith(api, <UpdateDialog info={INFO} onClose={() => undefined} />);
+    await user.click(screen.getByRole('button', { name: 'Instalar' }));
+    expect((await screen.findByRole('alert')).textContent).toContain('firma no válida');
+    expect(screen.getByRole('dialog')).toBeTruthy();
   });
 
   it('un fallo al instalar muestra el motivo', async () => {

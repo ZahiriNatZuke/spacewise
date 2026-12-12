@@ -109,9 +109,20 @@ export interface NodeView {
   protected: boolean;
 }
 
+/**
+ * Bytes of the files of the whole scan per category, in the order of the first eight bar
+ * segments (games, apps, system, dev, other, cache, personal, cloud).
+ */
+export interface CategoryBytes {
+  logical: number[];
+  on_disk: number[];
+}
+
 export interface ExplorerView {
   version: number;
   root: NodeView;
+  /** Only in the view of the scan root: the bar of the Summary counts each file in its category. */
+  category_bytes?: CategoryBytes;
 }
 
 export type Risk = 'seguro' | 'revisar' | 'peligroso';

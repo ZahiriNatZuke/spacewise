@@ -18,7 +18,7 @@ use spacewise_cleaner::scheduled_store::{
 };
 use spacewise_rules::model::{Method, Risk};
 use spacewise_scanner::categorize::Category;
-use spacewise_scanner::view::{ExplorerView, NodeView, OthersView};
+use spacewise_scanner::view::{CategoryBytes, ExplorerView, NodeView, OthersView};
 
 use crate::ipc::app::{DeleteLocalDataDto, SettingsDto};
 use crate::ipc::clean::{
@@ -325,10 +325,15 @@ fn cases() -> Vec<Case> {
             &ExplorerView {
                 version: 1,
                 root: parent,
+                category_bytes: Some(CategoryBytes {
+                    logical: [1, 2, 3, 4, 5, 6, 7, 8],
+                    on_disk: [10, 20, 30, 40, 50, 60, 70, 80],
+                }),
             },
             Some(&ExplorerView {
                 version: 1,
                 root: minimal_node,
+                category_bytes: None,
             }),
         ),
         case(

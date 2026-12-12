@@ -1261,3 +1261,47 @@ fn req097_an_excluded_candidate_disappears_from_the_preview() {
         ErrorCode::Rejected
     );
 }
+
+// ---- REQ-030 with REQ-097: the list, the preview and the report agree on what can go ----------
+
+#[test]
+fn req097_excluded_and_protected_entries_inside_a_candidate_count_once_everywhere() {
+    let cx = cx(vec![]);
+    // On top of `a.dmp` and `b.dmp` (150 000 bytes that can go): an excluded folder holding a
+    // protected `.env`, and a protected `.git` holding an excluded folder.
+    for (rel, len) in [
+        (format!(r"{CRASH}\notes\n.txt"), 20_000_usize),
+        (format!(r"{CRASH}\keep\big.bin"), 300_000),
+        (format!(r"{CRASH}\keep\.env"), 50_000),
+        (format!(r"{CRASH}\proj\.git\pack.bin"), 400_000),
+        (format!(r"{CRASH}\proj\.git\objects\o.bin"), 100_000),
+    ] {
+        cx.tree.file(&rel, &vec![7u8; len]).expect("file");
+    }
+    let crash_root = cx.tree.root().join(CRASH).to_string_lossy().to_lowercase();
+    cx.state.lock_settings().settings.exclusions = vec![
+        format!(r"{crash_root}\keep"),
+        format!(r"{crash_root}\proj\.git\objects"),
+    ];
+    let scan_id = scan(&cx, "C");
+    let page = read::get_recommendations(&cx.state, scan_id, 0, 500).expect("page");
+    let listed = page
+        .items
+        .iter()
+        .find(|c| c.rule_id == "crashdumps")
+        .expect("crashdumps candidate");
+    // Only `a.dmp`, `b.dmp` and `notes\n.txt` can go.
+    assert_eq!(listed.logical_bytes, 170_000, "{listed:?}");
+    assert_eq!(listed.files, 3, "{listed:?}");
+    // On disk each file takes whole clusters; nowhere near the 850 000 bytes left in place.
+    assert!(listed.freeable_bytes >= 170_000, "{listed:?}");
+    assert!(listed.freeable_bytes < 170_000 + 3 * 65_536, "{listed:?}");
+
+    let p = preview(&cx, scan_id, &["crashdumps"]);
+    assert_eq!(p.items.len(), 1);
+    assert_eq!(p.items[0].size_on_disk, listed.freeable_bytes, "{p:?}");
+    assert_eq!(p.total_bytes, listed.freeable_bytes);
+    let dry = clean::dry_run(&cx.state, &p.plan_id).expect("dry run");
+    assert_eq!(dry.items.len(), 1);
+    assert_eq!(dry.items[0].size_on_disk, listed.freeable_bytes, "{dry:?}");
+}

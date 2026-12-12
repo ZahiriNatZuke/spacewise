@@ -1076,3 +1076,115 @@ fn a_cancelled_estimate_stops_without_reading_the_files() {
     // Cancelled from the start: the files of the batch are not queried and nothing is counted.
     assert_eq!(cut[0].on_disk, 0);
 }
+
+// ---- REQ-030 with REQ-097: excluded and protected entries in the same candidate ------------
+
+/// `%TEMP%` holding 17 MiB that can go, plus every way an excluded and a protected entry can
+/// meet: (a) an excluded folder, (b) a protected entry, (c) an excluded folder inside a
+/// protected one and (d) a protected entry inside an excluded folder.
+fn temp_with_kept_entries() -> Tree {
+    let mut b = Builder::new(r"C:\");
+    b.file(&format!(r"{LOCAL}\Temp\own.tmp"), 10 * MIB);
+    b.file(&format!(r"{LOCAL}\Temp\build\out.log"), 5 * MIB);
+    b.file(&format!(r"{LOCAL}\Temp\proyecto\notes.txt"), 2 * MIB);
+    // (a) and (d): `keep` is excluded and holds a protected `.env`.
+    b.file(&format!(r"{LOCAL}\Temp\keep\big.bin"), 300 * MIB);
+    b.file(&format!(r"{LOCAL}\Temp\keep\.env"), 50 * MIB);
+    // (b) and (c): `.git` is protected and holds an excluded `objects`.
+    b.file(&format!(r"{LOCAL}\Temp\proyecto\.git\pack.bin"), 900 * MIB);
+    b.file(
+        &format!(r"{LOCAL}\Temp\proyecto\.git\objects\o.bin"),
+        100 * MIB,
+    );
+    b.finish()
+}
+
+const KEPT_EXCLUSIONS: &[&str] = &[r"%TEMP%\keep", r"%TEMP%\proyecto\.git\objects"];
+
+fn exclusion_set(patterns: &[&str]) -> spacewise_rules::exclusions::ExclusionSet {
+    let list: Vec<String> = patterns.iter().map(|p| (*p).to_owned()).collect();
+    spacewise_rules::exclusions::ExclusionSet::compile(
+        &list,
+        &MapEnv::new(ENV),
+        &UnicodeUpCase,
+        &spacewise_rules::normalize::NoShortNames,
+    )
+    .unwrap()
+}
+
+/// What the cleaner may really take from `root`: the files that the protected list with the
+/// exclusions layered on it (the set the cleaning executors use) leaves free.
+fn cleanable_bytes(tree: &Tree, root: NodeId, patterns: &[&str]) -> u64 {
+    let layered = ProtectedSet::build_basic(&MapEnv::new(ENV), &FixedSyncRoots::default())
+        .with_exclusions(exclusion_set(patterns));
+    let mut total = 0;
+    let mut stack = vec![root];
+    while let Some(id) = stack.pop() {
+        if tree.is_dir(id) {
+            stack.extend(tree.children(id));
+        } else if !layered.is_protected(&tree.path(id)) {
+            total += tree.on_disk(id);
+        }
+    }
+    total
+}
+
+fn temp_after_exclusions(tree: &Tree, patterns: &[&str]) -> (CandidateReport, usize) {
+    let report = spacewise_rules::exclusions::apply_to_report(
+        run(tree, VolumeClass::Fixed),
+        tree,
+        &exclusion_set(patterns),
+        &UnicodeUpCase,
+        &spacewise_rules::normalize::NoShortNames,
+        &FakeLinks::default(),
+    );
+    let index = index_of(&report, "user-temp");
+    (report, index)
+}
+
+#[test]
+fn req097_excluded_and_protected_entries_are_each_left_out_of_the_estimate_once() {
+    let tree = temp_with_kept_entries();
+    let (report, index) = temp_after_exclusions(&tree, KEPT_EXCLUSIONS);
+    let temp = &report.candidates[index];
+    assert!(temp.protected_inside && temp.contents_only);
+    let cleanable = cleanable_bytes(&tree, temp.node, KEPT_EXCLUSIONS);
+    assert_eq!(cleanable, 17 * MIB, "the oracle itself");
+    assert_eq!(
+        temp.freeable_bytes(),
+        cleanable,
+        "neither the protected `.git` nor the excluded `keep` count, and nothing counts twice"
+    );
+    assert_eq!(temp.estimate.logical, 17 * MIB);
+    assert_eq!(temp.estimate.files, 3);
+    assert_eq!(report.total_freeable_bytes(), 17 * MIB);
+    assert_eq!(report.selection_freeable_bytes(&[index]), 17 * MIB);
+}
+
+#[test]
+fn req097_each_way_an_excluded_and_a_protected_entry_meet_frees_only_the_rest() {
+    let tree = temp_with_kept_entries();
+    // One shape at a time: (a) an excluded folder with (b) the protected `.git`, then (c) an
+    // excluded folder inside the protected one, then (d) a protected entry inside an excluded
+    // folder. Each figure must be what the cleaner may really take.
+    for patterns in [
+        &[r"%TEMP%\keep"][..],
+        &[r"%TEMP%\proyecto\.git\objects"][..],
+        &[r"%TEMP%\keep\**"][..],
+        &[r"%TEMP%\proyecto"][..],
+        KEPT_EXCLUSIONS,
+    ] {
+        let (report, index) = temp_after_exclusions(&tree, patterns);
+        let temp = &report.candidates[index];
+        assert_eq!(
+            temp.freeable_bytes(),
+            cleanable_bytes(&tree, temp.node, patterns),
+            "{patterns:?}"
+        );
+    }
+    // Without exclusions the protected entries alone are left out (`.env` in `keep` too).
+    let report = run(&tree, VolumeClass::Fixed);
+    let temp = &report.candidates[index_of(&report, "user-temp")];
+    assert_eq!(temp.freeable_bytes(), (17 + 300) * MIB);
+    assert_eq!(temp.protected_entries.len(), 2, "`.git` and `.env`");
+}

@@ -833,7 +833,7 @@ pub fn system_from_settings(path: &Path) -> Result<ExclusionSet, String> {
 ///   its actionability;
 /// * an executable candidate that holds excluded entries is kept, cleaned around them like
 ///   around protected entries (`protected_inside`, `contents_only`), and its estimate leaves
-///   them out.
+///   out both its excluded and its protected entries.
 ///
 /// The order (largest freeable space first) and `nested_in` are rebuilt. With an empty set the
 /// report comes back as it was.
@@ -864,10 +864,14 @@ pub fn apply_to_report(
             continue;
         }
         if candidate.actionability == Actionability::Executable {
-            let below = exclusions.excluded_below(tree, candidate.node, upcase, short);
+            let mut below = exclusions.excluded_below(tree, candidate.node, upcase, short);
             if !below.is_empty() {
                 candidate.protected_inside = true;
                 candidate.contents_only = true;
+                // The protected entries were already left out of the estimate: they stay out
+                // of this one too. The walk skips a whole subtree at its first left-out node,
+                // so an excluded folder inside a protected one (or the reverse) counts once.
+                below.extend(candidate.protected_entries.iter().copied());
                 candidate.estimate =
                     estimate::estimate_one_excluding(tree, candidate.node, links, &below);
             }

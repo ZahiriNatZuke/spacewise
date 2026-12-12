@@ -383,6 +383,7 @@ fn candidate(tree: &Tree, rule: &str, node: NodeId, actionability: Actionability
         },
         contents_only: false,
         protected_inside: false,
+        protected_entries: Vec::new(),
         nested_in: None,
     }
 }

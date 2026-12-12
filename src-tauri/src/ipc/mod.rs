@@ -6,6 +6,7 @@ pub mod clean;
 pub mod commands;
 pub mod error;
 pub mod guard;
+pub mod manual;
 pub mod open;
 pub mod read;
 pub mod scan;

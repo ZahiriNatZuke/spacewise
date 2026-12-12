@@ -97,6 +97,12 @@ fn main() {
             scheduled_ipc::mark_scheduled_result_seen,
             updater_ipc::check_for_update,
             updater_ipc::install_update,
+            ipc::commands::get_expert_mode,
+            ipc::commands::set_expert_mode,
+            ipc::commands::expert_recycle,
+            ipc::commands::find_duplicates,
+            ipc::commands::cancel_duplicates,
+            ipc::commands::recycle_duplicates,
         ])
         .setup(|app| {
             // After the plugin has had its say: only the first instance touches the data folder.

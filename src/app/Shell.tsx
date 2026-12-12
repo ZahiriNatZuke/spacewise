@@ -7,6 +7,9 @@ import { useI18n, type MessageKey } from '../i18n';
 import { SettingsScreen } from '../features/settings/SettingsScreen';
 import { UpdateGate } from '../features/update/UpdateGate';
 import { CleanupView } from '../features/cleanup/CleanupView';
+import { DuplicatesScreen } from '../features/duplicates/DuplicatesScreen';
+import { ExpertBanner } from '../features/expert/ExpertBanner';
+import { useExpertMode } from '../features/expert/expert-mode';
 import { Explorer } from '../features/explorer/Explorer';
 import {
   MAP_DEPTH,
@@ -167,6 +170,10 @@ export function Shell() {
   // «Revisar limpieza» trae su propio título y sus migas: el del shell se quita mientras dura.
   const [reviewing, setReviewing] = useState(false);
   const showHead = !(state.view === 'cleanup' && reviewing);
+  const expert = useExpertMode();
+  const expertOn = expert?.on ?? false;
+  // «Buscar duplicados» del Explorar, solo sobre el análisis vivo (REQ-095).
+  const [dupesFor, setDupesFor] = useState<number | null>(null);
   const drive =
     state.drives.status === 'ready'
       ? (state.drives.drives.find((d) => d.letter === state.drive) ?? null)
@@ -346,6 +353,7 @@ export function Shell() {
         <p className="rail-foot">{t('nav.offline')}</p>
       </nav>
       <main id="contenido" className="content" ref={mainRef} tabIndex={-1}>
+        <ExpertBanner />
         {showHead && (
           <header className="screen-head" data-hidden={HIDDEN_TITLE.has(state.view)}>
             <h1>{t(VIEW_TITLE[state.view])}</h1>
@@ -397,6 +405,13 @@ export function Shell() {
           </>
         ) : state.scanId === null ? (
           <StateMessage title={t('view.noScan')} />
+        ) : dupesFor === state.scanId ? (
+          <DuplicatesScreen
+            api={api}
+            scanId={state.scanId}
+            expertOn={expertOn}
+            onBack={() => setDupesFor(null)}
+          />
         ) : (
           <Explorer
             api={api}
@@ -406,6 +421,8 @@ export function Shell() {
             queued={state.queued}
             onAddToCleanup={queueCandidate}
             onGoToCleanup={() => setView('cleanup')}
+            expertMode={expertOn}
+            onFindDuplicates={() => setDupesFor(state.scanId)}
           />
         )}
         <UpdateGate />

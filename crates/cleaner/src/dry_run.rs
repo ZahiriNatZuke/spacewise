@@ -200,7 +200,9 @@ impl ItemResult {
         }
     }
 
-    fn detail(&self) -> Option<String> {
+    /// Extra text for the log line (bin path, reason, counts).
+    #[must_use]
+    pub fn detail(&self) -> Option<String> {
         match self {
             Self::MovedToRecycleBin { bin_path } => Some(bin_path.to_string_lossy().into_owned()),
             Self::ContentsMovedToRecycleBin {
@@ -295,6 +297,7 @@ impl ItemReport {
             detail,
             sha256,
             approved_by_user,
+            expert: false,
         }
     }
 }

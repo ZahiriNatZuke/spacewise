@@ -10,7 +10,7 @@ use spacewise_rules::candidates::Candidate;
 use spacewise_rules::load::{RuleSet, load_embedded};
 use spacewise_rules::model::{Method, Risk, Rule};
 use spacewise_rules::policy::{Actionability, InformativeReason};
-use spacewise_rules::protected::ProtectedSet;
+use spacewise_rules::protected::{ProtectedSet, Tier};
 use spacewise_scanner::categorize::Category;
 use spacewise_scanner::prune::PruneConfig;
 use spacewise_scanner::tree::NodeId;
@@ -336,8 +336,18 @@ pub fn get_node(
     if let Some(depth) = depth {
         prune.max_depth = depth;
     }
-    let is_protected = |id: NodeId| loaded.protected.is_protected(&loaded.tree.path(id));
-    view::explorer_with(&loaded.tree, node_id, &prune, &is_protected)
+    // REQ-018, REQ-089: lock, tier and «holds a System root» per node. Only hints for the UI;
+    // every order checks again in the backend.
+    let mark = |id: NodeId| {
+        let path = loaded.tree.path(id);
+        let tier = loaded.protected.tier_of(&path);
+        view::NodeMark {
+            protected: tier.is_some(),
+            tier: tier.map(Tier::token),
+            contains_system: tier.is_none() && loaded.protected.covers_tier(&path, Tier::System),
+        }
+    };
+    view::explorer_marked(&loaded.tree, node_id, &prune, &mark)
         .ok_or_else(|| IpcError::not_found("el nodo no existe en este análisis"))
 }
 

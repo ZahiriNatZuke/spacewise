@@ -23,6 +23,7 @@ use spacewise_cleaner::verify::approvals::ApprovalStore;
 use spacewise_cleaner::verify::known::KnownTools;
 use spacewise_cleaner::verify::{Verifier, WinTrust};
 use spacewise_rules::ffi::system::{SystemShortNames, SystemUpCase};
+use spacewise_rules::protected::ProtectedSet;
 
 /// What the cleanup commands need from the machine.
 pub trait CleanupBackend: Send + Sync {
@@ -53,6 +54,29 @@ pub trait CleanupBackend: Send + Sync {
     /// # Errors
     /// The executor could not be built (for instance the Recycle Bin thread did not start).
     fn with_executor(&self, body: &mut dyn FnMut(&dyn Executor)) -> Result<(), String>;
+
+    /// Runs `body` with what sends single items to the Recycle Bin outside a plan (expert mode
+    /// and duplicates, REQ-091, REQ-096): a revalidation context over `protected` and the
+    /// Recycle Bin thread. The real machine in every backend: the order is refused before this
+    /// when it is not allowed.
+    ///
+    /// # Errors
+    /// The Recycle Bin thread did not start.
+    fn with_manual(
+        &self,
+        protected: &ProtectedSet,
+        body: &mut dyn FnMut(&Context<'_>, &Recycler),
+    ) -> Result<(), String> {
+        let ctx = Context {
+            protected,
+            upcase: &SystemUpCase,
+            short: &SystemShortNames,
+            volumes: &SystemVolumes,
+        };
+        let recycler = Recycler::start().map_err(|e| format!("papelera: {e}"))?;
+        body(&ctx, &recycler);
+        Ok(())
+    }
 }
 
 /// The real machine.

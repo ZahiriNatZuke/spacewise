@@ -2,10 +2,12 @@ import { invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
 
 import {
+  DUPLICATES_PROGRESS_EVENT,
   ERROR_CODES,
   FINISHED_EVENT,
   IpcError,
   PROGRESS_EVENT,
+  type DuplicatesProgressEvent,
   type ErrorCode,
   type FinishedEvent,
   type IpcApi,
@@ -44,6 +46,12 @@ export const COMMANDS = [
   'mark_scheduled_result_seen',
   'check_for_update',
   'install_update',
+  'get_expert_mode',
+  'set_expert_mode',
+  'expert_recycle',
+  'find_duplicates',
+  'cancel_duplicates',
+  'recycle_duplicates',
 ] as const;
 
 export type CommandName = (typeof COMMANDS)[number];
@@ -105,6 +113,17 @@ export function createClient(): IpcApi {
     markScheduledResultSeen: (taskId) => call('mark_scheduled_result_seen', { taskId }),
     checkForUpdate: () => call('check_for_update'),
     installUpdate: () => call('install_update'),
+    getExpertMode: () => call('get_expert_mode'),
+    setExpertMode: (on) => call('set_expert_mode', { on }),
+    expertRecycle: (scanId, nodeIds) => call('expert_recycle', { scanId, nodeIds }),
+    findDuplicates: (scanId, minSize) => call('find_duplicates', { scanId, minSize }),
+    cancelDuplicates: () => call('cancel_duplicates'),
+    recycleDuplicates: (scanId, searchId, selections) =>
+      call('recycle_duplicates', { scanId, searchId, selections }),
+    onDuplicatesProgress: (handler) =>
+      listen<DuplicatesProgressEvent>(DUPLICATES_PROGRESS_EVENT, (e) => {
+        handler(e.payload);
+      }),
     onScanProgress: (handler) =>
       listen<ProgressEvent>(PROGRESS_EVENT, (e) => {
         handler(e.payload);

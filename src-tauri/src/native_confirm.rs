@@ -302,6 +302,134 @@ pub fn confirm_empty_bin(
     answer.primary
 }
 
+/// Turning expert mode on (REQ-090): what it unlocks and what it never does. Only a ticked box
+/// and the primary button count.
+#[must_use]
+pub fn confirm_expert_mode(dialog: &dyn NativeDialog, language: Language) -> bool {
+    let answer = dialog.show(&DialogSpec {
+        title: TITLE.to_owned(),
+        instruction: tr(language, "Activar el modo experto", "Turn on expert mode"),
+        content: tr(
+            language,
+            "Con el modo experto, el Explorador ofrece «Enviar a la Papelera» sobre tus datos personales protegidos: Documentos, Escritorio, Imágenes, Vídeos, Música, Descargas, steamapps\\common y carpetas .git.
+
+Nunca desbloquea Windows, los programas, las credenciales y claves, las sesiones de navegadores, las apps de la Store ni las carpetas de nube. Todo va a la Papelera, nunca se borra para siempre, y cada orden pide otra confirmación.
+
+El modo experto se apaga al cerrar la app.",
+            "With expert mode, the Explorer offers «Send to Recycle Bin» on your protected personal data: Documents, Desktop, Pictures, Videos, Music, Downloads, steamapps\\common and .git folders.
+
+It never unlocks Windows, programs, credentials and keys, browser sessions, Store apps or cloud folders. Everything goes to the Recycle Bin, nothing is deleted forever, and every order asks again.
+
+Expert mode turns off when the app closes.",
+        ),
+        details: None,
+        checkbox: Some(tr(
+            language,
+            "Entiendo que podré enviar mis datos personales a la Papelera",
+            "I understand I will be able to send my personal data to the Recycle Bin",
+        )),
+        primary: tr(language, "Activar el modo experto", "Turn on expert mode"),
+        cancel: cancel(language),
+    });
+    answer.primary && answer.checked
+}
+
+/// Paths shown in the body of a dialog; the rest go to the details only.
+const LISTED_PATHS: usize = 10;
+
+/// The first [`LISTED_PATHS`] paths, one per line, plus «and N more»; and all of them for the
+/// details. Every path goes through [`untrusted_text`].
+fn path_list(language: Language, paths: &[String]) -> (String, String) {
+    let all: Vec<String> = paths.iter().map(|p| untrusted_text(p)).collect();
+    let mut shown = all
+        .iter()
+        .take(LISTED_PATHS)
+        .cloned()
+        .collect::<Vec<_>>()
+        .join("\n");
+    if all.len() > LISTED_PATHS {
+        let more = all.len() - LISTED_PATHS;
+        shown.push('\n');
+        shown.push_str(&tr(
+            language,
+            &format!("… y {more} más"),
+            &format!("… and {more} more"),
+        ));
+    }
+    (shown, all.join("\n"))
+}
+
+/// An expert-mode order (REQ-091): every path, from the live tree, and the total. The items go
+/// to the Recycle Bin. Only the primary button counts.
+#[must_use]
+pub fn confirm_expert_recycle(
+    dialog: &dyn NativeDialog,
+    language: Language,
+    paths: &[String],
+    bytes: u64,
+) -> bool {
+    let (shown, all) = path_list(language, paths);
+    let (count, size) = (paths.len(), format_bytes(bytes));
+    let answer = dialog.show(&DialogSpec {
+        title: TITLE.to_owned(),
+        instruction: tr(
+            language,
+            "Enviar a la Papelera (modo experto)",
+            "Send to Recycle Bin (expert mode)",
+        ),
+        content: tr(
+            language,
+            &format!(
+                "Se enviarán a la Papelera {count} elemento(s), {size}. Son datos personales protegidos:\n\n{shown}"
+            ),
+            &format!(
+                "{count} item(s), {size}, will go to the Recycle Bin. They are protected personal data:\n\n{shown}"
+            ),
+        ),
+        details: Some(all),
+        checkbox: None,
+        primary: tr(language, "Enviar a la Papelera", "Send to Recycle Bin"),
+        cancel: cancel(language),
+    });
+    answer.primary
+}
+
+/// Copies of duplicate groups (REQ-096): every path, the total and how many copies stay. The
+/// copies go to the Recycle Bin. Only the primary button counts.
+#[must_use]
+pub fn confirm_duplicates_recycle(
+    dialog: &dyn NativeDialog,
+    language: Language,
+    paths: &[String],
+    bytes: u64,
+    groups: usize,
+) -> bool {
+    let (shown, all) = path_list(language, paths);
+    let (count, size) = (paths.len(), format_bytes(bytes));
+    let answer = dialog.show(&DialogSpec {
+        title: TITLE.to_owned(),
+        instruction: tr(
+            language,
+            "Enviar copias duplicadas a la Papelera",
+            "Send duplicate copies to the Recycle Bin",
+        ),
+        content: tr(
+            language,
+            &format!(
+                "Se enviarán a la Papelera {count} copia(s), {size}, de {groups} grupo(s). En cada grupo queda al menos una copia.\n\n{shown}"
+            ),
+            &format!(
+                "{count} copy(ies), {size}, from {groups} group(s) will go to the Recycle Bin. At least one copy of each group stays.\n\n{shown}"
+            ),
+        ),
+        details: Some(all),
+        checkbox: None,
+        primary: tr(language, "Enviar a la Papelera", "Send to Recycle Bin"),
+        cancel: cancel(language),
+    });
+    answer.primary
+}
+
 /// Release notes as plain text for the native dialog: the `#` of the headings, the `**` of
 /// bold text and the `- ` of the bullets go away, bullets become `•` and a bullet or paragraph
 /// wrapped over several lines in CHANGELOG.md is joined into one. Nothing else is interpreted.
@@ -719,5 +847,58 @@ mod tests {
             }
             assert_eq!(spec.cancel, "Cancel");
         }
+    }
+
+    // REQ-090: turning expert mode on needs the box and the button; it says what never unlocks.
+    #[test]
+    fn expert_mode_needs_the_box_and_the_button() {
+        for (answer, expected) in [
+            (YES, true),
+            (BUTTON_ONLY, false),
+            (DialogAnswer::CANCELLED, false),
+        ] {
+            let dialog = ScriptedDialog::new(vec![answer]);
+            assert_eq!(confirm_expert_mode(&dialog, Language::Es), expected);
+            let shown = dialog.shown.lock().unwrap();
+            assert!(shown[0].checkbox.is_some());
+            assert!(shown[0].content.contains("Nunca desbloquea"));
+            assert!(shown[0].content.contains("se apaga al cerrar"));
+        }
+    }
+
+    // REQ-091, REQ-096: the body lists the first paths and the total, the details all of them,
+    // every path neutralized.
+    #[test]
+    fn manual_orders_list_their_paths_and_total() {
+        let rlo = char::from_u32(0x202E).unwrap();
+        let mut paths: Vec<String> = (0..12).map(|i| format!(r"D:\Descargas\f{i}")).collect();
+        paths[0].push(rlo);
+        let dialog = ScriptedDialog::new(vec![BUTTON_ONLY, BUTTON_ONLY]);
+        assert!(confirm_expert_recycle(&dialog, Language::Es, &paths, 4096));
+        assert!(confirm_duplicates_recycle(
+            &dialog,
+            Language::En,
+            &paths[..2],
+            2048,
+            1
+        ));
+        let shown = dialog.shown.lock().unwrap();
+        let expert = &shown[0];
+        assert!(expert.content.contains("12 elemento(s)"));
+        assert!(expert.content.contains(r"D:\Descargas\f9"));
+        assert!(!expert.content.contains(r"D:\Descargas\f10"));
+        assert!(expert.content.contains("y 2 más"));
+        let details = expert.details.clone().unwrap();
+        assert!(details.contains(r"D:\Descargas\f11"));
+        assert!(!expert.content.contains(rlo) && !details.contains(rlo));
+        assert!(shown[1].content.contains("2 copy(ies)"));
+        assert!(shown[1].content.contains("1 group(s)"));
+        assert!(!shown[1].content.contains("more"));
+        assert!(!confirm_expert_recycle(
+            &ScriptedDialog::new(vec![]),
+            Language::En,
+            &paths,
+            1
+        ));
     }
 }

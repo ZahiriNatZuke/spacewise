@@ -1,0 +1,33 @@
+{
+  "full": {
+    "cancelled": false,
+    "items": [
+      {
+        "contents_failed": 0,
+        "contents_kept": 1,
+        "contents_recycled": 3,
+        "node_id": 7,
+        "path": "C:\\Users\\user\\Downloads\\old",
+        "result": "contents_moved_to_recycle_bin",
+        "size_on_disk": 4096
+      }
+    ],
+    "lock_was_abandoned": false,
+    "log_errors": 0,
+    "moved_to_recycle_bin_bytes": 4096
+  },
+  "minimal": {
+    "cancelled": true,
+    "items": [
+      {
+        "node_id": 7,
+        "path": "C:\\Users\\user\\Downloads\\old",
+        "result": "skipped:changed",
+        "size_on_disk": 4096
+      }
+    ],
+    "lock_was_abandoned": true,
+    "log_errors": 1,
+    "moved_to_recycle_bin_bytes": 0
+  }
+}

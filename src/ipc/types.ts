@@ -107,7 +107,14 @@ export interface NodeView {
   more?: boolean;
   /** Protected zone (REQ-018, REQ-030): drawn with a lock, no actions. Always sent. */
   protected: boolean;
+  /** Tier of the protected zone (REQ-089). Omitted when the node is not protected. */
+  tier?: ProtectedTier;
+  /** A System root lies below (REQ-091): no expert action. Omitted by the backend when false. */
+  contains_system?: boolean;
 }
+
+/** Tier of a protected zone (REQ-089): `system` never has actions, `user_data` only in expert mode. */
+export type ProtectedTier = 'system' | 'user_data';
 
 /**
  * Bytes of the files of the whole scan per category, in the order of the first eight bar
@@ -452,6 +459,83 @@ export interface TaskResultDto {
 export type Unlisten = () => void;
 
 /** The whole surface the UI uses. The real client and the mock both implement it. */
+// ---- expert mode and duplicates (REQ-089 to REQ-091, REQ-095, REQ-096) ---------------------
+
+/** What happened to one item of `expert_recycle` or `recycle_duplicates`. */
+export interface ManualItemDto {
+  node_id: NodeId;
+  path: string;
+  size_on_disk: number;
+  /** Stable token: `recycled`, `contents_moved_to_recycle_bin`, `skipped:...`, `rejected:...`. */
+  result: string;
+  contents_recycled?: number;
+  contents_kept?: number;
+  contents_failed?: number;
+}
+
+export interface ManualReportDto {
+  items: ManualItemDto[];
+  cancelled: boolean;
+  lock_was_abandoned: boolean;
+  log_errors: number;
+  /** In the Recycle Bin, not free until it is emptied. */
+  moved_to_recycle_bin_bytes: number;
+}
+
+export const DUPLICATES_PROGRESS_EVENT = 'duplicates://progress';
+
+export interface DuplicatesProgressEvent {
+  scan_id: number;
+  phase: 'sizes' | 'partial' | 'full';
+  files_done: number;
+  files_total: number;
+  bytes_done: number;
+  bytes_total: number;
+}
+
+export interface DuplicateCopyDto {
+  node_id: NodeId;
+  path: string;
+  on_disk: number;
+  /** Last write, ms since 1970 (UTC). */
+  modified_ms: number;
+  /** `user_data`: protected personal data, removable only with expert mode. */
+  tier?: ProtectedTier;
+}
+
+export interface DuplicateGroupDto {
+  size: number;
+  recoverable: number;
+  /** Oldest first. */
+  copies: DuplicateCopyDto[];
+}
+
+export interface DuplicatesSkippedDto {
+  cloud: number;
+  system: number;
+  hardlinks: number;
+  reparse: number;
+  excluded: number;
+  unreadable: number;
+}
+
+export interface DuplicatesDto {
+  search_id: number;
+  scan_id: number;
+  min_size: number;
+  groups: DuplicateGroupDto[];
+  groups_dropped: number;
+  recoverable: number;
+  skipped: DuplicatesSkippedDto;
+  cancelled: boolean;
+}
+
+/** Copies of one group to recycle, by index into the answer of `find_duplicates`. */
+export interface DuplicateSelection {
+  group: number;
+  copies: number[];
+}
+
 export interface IpcApi {
   listDrives(): Promise<DriveDto[]>;
   startScan(letter: string): Promise<ScanStarted>;
@@ -498,6 +582,25 @@ export interface IpcApi {
   checkForUpdate(): Promise<UpdateInfoDto>;
   /** Asks in a native dialog, then downloads and installs; `Cancelled` if the user says no. */
   installUpdate(): Promise<void>;
+  /** Expert mode as the backend holds it: off at every start of the app (REQ-090). */
+  getExpertMode(): Promise<boolean>;
+  /** Turning it on opens a native confirmation; `Cancelled` if not accepted. Off never asks. */
+  setExpertMode(on: boolean): Promise<boolean>;
+  /**
+   * Sends nodes of the live scan to the Recycle Bin (REQ-091): ids only, at most 50; the backend
+   * resolves the paths and asks in a native dialog. `Cancelled` if the user says no.
+   */
+  expertRecycle(scanId: number, nodeIds: NodeId[]): Promise<ManualReportDto>;
+  /** Searches the live scan for duplicates; resolves when it ends or is cancelled (REQ-095). */
+  findDuplicates(scanId: number, minSize: number): Promise<DuplicatesDto>;
+  cancelDuplicates(): Promise<void>;
+  /** Recycles chosen copies of the last search; one copy of each group always stays (REQ-096). */
+  recycleDuplicates(
+    scanId: number,
+    searchId: number,
+    selections: DuplicateSelection[],
+  ): Promise<ManualReportDto>;
+  onDuplicatesProgress(handler: (event: DuplicatesProgressEvent) => void): Promise<Unlisten>;
   onScanProgress(handler: (event: ProgressEvent) => void): Promise<Unlisten>;
   onScanFinished(handler: (event: FinishedEvent) => void): Promise<Unlisten>;
 }

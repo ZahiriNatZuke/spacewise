@@ -45,7 +45,8 @@ use crate::ipc::read::{
 };
 use crate::ipc::saved::{LoadedScanDto, SavedScanDto, SavedScansSizeDto};
 use crate::ipc::scan::{
-    FinalStep, FinalizingDto, FinishedEvent, Outcome, ProgressEvent, SavedEvent, TopDto,
+    FinalStep, FinalizingDto, FinishedEvent, Outcome, ProgressEvent, RecommendationsChangedEvent,
+    SavedEvent, TopDto,
 };
 use crate::ipc::zones::ProtectedZoneDto;
 use crate::scheduled_ipc::{
@@ -828,6 +829,13 @@ fn cases() -> Vec<Case> {
                 scan_id: 1,
                 save_error: None,
             }),
+        ),
+        plain(
+            "recommendations_changed_event",
+            &RecommendationsChangedEvent {
+                scan_id: 1,
+                ids: vec![Some(1), None, Some(0)],
+            },
         ),
         plain(
             "ipc_error",

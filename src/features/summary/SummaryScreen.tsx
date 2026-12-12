@@ -198,6 +198,8 @@ export function SummaryScreen() {
         : { ...drive, total_bytes: savedScan.total_bytes, free_bytes: savedScan.free_bytes },
     [drive, readOnly, savedScan],
   );
+  // Se vuelve a pedir también cuando el motor recalculó las recomendaciones (REQ-097).
+  const revision = state.recommendationsRevision;
   useEffect(() => {
     if (doneId === null || barDrive === undefined) return;
     let alive = true;
@@ -221,7 +223,7 @@ export function SummaryScreen() {
     return () => {
       alive = false;
     };
-  }, [api, doneId, barDrive, sizeMode]);
+  }, [api, doneId, barDrive, sizeMode, revision]);
 
   const resultData =
     result !== null && result !== 'error' && result.scanId === doneId ? result.data : null;

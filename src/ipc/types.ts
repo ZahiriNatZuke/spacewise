@@ -529,6 +529,17 @@ export interface SavedEvent {
   save_error?: 'disk_full' | 'failed';
 }
 
+/**
+ * Payload of `scan://recommendations`: the exclusions changed in Settings and the candidates of
+ * the tree in memory were computed again without a new scan (REQ-097). Candidate ids are positions
+ * in the list, so they moved: `ids[old]` is the new id of each old one, `null` when it left the
+ * list. Stored previews are gone (their `plan_id` is refused).
+ */
+export interface RecommendationsChangedEvent {
+  scan_id: number;
+  ids: (number | null)[];
+}
+
 /** The saved scan of one drive, read from its header (`SavedScanDto` in ipc/saved.rs). */
 export interface SavedScanDto {
   letter: string;
@@ -563,6 +574,7 @@ export interface SavedScansSizeDto {
 export const PROGRESS_EVENT = 'scan://progress';
 export const FINISHED_EVENT = 'scan://finished';
 export const SAVED_EVENT = 'scan://saved';
+export const RECOMMENDATIONS_EVENT = 'scan://recommendations';
 
 export type TaskMode = 'scan_only' | 'clean';
 export type TaskOutcome = 'scanned' | 'cleaned' | 'skipped' | 'invalid' | 'failed';
@@ -909,6 +921,10 @@ export interface IpcApi {
   onScanFinished(handler: (event: FinishedEvent) => void): Promise<Unlisten>;
   /** A completed scan finished writing its saved file and history point (after `finished`). */
   onScanSaved(handler: (event: SavedEvent) => void): Promise<Unlisten>;
+  /** The recommendations in memory were computed again with new exclusions (REQ-097). */
+  onRecommendationsChanged(
+    handler: (event: RecommendationsChangedEvent) => void,
+  ): Promise<Unlisten>;
 }
 
 /** What `check_for_update` found (`UpdateInfoDto` in updater_ipc.rs). `failed` is not an error. */

@@ -4,6 +4,7 @@ use serde::Serialize;
 use spacewise_rules::exclusions::{MAX_EXCLUSIONS, MAX_PATTERN_CHARS};
 
 use super::error::{IpcError, IpcResult};
+use super::scan::RecommendationsChangedEvent;
 use super::validate;
 use crate::data_dir::DataMode;
 use crate::settings::{self, Settings, SettingsError};
@@ -78,6 +79,19 @@ pub fn get_settings(state: &AppState) -> SettingsDto {
 /// # Errors
 /// `InvalidArgument` (sizes, unknown or unsafe marker), `ReadOnly` or `Failed`.
 pub fn set_settings(state: &AppState, new: &Settings) -> IpcResult<SettingsDto> {
+    set_settings_notify(state, new, &|_| {})
+}
+
+/// [`set_settings`], calling `notify` when a change of the exclusions recomputed the
+/// recommendations of the tree in memory (REQ-097).
+///
+/// # Errors
+/// As [`set_settings`].
+pub fn set_settings_notify(
+    state: &AppState,
+    new: &Settings,
+    notify: &dyn Fn(&RecommendationsChangedEvent),
+) -> IpcResult<SettingsDto> {
     if new.markers.len() > validate::MAX_MARKER_ENTRIES {
         return Err(IpcError::invalid("demasiados marcadores"));
     }
@@ -105,16 +119,41 @@ pub fn set_settings(state: &AppState, new: &Settings) -> IpcResult<SettingsDto> 
         .map_err(map_error)?;
     let mut stored = settings::normalized(new).map_err(map_error)?;
     stored.version = settings::CURRENT_VERSION;
+    let exclusions_changed = held.settings.exclusions != stored.exclusions;
+    if exclusions_changed {
+        // Recorded under the settings lock: two saves record their lists in the order they wrote
+        // them, and the newest one is the one applied.
+        state.hub.set_exclusions(stored.exclusions.clone());
+    }
     held.settings = stored;
     held.rejected = None;
-    Ok(SettingsDto {
+    let dto = SettingsDto {
         settings: held.settings.clone(),
         read_only: held.read_only,
         rejected: None,
         portable: state.data_dir.mode() == DataMode::Portable,
         keeps_scheduled: state.data_dir.keeps_scheduled(),
         scheduling: state.cli_path.is_some(),
-    })
+    };
+    drop(held);
+    if exclusions_changed {
+        apply_new_exclusions(state, notify);
+    }
+    Ok(dto)
+}
+
+/// REQ-097: once the exclusions changed, the recommendations of the tree in memory (live or saved)
+/// follow them without a new scan, and every stored preview goes: its sizes and its «contents
+/// only» items came from the old list, so a plan built before can no longer run nor be approved
+/// for a scheduled task. A scan that is running applies the new list itself when it ends.
+fn apply_new_exclusions(state: &AppState, notify: &dyn Fn(&RecommendationsChangedEvent)) {
+    let changed = state
+        .hub
+        .apply_exclusions_to_loaded(state.platform.as_ref());
+    state.plans.clear();
+    if let Some(event) = changed {
+        notify(&event);
+    }
 }
 
 /// `pick_marker_folder(marker)`: Rust opens the native folder picker and saves the folder the
@@ -153,13 +192,24 @@ pub fn pick_marker_folder(state: &AppState, marker: &str) -> IpcResult<PickedFol
     })
 }
 
+/// `delete_local_data` without the event, for the tests.
+#[cfg(test)]
+pub fn delete_local_data(state: &AppState) -> IpcResult<DeleteLocalDataDto> {
+    delete_local_data_notify(state, &|_| {})
+}
+
 /// `delete_local_data`: closes the log, empties the data folder without following links and
 /// recreates it. Settings go back to the defaults; the log stays closed until the next start.
+/// `notify` is called when the exclusions it removed recomputed the recommendations of the live
+/// scan in memory (REQ-097).
 ///
 /// # Errors
 /// `Busy` while a scan runs or a finished scan is still being saved, `Failed` when the folder is
 /// not usable.
-pub fn delete_local_data(state: &AppState) -> IpcResult<DeleteLocalDataDto> {
+pub fn delete_local_data_notify(
+    state: &AppState,
+    notify: &dyn Fn(&RecommendationsChangedEvent),
+) -> IpcResult<DeleteLocalDataDto> {
     if state.lock_cleanup_run().is_some() {
         return Err(IpcError::busy("hay una limpieza en curso"));
     }
@@ -172,6 +222,14 @@ pub fn delete_local_data(state: &AppState) -> IpcResult<DeleteLocalDataDto> {
     })?;
     // The saved scans went with the folder (REQ-085): a saved tree in memory goes too.
     state.hub.forget_saved();
+    // The exclusions went back to none: a live scan in memory shows the full estimates again.
+    if let Some(event) = state
+        .hub
+        .apply_exclusions_to_loaded(state.platform.as_ref())
+    {
+        state.plans.clear();
+        notify(&event);
+    }
     let tasks_failed_count = tasks.failed.len() as u64;
     Ok(DeleteLocalDataDto {
         tasks_removed: tasks.removed,
@@ -277,6 +335,9 @@ fn delete_under_locks(
     state.data_dir.delete_webview_profile();
     {
         let mut held = state.lock_settings();
+        if !held.settings.exclusions.is_empty() {
+            state.hub.set_exclusions(Settings::default().exclusions);
+        }
         held.settings = Settings::default();
         held.read_only = false;
         held.rejected = None;

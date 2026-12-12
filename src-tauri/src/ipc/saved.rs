@@ -177,7 +177,7 @@ pub fn load_saved_scan(state: &AppState, letter: &str) -> IpcResult<LoadedScanDt
         let settings = state.lock_settings().settings.clone();
         let rule_env = state.platform.rule_env();
         let never = || false;
-        let (report, rules_note) = scan::build_report(
+        let report = scan::build_report(
             &rule_env,
             &tree,
             header.meta.volume_class,
@@ -199,12 +199,16 @@ pub fn load_saved_scan(state: &AppState, letter: &str) -> IpcResult<LoadedScanDt
             protected: rule_env.protected,
             report,
             zones,
-            rules_note,
             settings,
             // Explored only: a rescan reads the journal position from the file itself.
             journal: None,
         })
     })?;
+    // REQ-097: a list saved in Settings while the file was being read counts too. The saved scan
+    // stays read-only: only its estimates follow the exclusions.
+    state
+        .hub
+        .apply_latest_exclusions(&loaded, state.platform.as_ref());
     Ok(dto(&loaded))
 }
 

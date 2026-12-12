@@ -13,6 +13,7 @@ import { createMockIpc } from './mock';
 import {
   DUPLICATES_PROGRESS_EVENT,
   FINISHED_EVENT,
+  RECOMMENDATIONS_EVENT,
   SAVED_EVENT,
   IpcError,
   PROGRESS_EVENT,
@@ -264,6 +265,19 @@ describe('events', () => {
     expect(scanRs).toContain(`"${SAVED_EVENT}"`);
     expect(DUPLICATES_PROGRESS_EVENT).toBe('duplicates://progress');
     expect(manualRs).toContain(`"${DUPLICATES_PROGRESS_EVENT}"`);
+  });
+
+  it('listens to the recommendations recomputed after an exclusion change (REQ-097)', async () => {
+    const unlisten = vi.fn();
+    listen.mockResolvedValue(unlisten);
+    const onChanged = vi.fn();
+    expect(await createClient().onRecommendationsChanged(onChanged)).toBe(unlisten);
+    expect(listen.mock.calls[0]?.[0]).toBe(RECOMMENDATIONS_EVENT);
+    expect(RECOMMENDATIONS_EVENT).toBe('scan://recommendations');
+    expect(scanRs).toContain(`"${RECOMMENDATIONS_EVENT}"`);
+    const handler = listen.mock.calls[0]?.[1] as (e: { payload: unknown }) => void;
+    handler({ payload: { scan_id: 3, ids: [1, null, 0] } });
+    expect(onChanged).toHaveBeenCalledWith({ scan_id: 3, ids: [1, null, 0] });
   });
 
   it('listens to the progress of a duplicate search', async () => {

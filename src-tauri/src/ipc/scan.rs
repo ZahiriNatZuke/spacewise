@@ -16,11 +16,12 @@ use spacewise_helper::client::HelperError;
 use spacewise_rules::candidates::{
     CandidateInputs, CandidateReport, CandidateStage, build_candidates_with_stage,
 };
+use spacewise_rules::estimate::LinkSource;
 use spacewise_rules::exclusions::{self, ExclusionSet};
 use spacewise_rules::load::load_embedded;
 use spacewise_rules::normalize::{ShortNames, UpCase};
-use spacewise_rules::protected::MapEnv;
 use spacewise_rules::protected::ProtectedSet;
+use spacewise_rules::protected::{EnvSource, MapEnv};
 use spacewise_rules::resolve::{MarkerSettings, Resolver};
 use spacewise_scanner::cancel::CancelToken;
 use spacewise_scanner::categorize::Category;
@@ -46,6 +47,9 @@ pub const PROGRESS_EVENT: &str = "scan://progress";
 pub const FINISHED_EVENT: &str = "scan://finished";
 /// Event emitted once after a completed scan was saved in the background (REQ-082, REQ-086).
 pub const SAVED_EVENT: &str = "scan://saved";
+/// Event emitted when the recommendations of the tree in memory were computed again because the
+/// exclusions changed in Settings (REQ-097): the lists refetch them and remap their ids.
+pub const RECOMMENDATIONS_EVENT: &str = "scan://recommendations";
 
 /// One of the largest nodes found so far.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -301,12 +305,13 @@ pub struct Loaded {
     pub capacity: u64,
     /// Protected zones (REQ-030), to mark nodes and candidates (REQ-018).
     pub protected: ProtectedSet,
-    pub report: CandidateReport,
+    /// The candidates, with the user's exclusions as saved now (REQ-097): read them with
+    /// [`Loaded::report`]. A new exclusion list is applied to it without scanning again.
+    pub report: ScanReport,
     /// Protected folders measured in the tree (the «Protegida» rows of the Summary).
     pub zones: Vec<ProtectedZoneDto>,
-    /// Why the rules could not run, when they could not.
-    pub rules_note: Option<String>,
-    /// Settings the scan ran with: the markers that resolved the rule roots.
+    /// Settings the scan ran with: the markers that resolved the rule roots. Its exclusions are
+    /// those of the scan; the ones in use now are in `report`.
     pub settings: Settings,
     /// What the user's exclusions are compiled with after the scan (Explorer marks, preview).
     pub exclusion_env: ExclusionEnv,
@@ -317,6 +322,112 @@ pub struct Loaded {
         expect(dead_code, reason = "read when the scan is saved to a .sws file")
     )]
     pub journal: Option<JournalCursor>,
+}
+
+impl Loaded {
+    /// The candidates with the exclusions in use now.
+    #[must_use]
+    pub fn report(&self) -> Arc<CandidateReport> {
+        Arc::clone(&self.report.lock().report)
+    }
+
+    /// The candidates and why the rules could not run (when they could not), read together.
+    #[must_use]
+    pub fn report_and_note(&self) -> (Arc<CandidateReport>, Option<String>) {
+        let current = self.report.lock();
+        (Arc::clone(&current.report), current.note.clone())
+    }
+
+    /// Applies `patterns` (the user's exclusions as saved now) to the candidates, the same way a
+    /// scan does (REQ-097), when they differ from the list in use. The tree is not read again:
+    /// the result is the one a new scan with that list would give over this tree. Candidate ids
+    /// are positions in the list, so they change: returns, when the list changed, the new id of
+    /// each old one (`None` for a candidate that left the list).
+    pub fn apply_exclusions(
+        &self,
+        patterns: &[String],
+        links: &dyn LinkSource,
+    ) -> Option<Vec<Option<u32>>> {
+        let mut current = self.report.lock();
+        if current.exclusions == patterns {
+            return None;
+        }
+        let upcase = (self.exclusion_env.upcase)();
+        let short = (self.exclusion_env.short_names)();
+        let (report, note) = apply_user_exclusions(
+            &self.report.base,
+            self.report.base_note.as_deref(),
+            &self.tree,
+            patterns,
+            &self.exclusion_env.vars,
+            upcase.as_ref(),
+            short.as_ref(),
+            links,
+        );
+        let ids = moved_ids(&current.report, &report);
+        *current = CurrentReport {
+            exclusions: patterns.to_vec(),
+            report: Arc::new(report),
+            note,
+        };
+        Some(ids)
+    }
+}
+
+/// The id in `new` of each candidate of `old`: the same rule over the same node.
+fn moved_ids(old: &CandidateReport, new: &CandidateReport) -> Vec<Option<u32>> {
+    let by_key: HashMap<(u32, &str), u32> = new
+        .candidates
+        .iter()
+        .enumerate()
+        .filter_map(|(i, c)| Some(((c.node, c.rule_id.as_str()), u32::try_from(i).ok()?)))
+        .collect();
+    old.candidates
+        .iter()
+        .map(|c| by_key.get(&(c.node, c.rule_id.as_str())).copied())
+        .collect()
+}
+
+/// Payload of [`RECOMMENDATIONS_EVENT`]: the candidates of the tree in memory were computed again
+/// with a new exclusion list (REQ-097), so their ids changed.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct RecommendationsChangedEvent {
+    pub scan_id: u64,
+    /// The new id of each old candidate id (by position), `None` when it left the list.
+    pub ids: Vec<Option<u32>>,
+}
+
+/// The candidates of a scanned tree: what the rules found and that list after the user's
+/// exclusions, which can change while the tree stays in memory.
+pub struct ScanReport {
+    /// What the rules found, before the user's exclusions.
+    base: CandidateReport,
+    /// Why the rules could not run, when they could not.
+    base_note: Option<String>,
+    current: Mutex<CurrentReport>,
+}
+
+/// The candidates after one exclusion list.
+struct CurrentReport {
+    /// The normalized list applied (as saved in the settings).
+    exclusions: Vec<String>,
+    report: Arc<CandidateReport>,
+    /// Why the rules or the exclusions could not be applied, when they could not.
+    note: Option<String>,
+}
+
+impl ScanReport {
+    fn lock(&self) -> MutexGuard<'_, CurrentReport> {
+        self.current
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+
+    /// Why the rules could not run, with the exclusions applied when the scan ended.
+    #[must_use]
+    pub fn note(&self) -> Option<String> {
+        self.lock().note.clone()
+    }
 }
 
 /// The environment the user's exclusions are compiled with, kept with a finished scan so that
@@ -414,6 +525,10 @@ struct HubShared {
     state: Mutex<HubState>,
     /// Held while a finished scan writes its files: two saves never write at once.
     saves: Mutex<SaveLedger>,
+    /// The user's exclusions as last saved in Settings (REQ-097), once they changed in this
+    /// session: a scan that ends, or a saved scan that loads, applies them before it is shown.
+    /// Only read and written briefly, never while waiting on another lock.
+    exclusions: Mutex<Option<Vec<String>>>,
 }
 
 /// What the background saves have written so far.
@@ -541,6 +656,61 @@ impl ScanHub {
             .unwrap_or_else(std::sync::PoisonError::into_inner)
     }
 
+    /// Records `patterns` as the user's exclusions saved now (REQ-097). Call it while the
+    /// settings are still locked, so two saves record their lists in the order they saved them.
+    pub fn set_exclusions(&self, patterns: Vec<String>) {
+        *self
+            .0
+            .exclusions
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(patterns);
+    }
+
+    fn latest_exclusions(&self) -> Option<Vec<String>> {
+        self.0
+            .exclusions
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clone()
+    }
+
+    /// Applies the exclusions recorded with [`Self::set_exclusions`] to `loaded`, when they differ
+    /// from those it shows (REQ-097). The rule environment is built only then. Returns the new
+    /// ids when its candidates changed.
+    pub fn apply_latest_exclusions(
+        &self,
+        loaded: &Loaded,
+        platform: &dyn Platform,
+    ) -> Option<RecommendationsChangedEvent> {
+        let patterns = self.latest_exclusions()?;
+        if loaded.report.lock().exclusions == patterns {
+            return None;
+        }
+        let rule_env = platform.rule_env();
+        // Another save may have come meanwhile: the newest list is the one applied.
+        let patterns = self.latest_exclusions().unwrap_or(patterns);
+        let ids = loaded.apply_exclusions(&patterns, rule_env.links.as_ref())?;
+        tracing::info!(
+            candidates = ids.len(),
+            "recomendaciones recalculadas con las exclusiones nuevas"
+        );
+        Some(RecommendationsChangedEvent {
+            scan_id: loaded.scan_id,
+            ids,
+        })
+    }
+
+    /// Applies the exclusions saved now to the tree in memory, live or saved (REQ-097). A scan
+    /// that is running or a saved scan that is loading applies them itself when it ends. Returns
+    /// the new ids when the candidates in memory changed.
+    pub fn apply_exclusions_to_loaded(
+        &self,
+        platform: &dyn Platform,
+    ) -> Option<RecommendationsChangedEvent> {
+        let loaded = self.lock().loaded.clone()?;
+        self.apply_latest_exclusions(&loaded, platform)
+    }
+
     /// Starts a scan on its own thread and returns its id.
     ///
     /// # Errors
@@ -587,6 +757,16 @@ impl ScanHub {
                     if let Some((loaded, _)) = &done {
                         state.loaded = Some(Arc::clone(loaded));
                         state.saving += 1;
+                    }
+                }
+                // REQ-097: exclusions saved while the scan ran count before the result is shown.
+                // A save that comes from here on applies them to this tree itself.
+                if let Some((loaded, _)) = &done {
+                    let applied = panic::catch_unwind(AssertUnwindSafe(|| {
+                        hub.apply_latest_exclusions(loaded, platform.as_ref())
+                    }));
+                    if applied.is_err() {
+                        tracing::error!("no se pudieron aplicar las exclusiones nuevas");
                     }
                 }
                 // The scan is over for the user as soon as the tree and the report are ready; its
@@ -878,7 +1058,7 @@ fn run_scan(
         };
         finalizing.step(step, done as u64, total as u64, entries, listed_files);
     };
-    let (report, rules_note) = build_report(
+    let report = build_report(
         &rule_env,
         &tree,
         request.volume,
@@ -890,7 +1070,7 @@ fn run_scan(
     if cancel.is_cancelled() {
         return (ended(Outcome::Cancelled, None), None);
     }
-    let mut event = ended(Outcome::Completed, rules_note.clone());
+    let mut event = ended(Outcome::Completed, report.note());
     event.entries = tree.len() as u64;
     event.files = files.load(Ordering::Relaxed);
     // Only a completed scan reaches this point: a cancelled or failed one never touches the
@@ -936,7 +1116,6 @@ fn run_scan(
         protected: rule_env.protected,
         report,
         zones,
-        rules_note,
         settings: request.settings,
         journal,
     };
@@ -1125,6 +1304,9 @@ pub fn with_rule_env<T>(
     body(&resolver, rule_env)
 }
 
+/// The candidates of `tree` with the exclusions of `settings` (REQ-097). What the rules found
+/// before the exclusions is kept, so that another list can be applied later
+/// ([`Loaded::apply_exclusions`]) with the same result as a new scan.
 pub(super) fn build_report(
     rule_env: &RuleEnv,
     tree: &Tree,
@@ -1132,57 +1314,81 @@ pub(super) fn build_report(
     settings: &Settings,
     cancelled: &(dyn Fn() -> bool + Sync),
     stage: &dyn Fn(CandidateStage),
-) -> (CandidateReport, Option<String>) {
-    let rules = match load_embedded() {
-        Ok(rules) => rules,
-        Err(error) => {
-            return (
-                CandidateReport::default(),
-                Some(format!("no se pudieron cargar las reglas: {}", error.0)),
-            );
+) -> ScanReport {
+    let (base, base_note) = match load_embedded() {
+        Ok(rules) => {
+            let base = with_rule_env(rule_env, settings, |resolver, rule_env| {
+                let upcase = (rule_env.upcase)();
+                build_candidates_with_stage(
+                    &CandidateInputs {
+                        rules: &rules,
+                        resolver,
+                        protected: &rule_env.protected,
+                        tree,
+                        volume,
+                        upcase: upcase.as_ref(),
+                        links: rule_env.links.as_ref(),
+                        cancelled,
+                    },
+                    stage,
+                )
+            });
+            (base, None)
         }
+        Err(error) => (
+            CandidateReport::default(),
+            Some(format!("no se pudieron cargar las reglas: {}", error.0)),
+        ),
     };
-    // REQ-097: excluded paths are measured but never candidates. A list that does not compile
-    // (the settings were validated, so this is unexpected) gives no candidates at all.
     let upcase = (rule_env.upcase)();
     let short = (rule_env.short_names)();
-    let excluded = match ExclusionSet::compile(
+    let (report, note) = apply_user_exclusions(
+        &base,
+        base_note.as_deref(),
+        tree,
         &settings.exclusions,
         rule_env.env.as_ref(),
         upcase.as_ref(),
         short.as_ref(),
-    ) {
-        Ok(set) => set,
-        Err(error) => {
-            return (
-                CandidateReport::default(),
-                Some(format!("no se pudieron aplicar las exclusiones: {error}")),
-            );
-        }
-    };
-    let report = with_rule_env(rule_env, settings, |resolver, rule_env| {
-        let upcase = (rule_env.upcase)();
-        build_candidates_with_stage(
-            &CandidateInputs {
-                rules: &rules,
-                resolver,
-                protected: &rule_env.protected,
-                tree,
-                volume,
-                upcase: upcase.as_ref(),
-                links: rule_env.links.as_ref(),
-                cancelled,
-            },
-            stage,
-        )
-    });
-    let report = exclusions::apply_to_report(
-        report,
-        tree,
-        &excluded,
-        upcase.as_ref(),
-        short.as_ref(),
         rule_env.links.as_ref(),
     );
-    (report, None)
+    ScanReport {
+        base,
+        base_note,
+        current: Mutex::new(CurrentReport {
+            exclusions: settings.exclusions.clone(),
+            report: Arc::new(report),
+            note,
+        }),
+    }
+}
+
+/// REQ-097: excluded paths are measured but never candidates, and what a candidate holds under an
+/// exclusion leaves its estimate. A list that does not compile (the settings were validated, so
+/// this is unexpected) gives no candidates at all. The one path both a scan and a change of the
+/// list in Settings go through.
+#[expect(clippy::too_many_arguments, reason = "the parts of a rule environment")]
+fn apply_user_exclusions(
+    base: &CandidateReport,
+    base_note: Option<&str>,
+    tree: &Tree,
+    patterns: &[String],
+    env: &dyn EnvSource,
+    upcase: &dyn UpCase,
+    short: &dyn ShortNames,
+    links: &dyn LinkSource,
+) -> (CandidateReport, Option<String>) {
+    if let Some(note) = base_note {
+        return (CandidateReport::default(), Some(note.to_owned()));
+    }
+    match ExclusionSet::compile(patterns, env, upcase, short) {
+        Ok(excluded) => (
+            exclusions::apply_to_report(base.clone(), tree, &excluded, upcase, short, links),
+            None,
+        ),
+        Err(error) => (
+            CandidateReport::default(),
+            Some(format!("no se pudieron aplicar las exclusiones: {error}")),
+        ),
+    }
 }

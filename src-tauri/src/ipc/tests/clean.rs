@@ -38,7 +38,7 @@ use super::super::clean;
 use super::super::error::{ErrorCode, IpcError};
 use super::super::guard;
 use super::super::read;
-use super::super::scan::EventSink;
+use super::super::scan::{EventSink, RecommendationsChangedEvent};
 use super::{TestPlatform, WAIT, code, recorder, state_over};
 use crate::cleanup::CleanupBackend;
 use crate::native_confirm::testing::{BUTTON_ONLY, ScriptedDialog, ScriptedSave, YES};
@@ -1304,4 +1304,147 @@ fn req097_excluded_and_protected_entries_inside_a_candidate_count_once_everywher
     let dry = clean::dry_run(&cx.state, &p.plan_id).expect("dry run");
     assert_eq!(dry.items.len(), 1);
     assert_eq!(dry.items[0].size_on_disk, listed.freeable_bytes, "{dry:?}");
+}
+
+// ---- REQ-097: an exclusion saved after the scan recomputes the estimates without a new scan ---
+
+/// Saves `exclusions` through the command and returns the events it sent.
+fn save_exclusions(cx: &Cx, exclusions: Vec<String>) -> Vec<RecommendationsChangedEvent> {
+    let mut settings = crate::ipc::app::get_settings(&cx.state).settings;
+    settings.exclusions = exclusions;
+    let events = Mutex::new(Vec::new());
+    crate::ipc::app::set_settings_notify(&cx.state, &settings, &|event| {
+        events.lock().unwrap().push(event.clone());
+    })
+    .expect("save");
+    events.into_inner().unwrap()
+}
+
+/// The page with the node ids blanked: two scans of the same tree may number nodes differently.
+fn comparable(page: &read::RecommendationsPage) -> (u64, Vec<read::CandidateDto>) {
+    let items = page
+        .items
+        .iter()
+        .cloned()
+        .map(|mut c| {
+            c.node_id = 0;
+            c
+        })
+        .collect();
+    (page.total_freeable_bytes, items)
+}
+
+fn crashdumps(page: &read::RecommendationsPage) -> &read::CandidateDto {
+    page.items
+        .iter()
+        .find(|c| c.rule_id == "crashdumps")
+        .expect("crashdumps candidate")
+}
+
+#[test]
+fn req097_an_exclusion_saved_after_the_scan_recomputes_the_estimates_like_a_new_scan() {
+    let cx = cx(vec![]);
+    // On top of `a.dmp` and `b.dmp` (150 000 bytes): a folder the user will exclude.
+    for (rel, len) in [
+        (format!(r"{CRASH}\keep\big.bin"), 300_000_usize),
+        (format!(r"{CRASH}\keep\more.bin"), 40_000),
+    ] {
+        cx.tree.file(&rel, &vec![7u8; len]).expect("file");
+    }
+    let scan_id = scan(&cx, "C");
+    let before = read::get_recommendations(&cx.state, scan_id, 0, 500).expect("page");
+    assert_eq!(crashdumps(&before).logical_bytes, 490_000);
+    assert_eq!(crashdumps(&before).files, 4);
+    let old = preview(&cx, scan_id, &["crashdumps", "d3d-shader-cache"]);
+    assert_eq!(
+        old.items[0].size_on_disk,
+        crashdumps(&before).freeable_bytes
+    );
+
+    let keep = format!(
+        r"{}\keep",
+        cx.tree.root().join(CRASH).to_string_lossy().to_lowercase()
+    );
+    let events = save_exclusions(&cx, vec![keep.clone()]);
+    assert_eq!(events.len(), 1, "{events:?}");
+    assert_eq!(events[0].scan_id, scan_id);
+
+    // The list follows the exclusion right away, on the same scan.
+    let after = read::get_recommendations(&cx.state, scan_id, 0, 500).expect("page");
+    let crash = crashdumps(&after);
+    assert_eq!(crash.logical_bytes, 150_000, "{crash:?}");
+    assert_eq!(crash.files, 2, "{crash:?}");
+    assert!(after.total_freeable_bytes < before.total_freeable_bytes);
+    // The event maps every old id to the id of the same candidate now.
+    assert_eq!(events[0].ids.len(), before.items.len());
+    for (old_id, new_id) in events[0].ids.iter().enumerate() {
+        let new_id = new_id.expect("every candidate stays") as usize;
+        assert_eq!(after.items[new_id].rule_id, before.items[old_id].rule_id);
+        assert_eq!(after.items[new_id].path, before.items[old_id].path);
+    }
+
+    // A preview built before can neither run, nor be dry-run, nor approved for a task.
+    assert_eq!(
+        code(clean::dry_run(&cx.state, &old.plan_id)),
+        ErrorCode::Rejected
+    );
+    assert_eq!(
+        code(clean::run_cleanup(
+            &cx.state,
+            &old.plan_id,
+            &all_ids(&old),
+            &[]
+        )),
+        ErrorCode::Rejected
+    );
+    assert!(cx.backend.file_calls.lock().unwrap().is_empty());
+    assert!(
+        cx.state
+            .plans
+            .get(&spacewise_cleaner::plan::PlanId::from_ui(&old.plan_id))
+            .is_none()
+    );
+    // A new preview shows the new figure.
+    let p = preview(&cx, scan_id, &["crashdumps"]);
+    assert_eq!(p.items[0].size_on_disk, crash.freeable_bytes, "{p:?}");
+
+    // Saving the same list again changes nothing and keeps the preview.
+    assert!(save_exclusions(&cx, vec![keep.clone()]).is_empty());
+    assert!(clean::dry_run(&cx.state, &p.plan_id).is_ok());
+
+    // Exactly what a new scan with that exclusion gives.
+    let fresh_id = scan(&cx, "C");
+    let fresh = read::get_recommendations(&cx.state, fresh_id, 0, 500).expect("page");
+    assert_eq!(comparable(&after), comparable(&fresh));
+
+    // Removing the exclusion brings the estimate back, also on a scan made with it.
+    let events = save_exclusions(&cx, Vec::new());
+    assert_eq!(events.len(), 1, "{events:?}");
+    assert_eq!(events[0].scan_id, fresh_id);
+    let back = read::get_recommendations(&cx.state, fresh_id, 0, 500).expect("page");
+    assert_eq!(comparable(&back), comparable(&before));
+    assert_eq!(crashdumps(&back).logical_bytes, 490_000);
+}
+
+#[test]
+fn req097_an_exclusion_over_a_whole_candidate_takes_it_out_and_remaps_the_others() {
+    let cx = cx(vec![]);
+    let scan_id = scan(&cx, "C");
+    let before = read::get_recommendations(&cx.state, scan_id, 0, 500).expect("page");
+    let crash_id = crashdumps(&before).id as usize;
+    let crash_path = cx.tree.root().join(CRASH).to_string_lossy().to_lowercase();
+
+    let events = save_exclusions(&cx, vec![crash_path]);
+    assert_eq!(events.len(), 1, "{events:?}");
+    let after = read::get_recommendations(&cx.state, scan_id, 0, 500).expect("page");
+    assert!(after.items.iter().all(|c| c.rule_id != "crashdumps"));
+    assert_eq!(after.items.len() + 1, before.items.len());
+    assert_eq!(events[0].ids[crash_id], None);
+    for (old_id, new_id) in events[0].ids.iter().enumerate() {
+        if old_id == crash_id {
+            continue;
+        }
+        let new_id = new_id.expect("the others stay") as usize;
+        assert_eq!(after.items[new_id].rule_id, before.items[old_id].rule_id);
+    }
 }

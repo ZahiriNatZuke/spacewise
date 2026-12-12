@@ -173,10 +173,10 @@ pub fn run_elevated_rules(
 /// session can originate them (REQ-084).
 fn chosen_rules(state: &AppState, scan_id: u64, ids: &[u32]) -> IpcResult<Vec<Chosen>> {
     let loaded = require_live_scan(state, scan_id)?;
+    let report = loaded.report();
     let mut chosen: Vec<Chosen> = Vec::new();
     for id in ids {
-        let c = loaded
-            .report
+        let c = report
             .candidates
             .get(*id as usize)
             .ok_or_else(|| IpcError::rejected("el candidato no existe en este análisis"))?;

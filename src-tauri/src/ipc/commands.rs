@@ -24,8 +24,8 @@ use super::open;
 use super::read::{self, DriveDto, RecommendationsPage, ScanStarted};
 use super::saved::{self, LoadedScanDto, SavedScanDto, SavedScansSizeDto};
 use super::scan::{
-    EventSink, FINISHED_EVENT, FinishedEvent, PROGRESS_EVENT, ProgressEvent, SAVED_EVENT,
-    SavedEvent,
+    EventSink, FINISHED_EVENT, FinishedEvent, PROGRESS_EVENT, ProgressEvent, RECOMMENDATIONS_EVENT,
+    RecommendationsChangedEvent, SAVED_EVENT, SavedEvent,
 };
 use crate::settings::Settings;
 use crate::state::AppState;
@@ -127,14 +127,34 @@ pub fn pick_marker_folder(
     guard::run(|| app::pick_marker_folder(&state, &marker))
 }
 
-#[tauri::command]
-pub fn set_settings(state: State<'_, AppState>, settings: Settings) -> IpcResult<SettingsDto> {
-    guard::run(|| app::set_settings(&state, &settings))
+/// Saves the settings; a change of the exclusions recomputes the recommendations of the tree in
+/// memory (REQ-097), which can take a moment on a large drive: async pool.
+#[tauri::command(async)]
+pub fn set_settings<R: Runtime>(
+    app: AppHandle<R>,
+    state: State<'_, AppState>,
+    settings: Settings,
+) -> IpcResult<SettingsDto> {
+    guard::run(|| {
+        app::set_settings_notify(&state, &settings, &|event| {
+            emit_recommendations(&app, event);
+        })
+    })
 }
 
 #[tauri::command]
-pub fn delete_local_data(state: State<'_, AppState>) -> IpcResult<DeleteLocalDataDto> {
-    guard::run(|| app::delete_local_data(&state))
+pub fn delete_local_data<R: Runtime>(
+    app: AppHandle<R>,
+    state: State<'_, AppState>,
+) -> IpcResult<DeleteLocalDataDto> {
+    guard::run(|| app::delete_local_data_notify(&state, &|event| emit_recommendations(&app, event)))
+}
+
+/// [`RECOMMENDATIONS_EVENT`]: the candidates in memory were computed again (REQ-097).
+fn emit_recommendations<R: Runtime>(app: &AppHandle<R>, event: &RecommendationsChangedEvent) {
+    if let Err(error) = app.emit(RECOMMENDATIONS_EVENT, event) {
+        tracing::warn!(%error, "no se pudo avisar de las recomendaciones nuevas");
+    }
 }
 
 #[tauri::command]

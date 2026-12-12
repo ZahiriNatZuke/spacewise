@@ -411,3 +411,35 @@ fn cancelled_and_failed_scans_send_no_saved_event() {
     assert!(sink.saved_events().is_empty());
     assert!(!saved_path(&f, 'C').exists());
 }
+
+// REQ-097 on a saved scan: its estimates follow the exclusions saved now, and it stays read-only.
+#[test]
+fn a_saved_scan_follows_the_exclusions_saved_after_it_loaded() {
+    let f = fixture();
+    populate(&f.tree);
+    let _ = scan_and_wait(&f, "R");
+    let _ = scan_and_wait(&f, "C");
+    let loaded = saved::load_saved_scan(&f.state, "R").expect("load R");
+    assert!(loaded.read_only);
+    let page = read::get_recommendations(&f.state, loaded.scan_id, 0, 50).expect("page");
+    assert!(page.items.iter().any(|c| c.rule_id == "crashdumps"));
+
+    let mut settings = app::get_settings(&f.state).settings;
+    settings.exclusions = vec![r"%LOCALAPPDATA%\CrashDumps".to_owned()];
+    app::set_settings(&f.state, &settings).expect("save");
+    let page = read::get_recommendations(&f.state, loaded.scan_id, 0, 50).expect("page");
+    assert!(page.items.iter().all(|c| c.rule_id != "crashdumps"));
+    assert_eq!(page.estimated_from_ms, Some(loaded.finished_at_ms));
+    let ids: Vec<u32> = page.items.iter().map(|c| c.id).collect();
+    if !ids.is_empty() {
+        assert_eq!(
+            code(clean::build_preview(&f.state, loaded.scan_id, &ids)),
+            ErrorCode::Rejected
+        );
+    }
+
+    settings.exclusions = Vec::new();
+    app::set_settings(&f.state, &settings).expect("save");
+    let page = read::get_recommendations(&f.state, loaded.scan_id, 0, 50).expect("page");
+    assert!(page.items.iter().any(|c| c.rule_id == "crashdumps"));
+}

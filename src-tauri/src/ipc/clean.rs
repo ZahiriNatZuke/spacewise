@@ -412,6 +412,7 @@ pub fn build_preview(
     }
     // REQ-084: only the live scan of this session can originate a cleanup.
     let loaded: Arc<Loaded> = super::scan::require_live_scan(state, scan_id)?;
+    let report = loaded.report();
     // REQ-097: a candidate under an exclusion saved after the scan leaves the preview.
     let patterns = state.lock_settings().settings.exclusions.clone();
     let excluded = loaded.exclusion_env.matcher(&patterns);
@@ -420,8 +421,7 @@ pub fn build_preview(
         .copied()
         .filter(|&id| {
             excluded.is_empty()
-                || loaded
-                    .report
+                || report
                     .candidates
                     .get(id as usize)
                     .is_none_or(|c| !excluded.is_excluded(&c.path))
@@ -442,10 +442,10 @@ pub fn build_preview(
         &loaded.settings,
         |resolver, rule_env| -> IpcResult<()> {
             for &id in ids {
-                let candidate =
-                    loaded.report.candidates.get(id as usize).ok_or_else(|| {
-                        IpcError::not_found(format!("el candidato {id} no existe"))
-                    })?;
+                let candidate = report
+                    .candidates
+                    .get(id as usize)
+                    .ok_or_else(|| IpcError::not_found(format!("el candidato {id} no existe")))?;
                 if candidate.actionability != Actionability::Executable {
                     return Err(IpcError::rejected(format!(
                         "el candidato {id} no se puede limpiar desde la app"

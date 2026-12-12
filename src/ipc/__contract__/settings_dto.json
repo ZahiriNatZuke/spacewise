@@ -5,13 +5,16 @@
     "read_only": false,
     "rejected": "reason",
     "settings": {
+      "exclusions": [
+        "%LOCALAPPDATA%\\Keep\\**"
+      ],
       "language": "en",
       "markers": {
         "Projects": "D:\\Projects"
       },
       "theme": "dark",
       "updates_enabled": true,
-      "version": 4
+      "version": 5
     }
   }
 }

@@ -32,6 +32,7 @@ use crate::state::AppState;
 
 mod clean;
 mod contract;
+mod history;
 mod open;
 mod scheduled;
 
@@ -606,6 +607,7 @@ fn req057_settings_arguments_are_checked_and_nothing_is_written() {
         updates_enabled: true,
         language: spacewise_cleaner::language::Language::Es,
         theme: crate::settings::Theme::System,
+        exclusions: Vec::new(),
     };
     let one = |k: &str, v: &str| with(vec![(k.to_owned(), v.to_owned())]);
     let many: Vec<(String, String)> = (0..100_000)
@@ -641,6 +643,7 @@ fn settings_round_trip_and_survive_a_restart() {
         updates_enabled: true,
         language: spacewise_cleaner::language::Language::Es,
         theme: crate::settings::Theme::System,
+        exclusions: Vec::new(),
     };
     let saved = app::set_settings(&f.state, &wanted).expect("save");
     assert_eq!(saved.settings.version, crate::settings::CURRENT_VERSION);
@@ -696,6 +699,7 @@ fn req049_a_scan_cannot_start_while_local_data_is_being_deleted() {
         capacity: 0,
         config: platform.scan_config('c'),
         settings: Settings::default(),
+        history: None,
     };
     let (done_tx, done_rx) = channel();
     let (sink, _events) = recorder();
@@ -737,6 +741,7 @@ fn req049_delete_local_data_closes_the_log_and_empties_the_folder() {
             updates_enabled: true,
             language: spacewise_cleaner::language::Language::Es,
             theme: crate::settings::Theme::System,
+            exclusions: Vec::new(),
         },
     )
     .expect("save");

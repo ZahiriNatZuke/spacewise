@@ -19,7 +19,7 @@ use spacewise_scanner::volumes::{Volume, VolumeClass, VolumeMedia};
 use spacewise_scanner::walk::ScanConfig;
 
 use super::error::{IpcError, IpcResult};
-use super::scan::{EventSink, ScanRequest};
+use super::scan::{EventSink, HistoryTarget, ScanRequest};
 use super::validate;
 use super::zones::ProtectedZoneDto;
 use crate::state::AppState;
@@ -273,6 +273,10 @@ pub fn start_scan(
         )));
     }
     let config = state.platform.scan_config(letter);
+    let history = HistoryTarget {
+        file: state.data_dir.history_dir().join(format!("{letter}.json")),
+        used: volume.total_bytes.saturating_sub(volume.free_bytes),
+    };
     start_scan_at(
         state,
         sink,
@@ -280,10 +284,12 @@ pub fn start_scan(
         volume.class,
         volume.total_bytes,
         config,
+        Some(history),
     )
 }
 
-/// Starts a scan of `root`. Not a command: the UI never reaches it; `start_scan` and the tests do.
+/// Starts a scan of `root`, appending its digest to `history` when it completes. Not a command:
+/// the UI never reaches it; `start_scan` and the tests do.
 ///
 /// # Errors
 /// `Busy` or `Failed`, see [`super::scan::ScanHub::start`].
@@ -294,6 +300,7 @@ pub fn start_scan_at(
     volume: VolumeClass,
     capacity: u64,
     config: ScanConfig,
+    history: Option<HistoryTarget>,
 ) -> IpcResult<ScanStarted> {
     let settings = state.lock_settings().settings.clone();
     let scan_id = state.hub.start(
@@ -305,6 +312,7 @@ pub fn start_scan_at(
             capacity,
             config,
             settings,
+            history,
         },
     )?;
     Ok(ScanStarted { scan_id })
@@ -337,7 +345,12 @@ pub fn get_node(
         prune.max_depth = depth;
     }
     let is_protected = |id: NodeId| loaded.protected.is_protected(&loaded.tree.path(id));
-    view::explorer_with(&loaded.tree, node_id, &prune, &is_protected)
+    // REQ-097: the marks follow the exclusions saved now, not the ones of the scan.
+    let patterns = state.lock_settings().settings.exclusions.clone();
+    let excluded = loaded.exclusion_env.matcher(&patterns);
+    let is_excluded =
+        |id: NodeId| !excluded.is_empty() && excluded.is_excluded(&loaded.tree.path(id));
+    view::explorer_marked(&loaded.tree, node_id, &prune, &is_protected, &is_excluded)
         .ok_or_else(|| IpcError::not_found("el nodo no existe en este análisis"))
 }
 

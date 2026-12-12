@@ -11,12 +11,16 @@ use std::sync::{Arc, Mutex, MutexGuard};
 
 use serde::Serialize;
 use spacewise_rules::candidates::{CandidateInputs, CandidateReport, build_candidates};
+use spacewise_rules::exclusions::{self, ExclusionSet};
 use spacewise_rules::load::load_embedded;
+use spacewise_rules::normalize::{ShortNames, UpCase};
 use spacewise_rules::pattern::Marker;
+use spacewise_rules::protected::MapEnv;
 use spacewise_rules::protected::ProtectedSet;
 use spacewise_rules::resolve::{MarkerSettings, Resolver};
 use spacewise_scanner::cancel::CancelToken;
 use spacewise_scanner::categorize::Category;
+use spacewise_scanner::digest::{self, Digest};
 use spacewise_scanner::progress::{Progress, SystemClock};
 use spacewise_scanner::tree::Tree;
 use spacewise_scanner::volumes::VolumeClass;
@@ -154,6 +158,69 @@ pub struct Loaded {
     pub rules_note: Option<String>,
     /// Settings the scan ran with: the markers that resolved the rule roots.
     pub settings: Settings,
+    /// What the user's exclusions are compiled with after the scan (Explorer marks, preview).
+    pub exclusion_env: ExclusionEnv,
+}
+
+/// The environment the user's exclusions are compiled with, kept with a finished scan so that
+/// the current settings can be applied without building the whole rule environment again.
+pub struct ExclusionEnv {
+    vars: MapEnv,
+    upcase: fn() -> Box<dyn UpCase + Send + Sync>,
+    short_names: fn() -> Box<dyn ShortNames + Send + Sync>,
+}
+
+impl ExclusionEnv {
+    #[must_use]
+    pub fn from_rule_env(rule_env: &RuleEnv) -> Self {
+        Self {
+            vars: exclusions::snapshot_env(rule_env.env.as_ref()),
+            upcase: rule_env.upcase,
+            short_names: rule_env.short_names,
+        }
+    }
+
+    /// The matcher for `patterns`. A list that does not compile (saved settings are always
+    /// valid, so this is unexpected) excludes everything: it fails to the side of not cleaning.
+    #[must_use]
+    pub fn matcher(&self, patterns: &[String]) -> ExclusionMatcher {
+        let upcase = (self.upcase)();
+        let short = (self.short_names)();
+        let set = ExclusionSet::compile(patterns, &self.vars, upcase.as_ref(), short.as_ref())
+            .unwrap_or_else(|error| {
+                tracing::warn!("exclusiones no válidas: {error}");
+                ExclusionSet::compile(
+                    &["**".to_owned()],
+                    &self.vars,
+                    upcase.as_ref(),
+                    short.as_ref(),
+                )
+                .unwrap_or_default()
+            });
+        ExclusionMatcher { set, upcase, short }
+    }
+}
+
+/// A compiled exclusion list with the normalizers its paths need.
+pub struct ExclusionMatcher {
+    set: ExclusionSet,
+    upcase: Box<dyn UpCase + Send + Sync>,
+    short: Box<dyn ShortNames + Send + Sync>,
+}
+
+impl ExclusionMatcher {
+    /// Whether `path` (absolute, as the tree builds it) is excluded or lies inside an excluded
+    /// folder. A path that cannot be normalized counts as excluded.
+    #[must_use]
+    pub fn is_excluded(&self, path: &str) -> bool {
+        self.set
+            .is_excluded_path(path, self.upcase.as_ref(), self.short.as_ref())
+    }
+
+    #[must_use]
+    pub fn is_empty(&self) -> bool {
+        self.set.is_empty()
+    }
 }
 
 struct Running {
@@ -182,6 +249,14 @@ pub struct ScanRequest {
     pub config: ScanConfig,
     /// Settings snapshot (marker values for the rules).
     pub settings: Settings,
+    /// Where a completed scan appends its digest (REQ-086); `None` keeps no history.
+    pub history: Option<HistoryTarget>,
+}
+
+/// The history file of the scanned volume and the space in use when the scan started.
+pub struct HistoryTarget {
+    pub file: PathBuf,
+    pub used: u64,
 }
 
 /// Owner of the running scan and of the last finished one.
@@ -372,7 +447,12 @@ fn run_scan(
     event.entries = tree.len() as u64;
     event.files = files.load(Ordering::Relaxed);
     let zones = zones::measure(&tree, &rule_env.protected);
+    if let Some(history) = &request.history {
+        record_history(history, &tree, request.capacity, event.finished_at_ms);
+    }
+    let exclusion_env = ExclusionEnv::from_rule_env(&rule_env);
     let loaded = Loaded {
+        exclusion_env,
         scan_id: id,
         tree,
         capacity: request.capacity,
@@ -383,6 +463,17 @@ fn run_scan(
         settings: request.settings,
     };
     (event, Some(loaded))
+}
+
+/// Appends the digest of a completed scan to the volume's history (REQ-086). A failure only costs
+/// the history point, never the scan.
+fn record_history(target: &HistoryTarget, tree: &Tree, capacity: u64, finished_at_ms: u64) {
+    let digest = Digest::from_tree(tree, finished_at_ms, capacity, target.used);
+    match digest::append(&target.file, digest) {
+        Ok(false) => {}
+        Ok(true) => tracing::warn!("historial de análisis no válido; se empezó uno nuevo"),
+        Err(error) => tracing::warn!("no se pudo guardar el historial de análisis: {error}"),
+    }
 }
 
 /// Runs `body` with a rule resolver over the platform's environment and the given settings
@@ -434,6 +525,24 @@ fn build_report(
             );
         }
     };
+    // REQ-097: excluded paths are measured but never candidates. A list that does not compile
+    // (the settings were validated, so this is unexpected) gives no candidates at all.
+    let upcase = (rule_env.upcase)();
+    let short = (rule_env.short_names)();
+    let excluded = match ExclusionSet::compile(
+        &settings.exclusions,
+        rule_env.env.as_ref(),
+        upcase.as_ref(),
+        short.as_ref(),
+    ) {
+        Ok(set) => set,
+        Err(error) => {
+            return (
+                CandidateReport::default(),
+                Some(format!("no se pudieron aplicar las exclusiones: {error}")),
+            );
+        }
+    };
     let report = with_rule_env(rule_env, settings, |resolver, rule_env| {
         let upcase = (rule_env.upcase)();
         build_candidates(&CandidateInputs {
@@ -447,5 +556,13 @@ fn build_report(
             cancelled,
         })
     });
+    let report = exclusions::apply_to_report(
+        report,
+        tree,
+        &excluded,
+        upcase.as_ref(),
+        short.as_ref(),
+        rule_env.links.as_ref(),
+    );
     (report, None)
 }

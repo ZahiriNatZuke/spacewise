@@ -161,6 +161,7 @@ impl Fx {
             upcase: || Box::new(UnicodeUpCase),
             short_names: || Box::new(NoShortNames),
             links: Box::new(SystemLinks),
+            exclusions: spacewise_rules::exclusions::ExclusionSet::empty(),
         };
         let lock_name = unique_lock_name();
         Self {

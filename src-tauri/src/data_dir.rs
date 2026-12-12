@@ -172,6 +172,12 @@ impl DataDir {
         self.root.join("logs")
     }
 
+    /// Scan digests, one file per volume (REQ-086); removed by "Borrar datos locales".
+    #[must_use]
+    pub fn history_dir(&self) -> PathBuf {
+        self.root.join("history")
+    }
+
     /// Definitions and history of scheduled tasks (T22); kept by the portable delete.
     #[cfg(test)]
     #[must_use]

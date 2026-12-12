@@ -1211,3 +1211,31 @@ fn delete_local_data_reports_a_scheduler_folder_that_cannot_be_opened() {
     assert_eq!(report.tasks_failed_count, 1, "{report:?}");
     assert!(report.tasks_failed[0].contains("not used"), "{report:?}");
 }
+
+// ---- REQ-097: an exclusion saved after the scan takes the path out of the preview -------------
+
+#[test]
+fn req097_an_excluded_candidate_disappears_from_the_preview() {
+    let cx = cx(vec![]);
+    let scan_id = scan(&cx, "C");
+    let crash = candidate(&cx, scan_id, "crashdumps");
+    let d3d = candidate(&cx, scan_id, "d3d-shader-cache");
+    let crash_path = cx.tree.root().join(CRASH).to_string_lossy().into_owned();
+    cx.state.lock_settings().settings.exclusions = vec![crash_path.to_lowercase()];
+
+    let p = clean::build_preview(&cx.state, scan_id, &[crash, d3d]).expect("preview");
+    assert!(!p.items.is_empty());
+    assert!(p.items.iter().all(|i| i.rule_id != "crashdumps"), "{p:?}");
+    assert!(p.items.iter().all(|i| i.candidate_id == d3d), "{p:?}");
+    assert_eq!(
+        code(clean::build_preview(&cx.state, scan_id, &[crash])),
+        ErrorCode::Rejected
+    );
+
+    // A wildcard over the whole profile takes both out.
+    cx.state.lock_settings().settings.exclusions = vec![r"%USERPROFILE%\**".to_owned()];
+    assert_eq!(
+        code(clean::build_preview(&cx.state, scan_id, &[crash, d3d])),
+        ErrorCode::Rejected
+    );
+}

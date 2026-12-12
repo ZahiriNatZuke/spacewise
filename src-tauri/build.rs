@@ -37,6 +37,7 @@ const COMMANDS: &[&str] = &[
     "mark_scheduled_result_seen",
     "check_for_update",
     "install_update",
+    "get_scan_history",
 ];
 
 fn main() {

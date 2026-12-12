@@ -372,7 +372,8 @@ function ExplorerView({
       percent: number(percentOf(d.bytes, parentBytes(item))),
       category: t(CATEGORY_LABEL[d.category]),
     });
-    return d.protectedZone ? `${base}. ${t('explorer.protected')}` : base;
+    const marked = d.protectedZone ? `${base}. ${t('explorer.protected')}` : base;
+    return d.excluded ? `${marked}. ${t('explorer.excluded')}` : marked;
   };
 
   const blockProps = (item: HierarchyNode<Datum>) => {
@@ -383,6 +384,7 @@ function ExplorerView({
       'data-category': d.category,
       'data-others': d.isOthers ? 'true' : undefined,
       'data-protected': d.protectedZone ? 'true' : undefined,
+      'data-excluded': d.excluded ? 'true' : undefined,
       'data-active': (hoverKey ?? focusKey) === d.key ? 'true' : undefined,
       role: 'button',
       tabIndex: d.key === tabStop ? 0 : -1,
@@ -451,7 +453,7 @@ function ExplorerView({
     const share = percentOf(d.bytes, parentBytes(shown));
     const nodeId = d.isOthers || d.protectedZone ? null : (d.node?.id ?? null);
     const match =
-      nodeId === null || !withCleanup
+      nodeId === null || !withCleanup || d.excluded
         ? undefined
         : candidates.find((c) => c.node_id === nodeId && !c.protected);
     // Ruta del bloque: las carpetas por las que se entró y los ancestros dentro de la vista.
@@ -548,6 +550,11 @@ function ExplorerView({
           {d.protectedZone && (
             <p className="explorer-detail-note explorer-detail-locked">{t('explorer.protected')}</p>
           )}
+          {d.excluded && (
+            <p className="explorer-detail-note explorer-detail-excluded">
+              {t('explorer.excludedNote')}
+            </p>
+          )}
           {(cleanup !== null || (canOpen && nodeId !== null)) && (
             <div className="explorer-detail-actions">
               {cleanup}
@@ -606,6 +613,9 @@ function ExplorerView({
                           <rect x="2" y="6.5" width="10" height="7" />
                           <path d="M4.5 6.5V4.5a2.5 2.5 0 0 1 5 0v2" fill="none" />
                         </svg>
+                      )}
+                      {child.data.excluded && (
+                        <span className="explorer-excluded-mark">{t('explorer.excluded')}</span>
                       )}
                     </span>
                     <span className="num">{bytes(child.data.bytes)}</span>

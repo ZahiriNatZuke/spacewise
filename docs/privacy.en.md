@@ -19,8 +19,9 @@ Everything is stored in `%LOCALAPPDATA%\Spacewise\` (for example, `C:\Users\user
 
 | Data | What it is for | Where | How long it is kept |
 |---|---|---|---|
-| Preferences | Remember your settings | `%LOCALAPPDATA%\Spacewise\` | Until you change them or delete the data |
+| Preferences (including your exclusions) | Remember your settings and which paths are never proposed for cleaning | `%LOCALAPPDATA%\Spacewise\` | Until you change them or delete the data |
 | Saved scans (one per drive) | Show each drive's last scan when the app opens, and explore it without scanning again | `%LOCALAPPDATA%\Spacewise\scans\` | Until the next full scan of that drive, or until deleted |
+| Scan history | Chart the used space of each drive over time and say which folders grew | `%LOCALAPPDATA%\Spacewise\history\` (one file per drive) | The last 30 scans per drive, or until deleted |
 | Operation log | Know what was sent to the Recycle Bin or deleted, so it can be restored | `%LOCALAPPDATA%\Spacewise\` | Until deleted; rotated by size |
 | App diagnostics (`spacewise.log`) | Help find errors | `%LOCALAPPDATA%\Spacewise\logs\` | Rotated: 10 MB per file, 5 files |
 | CLI diagnostics (`spacewise-cli.log`) | The same, for the command line | `%LOCALAPPDATA%\Spacewise\logs\` | Rotated: 10 MB per file, 5 files |
@@ -35,6 +36,10 @@ Notes on this data:
 - **You can delete the saved scans** from Settings, in **Saved scans**, which also shows how much space they take.
   "Delete local data" removes them as well.
 - **Version 0.2.1 kept a map of large folders** in the app window's storage. Version 0.3.0 deletes it when it starts.
+- **The scan history keeps, for each completed scan, the date, the drive's capacity and used space, the bytes per
+  category and the size of folders of 1 MiB or more down to three levels below the root**, with their relative path
+  (for example `Users\user\Downloads`). It never keeps file names. It is fully validated when read; if it is not
+  valid it is not shown and the next scan starts a new one. "Delete local data" removes it.
 - **File paths appear in the operation log**, because without them nothing can be restored. That log never leaves
   your machine.
 - **Diagnostic logs are sanitized before they are written**: your user name, the computer name and the domain are

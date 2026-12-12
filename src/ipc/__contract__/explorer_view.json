@@ -44,6 +44,7 @@
           "protected": false
         }
       ],
+      "excluded": true,
       "flags": [
         "hardlink",
         "cloud_only",

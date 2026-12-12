@@ -92,7 +92,14 @@ describe('Ajustes: tema', () => {
     await waitFor(async () => expect((await api.getSettings()).settings.theme).toBe('dark'));
     const sets = controls.calls().filter((c) => c.command === 'set_settings');
     expect(sets.at(-1)?.args).toEqual({
-      settings: { version: 4, markers: {}, updates_enabled: true, language: 'es', theme: 'dark' },
+      settings: {
+        version: 5,
+        markers: {},
+        updates_enabled: true,
+        language: 'es',
+        theme: 'dark',
+        exclusions: [],
+      },
     });
   });
 
@@ -145,11 +152,12 @@ describe('Ajustes: actualizaciones', () => {
     const sets = controls.calls().filter((c) => c.command === 'set_settings');
     expect(sets.at(-1)?.args).toEqual({
       settings: {
-        version: 4,
+        version: 5,
         markers: {},
         updates_enabled: false,
         language: 'es',
         theme: 'system',
+        exclusions: [],
       },
     });
 
@@ -360,5 +368,56 @@ describe('Ajustes: escaneos guardados (REQ-085)', () => {
     await within(section).findByText(/^Escaneos guardados: 1, ocupan /);
     await user.click(within(section).getByRole('button', { name: 'Borrar escaneos guardados' }));
     expect(await within(section).findByRole('alert')).toBeTruthy();
+  });
+});
+
+describe('Ajustes: exclusiones (REQ-097)', () => {
+  it('añade y quita patrones, y los guarda en el backend', async () => {
+    const { api } = createMockIpc();
+    const user = userEvent.setup();
+    setup(api);
+    await screen.findByRole('heading', { name: 'Exclusiones' });
+    expect(screen.getByText('No hay exclusiones.')).toBeTruthy();
+
+    const field = screen.getByRole('textbox', { name: 'Ruta o patrón' });
+    await user.type(field, 'D:/Fotos/**');
+    await user.click(screen.getByRole('button', { name: 'Añadir' }));
+    const list = await screen.findByRole('list', { name: 'Rutas excluidas' });
+    expect(
+      within(list).getByText('D:\\Fotos\\**', { selector: '.settings-exclusion' }),
+    ).toBeTruthy();
+    expect((field as HTMLInputElement).value).toBe('');
+    expect((await api.getSettings()).settings.exclusions).toEqual(['D:\\Fotos\\**']);
+    expect(screen.getByText('1 de 100 exclusiones')).toBeTruthy();
+
+    await user.click(within(list).getByRole('button', { name: /Quitar/ }));
+    await waitFor(async () => expect((await api.getSettings()).settings.exclusions).toEqual([]));
+    expect(await screen.findByText('No hay exclusiones.')).toBeTruthy();
+  });
+
+  it('si el backend rechaza el patrón, enseña el motivo y conserva lo escrito', async () => {
+    const { api } = createMockIpc();
+    const user = userEvent.setup();
+    setup(api);
+    const field = await screen.findByRole('textbox', { name: 'Ruta o patrón' });
+    await user.type(field, 'carpeta-relativa');
+    await user.click(screen.getByRole('button', { name: 'Añadir' }));
+    expect((await screen.findByRole('alert')).textContent).toContain('no es una ruta absoluta');
+    expect((field as HTMLInputElement).value).toBe('carpeta-relativa');
+    expect((await api.getSettings()).settings.exclusions).toEqual([]);
+  });
+
+  it('con 100 exclusiones no deja añadir más', async () => {
+    const { api } = createMockIpc();
+    const current = (await api.getSettings()).settings;
+    await api.setSettings({
+      ...current,
+      exclusions: Array.from({ length: 100 }, (_, i) => `D:\\keep${i}`),
+    });
+    setup(api);
+    const field = await screen.findByRole('textbox', { name: 'Ruta o patrón' });
+    expect((field as HTMLInputElement).disabled).toBe(true);
+    expect(screen.getByRole('button', { name: 'Añadir' })).toHaveProperty('disabled', true);
+    expect(screen.getByText(/el máximo/)).toBeTruthy();
   });
 });

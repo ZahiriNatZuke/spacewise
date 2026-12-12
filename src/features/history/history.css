@@ -7,7 +7,8 @@
 
 .history-head {
   display: flex;
-  justify-content: flex-end;
+  align-items: center;
+  justify-content: space-between;
 }
 
 .history-table {
@@ -135,4 +136,214 @@
 .history-pager-actions {
   display: flex;
   gap: var(--space-2);
+}
+
+/* Espacio usado por unidad (REQ-086): un gráfico pequeño por unidad, una sola serie en tinta. */
+.usage {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.usage-heading {
+  margin: 0;
+  font-size: var(--font-size-lg);
+  font-weight: var(--font-weight-semibold);
+  font-stretch: var(--font-width-heading);
+}
+
+.usage-intro,
+.usage-note {
+  margin: 0;
+  color: var(--color-ink-2);
+  font-size: var(--font-size-sm);
+}
+
+.usage-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, var(--size-form)), 1fr));
+  gap: var(--space-4);
+}
+
+.usage-card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  padding: var(--space-4);
+  background: var(--color-surface);
+  box-shadow: 0 0 0 var(--stroke-rule) var(--color-rule);
+}
+
+.usage-card-head {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-3);
+}
+
+.usage-card-head h3 {
+  margin: 0;
+  font-size: var(--font-size-md);
+  font-weight: var(--font-weight-semibold);
+}
+
+.usage-card-head p {
+  flex: 1;
+  margin: 0;
+  color: var(--color-ink-2);
+  font-size: var(--font-size-sm);
+}
+
+.usage-chart {
+  position: relative;
+}
+
+.usage-chart svg {
+  display: block;
+  width: 100%;
+  height: auto;
+  overflow: visible;
+}
+
+.usage-grid-line {
+  stroke: var(--color-rule);
+  stroke-width: var(--stroke-rule);
+}
+
+.usage-capacity {
+  stroke: var(--color-rule-strong);
+  stroke-width: var(--stroke-rule);
+  stroke-dasharray: var(--space-1) var(--space-1);
+}
+
+.usage-axis {
+  fill: var(--color-ink-2);
+  font-size: var(--font-size-xs);
+  font-stretch: var(--font-width-narrow-figure);
+  font-variant-numeric: tabular-nums;
+}
+
+.usage-value {
+  fill: var(--color-ink);
+  font-size: var(--font-size-xs);
+  font-weight: var(--font-weight-semibold);
+  font-variant-numeric: tabular-nums;
+}
+
+.usage-line {
+  fill: none;
+  stroke: var(--color-ink);
+  stroke-width: var(--stroke-gap);
+  stroke-linejoin: round;
+  stroke-linecap: round;
+}
+
+.usage-dot {
+  fill: var(--color-ink);
+  stroke: var(--color-surface);
+  stroke-width: var(--stroke-gap);
+}
+
+.usage-dot[data-active='true'] {
+  fill: var(--color-focus);
+}
+
+.usage-crosshair {
+  stroke: var(--color-ink-3);
+  stroke-width: var(--stroke-rule);
+}
+
+.usage-hit {
+  fill: transparent;
+  cursor: default;
+}
+
+.usage-hit:focus-visible {
+  outline: none;
+  stroke: var(--color-focus);
+  stroke-width: var(--stroke-focus);
+}
+
+.usage-tip {
+  position: absolute;
+  top: 0;
+  transform: translateX(-50%);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius-control);
+  background: var(--color-surface);
+  box-shadow: 0 0 0 var(--stroke-rule) var(--color-rule-strong);
+  color: var(--color-ink);
+  font-size: var(--font-size-xs);
+  pointer-events: none;
+  white-space: nowrap;
+}
+
+.usage-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: var(--font-size-sm);
+}
+
+.usage-table th,
+.usage-table td {
+  padding: var(--space-1) var(--space-2);
+  border-bottom: var(--stroke-rule) solid var(--color-rule);
+  text-align: left;
+}
+
+.usage-table .history-r {
+  text-align: right;
+}
+
+.usage-growth h4,
+.usage-growth h5 {
+  margin: 0 0 var(--space-2);
+  font-size: var(--font-size-sm);
+  font-weight: var(--font-weight-semibold);
+}
+
+.usage-growth h5 {
+  color: var(--color-ink-2);
+}
+
+.usage-growth-cols {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, var(--size-state-text)), 1fr));
+  gap: var(--space-4);
+}
+
+.usage-deltas {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+
+.usage-deltas li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  column-gap: var(--space-3);
+  font-size: var(--font-size-sm);
+}
+
+.usage-path {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.usage-delta {
+  font-weight: var(--font-weight-semibold);
+  text-align: right;
+}
+
+.usage-sub {
+  grid-column: 1 / -1;
+  color: var(--color-ink-2);
+  font-size: var(--font-size-xs);
 }

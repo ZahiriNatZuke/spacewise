@@ -101,6 +101,7 @@ fn main() {
             scheduled_ipc::mark_scheduled_result_seen,
             updater_ipc::check_for_update,
             updater_ipc::install_update,
+            ipc::commands::get_scan_history,
         ])
         .setup(|app| {
             // After the plugin has had its say: only the first instance touches the data folder.

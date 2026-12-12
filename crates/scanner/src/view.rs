@@ -66,6 +66,10 @@ pub struct NodeView {
     /// Protected zone (REQ-018, REQ-030): shown with a lock and no actions. Set by the caller
     /// that owns the protected list; [`explorer`] leaves it `false`.
     pub protected: bool,
+    /// Matches one of the user's exclusions (REQ-097): measured, never a candidate. Omitted
+    /// when `false`.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub excluded: bool,
 }
 
 /// Bytes of the files of the whole scan per category, in the order of the first eight
@@ -129,7 +133,7 @@ fn flag_names(f: NodeFlags) -> Vec<&'static str> {
     .collect()
 }
 
-fn node_view(tree: &Tree, p: &Pruned, is_protected: &dyn Fn(NodeId) -> bool) -> NodeView {
+fn node_view(tree: &Tree, p: &Pruned, marks: &Marks<'_>) -> NodeView {
     NodeView {
         id: p.id,
         name: tree.name_lossy(p.id),
@@ -141,12 +145,19 @@ fn node_view(tree: &Tree, p: &Pruned, is_protected: &dyn Fn(NodeId) -> bool) -> 
         children: p
             .children
             .iter()
-            .map(|c| node_view(tree, c, is_protected))
+            .map(|c| node_view(tree, c, marks))
             .collect(),
         others: p.others.map(OthersView::from),
         more: p.more,
-        protected: is_protected(p.id),
+        protected: (marks.is_protected)(p.id),
+        excluded: (marks.is_excluded)(p.id),
     }
+}
+
+/// The per-node marks owned by the caller (protected list, user exclusions).
+struct Marks<'a> {
+    is_protected: &'a dyn Fn(NodeId) -> bool,
+    is_excluded: &'a dyn Fn(NodeId) -> bool,
 }
 
 /// The explorer message for the subtree of `root`, or `None` if it does not
@@ -164,6 +175,22 @@ pub fn explorer_with(
     cfg: &PruneConfig,
     is_protected: &dyn Fn(NodeId) -> bool,
 ) -> Option<ExplorerView> {
+    explorer_marked(tree, root, cfg, is_protected, &|_| false)
+}
+
+/// Like [`explorer_with`], also marking each node for which `is_excluded` is true (REQ-097).
+#[must_use]
+pub fn explorer_marked(
+    tree: &Tree,
+    root: NodeId,
+    cfg: &PruneConfig,
+    is_protected: &dyn Fn(NodeId) -> bool,
+    is_excluded: &dyn Fn(NodeId) -> bool,
+) -> Option<ExplorerView> {
+    let marks = Marks {
+        is_protected,
+        is_excluded,
+    };
     let pruned = prune::prune(tree, root, cfg)?;
     let category_bytes = (root == ROOT).then(|| CategoryBytes {
         logical: tree.category_totals_logical(),
@@ -171,7 +198,7 @@ pub fn explorer_with(
     });
     Some(ExplorerView {
         version: VIEW_VERSION,
-        root: node_view(tree, &pruned, is_protected),
+        root: node_view(tree, &pruned, &marks),
         category_bytes,
     })
 }

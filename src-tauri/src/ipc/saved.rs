@@ -185,7 +185,9 @@ pub fn load_saved_scan(state: &AppState, letter: &str) -> IpcResult<LoadedScanDt
             &never,
         );
         let zones = zones::measure(&tree, &rule_env.protected);
+        let exclusion_env = scan::ExclusionEnv::from_rule_env(&rule_env);
         Ok(Loaded {
+            exclusion_env,
             scan_id,
             source: ScanSource::Saved,
             letter: Some(letter),

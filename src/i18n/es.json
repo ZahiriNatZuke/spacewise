@@ -37,7 +37,7 @@
     "settingsSubtitle": "Idioma, tamaños, actualizaciones y tareas programadas.",
     "noScan": "Escanea un disco en Resumen para explorarlo.",
     "historyTitle": "Historial",
-    "historySubtitle": "Cada limpieza queda aquí: qué se limpió, cuánto espacio dio y a dónde fue."
+    "historySubtitle": "Cómo cambia el espacio usado de cada unidad y cada limpieza: qué se limpió, cuánto espacio dio y a dónde fue."
   },
   "explorer": {
     "label": "Explorador de espacio",
@@ -83,6 +83,8 @@
     "hintEnter": "entra",
     "hintUp": "sube",
     "hintMove": "recorren",
+    "excluded": "Excluida",
+    "excludedNote": "Excluida en Ajustes: se mide, pero nunca se propone limpiarla.",
     "savedTitle": "Último escaneo del {date}",
     "savedText": "Explora el disco tal como estaba entonces. En memoria se guarda un solo análisis: al cargar este se aparta el que hay ahora, que sigue guardado en este equipo.",
     "readOnlyStrip": "Escaneo guardado del {date}. Los tamaños pueden haber cambiado desde entonces: vuelve a analizar para limpiar."
@@ -138,10 +140,10 @@
     },
     "data": {
       "heading": "Datos locales",
-      "hint": "Las preferencias, los escaneos guardados de cada disco y el registro de operaciones se guardan solo en este equipo.",
+      "hint": "Las preferencias, las exclusiones, los escaneos guardados de cada disco, el resumen de cada escaneo (historial de espacio usado) y el registro de operaciones se guardan solo en este equipo.",
       "delete": "Borrar datos locales…",
       "confirmTitle": "¿Borrar los datos locales?",
-      "confirmBody": "Se borran las preferencias, los escaneos guardados y el registro de operaciones. Los ajustes vuelven a los de fábrica.",
+      "confirmBody": "Se borran las preferencias, las exclusiones, los escaneos guardados, el historial de escaneos y el registro de operaciones. Los ajustes vuelven a los de fábrica.",
       "confirmTasks": "También se quitan las tareas programadas de Spacewise en Windows.",
       "confirmTasksKept": "No se tocan las tareas programadas de Windows: esta versión portable no crea ninguna.",
       "tasksKept": "Las tareas programadas no se han tocado.",
@@ -156,6 +158,19 @@
       "tasksRemoved": "Tareas programadas quitadas: {count}",
       "tasksFailed": "No se pudieron quitar {count} tareas programadas:",
       "close": "Cerrar"
+    },
+    "exclusions": {
+      "heading": "Exclusiones",
+      "hint": "Las carpetas y archivos excluidos se siguen midiendo, pero Spacewise nunca los propone para limpiar ni los borra. Una exclusión solo añade protección: no quita la de ninguna zona protegida.",
+      "syntax": "Escribe una ruta absoluta. Puedes usar * (cualquier texto en un nombre), ? (un carácter), ** (cualquier número de carpetas) y variables como %USERPROFILE% o %LOCALAPPDATA%. Mayúsculas y minúsculas dan igual.",
+      "empty": "No hay exclusiones.",
+      "listLabel": "Rutas excluidas",
+      "label": "Ruta o patrón",
+      "placeholder": "%LOCALAPPDATA%\\Proyectos\\**",
+      "add": "Añadir",
+      "remove": "Quitar",
+      "count": "{count} de {max} exclusiones",
+      "full": "Ya hay {max} exclusiones, el máximo. Quita alguna para añadir otra."
     },
     "saved": {
       "heading": "Escaneos guardados",
@@ -667,6 +682,33 @@
     "range": "{from} a {to} de {total}",
     "previous": "Anterior",
     "next": "Siguiente",
-    "partial": "Parcial: algunos elementos no se limpiaron"
+    "partial": "Parcial: algunos elementos no se limpiaron",
+    "logHeading": "Limpiezas",
+    "usage": {
+      "heading": "Espacio usado por unidad",
+      "intro": "Cada escaneo completo guarda en este equipo un resumen de la unidad: espacio usado, categorías y el tamaño de las carpetas hasta tres niveles. Se guardan los 30 últimos por unidad.",
+      "loading": "Leyendo los escaneos guardados…",
+      "error": "No se pudieron leer los escaneos guardados.",
+      "empty": "Todavía no hay escaneos guardados. Escanea un disco y aparecerá aquí.",
+      "drive": "Unidad {letter}:",
+      "usedOf": "{used} de {capacity}",
+      "asTable": "Ver como tabla",
+      "asChart": "Ver como gráfico",
+      "chartLabel": "Espacio usado en {letter}: escaneo a escaneo",
+      "point": "{date}: {used} usados",
+      "unreadable": "El resumen guardado de esta unidad no era válido y no se muestra. El próximo escaneo empieza uno nuevo.",
+      "onlyOne": "Con un segundo escaneo verás qué carpetas crecieron.",
+      "since": "Cambios desde el escaneo del {date}",
+      "grew": "Lo que más creció",
+      "shrank": "Lo que más se redujo",
+      "none": "Nada.",
+      "noChange": "Ninguna carpeta cambió de forma notable.",
+      "fromTo": "{before} → {after}",
+      "col": {
+        "date": "Escaneo",
+        "used": "Usado",
+        "capacity": "Capacidad"
+      }
+    }
   }
 }

@@ -233,6 +233,7 @@ describe('mock settings', () => {
       updates_enabled: true,
       language: 'en',
       theme: 'system',
+      exclusions: [],
     });
     expect(dto.settings.markers).toEqual({ Projects: 'D:\\Dev' });
     expect((await api.getSettings()).settings).toEqual(dto.settings);
@@ -252,6 +253,7 @@ describe('mock updates', () => {
       updates_enabled: false,
       language: 'es',
       theme: 'system',
+      exclusions: [],
     });
 
   it('reports a new version and installs only after the dialog says yes', async () => {

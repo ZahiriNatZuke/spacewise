@@ -234,6 +234,7 @@ describe('Comprobación al abrir', () => {
       updates_enabled: false,
       language: 'es',
       theme: 'system',
+      exclusions: [],
     });
     renderWith(withOverrides(api, {}), <UpdateGate />);
     await waitFor(() =>

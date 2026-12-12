@@ -86,7 +86,10 @@ pub fn with_system<R>(f: impl FnOnce(&Services<'_>) -> R) -> Result<R, String> {
     let data = system_data_env()?;
     let lock = CleanupLock::for_current_user().map_err(|e| e.to_string())?;
     let log = OpLog::new(data.operations_dir());
-    let protected = crate::plan::system_protected_set();
+    let settings_file = data.data_root().join("settings.json");
+    let rules = RuleEnv::system(&settings_file)?;
+    // REQ-097: excluded paths are kept by the revalidation and the folder walks too.
+    let protected = crate::plan::system_protected_set().with_exclusions(rules.exclusions.clone());
     let ctx = Context {
         protected: &protected,
         upcase: &SystemUpCase,
@@ -109,9 +112,8 @@ pub fn with_system<R>(f: impl FnOnce(&Services<'_>) -> R) -> Result<R, String> {
         recycler: &recycler,
         runner: Some(&runner),
     };
-    let rules = RuleEnv::system();
     let notifier = ToastNotifier;
-    let language = Language::from_settings_or_system(&data.data_root().join("settings.json"));
+    let language = Language::from_settings_or_system(&settings_file);
     Ok(f(&Services {
         data: &data,
         lock: &lock,

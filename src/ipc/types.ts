@@ -107,6 +107,11 @@ export interface NodeView {
   more?: boolean;
   /** Protected zone (REQ-018, REQ-030): drawn with a lock, no actions. Always sent. */
   protected: boolean;
+  /**
+   * Matches one of the user's exclusions (REQ-097): measured, never proposed for cleaning.
+   * Omitted by the backend when false.
+   */
+  excluded?: boolean;
 }
 
 /**
@@ -220,7 +225,7 @@ export interface RecommendationsPage {
   estimated_from_ms?: number;
 }
 
-/** Settings file contents (format version 2): markers and the update switch. */
+/** Settings file contents (format version 5): markers, switches and exclusions. */
 export interface Settings {
   version: number;
   markers: Record<string, string>;
@@ -230,6 +235,53 @@ export interface Settings {
   language: 'es' | 'en';
   /** Colour scheme: follow Windows or force one (REQ-017). */
   theme: 'system' | 'light' | 'dark';
+  /**
+   * User exclusions (REQ-097): up to 100 absolute patterns with `*`, `?`, `**` and known
+   * variables such as `%LOCALAPPDATA%`. Saved in normalized form; they only add protection.
+   */
+  exclusions: string[];
+}
+
+/** One completed scan of a drive (REQ-086). */
+export interface HistoryPointDto {
+  /** When the scan ended, in milliseconds since the Unix epoch. */
+  taken_at_ms: number;
+  capacity: number;
+  used: number;
+  /** Bytes on disk per category, in the order of the first eight bar segments. */
+  categories: number[];
+}
+
+/** A folder, relative to the drive root, that changed between the two latest scans. */
+export interface FolderDeltaDto {
+  path: string;
+  before: number;
+  after: number;
+}
+
+export interface GrowthDto {
+  from_ms: number;
+  to_ms: number;
+  /** Largest growth first. */
+  grew: FolderDeltaDto[];
+  /** Largest shrink first. */
+  shrank: FolderDeltaDto[];
+}
+
+export interface VolumeHistoryDto {
+  /** Drive letter, upper case. */
+  letter: string;
+  /** Oldest first. */
+  points: HistoryPointDto[];
+  /** Omitted with fewer than two scans. */
+  growth?: GrowthDto;
+  /** The file did not pass validation; the next scan of the drive starts it again. */
+  unreadable?: boolean;
+}
+
+/** Answer of `get_scan_history`. */
+export interface ScanHistoryDto {
+  volumes: VolumeHistoryDto[];
 }
 
 /** Result of `pickMarkerFolder`: the folder picked in the native dialog was saved, or not. */
@@ -549,6 +601,8 @@ export interface IpcApi {
   getSavedScansSize(): Promise<SavedScansSizeDto>;
   /** Deletes every saved scan (REQ-085); a saved tree in memory goes too. */
   deleteSavedScans(): Promise<SavedScansSizeDto>;
+  /** Digests kept after each completed scan, per drive (REQ-086). */
+  getScanHistory(): Promise<ScanHistoryDto>;
   onScanProgress(handler: (event: ProgressEvent) => void): Promise<Unlisten>;
   onScanFinished(handler: (event: FinishedEvent) => void): Promise<Unlisten>;
 }

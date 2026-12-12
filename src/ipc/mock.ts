@@ -21,6 +21,7 @@ import {
   type ProgressEvent,
   type ProtectedZoneDto,
   type SavedScanDto,
+  type ScanHistoryDto,
   type ScanOutcome,
   type ScheduleDto,
   type Weekday,
@@ -106,6 +107,8 @@ interface TreeNode {
   children: TreeNode[];
   /** Protected zone (REQ-018): `Windows` and everything under it. */
   protected: boolean;
+  /** Full path, `C:\Users\usuario`, to match the exclusions. */
+  path: string;
 }
 
 /** `scale` makes the categories weigh differently, so the bar and the manifest look like a disk. */
@@ -133,6 +136,7 @@ function buildTree(): { byId: Map<number, TreeNode> } {
       size,
       children: [],
       protected: false,
+      path: name,
     };
     byId.set(node.id, node);
     return node;
@@ -148,14 +152,17 @@ function buildTree(): { byId: Map<number, TreeNode> } {
           : `${isFile ? 'archivo' : 'carpeta'}-${String(i).padStart(2, '0')}`;
       const child = make(name, isFile ? 'file' : 'dir', parent.category, size);
       child.protected = parent.protected;
+      child.path = `${parent.path}\\${name}`;
       parent.children.push(child);
       if (i < withChildren) fill(child, level + 1, seed, scale);
     }
     parent.size = parent.children.reduce((sum, c) => sum + c.size, 0);
   };
   const root = make('C:\\', 'dir', 'other', 0);
+  root.path = 'C:';
   TOP_LEVEL.forEach((top, index) => {
     const node = make(top.name, 'dir', top.category, 0);
+    node.path = `C:\\${top.name}`;
     node.protected = top.name === 'Windows';
     root.children.push(node);
     fill(node, 2, index, top.scale);
@@ -164,7 +171,27 @@ function buildTree(): { byId: Map<number, TreeNode> } {
   return { byId };
 }
 
-function toView(node: TreeNode, depth: number): NodeView {
+/**
+ * Simplified matcher of the mock: a pattern (no wildcards but a final `\\**`) covers the path
+ * and everything under it, ignoring case. The real one is `ExclusionSet` in crates/rules.
+ */
+export function mockIsExcluded(path: string, exclusions: readonly string[]): boolean {
+  const target = path.toLowerCase();
+  return exclusions.some((raw) => {
+    const pattern = raw
+      .replace(/\//g, '\\')
+      .replace(/\\\*\*$/, '')
+      .replace(/\\+$/, '')
+      .toLowerCase();
+    return pattern !== '' && (target === pattern || target.startsWith(`${pattern}\\`));
+  });
+}
+
+function toView(
+  node: TreeNode,
+  depth: number,
+  isExcluded: (path: string) => boolean = () => false,
+): NodeView {
   const view: NodeView = {
     id: node.id,
     name: node.name,
@@ -174,12 +201,13 @@ function toView(node: TreeNode, depth: number): NodeView {
     on_disk: Math.ceil(node.size / 4096) * 4096,
     protected: node.protected,
   };
+  if (isExcluded(node.path)) view.excluded = true;
   if (node.children.length > 0) {
     if (depth > 0) {
       view.children = node.children
         .slice(0, MAX_CHILDREN)
         .sort((a, b) => b.size - a.size || a.id - b.id)
-        .map((child) => toView(child, depth - 1));
+        .map((child) => toView(child, depth - 1, isExcluded));
     } else {
       view.more = true;
     }
@@ -220,6 +248,54 @@ const DRIVES: readonly DriveDto[] = [
 ];
 
 const USER_DIR = 'C:\\Users\\usuario';
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+/** Last simulated scan: 1 Dec 2026, 10:00 UTC. */
+const LAST_SCAN_MS = Date.UTC(2026, 11, 1, 10, 0, 0);
+
+/** Scan history of the mock: eight weekly scans of C: and three of D: (REQ-086). */
+export function mockHistory(): ScanHistoryDto {
+  const points = (capacity: number, used: readonly number[], every: number) =>
+    used.map((gib, i) => ({
+      taken_at_ms: LAST_SCAN_MS - (used.length - 1 - i) * every * DAY_MS,
+      capacity,
+      used: gib * GIB,
+      categories: [90, 40, 45, 25, 30, 15, 60, 10].map((share) =>
+        Math.round((share / 315) * gib * GIB),
+      ),
+    }));
+  return {
+    volumes: [
+      {
+        letter: 'C',
+        points: points(476 * GIB, [318, 322, 321, 329, 334, 331, 347, 356], 7),
+        growth: {
+          from_ms: LAST_SCAN_MS - 7 * DAY_MS,
+          to_ms: LAST_SCAN_MS,
+          grew: [
+            { path: 'Juegos\\carpeta-00', before: 61 * GIB, after: 72 * GIB },
+            { path: 'Users\\usuario\\Downloads', before: 8 * GIB, after: 12 * GIB },
+            { path: 'Users\\usuario\\AppData', before: 21 * GIB, after: 23 * GIB },
+          ],
+          shrank: [
+            { path: 'Users\\usuario\\Videos', before: 15 * GIB, after: 11 * GIB },
+            { path: 'Windows\\Temp', before: 3 * GIB, after: 1 * GIB },
+          ],
+        },
+      },
+      {
+        letter: 'D',
+        points: points(931 * GIB, [402, 415, 431], 14),
+        growth: {
+          from_ms: LAST_SCAN_MS - 14 * DAY_MS,
+          to_ms: LAST_SCAN_MS,
+          grew: [{ path: 'Fotos\\2026', before: 40 * GIB, after: 56 * GIB }],
+          shrank: [],
+        },
+      },
+    ],
+  };
+}
 
 function candidate(
   id: number,
@@ -478,12 +554,14 @@ export function createMockIpc(options: MockOptions = {}): MockIpc {
   }
   let planCounter = 0;
   let settings: Settings = {
-    version: 4,
+    version: 5,
     markers: {},
     updates_enabled: true,
     language: 'es',
     theme: 'system',
+    exclusions: [],
   };
+  let history: ScanHistoryDto = mockHistory();
   let nextPickedFolder: string | null = null;
   let availableUpdate: string | null = null;
 
@@ -681,7 +759,12 @@ export function createMockIpc(options: MockOptions = {}): MockIpc {
       requireScan(scanId);
       const node = byId.get(nodeId);
       if (!node) throw new IpcError('NotFound', 'el nodo no existe en este análisis');
-      const view: ExplorerView = { version: 1, root: toView(node, depth ?? DEFAULT_DEPTH) };
+      const view: ExplorerView = {
+        version: 1,
+        root: toView(node, depth ?? DEFAULT_DEPTH, (path) =>
+          mockIsExcluded(path, settings.exclusions),
+        ),
+      };
       return Promise.resolve(view);
     },
     getRecommendations(scanId, offset, limit) {
@@ -725,12 +808,28 @@ export function createMockIpc(options: MockOptions = {}): MockIpc {
       if (typeof next.updates_enabled !== 'boolean') {
         throw new IpcError('InvalidArgument', 'ajuste de actualizaciones no válido');
       }
+      if (next.exclusions.length > 100) {
+        throw new IpcError(
+          'InvalidArgument',
+          `hay ${next.exclusions.length} exclusiones y el máximo es 100`,
+        );
+      }
+      const bad = next.exclusions.findIndex(
+        (p) => !/^([a-zA-Z]:|\\\\|%[A-Za-z()0-9]+%|\*\*)/.test(p.trim()) || p.length > 512,
+      );
+      if (bad >= 0) {
+        throw new IpcError(
+          'InvalidArgument',
+          `las exclusiones no son válidas: exclusión ${bad + 1}: no es una ruta absoluta`,
+        );
+      }
       settings = {
         version: next.version,
         markers: { ...next.markers },
         updates_enabled: next.updates_enabled,
         language: next.language,
         theme: next.theme,
+        exclusions: next.exclusions.map((p) => p.trim().replace(/\//g, '\\').replace(/\\+$/, '')),
       };
       return Promise.resolve({
         settings,
@@ -765,6 +864,7 @@ export function createMockIpc(options: MockOptions = {}): MockIpc {
       guardBusy();
       savedScans.clear();
       if (readOnly) readableScan = 0;
+      history = { volumes: [] };
       return Promise.resolve({
         removed_files: 4,
         removed_dirs: 2,
@@ -1018,6 +1118,10 @@ export function createMockIpc(options: MockOptions = {}): MockIpc {
         notes: 'Novedades de prueba',
         releases_url: portable ? 'https://github.com/ZahiriNatZuke/spacewise/releases' : null,
       });
+    },
+    getScanHistory() {
+      enter('get_scan_history');
+      return Promise.resolve(structuredClone(history));
     },
     installUpdate() {
       enter('install_update');

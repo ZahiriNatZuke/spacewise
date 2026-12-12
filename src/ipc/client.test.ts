@@ -37,7 +37,7 @@ describe('command names', () => {
       .map((m) => m[1])
       .filter((n) => n !== 'splash_painted');
     expect(commandsRs).toContain('"splash_painted"');
-    expect(names).toHaveLength(34);
+    expect(names).toHaveLength(35);
     expect([...COMMANDS]).toEqual(names);
   });
 });
@@ -74,6 +74,7 @@ describe('client calls invoke with the exact name and arguments', () => {
           updates_enabled: true,
           language: 'es',
           theme: 'system',
+          exclusions: [],
         }),
       'set_settings',
       {
@@ -83,6 +84,7 @@ describe('client calls invoke with the exact name and arguments', () => {
           updates_enabled: true,
           language: 'es',
           theme: 'system',
+          exclusions: [],
         },
       },
     ],
@@ -112,6 +114,7 @@ describe('client calls invoke with the exact name and arguments', () => {
     ['emptyRecycleBin', (c) => c.emptyRecycleBin(), 'empty_recycle_bin', undefined],
     ['getOplog', (c) => c.getOplog(0, 20), 'get_oplog', { offset: 0, limit: 20 }],
     ['exportOplog', (c) => c.exportOplog(), 'export_oplog', undefined],
+    ['getScanHistory', (c) => c.getScanHistory(), 'get_scan_history', undefined],
     ['getCleanupBusy', (c) => c.getCleanupBusy(), 'get_cleanup_busy', undefined],
     ['openSettings', (c) => c.openSettings(4), 'open_settings', { candidateId: 4 }],
     ['openReleasesPage', (c) => c.openReleasesPage(), 'open_releases_page', undefined],

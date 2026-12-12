@@ -93,7 +93,7 @@ When you open Spacewise you see the list of **Drives** on the left (with how muc
 
 1. Pick a drive. If none is picked, the app says "Pick a drive to start."
 2. Click **Scan this drive**. You see how much has been read so far and "Largest so far". You can click **Cancel**
-   at any time; if you cancel, no result is saved.
+   at any time; if you cancel, nothing is saved and the drive's previous saved scan is kept.
 3. When it finishes, the Summary shows:
    - **What the drive is used for:** a bar by category (Games, Apps, System, Development, Other, Temporary files
      and caches, Personal files, Cloud, Free and "System and unaccounted"). **View as table** gives the same as a
@@ -104,19 +104,30 @@ When you open Spacewise you see the list of **Drives** on the left (with how muc
 The scan only reads names and sizes: it does not open your files. Cloud files (OneDrive, for example) that are not
 downloaded count as 0 bytes on your drive and are not downloaded.
 
+### Saved scans
+
+When a scan finishes, Spacewise saves it on your computer, one per drive. The next time you open the app, or after
+scanning another drive, the Summary of that drive shows **Last scan of** with its date, its bar by category and an
+**Explore** button. Only one scan is kept in memory at a time: **Explore** loads that saved scan in place of the one in
+memory, which stays saved too.
+
+A saved scan is for looking, not for cleaning: its recommendations are marked "estimated from the scan of" its date,
+and **Cleanup** says "These results are from … and may have changed. Scan again to clean" with a **Scan now** button.
+
 ## 4. Explore
 
 **Explore** lets you see, folder by folder, what takes the most room. You need to have scanned the drive first
 (otherwise it says "Scan a drive in Summary to explore it"). After closing the app, or after scanning another drive,
-Explore shows the large folders of the drive's last scan, with its date; files are not kept, and to open a folder in
-Windows Explorer you need to scan again.
+Explore offers the drive's saved scan, with its date: click **Explore** to load it. You can go down to any depth, and
+**Show in Explorer** still works for the folders that still exist.
 
 - You can change the **Chart type** between **Rings** and **Tiles**.
 - Click a block to go into that folder; the **Path** at the top lets you go back.
 - Small things are grouped as "Others (N items)" and cannot be opened.
 - System areas appear as "Protected area: measured only, no actions."
 
-This is look-only: nothing is deleted from Explore.
+This is look-only: nothing is deleted from Explore. On a saved scan, Explore does not offer to add anything to the
+cleanup.
 
 ## 5. Cleanup
 
@@ -232,7 +243,9 @@ braked rules and the warnings. A result you have not seen is marked **Unseen**, 
   development tools) cannot be found, **Cleanup** says so on its screen with a **Choose folder** button; if the tool
   is not installed, its rules simply do not appear.
 - **Updates:** see [Updates](#8-updates).
-- **Local data → Delete local data…:** deletes the preferences, the last scan and the operations log, and the
+- **Saved scans:** how many saved scans there are and how much they take, with **Delete saved scans**. Deleting them
+  touches nothing on your drives; the next scan of each drive saves it again.
+- **Local data → Delete local data…:** deletes the preferences, the saved scans and the operations log, and the
   settings go back to the defaults. In the installed version it also removes Spacewise's scheduled tasks in Windows;
   in the portable one no task is touched (it creates none). It **does not delete** what you already sent to the
   Recycle Bin and does not uninstall the program. When done, it tells you how many files and folders it removed.

@@ -4,7 +4,14 @@ import { useApp, type SizeMode, type ThemeChoice } from '../../app/state';
 import { Segmented } from '../../components/Segmented';
 import { StateMessage } from '../../components/StateMessage';
 import { useI18n, type Language, type MessageKey } from '../../i18n';
-import type { DeleteLocalDataDto, Settings, SettingsDto, UpdateInfoDto } from '../../ipc/types';
+import type {
+  DeleteLocalDataDto,
+  IpcApi,
+  SavedScansSizeDto,
+  Settings,
+  SettingsDto,
+  UpdateInfoDto,
+} from '../../ipc/types';
 import { UntrustedText } from '../../lib/UntrustedText';
 import { useColorPatterns } from '../../lib/color-patterns';
 import { SchedulePanel } from '../schedule';
@@ -26,7 +33,9 @@ type Load = { status: 'loading' } | { status: 'error' } | { status: 'ready'; dto
 type CheckResult = 'idle' | 'checking' | 'upToDate' | 'disabled' | 'failed';
 
 export function SettingsScreen() {
-  const { api, state, setSizeMode, setTheme } = useApp();
+  const { api, state, setSizeMode, setTheme, forgetSaved } = useApp();
+  // Se relee el tamaño de los escaneos guardados tras borrar los datos locales.
+  const [savedEpoch, setSavedEpoch] = useState(0);
   const { t, lang, setLang } = useI18n();
   const [patterns, setPatterns] = useColorPatterns();
   const [load, setLoad] = useState<Load>({ status: 'loading' });
@@ -99,6 +108,9 @@ export function SettingsScreen() {
         setDeleting(false);
         setConfirming(false);
         setDeleted(result);
+        // Los escaneos guardados se fueron con la carpeta de datos (REQ-085).
+        forgetSaved();
+        setSavedEpoch((n) => n + 1);
         // Los ajustes vuelven a los de fábrica: se leen de nuevo.
         api.getSettings().then(adopt, () => setLoad({ status: 'error' }));
       },
@@ -235,6 +247,8 @@ export function SettingsScreen() {
         </div>
       </section>
 
+      <SavedScansSection api={api} epoch={savedEpoch} onDeleted={forgetSaved} busy={deleting} />
+
       <section className="settings-section" aria-labelledby="settings-data">
         <h2 id="settings-data">{t('settings.data.heading')}</h2>
         <p className="settings-hint">{t('settings.data.hint')}</p>
@@ -321,10 +335,107 @@ export function SettingsScreen() {
         </ModalDialog>
       )}
 
-      {!portable && <SchedulePanel api={api} drive={state.drive} scanId={state.scanId} />}
+      {!portable && (
+        <SchedulePanel
+          api={api}
+          drive={state.drive}
+          scanId={state.readOnly?.scanId === state.scanId ? null : state.scanId}
+        />
+      )}
 
       {update !== null && <UpdateDialog info={update} onClose={() => setUpdate(null)} />}
     </div>
+  );
+}
+
+/**
+ * Cuánto ocupan los escaneos guardados de cada unidad y el botón para borrarlos (REQ-085). Borrarlos
+ * no toca nada del disco analizado: solo los ficheros de Spacewise en la carpeta de datos.
+ */
+function SavedScansSection({
+  api,
+  epoch,
+  onDeleted,
+  busy,
+}: {
+  api: IpcApi;
+  /** Cambia cuando otra acción (borrar los datos locales) pudo cambiar el tamaño. */
+  epoch: number;
+  onDeleted: () => void;
+  busy: boolean;
+}) {
+  const { t, bytes } = useI18n();
+  const [size, setSize] = useState<SavedScansSizeDto | 'error' | null>(null);
+  const [working, setWorking] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [done, setDone] = useState(false);
+
+  useEffect(() => {
+    let alive = true;
+    api.getSavedScansSize().then(
+      (dto) => {
+        if (alive) setSize(dto);
+      },
+      () => {
+        if (alive) setSize('error');
+      },
+    );
+    return () => {
+      alive = false;
+    };
+  }, [api, epoch]);
+
+  const remove = () => {
+    setWorking(true);
+    setError(null);
+    setDone(false);
+    api.deleteSavedScans().then(
+      () => {
+        setWorking(false);
+        setDone(true);
+        setSize({ files: 0, bytes: 0 });
+        onDeleted();
+      },
+      (e: unknown) => {
+        setWorking(false);
+        setError(reasonOf(e));
+        // Lo que sí se borró deja de contar.
+        api.getSavedScansSize().then(setSize, () => undefined);
+      },
+    );
+  };
+
+  const empty = size !== null && size !== 'error' && size.files === 0;
+  return (
+    <section className="settings-section" aria-labelledby="settings-saved">
+      <h2 id="settings-saved">{t('settings.saved.heading')}</h2>
+      <p className="settings-hint">{t('settings.saved.hint')}</p>
+      <div className="settings-row">
+        <p className="settings-hint" role="status">
+          {size === null
+            ? t('settings.saved.reading')
+            : size === 'error'
+              ? t('settings.saved.readError')
+              : size.files === 0
+                ? t('settings.saved.none')
+                : t('settings.saved.size', { count: size.files, size: bytes(size.bytes) })}
+        </p>
+        <button
+          type="button"
+          className="settings-button settings-button-danger"
+          disabled={working || busy || empty}
+          onClick={remove}
+        >
+          {working ? t('settings.saved.working') : t('settings.saved.delete')}
+        </button>
+      </div>
+      {done && <p role="status">{t('settings.saved.deleted')}</p>}
+      {error !== null && (
+        <p role="alert" className="settings-error">
+          <UntrustedText value={t('settings.saved.error', { reason: error })} />
+        </p>
+      )}
+    </section>
   );
 }
 

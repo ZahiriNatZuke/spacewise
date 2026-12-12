@@ -19,6 +19,10 @@ export const COMMANDS = [
   'cancel_scan',
   'get_node',
   'get_recommendations',
+  'list_saved_scans',
+  'load_saved_scan',
+  'get_saved_scans_size',
+  'delete_saved_scans',
   'get_settings',
   'set_settings',
   'pick_marker_folder',
@@ -105,6 +109,10 @@ export function createClient(): IpcApi {
     markScheduledResultSeen: (taskId) => call('mark_scheduled_result_seen', { taskId }),
     checkForUpdate: () => call('check_for_update'),
     installUpdate: () => call('install_update'),
+    listSavedScans: () => call('list_saved_scans'),
+    loadSavedScan: (letter) => call('load_saved_scan', { letter }),
+    getSavedScansSize: () => call('get_saved_scans_size'),
+    deleteSavedScans: () => call('delete_saved_scans'),
     onScanProgress: (handler) =>
       listen<ProgressEvent>(PROGRESS_EVENT, (e) => {
         handler(e.payload);

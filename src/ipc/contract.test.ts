@@ -48,6 +48,7 @@ import type {
   ProgressEvent,
   ProtectedZoneDto,
   LoadedScanDto,
+  RecommendationsChangedEvent,
   RecommendationsPage,
   SavedEvent,
   SavedScanDto,
@@ -512,6 +513,10 @@ const SHAPES: Record<string, Req> = {
     finished_at_ms: num,
   }),
   saved_event: obj<SavedEvent>({ scan_id: num, save_error: opt(en(['disk_full', 'failed'])) }),
+  recommendations_changed_event: obj<RecommendationsChangedEvent>({
+    scan_id: num,
+    ids: arr(nullable(num)),
+  }),
   ipc_error: obj<IpcErrorPayload>({ code: en(ERROR_CODES), message: str }),
   scheduled: obj<ScheduledDto>({
     id: str,

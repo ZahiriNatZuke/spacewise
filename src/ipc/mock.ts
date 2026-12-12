@@ -27,6 +27,7 @@ import {
   type PreviewItemDto,
   type ProgressEvent,
   type ProtectedZoneDto,
+  type RecommendationsChangedEvent,
   type SavedEvent,
   type SavedScanDto,
   type ScanHistoryDto,
@@ -595,6 +596,7 @@ export function createMockIpc(options: MockOptions = {}): MockIpc {
   const progressListeners = new Set<(event: ProgressEvent) => void>();
   const finishedListeners = new Set<(event: FinishedEvent) => void>();
   const savedListeners = new Set<(event: SavedEvent) => void>();
+  const recommendationsListeners = new Set<(event: RecommendationsChangedEvent) => void>();
   const plans = new Map<string, Plan>();
   let busy = false;
   let portable = false;
@@ -1109,6 +1111,7 @@ export function createMockIpc(options: MockOptions = {}): MockIpc {
           `las exclusiones no son válidas: exclusión ${bad + 1}: no es una ruta absoluta`,
         );
       }
+      const previous = settings.exclusions;
       settings = {
         version: next.version,
         markers: { ...next.markers },
@@ -1117,6 +1120,23 @@ export function createMockIpc(options: MockOptions = {}): MockIpc {
         theme: next.theme,
         exclusions: next.exclusions.map((p) => p.trim().replace(/\//g, '\\').replace(/\\+$/, '')),
       };
+      // REQ-097: como el backend, otras exclusiones recalculan las recomendaciones en memoria (aquí
+      // no cambian: los ids quedan igual) y las vistas previas guardadas dejan de valer.
+      const changed =
+        previous.length !== settings.exclusions.length ||
+        previous.some((p, i) => p !== settings.exclusions[i]);
+      if (changed) {
+        plans.clear();
+        if (readableScan !== 0) {
+          const event: RecommendationsChangedEvent = {
+            scan_id: readableScan,
+            ids: CANDIDATES.map((_, i) => i),
+          };
+          recommendationsListeners.forEach((handler) => {
+            handler(event);
+          });
+        }
+      }
       return Promise.resolve({
         settings,
         read_only: false,
@@ -1661,6 +1681,12 @@ export function createMockIpc(options: MockOptions = {}): MockIpc {
       savedListeners.add(handler);
       return Promise.resolve(() => {
         savedListeners.delete(handler);
+      });
+    },
+    onRecommendationsChanged(handler) {
+      recommendationsListeners.add(handler);
+      return Promise.resolve(() => {
+        recommendationsListeners.delete(handler);
       });
     },
   };

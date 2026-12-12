@@ -21,8 +21,8 @@ use crate::state::AppState;
 pub fn open_settings(state: &AppState, candidate_id: u32) -> IpcResult<()> {
     // An action on a candidate: only over the live scan (REQ-084).
     let loaded = state.hub.current_live()?;
-    let candidate = loaded
-        .report
+    let report = loaded.report();
+    let candidate = report
         .candidates
         .get(candidate_id as usize)
         .ok_or_else(|| IpcError::not_found(format!("el candidato {candidate_id} no existe")))?;

@@ -452,7 +452,8 @@ pub fn get_recommendations(
     let limit = validate::in_range("limit", limit, 1, validate::MAX_PAGE_LIMIT)?;
     let offset = validate::in_range("offset", offset, 0, validate::MAX_PAGE_OFFSET)?;
     let loaded = state.hub.loaded(scan_id)?;
-    let candidates = &loaded.report.candidates;
+    let (report, rules_note) = loaded.report_and_note();
+    let candidates = &report.candidates;
     let rules = load_embedded().ok();
     let by_id: HashMap<&str, &Rule> = rules
         .iter()
@@ -478,11 +479,10 @@ pub fn get_recommendations(
         scan_id,
         total: u32::try_from(candidates.len()).unwrap_or(u32::MAX),
         offset,
-        total_freeable_bytes: loaded.report.total_freeable_bytes(),
+        total_freeable_bytes: report.total_freeable_bytes(),
         items,
         protected_zones: loaded.zones.clone(),
-        disabled: loaded
-            .report
+        disabled: report
             .disabled
             .iter()
             .take(MAX_DISABLED)
@@ -492,7 +492,7 @@ pub fn get_recommendations(
                 marker: d.marker.clone(),
             })
             .collect(),
-        rules_note: loaded.rules_note.clone(),
+        rules_note,
         estimated_from_ms: (loaded.source == ScanSource::Saved).then_some(loaded.finished_at_ms),
     })
 }

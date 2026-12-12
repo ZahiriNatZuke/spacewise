@@ -79,6 +79,11 @@ export interface AppState {
    * ofrecerse y el Resumen avisa de que el reparto es de antes de limpiar. `null` si nada.
    */
   cleaned: CleanedSinceScan | null;
+  /**
+   * Sube cada vez que el motor recalculó las recomendaciones del árbol en memoria porque cambiaron
+   * las exclusiones (REQ-097): las vistas que las muestran las vuelven a pedir.
+   */
+  recommendationsRevision: number;
 }
 
 /** Candidatos limpiados (ids de `get_recommendations`) y espacio liberado desde un análisis. */
@@ -104,7 +109,8 @@ type Action =
   | { type: 'cleaned'; scanId: number; ids: readonly number[]; bytes: number }
   | { type: 'saved-listed'; scans: readonly SavedScanDto[] }
   | { type: 'saved-loaded'; letter: string; loaded: LoadedScanDto }
-  | { type: 'saved-forgotten' };
+  | { type: 'saved-forgotten' }
+  | { type: 'recommendations-changed'; scanId: number; ids: readonly (number | null)[] };
 
 /** Lo que se reinicia al cambiar el análisis que se mira. */
 const FRESH_SELECTION = {
@@ -114,6 +120,19 @@ const FRESH_SELECTION = {
   reviewIds: null,
   cleaned: null,
 } as const;
+
+/**
+ * Lleva los ids de candidatos al recálculo: `ids[viejo]` es el nuevo, `null` si salió de la lista
+ * (quedó excluido). Lo que ya no está se quita.
+ */
+function remapIds(list: readonly number[], ids: readonly (number | null)[]): number[] {
+  const out: number[] = [];
+  for (const id of list) {
+    const next = ids[id];
+    if (next !== undefined && next !== null) out.push(next);
+  }
+  return out;
+}
 
 /** Id del árbol que el motor tiene en memoria según lo que sabe la interfaz, o `null`. */
 export function memoryScanId(state: AppState): number | null {
@@ -258,6 +277,25 @@ export function reducer(state: AppState, action: Action): AppState {
       return state.scanId === state.readOnly.scanId
         ? { ...state, readOnly: null, scanId: null, scanStats: null, ...FRESH_SELECTION }
         : { ...state, readOnly: null };
+    case 'recommendations-changed': {
+      const revision = state.recommendationsRevision + 1;
+      // Los ids guardados son del análisis elegido: los de otro no se tocan.
+      if (action.scanId !== state.scanId) return { ...state, recommendationsRevision: revision };
+      const { ids } = action;
+      const focus = state.focusCandidate === null ? null : (ids[state.focusCandidate] ?? null);
+      return {
+        ...state,
+        recommendationsRevision: revision,
+        queued: remapIds(state.queued, ids),
+        focusCandidate: focus,
+        picked: state.picked === null ? null : remapIds(state.picked, ids),
+        reviewIds: state.reviewIds === null ? null : remapIds(state.reviewIds, ids),
+        cleaned:
+          state.cleaned === null || state.cleaned.scanId !== action.scanId
+            ? state.cleaned
+            : { ...state.cleaned, ids: remapIds(state.cleaned.ids, ids) },
+      };
+    }
     case 'pick':
       return { ...state, picked: action.ids };
     case 'review-selection':
@@ -296,6 +334,7 @@ export const INITIAL_STATE: AppState = {
   picked: null,
   reviewIds: null,
   cleaned: null,
+  recommendationsRevision: 0,
 };
 
 function withSavedSizeMode(initial: AppState): AppState {
@@ -401,6 +440,30 @@ export function AppProvider({ api, children }: { api: IpcApi; children: ReactNod
       unlisten.forEach((fn) => fn());
     };
   }, [api, refreshSaved]);
+  // REQ-097: con otras exclusiones el motor recalcula las recomendaciones sin volver a escanear y
+  // sus ids cambian; lo marcado y lo ya limpiado se lleva a los ids nuevos.
+  useEffect(() => {
+    let alive = true;
+    const unlisten: (() => void)[] = [];
+    try {
+      void api
+        .onRecommendationsChanged((event) => {
+          if (alive) {
+            dispatch({ type: 'recommendations-changed', scanId: event.scan_id, ids: event.ids });
+          }
+        })
+        .then(
+          (fn) => (alive ? unlisten.push(fn) : fn()),
+          () => undefined,
+        );
+    } catch {
+      // Sin el evento, las vistas releen la lista al volver a mostrarse.
+    }
+    return () => {
+      alive = false;
+      unlisten.forEach((fn) => fn());
+    };
+  }, [api]);
   const active = isScanActive(scan.state);
   // Reloj propio del frontend: avanza cada segundo aunque el backend no mande progreso.
   const [now, setNow] = useState(() => Date.now());

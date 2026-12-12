@@ -172,7 +172,7 @@ la sección «Cambios a requisitos del MVP» reescribe. Los nuevos empiezan en R
   duplicados ni del modo experto, y se ve en el Explorador con su marca. Las exclusiones no pueden reducir la lista
   protegida.
   - Request: non-goal del MVP, fase 3: «exclusiones con patrones definidas por el usuario»
-  - Verify: tests del matcher (incluye `**` y mayúsculas/minúsculas de NTFS); test de que una ruta excluida no aparece en vista previa; test de que un patrón no puede «desproteger»
+  - Verify: tests del matcher (incluye `**` y mayúsculas/minúsculas de NTFS); test de que una ruta excluida no aparece en vista previa; test de que un patrón no puede «desproteger»; test de que una exclusión guardada después del análisis (o mientras corre) recalcula sin reescanear las estimaciones de las recomendaciones y de la vista previa igual que un análisis nuevo con ella, que quitarla las devuelve, y que una vista previa anterior ya no se ejecuta
 
 - **REQ-098** — En unidades extraíbles o USB con NTFS las reglas `seguro` y `revisar` sin admin son accionables
   con una confirmación nativa extra que nombra la unidad; la revalidación exige que el serial y la letra del

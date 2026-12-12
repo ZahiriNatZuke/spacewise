@@ -361,6 +361,9 @@ export function Shell() {
             />
           ) : state.view === 'cleanup' ? (
             <CleanupView
+              // Recalculadas las recomendaciones (REQ-097), la vista empieza de nuevo: los ids y la
+              // vista previa abierta eran de la lista anterior.
+              key={state.recommendationsRevision}
               api={api}
               scanId={state.scanId}
               drive={drive}

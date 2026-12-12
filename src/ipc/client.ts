@@ -7,12 +7,14 @@ import {
   FINISHED_EVENT,
   IpcError,
   PROGRESS_EVENT,
+  RECOMMENDATIONS_EVENT,
   SAVED_EVENT,
   type DuplicatesProgressEvent,
   type ErrorCode,
   type FinishedEvent,
   type IpcApi,
   type ProgressEvent,
+  type RecommendationsChangedEvent,
   type SavedEvent,
 } from './types';
 
@@ -161,6 +163,10 @@ export function createClient(): IpcApi {
       }),
     onScanSaved: (handler) =>
       listen<SavedEvent>(SAVED_EVENT, (e) => {
+        handler(e.payload);
+      }),
+    onRecommendationsChanged: (handler) =>
+      listen<RecommendationsChangedEvent>(RECOMMENDATIONS_EVENT, (e) => {
         handler(e.payload);
       }),
   };

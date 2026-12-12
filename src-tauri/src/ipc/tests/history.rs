@@ -3,6 +3,7 @@
 #![allow(clippy::expect_used, clippy::unwrap_used)]
 
 use std::collections::BTreeMap;
+use std::sync::Arc;
 
 use spacewise_scanner::tree::{NodeId, ROOT, Tree};
 
@@ -10,7 +11,8 @@ use super::super::app;
 use super::super::error::ErrorCode;
 use super::super::history;
 use super::super::read;
-use super::{CRASH, code, fixture, populate, scan_and_wait};
+use super::super::scan::{EventSink, Outcome};
+use super::{CRASH, code, fixture, populate, recorder, scan_and_wait};
 use crate::settings::Settings;
 
 const MIB: usize = 1024 * 1024;
@@ -189,4 +191,30 @@ fn req097_bad_exclusion_lists_are_rejected_and_nothing_is_written() {
         assert!(!file.exists(), "{shown}");
     }
     assert!(app::get_settings(&f.state).settings.exclusions.is_empty());
+}
+
+// An exclusion saved while a scan runs counts in its result: the scan applies it before it says
+// it finished, with no rescan.
+#[test]
+fn req097_an_exclusion_saved_while_a_scan_runs_counts_when_it_ends() {
+    let f = fixture();
+    populate(&f.tree);
+    // Holds the scan after the walk, before the rules: it read the settings when it started.
+    f.platform.gate.set(false);
+    let (sink, rx) = recorder();
+    let started =
+        read::start_scan(&f.state, Arc::clone(&sink) as Arc<dyn EventSink>, "C").expect("start");
+    app::set_settings(
+        &f.state,
+        &settings_with(vec![r"%LOCALAPPDATA%\CrashDumps".to_owned()]),
+    )
+    .expect("save");
+    f.platform.gate.set(true);
+    let finished = sink.wait_done(&rx);
+    assert_eq!(finished.outcome, Outcome::Completed);
+    let page = read::get_recommendations(&f.state, started.scan_id, 0, 500).expect("page");
+    assert!(
+        page.items.iter().all(|c| c.rule_id != "crashdumps"),
+        "{page:?}"
+    );
 }

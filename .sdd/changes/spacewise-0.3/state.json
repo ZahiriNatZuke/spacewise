@@ -1,0 +1,47 @@
+{
+  "schemaVersion": 1,
+  "slug": "spacewise-0.3",
+  "title": "Spacewise 0.3.0: último escaneo completo, nube, modo experto, fase 2 y fase 3",
+  "mode": "standard",
+  "traceability": "strict",
+  "status": "specifying",
+  "createdAt": "2026-12-12T14:25:00.000Z",
+  "updatedAt": "2026-12-12T14:25:00.000Z",
+  "gates": {
+    "spec": {
+      "status": "pending",
+      "updatedAt": "2026-12-12T14:25:00.000Z",
+      "evidence": "",
+      "actor": "user"
+    },
+    "plan": {
+      "status": "pending",
+      "updatedAt": "2026-12-12T14:25:00.000Z",
+      "evidence": "",
+      "actor": "user"
+    }
+  },
+  "history": [
+    {
+      "type": "transition",
+      "from": null,
+      "to": "understanding",
+      "at": "2026-12-12T14:25:00.000Z",
+      "reason": "SDD change created from user requests of 2026-12-12"
+    },
+    {
+      "type": "transition",
+      "from": "understanding",
+      "to": "researching",
+      "at": "2026-12-12T14:25:00.000Z",
+      "reason": "research.md from code on main 7b662ba and MVP SDD"
+    },
+    {
+      "type": "transition",
+      "from": "researching",
+      "to": "specifying",
+      "at": "2026-12-12T14:25:00.000Z",
+      "reason": "spec.md REQ-081 to REQ-101 plus rewritten MVP REQs; plan.md draft"
+    }
+  ]
+}

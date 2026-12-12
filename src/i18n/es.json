@@ -1,7 +1,9 @@
 {
   "app": {
     "name": "spacewise",
-    "skipToContent": "Saltar al contenido"
+    "skipToContent": "Saltar al contenido",
+    "staleTasks": "Hay {count} tareas programadas que ya no encuentran spacewise-cli.exe: la carpeta portable se movió y esas tareas no hacen nada. Vuelve a crearlas en Ajustes.",
+    "staleDismiss": "Entendido"
   },
   "state": {
     "retry": "Reintentar"
@@ -26,7 +28,13 @@
     "unsupportedFormat": "Formato no compatible ({fs})",
     "unsupportedText": "Spacewise solo escanea unidades NTFS. Esta unidad tiene formato {fs}, así que se ve aquí pero no se puede escanear.",
     "scanning": "Escaneando… {percent} %",
-    "scanningIndeterminate": "Escaneando…"
+    "scanningIndeterminate": "Escaneando…",
+    "network": "Red",
+    "cloud": "Nube ({provider})",
+    "recycleBin": "Con Papelera",
+    "networkText": "Unidad de red: se puede escanear para ver qué ocupa, pero Spacewise nunca limpia nada en ella.",
+    "cloudText": "Es la unidad virtual de {provider}: sus archivos viven en la nube y Spacewise no la escanea. Lo que sí ocupa este equipo es la caché, que se mide abajo.",
+    "removableBinText": "Unidad extraíble con la Papelera activa: las reglas de archivos seguras y de revisar se pueden aplicar, y antes se pide una confirmación que nombra la unidad. Nunca se borra para siempre."
   },
   "view": {
     "summaryTitle": "Resumen",
@@ -166,7 +174,11 @@
     "error": "No se pudo instalar: {reason}",
     "portable": "La versión portable no se actualiza sola. Descarga la nueva desde la página de versiones:",
     "close": "Cerrar",
-    "openReleases": "Abrir la página de descargas"
+    "openReleases": "Abrir la página de descargas",
+    "portableStage": "Esta versión portable puede descargar la nueva, comprobar su firma y cambiar sus programas la próxima vez que abras Spacewise.",
+    "stage": "Descargar",
+    "staging": "Descargando…",
+    "staged": "Listo: la versión {version} se aplicará la próxima vez que abras Spacewise."
   },
   "cleanup": {
     "loading": "Cargando recomendaciones…",
@@ -191,7 +203,8 @@
     "informative": {
       "removable_volume": "Unidad extraíble: solo informativo, no se limpia desde aquí.",
       "requires_admin": "Pide permisos de administrador: solo informativo.",
-      "dangerous": "Es peligroso tocarlo: solo informativo."
+      "dangerous": "Es peligroso tocarlo: solo informativo.",
+      "network_volume": "Unidad de red: solo informativo, nunca se limpia."
     },
     "official": "Acción oficial",
     "guideTitle": "Guía manual: Spacewise no lo ejecuta. Copia el comando y pégalo tú.",
@@ -390,7 +403,7 @@
   "schedule": {
     "title": "Limpieza programada",
     "intro": "Spacewise no queda abierto: Windows lanza la limpieza a la hora elegida, solo con tu usuario y sin privilegios de administrador.",
-    "portable": "La programación de tareas solo está disponible en la versión instalada.",
+    "portable": "La programación de tareas necesita la versión instalada, o esta portable con el fichero «portable», en una unidad fija y en una carpeta solo tuya.",
     "loading": "Cargando tareas…",
     "loadError": "No se pudieron leer las tareas programadas.",
     "empty": "Todavía no hay ninguna tarea programada.",
@@ -617,11 +630,13 @@
       "permanent": "Borrado para siempre",
       "tool": "Por la propia herramienta",
       "bin": "Papelera vaciada",
-      "note": "Aviso"
+      "note": "Aviso",
+      "cloud": "Liberado, sigue en la nube"
     },
     "what": {
       "bin": "Se vació la Papelera",
-      "note": "Aviso de la limpieza"
+      "note": "Aviso de la limpieza",
+      "cloud": "Se liberó espacio de la nube"
     },
     "unknownRule": "Otra limpieza",
     "itemsOne": "{count} elemento",
@@ -646,5 +661,50 @@
     "previous": "Anterior",
     "next": "Siguiente",
     "partial": "Parcial: algunos elementos no se limpiaron"
+  },
+  "cloud": {
+    "title": "Nube",
+    "loading": "Midiendo las carpetas de la nube…",
+    "error": "No se pudieron medir las carpetas de la nube: {reason}",
+    "none": "No hay carpetas de sincronización registradas para tu usuario.",
+    "remeasure": "Volver a medir",
+    "local": "En este equipo",
+    "online": "Solo en la nube",
+    "pinned": "Siempre en este equipo",
+    "files": "{count} archivos, {online} solo en la nube",
+    "notMeasured": "No se pudo recorrer esta carpeta.",
+    "measureOnly": "Este proveedor no libera espacio a petición: solo se mide.",
+    "freeUp": "Liberar espacio (sigue en la nube)",
+    "freeUpNeedsScan": "Escanea esta unidad para ver qué archivos se pueden liberar.",
+    "drivefsTitle": "Caché de Google Drive",
+    "drivefsText": "Google Drive para ordenadores guarda aquí copias locales de lo que abres: {cache} de caché ({total} en total, {accounts} cuentas).",
+    "drivefsGuidance": "Para que ocupe menos, en las preferencias de Google Drive elige «Transmitir archivos» en vez de «Replicar archivos», y en Ajustes avanzados cambia la ubicación o el límite de la caché. Spacewise no toca esta carpeta.",
+    "freeUpTitle": "Liberar espacio de la nube",
+    "freeUpLoading": "Buscando archivos que se pueden liberar…",
+    "freeUpIntro": "Los archivos de estas carpetas ya están sincronizados. Al liberarlos se queda solo en la nube su contenido: siguen apareciendo en la carpeta y se descargan al abrirlos. No se borra nada.",
+    "freeUpEmpty": "No hay archivos que liberar: o ya están solo en la nube o están marcados para quedarse en este equipo.",
+    "freeUpTruncated": "Solo se muestran las carpetas más grandes.",
+    "freeUpFolder": "{files} archivos · {size}",
+    "freeUpSelected": "{size} en {count} carpetas",
+    "freeUpRun": "Liberar",
+    "freeUpWorking": "Liberando…",
+    "cancel": "Cancelar",
+    "close": "Cerrar",
+    "selectAll": "Marcar todas",
+    "freeUpError": "No se pudo liberar: {reason}",
+    "reportTitle": "Espacio liberado",
+    "reportFreed": "Liberado en el disco: {size} de {requested} pedidos.",
+    "reportRequested": "Archivos pedidos al cliente de sincronización: {count}",
+    "reportPending": "{count} archivos aún no se han liberado: el cliente de sincronización lo hará en breve.",
+    "reportSkipped": "{count} archivos se dejaron como estaban porque cambiaron desde la lista.",
+    "reportFailed": "{count} archivos no se pudieron liberar.",
+    "provider": {
+      "onedrive": "OneDrive",
+      "google_drive": "Google Drive",
+      "dropbox": "Dropbox",
+      "icloud": "iCloud",
+      "box": "Box",
+      "other": "Otro proveedor"
+    }
   }
 }

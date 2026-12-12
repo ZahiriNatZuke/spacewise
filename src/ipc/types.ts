@@ -50,7 +50,19 @@ export type NodeId = number;
 export interface DriveDto {
   letter: string;
   root: string;
-  class: 'fixed' | 'removable';
+  class: 'fixed' | 'removable' | 'network';
+  /**
+   * Removable drive with an active Recycle Bin: its `seguro`/`revisar` file rules can act after a
+   * native confirmation that names the drive (REQ-098). Always false otherwise.
+   */
+  recycle_bin: boolean;
+  /**
+   * It can be scanned: NTFS on fixed and removable drives, any file system on a network drive,
+   * never a cloud virtual drive (REQ-087, REQ-099).
+   */
+  scannable: boolean;
+  /** Virtual drive of a cloud client: listed as «Nube», never scanned (REQ-087). */
+  cloud?: CloudDrive;
   total_bytes: number;
   free_bytes: number;
   /** Volume label («Windows», «Datos»). Omitted when the volume has none. */
@@ -64,7 +76,9 @@ export interface DriveDto {
   media?: DriveMedia;
 }
 
-export type DriveMedia = 'nvme' | 'ssd' | 'hdd' | 'removable' | 'unknown';
+export type DriveMedia = 'nvme' | 'ssd' | 'hdd' | 'removable' | 'network' | 'unknown';
+
+export type CloudDrive = 'google_drive';
 
 export interface ScanStarted {
   scan_id: number;
@@ -127,7 +141,8 @@ export interface ExplorerView {
 
 export type Risk = 'seguro' | 'revisar' | 'peligroso';
 export type Method = 'command' | 'delete' | 'recycle';
-export type InformativeReason = 'removable_volume' | 'requires_admin' | 'dangerous';
+export type InformativeReason =
+  'removable_volume' | 'network_volume' | 'requires_admin' | 'dangerous';
 
 export interface ActionabilityDto {
   kind: 'executable' | 'guide' | 'informative';
@@ -241,6 +256,11 @@ export interface SettingsDto {
   portable: boolean;
   /** «Borrar datos locales» leaves `scheduled\` alone; the dialog must say so (REQ-079). */
   keeps_scheduled: boolean;
+  /**
+   * Scheduled tasks can be created: the installed build, or the portable one with its own data
+   * folder on a fixed drive (REQ-100). Shows the scheduling section in a portable copy.
+   */
+  scheduling: boolean;
 }
 
 export interface DeleteLocalDataDto {
@@ -449,6 +469,85 @@ export interface TaskResultDto {
   seen: boolean;
 }
 
+/** Provider of a sync root (`SyncRootDto.provider`). */
+export type CloudProvider = 'onedrive' | 'google_drive' | 'dropbox' | 'icloud' | 'box' | 'other';
+
+/** One registered sync root (REQ-087). */
+export interface SyncRootDto {
+  id: number;
+  provider: CloudProvider;
+  /** Name the provider registered («OneDrive - Personal»). */
+  name: string;
+  path: string;
+  /** The folder could be walked: the sizes are real. */
+  measured: boolean;
+  /** Bytes on the disk of the files whose content is local. */
+  local_bytes: number;
+  /** Logical bytes of the files that are only in the cloud. */
+  online_only_bytes: number;
+  /** Bytes on the disk of the files marked «Mantener siempre en este dispositivo». */
+  pinned_bytes: number;
+  files: number;
+  online_only_files: number;
+  /** The provider frees up space on request (REQ-088). */
+  can_free_up: boolean;
+}
+
+/** Content cache of Google Drive for desktop. */
+export interface DriveFsDto {
+  /** Letter of the drive the cache is on (`C`); empty when unknown. */
+  drive: string;
+  content_cache_bytes: number;
+  total_bytes: number;
+  accounts: number;
+}
+
+/** Answer of `get_cloud_storage`. */
+export interface CloudStorageDto {
+  roots: SyncRootDto[];
+  /** Omitted when Google Drive for desktop is not installed for this user. */
+  drivefs?: DriveFsDto;
+}
+
+/** One folder of the «Liberar espacio» list. */
+export interface FreeUpGroupDto {
+  id: number;
+  /** Name of the sync root it belongs to. */
+  root: string;
+  folder: string;
+  bytes: number;
+  files: number;
+}
+
+/** Answer of `get_free_up`: folders whose files can be freed up, largest first (REQ-088). */
+export interface FreeUpDto {
+  scan_id: number;
+  groups: FreeUpGroupDto[];
+  total_bytes: number;
+  total_files: number;
+  /** More folders than listed: the smallest were left out. */
+  truncated: boolean;
+}
+
+/** Answer of `run_free_up`. */
+export interface FreeUpReportDto {
+  /** Files whose local copy the sync client was asked to drop. */
+  requested: number;
+  requested_bytes: number;
+  /** Bytes the disk has actually freed so far. */
+  freed_bytes: number;
+  /** Requested files the sync client has not freed yet. */
+  pending: number;
+  /** Files left alone because they changed since the list. */
+  skipped: number;
+  failed: number;
+}
+
+/** Scheduled tasks whose CLI is gone: the portable folder was moved (REQ-100). */
+export interface StaleTasksDto {
+  count: number;
+}
+
 export type Unlisten = () => void;
 
 /** The whole surface the UI uses. The real client and the mock both implement it. */
@@ -496,8 +595,19 @@ export interface IpcApi {
   markScheduledResultSeen(taskId: string): Promise<void>;
   /** Asks GitHub Releases (Rust makes the request) unless the Settings switch is off (REQ-052). */
   checkForUpdate(): Promise<UpdateInfoDto>;
-  /** Asks in a native dialog, then downloads and installs; `Cancelled` if the user says no. */
+  /**
+   * Asks in a native dialog, then downloads and installs (installed build) or downloads, verifies
+   * and stages the portable zip for the next start; `Cancelled` if the user says no.
+   */
   installUpdate(): Promise<void>;
+  /** Sync roots and the Google Drive cache, measured now (REQ-087). */
+  getCloudStorage(): Promise<CloudStorageDto>;
+  /** The «Liberar espacio» list of the live scan (REQ-088). `NoScan` without a live scan. */
+  getFreeUp(scanId: number): Promise<FreeUpDto>;
+  /** Frees up the chosen folders after a native confirmation; `Cancelled` if the user says no. */
+  runFreeUp(scanId: number, groupIds: number[]): Promise<FreeUpReportDto>;
+  /** Portable only: tasks that point at a CLI that is no longer there (REQ-100). */
+  getStaleTasks(): Promise<StaleTasksDto>;
   onScanProgress(handler: (event: ProgressEvent) => void): Promise<Unlisten>;
   onScanFinished(handler: (event: FinishedEvent) => void): Promise<Unlisten>;
 }
@@ -513,5 +623,10 @@ export interface UpdateInfoDto {
   portable: boolean;
   /** Compiled link to the releases page, only for the portable build with an update. */
   releases_url: string | null;
+  /**
+   * The portable build can download and stage this update itself: the release carries a signed
+   * portable zip (REQ-101). The executables are swapped at the next start.
+   */
+  portable_package: boolean;
   message: string | null;
 }

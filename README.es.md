@@ -40,7 +40,7 @@ Descarga la última versión desde la [página de Releases](https://github.com/Z
   mantiene al día (tú confirmas cada actualización) y puede programar limpiezas.
 - **Portable** (`Spacewise-<versión>-portable-x64.zip`): descomprímelo en una carpeta propia y vacía y abre
   `Spacewise.exe`. Para guardar todos sus datos junto al programa, crea un fichero vacío llamado `portable` (sin
-  extensión) junto a `Spacewise.exe` antes de abrirlo. No programa tareas ni se actualiza solo. La portable funciona desde cualquier carpeta; solo se escanean unidades NTFS.
+  extensión) junto a `Spacewise.exe` antes de abrirlo. Con el fichero `portable` y en una unidad fija puede programar tareas con su propio CLI, y puede descargar y aplicar una actualización firmada cuando lo confirmas. La portable funciona desde cualquier carpeta; solo se escanean unidades NTFS.
 
 **Comprueba la descarga.** Cada release trae un fichero `SHA256SUMS`. En PowerShell, calcula el hash y compáralo con
 la línea que corresponde:

@@ -13,7 +13,7 @@ import {
 export const SAME_RUN_MS = 10 * 60 * 1000;
 
 /** A dónde fue lo limpiado. */
-export type Destination = 'recycle' | 'permanent' | 'tool' | 'bin' | 'note';
+export type Destination = 'recycle' | 'permanent' | 'tool' | 'bin' | 'cloud' | 'note';
 
 export interface HistoryItem {
   path: string | null;
@@ -47,6 +47,8 @@ const DESTINATION: Record<string, Destination> = {
   permanent_delete: 'permanent',
   command: 'tool',
   empty_recycle_bin: 'bin',
+  // «Liberar espacio» de la nube (REQ-088): nada se borra, el contenido queda solo en la nube.
+  dehydrate: 'cloud',
   note: 'note',
 };
 

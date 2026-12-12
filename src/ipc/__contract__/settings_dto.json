@@ -4,6 +4,7 @@
     "portable": true,
     "read_only": false,
     "rejected": "reason",
+    "scheduling": true,
     "settings": {
       "language": "en",
       "markers": {

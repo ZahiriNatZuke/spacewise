@@ -20,6 +20,9 @@ pub struct SettingsDto {
     /// "Borrar datos locales" leaves `scheduled` alone (portable build on the shared
     /// `%LOCALAPPDATA%` data): the dialog must say so (REQ-079).
     pub keeps_scheduled: bool,
+    /// Scheduled tasks can be created: there is a CLI for them (the installed one, or the
+    /// portable one on a fixed drive, REQ-100).
+    pub scheduling: bool,
 }
 
 /// Result of `pick_marker_folder`.
@@ -65,6 +68,7 @@ pub fn get_settings(state: &AppState) -> SettingsDto {
         rejected: held.rejected.clone(),
         portable: state.data_dir.mode() == DataMode::Portable,
         keeps_scheduled: state.data_dir.keeps_scheduled(),
+        scheduling: state.cli_path.is_some(),
     }
 }
 
@@ -98,6 +102,7 @@ pub fn set_settings(state: &AppState, new: &Settings) -> IpcResult<SettingsDto> 
         rejected: None,
         portable: state.data_dir.mode() == DataMode::Portable,
         keeps_scheduled: state.data_dir.keeps_scheduled(),
+        scheduling: state.cli_path.is_some(),
     })
 }
 
@@ -175,12 +180,10 @@ struct TasksOutcome {
 /// `remove_all` as `spacewise-cli tasks remove-all`. A failure never stops the deletion of the
 /// data: it is returned so the UI can report it.
 fn remove_user_tasks(state: &AppState) -> TasksOutcome {
-    // The portable build never touches the Task Scheduler (REQ-079).
+    // The portable build removes only the tasks that run its own CLI (REQ-100): the folder may
+    // also hold the tasks of an installed build.
     if state.data_dir.mode() == DataMode::Portable {
-        return TasksOutcome {
-            removed: 0,
-            failed: Vec::new(),
-        };
+        return remove_portable_tasks(state);
     }
     match spacewise_scheduler::remove_all(state.scheduler.as_ref()) {
         Ok(report) => TasksOutcome {
@@ -196,6 +199,43 @@ fn remove_user_tasks(state: &AppState) -> TasksOutcome {
             failed: vec![error.to_string()],
         },
     }
+}
+
+/// The tasks of the user's folder that point at this portable CLI, removed one by one.
+fn remove_portable_tasks(state: &AppState) -> TasksOutcome {
+    let mut outcome = TasksOutcome {
+        removed: 0,
+        failed: Vec::new(),
+    };
+    let Some(cli) = state.cli_path.as_deref() else {
+        return outcome;
+    };
+    let mine = |command: &std::path::Path| {
+        command
+            .to_string_lossy()
+            .eq_ignore_ascii_case(&cli.to_string_lossy())
+    };
+    let entries = match state.scheduler.list() {
+        Ok(entries) => entries,
+        Err(error) => {
+            outcome.failed.push(error.to_string());
+            return outcome;
+        }
+    };
+    for entry in entries {
+        let Ok(definition) = &entry.definition else {
+            continue;
+        };
+        if !mine(&definition.command) {
+            continue;
+        }
+        match state.scheduler.delete(&entry.id) {
+            Ok(true) => outcome.removed += 1,
+            Ok(false) => {}
+            Err(error) => outcome.failed.push(format!("{}: {error}", entry.id)),
+        }
+    }
+    outcome
 }
 
 /// The deletion itself, with the cleanup mutex and the idle hub held by the caller.

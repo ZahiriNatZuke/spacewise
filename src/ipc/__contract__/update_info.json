@@ -3,6 +3,7 @@
     "message": "message",
     "notes": "notes",
     "portable": true,
+    "portable_package": true,
     "releases_url": "https://example.com/releases",
     "status": "available",
     "version": "1.2.3"
@@ -11,6 +12,7 @@
     "message": null,
     "notes": null,
     "portable": false,
+    "portable_package": false,
     "releases_url": null,
     "status": "disabled",
     "version": null

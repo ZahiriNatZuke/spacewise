@@ -8,6 +8,8 @@ import { SettingsScreen } from '../features/settings/SettingsScreen';
 import { UpdateGate } from '../features/update/UpdateGate';
 import { CleanupView } from '../features/cleanup/CleanupView';
 import { Explorer } from '../features/explorer/Explorer';
+import { CloudPanel } from '../features/cloud/CloudPanel';
+import { StaleTasksNotice } from '../features/schedule/StaleTasksNotice';
 import {
   MAP_DEPTH,
   buildFolderMap,
@@ -346,6 +348,7 @@ export function Shell() {
         <p className="rail-foot">{t('nav.offline')}</p>
       </nav>
       <main id="contenido" className="content" ref={mainRef} tabIndex={-1}>
+        <StaleTasksNotice api={api} />
         {showHead && (
           <header className="screen-head" data-hidden={HIDDEN_TITLE.has(state.view)}>
             <h1>{t(VIEW_TITLE[state.view])}</h1>
@@ -396,17 +399,28 @@ export function Shell() {
             />
           </>
         ) : state.scanId === null ? (
-          <StateMessage title={t('view.noScan')} />
+          <>
+            <StateMessage title={t('view.noScan')} />
+            {/* REQ-087: la nube de la unidad también se ve aquí, sin análisis. */}
+            <CloudPanel
+              letter={state.drive}
+              scanId={null}
+              cloudDrive={drive?.cloud !== undefined}
+            />
+          </>
         ) : (
-          <Explorer
-            api={api}
-            scanId={state.scanId}
-            rootId={ROOT_ID}
-            sizeMode={state.sizeMode}
-            queued={state.queued}
-            onAddToCleanup={queueCandidate}
-            onGoToCleanup={() => setView('cleanup')}
-          />
+          <>
+            <Explorer
+              api={api}
+              scanId={state.scanId}
+              rootId={ROOT_ID}
+              sizeMode={state.sizeMode}
+              queued={state.queued}
+              onAddToCleanup={queueCandidate}
+              onGoToCleanup={() => setView('cleanup')}
+            />
+            <CloudPanel letter={state.drive} scanId={state.scanId} />
+          </>
         )}
         <UpdateGate />
       </main>

@@ -211,7 +211,7 @@ describe('versión portable', () => {
         <SchedulePanel api={mock.api} drive="C" scanId={null} />
       </I18nProvider>,
     );
-    expect(await screen.findByText(/solo está disponible en la versión instalada/)).toBeTruthy();
+    expect(await screen.findByText(/necesita la versión instalada/)).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Nueva tarea' })).toBeNull();
   });
 });

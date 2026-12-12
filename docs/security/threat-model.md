@@ -359,3 +359,45 @@ T23/T38 encuentran un comando cuya validación en Rust no puede ser completa. La
 | REQ-073 a REQ-076 | T40, T41, T31 |
 | REQ-079 | T42 |
 | REQ-055 (este documento) | T4; revisión en T19, T23 y T38 |
+
+## 12. Cambios de la 0.3.0 (`.sdd/changes/spacewise-0.3/`)
+
+Esta sección amplía las fronteras F4 y F8 y añade F9. Lo anterior sigue vigente salvo donde se dice.
+
+### F4 — Sistema de archivos (ampliado)
+
+| Amenaza | STRIDE | Mitigación |
+|---|---|---|
+| F4-10 El modo experto se usa para borrar datos del sistema o credenciales | Tampering | Nivel Sistema compilado y siempre bloqueado (REQ-089); la orden manda ids de nodo, nunca rutas; el backend comprueba el nivel y los descendientes y revalida con REQ-031 por elemento (REQ-091) |
+| F4-11 Una carpeta se sustituye por un junction entre el escaneo y la orden del modo experto o de duplicados | Tampering | Identidad `FileId` + volumen + `FILE_FLAG_OPEN_REPARSE_POINT` como en REQ-031; siempre a la Papelera |
+| F4-12 El WebView comprometido enciende el modo experto y ordena borrados | Elevation | Encender exige TaskDialog nativo del backend; cada orden también (REQ-090, REQ-091); el modo se apaga al cerrar; tope de 50 elementos |
+| F4-13 Deshidratar provoca pérdida de datos de la nube | Tampering | Solo atributos `PINNED`/`UNPINNED`, nunca borrar ni abrir; solo archivos `IN_SYNC` en raíces registradas (REQ-088) |
+| F4-14 Borrar en un USB que se cambió por otro con la misma letra | Tampering | Serial del volumen de la vista previa comprobado en la revalidación (REQ-098) |
+| F4-15 Borrado definitivo accidental en unidades de red (sin Papelera) | Tampering | Las unidades de red nunca son accionables (REQ-099) |
+
+### F8 — Datos locales (ampliado)
+
+| Amenaza | STRIDE | Mitigación |
+|---|---|---|
+| F8-6 El escaneo guardado expone nombres de archivos del usuario | Information disclosure | Fichero en `%LOCALAPPDATA%\Spacewise\scans\`, sin contenido de archivos, nunca sale del equipo; borrable desde Ajustes y con «Borrar datos locales»; política de privacidad actualizada (REQ-085) |
+| F8-7 Un `.sws` manipulado hace fallar o engaña al motor | Tampering / DoS | Validación estricta al cargar (versión, tamaños, SHA-256, rangos, ciclos); un guardado es de solo lectura y no puede originar limpiezas (REQ-084, REQ-085) |
+| F8-8 La actualización portable instala un zip ajeno | Tampering | Firma verificada con la clave pública incrustada del updater antes de tocar nada; cambio de `.exe` atómico en el arranque (REQ-101) |
+
+### F9 — Ayudante elevado (nuevo)
+
+| Amenaza | STRIDE | Mitigación |
+|---|---|---|
+| F9-1 Otro proceso del usuario o de otro usuario se conecta a la tubería y manda órdenes con admin | Elevation | Nombre aleatorio por lanzamiento; ACL solo para el SID del usuario; el ayudante comprueba PID y ruta de imagen del cliente (REQ-092) |
+| F9-2 La app comprometida pide al ayudante borrar una ruta arbitraria | Elevation | Protocolo cerrado y tipado: solo ids de regla con `requires_admin` y volúmenes; nunca rutas ni argumentos; nivel Sistema y REQ-031 vueltos a comprobar dentro del ayudante (REQ-092, REQ-093) |
+| F9-3 Se sustituye `spacewise-helper.exe` en disco | Tampering | Instalación por usuario en `%LOCALAPPDATA%`: el atacante ya tendría la cuenta del usuario; la UAC muestra la ruta del binario. Sin firma de pago la UAC dice «editor desconocido» (riesgo residual aceptado por el usuario el 2026-12-12) |
+| F9-4 El ayudante se queda vivo con admin | Elevation | Sale al terminar o tras 60 s sin órdenes; la app lo termina si no responde en 30 s; sin servicio ni tarea elevada |
+| F9-5 Registros USN manipulados corrompen el árbol | Tampering | Solo se leen con el ayudante sobre el volumen local; si `UsnJournalID` no coincide o hay huecos, escaneo completo (REQ-094) |
+
+| Requisito | Tarea |
+|---|---|
+| REQ-082 a REQ-085 | T1, T2, T3 |
+| REQ-088 | T10 |
+| REQ-089 a REQ-091 | T5, T6 |
+| REQ-092 a REQ-094 | T-PC2, T-PC3 |
+| REQ-098, REQ-099 | T11 |
+| REQ-101 | T12 |

@@ -3,8 +3,10 @@
 //! `check_for_update` asks GitHub Releases (only when the switch in Settings is on) and says what
 //! it found; `install_update` re-checks, asks in a native dialog opened by Rust and only then
 //! downloads and installs. The request is made by Rust through `tauri-plugin-updater`: the WebView
-//! never touches the network and gets no plugin permission (REQ-057). The portable build only
-//! reports the new version with a compiled link to the releases page and never installs.
+//! never touches the network and gets no plugin permission (REQ-057). The portable build reports
+//! the new version with a compiled link to the releases page; when the release carries a signed
+//! portable zip it can also download it, verify it and stage it for the next start (REQ-101,
+//! `portable_update.rs`). It never runs an installer.
 //!
 //! The rules live in `updater.rs`; this module wires them to the settings, the dialog and the
 //! plugin. The plugin sits behind [`UpdateBackend`] so the tests make no request.
@@ -19,6 +21,7 @@ use tauri_plugin_updater::UpdaterExt;
 use crate::data_dir::DataMode;
 use crate::ipc::error::{IpcError, IpcResult};
 use crate::native_confirm::{NativeDialog, confirm_update};
+use crate::portable_update;
 use crate::state::AppState;
 use crate::updater::{self, UpdateError, UpdateOffer, Version};
 
@@ -48,6 +51,9 @@ pub struct UpdateInfoDto {
     pub portable: bool,
     /// Compiled link to the releases page; only in the portable build with an update available.
     pub releases_url: Option<String>,
+    /// The portable build can download and stage this update itself: the release carries a
+    /// signed portable zip (REQ-101).
+    pub portable_package: bool,
     /// Short Spanish reason when `status` is `failed`.
     pub message: Option<String>,
 }
@@ -60,6 +66,7 @@ impl UpdateInfoDto {
             notes: None,
             portable,
             releases_url: None,
+            portable_package: false,
             message: None,
         }
     }
@@ -79,6 +86,26 @@ pub trait UpdateBackend {
     /// # Errors
     /// `Install` when the download, the signature check or the installation failed.
     async fn install(&self, offer: &UpdateOffer, current: &Version) -> Result<(), UpdateError>;
+
+    /// Like `check`, and whether the release carries a signed portable package (REQ-101).
+    ///
+    /// # Errors
+    /// As `check`.
+    async fn check_portable(
+        &self,
+        current: &Version,
+    ) -> Result<Option<(UpdateOffer, bool)>, UpdateError>;
+
+    /// Downloads the portable zip of exactly `offer`, verifies its signature with the embedded
+    /// public key and stages its executables in `<portable>\update\` for the next start.
+    ///
+    /// # Errors
+    /// `Install` when the download, the signature check or the staging failed.
+    async fn stage_portable(
+        &self,
+        offer: &UpdateOffer,
+        current: &Version,
+    ) -> Result<(), UpdateError>;
 }
 
 /// The version of this build.
@@ -97,12 +124,21 @@ pub async fn check_impl<B: UpdateBackend>(
     if !enabled {
         return UpdateInfoDto::of(UpdateStatus::Disabled, portable);
     }
-    match backend.check(current).await {
+    let found = if portable {
+        backend.check_portable(current).await
+    } else {
+        backend
+            .check(current)
+            .await
+            .map(|offer| offer.map(|offer| (offer, false)))
+    };
+    match found {
         Ok(None) => UpdateInfoDto::of(UpdateStatus::UpToDate, portable),
-        Ok(Some(offer)) => UpdateInfoDto {
+        Ok(Some((offer, package))) => UpdateInfoDto {
             version: Some(offer.version),
             notes: Some(offer.notes),
             releases_url: portable.then(|| updater::RELEASES_PAGE.to_owned()),
+            portable_package: portable && package,
             ..UpdateInfoDto::of(UpdateStatus::Available, portable)
         },
         Err(error) => UpdateInfoDto {
@@ -115,8 +151,9 @@ pub async fn check_impl<B: UpdateBackend>(
 /// Install with the switch and the mode already read.
 ///
 /// # Errors
-/// `Rejected` (switch off, nothing to install), `UnsupportedInPortable`, `Cancelled` (the user
-/// said no: nothing was downloaded) or `Failed`.
+/// `Rejected` (switch off, nothing to install), `UnsupportedInPortable` (a portable copy and a
+/// release without a signed portable zip), `Cancelled` (the user said no: nothing was
+/// downloaded) or `Failed`.
 pub async fn install_impl<B: UpdateBackend>(
     enabled: bool,
     portable: bool,
@@ -130,14 +167,20 @@ pub async fn install_impl<B: UpdateBackend>(
             "las actualizaciones están apagadas en Ajustes",
         ));
     }
-    if portable {
-        return Err(IpcError::unsupported_in_portable_update());
-    }
-    let offer = backend
-        .check(current)
-        .await
+    let found = if portable {
+        backend.check_portable(current).await
+    } else {
+        backend
+            .check(current)
+            .await
+            .map(|offer| offer.map(|offer| (offer, false)))
+    };
+    let (offer, package) = found
         .map_err(|e| IpcError::failed(e.to_string()))?
         .ok_or_else(|| IpcError::rejected("no hay una versión nueva para instalar"))?;
+    if portable && !package {
+        return Err(IpcError::unsupported_in_portable_update());
+    }
     // The native dialog blocks its thread until the user answers: not on the async workers.
     let (version, notes) = (offer.version.clone(), offer.notes.clone());
     let confirmed = tauri::async_runtime::spawn_blocking(move || {
@@ -147,6 +190,12 @@ pub async fn install_impl<B: UpdateBackend>(
     .unwrap_or(false);
     if !confirmed {
         return Err(IpcError::cancelled("actualización cancelada"));
+    }
+    if portable {
+        return backend
+            .stage_portable(&offer, current)
+            .await
+            .map_err(|e| IpcError::failed(e.to_string()));
     }
     backend
         .install(&offer, current)
@@ -178,6 +227,33 @@ impl<R: Runtime> PluginBackend<R> {
     }
 }
 
+impl<R: Runtime> PluginBackend<R> {
+    /// Fetches again and returns the update only when it is still exactly `offer`.
+    async fn fetch_same(
+        &self,
+        offer: &UpdateOffer,
+        current: &Version,
+    ) -> Result<tauri_plugin_updater::Update, UpdateError> {
+        let update = self
+            .fetch()
+            .await?
+            .ok_or_else(|| UpdateError::Install("la versión ya no está disponible".to_owned()))?;
+        let again = updater::offer_from_parts(
+            current,
+            &update.version,
+            update.body.as_deref(),
+            update.download_url.as_str(),
+            &update.signature,
+        )?;
+        if again.as_ref() != Some(offer) {
+            return Err(UpdateError::Install(
+                "la versión cambió mientras se confirmaba".to_owned(),
+            ));
+        }
+        Ok(update)
+    }
+}
+
 impl<R: Runtime> UpdateBackend for PluginBackend<R> {
     async fn check(&self, current: &Version) -> Result<Option<UpdateOffer>, UpdateError> {
         match self.fetch().await? {
@@ -195,26 +271,64 @@ impl<R: Runtime> UpdateBackend for PluginBackend<R> {
     async fn install(&self, offer: &UpdateOffer, current: &Version) -> Result<(), UpdateError> {
         // Fetch again and install only what the user was shown; the plugin checks the signature
         // against the public key of `tauri.conf.json` before it runs the installer (REQ-046).
-        let update = self
-            .fetch()
-            .await?
-            .ok_or_else(|| UpdateError::Install("la versión ya no está disponible".to_owned()))?;
-        let again = updater::offer_from_parts(
-            current,
-            &update.version,
-            update.body.as_deref(),
-            update.download_url.as_str(),
-            &update.signature,
-        )?;
-        if again.as_ref() != Some(offer) {
-            return Err(UpdateError::Install(
-                "la versión cambió mientras se confirmaba".to_owned(),
-            ));
-        }
+        let update = self.fetch_same(offer, current).await?;
         update
             .download_and_install(|_, _| {}, || {})
             .await
             .map_err(|e| UpdateError::Install(e.to_string()))
+    }
+
+    async fn check_portable(
+        &self,
+        current: &Version,
+    ) -> Result<Option<(UpdateOffer, bool)>, UpdateError> {
+        match self.fetch().await? {
+            None => Ok(None),
+            Some(update) => Ok(updater::offer_from_parts(
+                current,
+                &update.version,
+                update.body.as_deref(),
+                update.download_url.as_str(),
+                &update.signature,
+            )?
+            .map(|offer| {
+                let package = portable_update::portable_package(&update.raw_json).is_some();
+                (offer, package)
+            })),
+        }
+    }
+
+    async fn stage_portable(
+        &self,
+        offer: &UpdateOffer,
+        current: &Version,
+    ) -> Result<(), UpdateError> {
+        let install = |e: &dyn std::fmt::Display| UpdateError::Install(e.to_string());
+        let mut update = self.fetch_same(offer, current).await?;
+        let (url, signature) = portable_update::portable_package(&update.raw_json)
+            .ok_or_else(|| UpdateError::NoPackage("portable".to_owned()))?;
+        // The plugin downloads the zip and checks it against the key of `tauri.conf.json`, the
+        // same network path and key as the installer (REQ-046).
+        update.download_url = tauri::Url::parse(&url).map_err(|e| install(&e))?;
+        update.signature.clone_from(&signature);
+        let bytes = update
+            .download(|_, _| {}, || {})
+            .await
+            .map_err(|e| install(&e))?;
+        let key = portable_update::embedded_pubkey()
+            .ok_or_else(|| UpdateError::Install("falta la clave pública".to_owned()))?;
+        let version = offer.version.clone();
+        tauri::async_runtime::spawn_blocking(move || {
+            // Checked again here, also against the name of the zip and the version (F8-8).
+            portable_update::verify_package(&bytes, &signature, &key, &version)?;
+            let exe_dir = portable_update::exe_dir().ok_or_else(|| {
+                portable_update::PortableUpdateError::Io("sin carpeta".to_owned())
+            })?;
+            portable_update::stage(&bytes, &exe_dir, &version)
+        })
+        .await
+        .map_err(|e| install(&e))?
+        .map_err(|e| install(&e))
     }
 }
 
@@ -284,6 +398,9 @@ mod tests {
         reply: Result<Option<UpdateOffer>, UpdateError>,
         checks: Cell<u32>,
         installed: RefCell<Vec<String>>,
+        /// The release carries a signed portable zip.
+        package: bool,
+        staged: RefCell<Vec<String>>,
     }
 
     impl Fake {
@@ -292,6 +409,8 @@ mod tests {
                 reply,
                 checks: Cell::new(0),
                 installed: RefCell::default(),
+                package: false,
+                staged: RefCell::default(),
             }
         }
 
@@ -312,6 +431,22 @@ mod tests {
             _current: &Version,
         ) -> Result<(), UpdateError> {
             self.installed.borrow_mut().push(offer.version.clone());
+            Ok(())
+        }
+
+        async fn check_portable(
+            &self,
+            current: &Version,
+        ) -> Result<Option<(UpdateOffer, bool)>, UpdateError> {
+            Ok(self.check(current).await?.map(|o| (o, self.package)))
+        }
+
+        async fn stage_portable(
+            &self,
+            offer: &UpdateOffer,
+            _current: &Version,
+        ) -> Result<(), UpdateError> {
+            self.staged.borrow_mut().push(offer.version.clone());
             Ok(())
         }
     }
@@ -391,13 +526,15 @@ mod tests {
         assert!(info.message.is_some_and(|m| m.contains("sin red")));
     }
 
-    // REQ-079: the portable build warns with the compiled link and never installs.
+    // REQ-079: without a signed portable zip in the release the portable build only warns with
+    // the compiled link and never installs.
     #[test]
     fn portable_only_warns_with_the_compiled_link() {
         let backend = Fake::offering("0.2.0");
         let info = run(check_impl(true, true, &current(), &backend));
         assert_eq!(info.status, UpdateStatus::Available);
         assert!(info.portable);
+        assert!(!info.portable_package);
         assert_eq!(info.releases_url.as_deref(), Some(updater::RELEASES_PAGE));
 
         let dialog = yes();
@@ -413,6 +550,48 @@ mod tests {
         assert_eq!(error.code, ErrorCode::UnsupportedInPortable);
         assert_eq!(dialog.count(), 0);
         assert!(backend.installed.borrow().is_empty());
+        assert!(backend.staged.borrow().is_empty());
+    }
+
+    // REQ-101: with a signed portable zip the portable build asks, then only stages it; it never
+    // runs the installer. «Cancelar» downloads nothing.
+    #[test]
+    fn req101_portable_stages_the_zip_after_confirmation() {
+        let backend = Fake {
+            package: true,
+            ..Fake::offering("0.2.0")
+        };
+        let info = run(check_impl(true, true, &current(), &backend));
+        assert!(info.portable_package);
+
+        let no = Arc::new(ScriptedDialog::new(vec![DialogAnswer::CANCELLED]));
+        let error = run(install_impl(
+            true,
+            true,
+            &current(),
+            &backend,
+            as_dialog(&no),
+            Language::Es,
+        ))
+        .unwrap_err();
+        assert_eq!(error.code, ErrorCode::Cancelled);
+        assert!(backend.staged.borrow().is_empty());
+
+        let ok = yes();
+        run(install_impl(
+            true,
+            true,
+            &current(),
+            &backend,
+            as_dialog(&ok),
+            Language::Es,
+        ))
+        .expect("stage");
+        assert_eq!(*backend.staged.borrow(), vec!["0.2.0".to_owned()]);
+        assert!(backend.installed.borrow().is_empty());
+
+        // The installed build never sees the portable flag.
+        assert!(!run(check_impl(true, false, &current(), &backend)).portable_package);
     }
 
     // REQ-052: the user is asked first; «Cancelar» downloads nothing.

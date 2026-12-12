@@ -1,12 +1,15 @@
 {
   "full": {
     "class": "fixed",
+    "cloud": "google_drive",
     "filesystem": "NTFS",
     "free_bytes": 400,
     "label": "Windows",
     "letter": "C",
     "media": "nvme",
+    "recycle_bin": false,
     "root": "C:\\",
+    "scannable": true,
     "total_bytes": 1000
   },
   "minimal": {
@@ -14,7 +17,9 @@
     "free_bytes": 100,
     "letter": "E",
     "media": "unknown",
+    "recycle_bin": true,
     "root": "E:\\",
+    "scannable": true,
     "total_bytes": 500
   }
 }

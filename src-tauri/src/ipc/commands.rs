@@ -11,6 +11,7 @@ use tauri::{AppHandle, Emitter, Runtime, State};
 
 use super::app::{self, DeleteLocalDataDto, PickedFolderDto, SettingsDto};
 use super::clean::{self, CleanReportDto, EmptiedBinDto, ExportDto, OplogPage, PreviewDto};
+use super::cloud::{self, CloudStorageDto, FreeUpDto, FreeUpReportDto};
 use super::error::IpcResult;
 use super::guard;
 use super::open;
@@ -187,6 +188,29 @@ pub fn splash_painted<R: Runtime>(app: AppHandle<R>) {
     crate::window::reveal_main_window(&app);
 }
 
+/// Sync roots measured by attributes and the Google Drive cache (REQ-087). Walks folders: async
+/// pool.
+#[tauri::command(async)]
+pub fn get_cloud_storage(state: State<'_, AppState>) -> IpcResult<CloudStorageDto> {
+    guard::run(|| Ok(cloud::get_cloud_storage(&state)))
+}
+
+/// The «Liberar espacio» list of the live scan (REQ-088).
+#[tauri::command(async)]
+pub fn get_free_up(state: State<'_, AppState>, scan_id: u64) -> IpcResult<FreeUpDto> {
+    guard::run(|| cloud::get_free_up(&state, scan_id))
+}
+
+/// Frees up the chosen folders of the stored list after the native confirmation (REQ-088).
+#[tauri::command(async)]
+pub fn run_free_up(
+    state: State<'_, AppState>,
+    scan_id: u64,
+    group_ids: Vec<u32>,
+) -> IpcResult<FreeUpReportDto> {
+    guard::run(|| cloud::run_free_up(&state, scan_id, &group_ids))
+}
+
 /// Names of the commands above; a test keeps `build.rs`, `main.rs` and the capability in step.
 #[cfg(test)]
 pub const COMMAND_NAMES: &[&str] = &[
@@ -213,6 +237,10 @@ pub const COMMAND_NAMES: &[&str] = &[
     "open_in_explorer",
     "app_ready",
     "splash_painted",
+    "get_cloud_storage",
+    "get_free_up",
+    "run_free_up",
+    "get_stale_tasks",
     "list_scheduled",
     "create_scheduled",
     "update_scheduled",

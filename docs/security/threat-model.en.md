@@ -348,3 +348,45 @@ find a command whose Rust validation cannot be complete. Task T20 applies this d
 | REQ-073 to REQ-076 | T40, T41, T31 |
 | REQ-079 | T42 |
 | REQ-055 (this document) | T4; reviewed in T19, T23 and T38 |
+
+## 12. Changes in 0.3.0 (`.sdd/changes/spacewise-0.3/`)
+
+This section extends boundaries F4 and F8 and adds F9. Everything above still holds unless stated here.
+
+### F4 — File system (extended)
+
+| Threat | STRIDE | Mitigation |
+|---|---|---|
+| F4-10 Expert mode is used to delete system data or credentials | Tampering | Compiled System tier, always locked (REQ-089); the order sends node ids, never paths; the backend checks the tier and every descendant and revalidates per REQ-031 for each item (REQ-091) |
+| F4-11 A folder is swapped for a junction between the scan and an expert-mode or duplicates order | Tampering | `FileId` + volume identity + `FILE_FLAG_OPEN_REPARSE_POINT` as in REQ-031; always to the Recycle Bin |
+| F4-12 A compromised WebView turns on expert mode and orders deletions | Elevation | Turning it on needs a native TaskDialog from the backend, and so does every order (REQ-090, REQ-091); the mode turns off on exit; 50 items per order at most |
+| F4-13 Dehydrating loses cloud data | Tampering | Only the `PINNED`/`UNPINNED` attributes, never delete or open; only `IN_SYNC` files in registered roots (REQ-088) |
+| F4-14 Cleaning a USB drive that was swapped for another one with the same letter | Tampering | The preview's volume serial is checked during revalidation (REQ-098) |
+| F4-15 Accidental permanent deletion on network drives (no Recycle Bin) | Tampering | Network drives are never actionable (REQ-099) |
+
+### F8 — Local data (extended)
+
+| Threat | STRIDE | Mitigation |
+|---|---|---|
+| F8-6 The saved scan exposes the user's file names | Information disclosure | File under `%LOCALAPPDATA%\Spacewise\scans\`, no file contents, never leaves the machine; deletable from Settings and with "Delete local data"; privacy policy updated (REQ-085) |
+| F8-7 A tampered `.sws` crashes or misleads the engine | Tampering / DoS | Strict validation on load (version, sizes, SHA-256, ranges, cycles); a saved scan is read-only and cannot start a cleanup (REQ-084, REQ-085) |
+| F8-8 The portable update installs a foreign zip | Tampering | Signature checked with the embedded updater public key before anything changes; atomic `.exe` swap at startup (REQ-101) |
+
+### F9 — Elevated helper (new)
+
+| Threat | STRIDE | Mitigation |
+|---|---|---|
+| F9-1 Another process of this or another user connects to the pipe and sends admin orders | Elevation | Random name per launch; ACL only for the user's SID; the helper checks the client's PID and image path (REQ-092) |
+| F9-2 A compromised app asks the helper to delete an arbitrary path | Elevation | Closed, typed protocol: only ids of `requires_admin` rules and volumes; never paths or arguments; System tier and REQ-031 checked again inside the helper (REQ-092, REQ-093) |
+| F9-3 `spacewise-helper.exe` is replaced on disk | Tampering | Per-user install under `%LOCALAPPDATA%`: the attacker would already own the user's account; UAC shows the binary path. Without paid signing UAC says "unknown publisher" (residual risk accepted by the user on 2026-12-12) |
+| F9-4 The helper stays alive with admin rights | Elevation | Exits when done or after 60 s idle; the app kills it if it doesn't answer in 30 s; no elevated service or task |
+| F9-5 Tampered USN records corrupt the tree | Tampering | Read only by the helper on the local volume; if `UsnJournalID` differs or there are gaps, full scan (REQ-094) |
+
+| Requirement | Task |
+|---|---|
+| REQ-082 to REQ-085 | T1, T2, T3 |
+| REQ-088 | T10 |
+| REQ-089 to REQ-091 | T5, T6 |
+| REQ-092 to REQ-094 | T-PC2, T-PC3 |
+| REQ-098, REQ-099 | T11 |
+| REQ-101 | T12 |

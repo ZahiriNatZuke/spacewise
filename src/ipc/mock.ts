@@ -9,10 +9,13 @@ import {
   type CandidateDto,
   type CleanItemDto,
   type CleanReportDto,
+  type CloudStorageDto,
   type ErrorCode,
   type ExplorerView,
   type DriveDto,
   type FinishedEvent,
+  type FreeUpDto,
+  type FreeUpReportDto,
   type IpcApi,
   type NodeView,
   type OplogRecord,
@@ -65,6 +68,18 @@ export interface MockControls {
   finishScan(outcome?: ScanOutcome, message?: string): void;
   /** While true, the scheduling commands answer `UnsupportedInPortable` (REQ-079). */
   setPortable(portable: boolean): void;
+  /** A portable copy that can schedule: own data folder on a fixed drive (REQ-100). */
+  setPortableScheduling(on: boolean): void;
+  /** The release carries a signed portable zip the portable copy can stage (REQ-101). */
+  setPortablePackage(on: boolean): void;
+  /** Tasks that point at a moved portable CLI, reported only in the portable build (REQ-100). */
+  setStaleTasks(count: number): void;
+  /** Drives `listDrives` returns instead of the default ones (`null`: the defaults). */
+  setDrives(drives: DriveDto[] | null): void;
+  /** What `getCloudStorage` returns (default: no sync roots, no Google Drive). */
+  setCloudStorage(storage: CloudStorageDto): void;
+  /** The folders `getFreeUp` lists for the readable scan (default: none). */
+  setFreeUp(groups: FreeUpDto['groups']): void;
   /** Sets what `getScheduledResult` returns for a task (`null` clears it). */
   setScheduledResult(taskId: string, result: Omit<TaskResultDto, 'seen'> | null): void;
   /** The version `checkForUpdate` finds on the simulated release (`null`: up to date). */
@@ -187,6 +202,8 @@ const DRIVES: readonly DriveDto[] = [
     label: 'Windows',
     filesystem: 'NTFS',
     media: 'nvme',
+    recycle_bin: false,
+    scannable: true,
   },
   {
     letter: 'D',
@@ -197,6 +214,8 @@ const DRIVES: readonly DriveDto[] = [
     label: 'Datos',
     filesystem: 'NTFS',
     media: 'hdd',
+    recycle_bin: false,
+    scannable: true,
   },
   {
     letter: 'E',
@@ -206,6 +225,8 @@ const DRIVES: readonly DriveDto[] = [
     free_bytes: 30 * GIB,
     filesystem: 'exFAT',
     media: 'removable',
+    recycle_bin: false,
+    scannable: false,
   },
 ];
 
@@ -426,6 +447,12 @@ export function createMockIpc(options: MockOptions = {}): MockIpc {
   const plans = new Map<string, Plan>();
   let busy = false;
   let portable = false;
+  let portableScheduling = false;
+  let portablePackage = false;
+  let staleTasks = 0;
+  let drives: DriveDto[] | null = null;
+  let cloudStorage: CloudStorageDto = { roots: [] };
+  let freeUpGroups: FreeUpDto['groups'] = [];
   let taskCounter = 0;
   const tasks = new Map<string, ScheduledDto>();
   const taskResults = new Map<string, Omit<TaskResultDto, 'seen'>>();
@@ -463,13 +490,14 @@ export function createMockIpc(options: MockOptions = {}): MockIpc {
     if (dialog === 'cancel') throw new IpcError('Cancelled', 'cancelado por el usuario');
   };
   const guardPortable = (): void => {
-    if (portable) {
+    if (portable && !portableScheduling) {
       throw new IpcError(
         'UnsupportedInPortable',
         'la programación de tareas solo está disponible en la versión instalada',
       );
     }
   };
+  const currentDrives = (): readonly DriveDto[] => drives ?? DRIVES;
   const safeRules = new Set(CANDIDATES.filter((c) => c.risk === 'seguro').map((c) => c.rule_id));
   const checkSchedule = (schedule: ScheduleDto): ScheduleDto => {
     range('hora', schedule.hour, 0, 23);
@@ -592,12 +620,13 @@ export function createMockIpc(options: MockOptions = {}): MockIpc {
   const raw: IpcApi = {
     listDrives() {
       enter('list_drives');
-      return Promise.resolve(DRIVES.map((d) => ({ ...d })));
+      return Promise.resolve(currentDrives().map((d) => ({ ...d })));
     },
     startScan(letter) {
       enter('start_scan', { letter });
       if (!/^[A-Za-z]$/.test(letter)) throw new IpcError('InvalidArgument', 'letra no válida');
-      if (!DRIVES.some((d) => d.letter === letter.toUpperCase())) {
+      const drive = currentDrives().find((d) => d.letter === letter.toUpperCase());
+      if (drive === undefined) {
         throw new IpcError('NotFound', 'la unidad no está disponible');
       }
       guardBusy();
@@ -651,7 +680,8 @@ export function createMockIpc(options: MockOptions = {}): MockIpc {
         read_only: false,
         rejected: null,
         portable,
-        keeps_scheduled: portable,
+        keeps_scheduled: portable && !portableScheduling,
+        scheduling: !portable || portableScheduling,
       };
       return Promise.resolve(dto);
     },
@@ -675,7 +705,8 @@ export function createMockIpc(options: MockOptions = {}): MockIpc {
         read_only: false,
         rejected: null,
         portable,
-        keeps_scheduled: portable,
+        keeps_scheduled: portable && !portableScheduling,
+        scheduling: !portable || portableScheduling,
       });
     },
     pickMarkerFolder(marker) {
@@ -694,7 +725,8 @@ export function createMockIpc(options: MockOptions = {}): MockIpc {
           read_only: false,
           rejected: null,
           portable,
-          keeps_scheduled: portable,
+          keeps_scheduled: portable && !portableScheduling,
+          scheduling: !portable || portableScheduling,
         },
       });
     },
@@ -941,6 +973,7 @@ export function createMockIpc(options: MockOptions = {}): MockIpc {
         notes: null,
         portable,
         releases_url: null,
+        portable_package: false,
         message: null,
       };
       // Switch off: no "request" is made, like the real command (REQ-048).
@@ -952,6 +985,7 @@ export function createMockIpc(options: MockOptions = {}): MockIpc {
         version: availableUpdate,
         notes: 'Novedades de prueba',
         releases_url: portable ? 'https://github.com/ZahiriNatZuke/spacewise/releases' : null,
+        portable_package: portable && portablePackage,
       });
     },
     installUpdate() {
@@ -959,10 +993,10 @@ export function createMockIpc(options: MockOptions = {}): MockIpc {
       if (!settings.updates_enabled) {
         throw new IpcError('Rejected', 'las actualizaciones están apagadas en Ajustes');
       }
-      if (portable) {
+      if (portable && !portablePackage) {
         throw new IpcError(
           'UnsupportedInPortable',
-          'la versión portable no instala actualizaciones: descarga la nueva desde la página de versiones',
+          'esta versión no trae el paquete portable firmado: descarga la nueva desde la página de versiones',
         );
       }
       if (availableUpdate === null) {
@@ -971,6 +1005,49 @@ export function createMockIpc(options: MockOptions = {}): MockIpc {
       if (dialog === 'cancel') throw new IpcError('Cancelled', 'actualización cancelada');
       availableUpdate = null;
       return Promise.resolve();
+    },
+    getCloudStorage() {
+      enter('get_cloud_storage');
+      return Promise.resolve(structuredClone(cloudStorage));
+    },
+    getFreeUp(scanId) {
+      enter('get_free_up', { scanId });
+      requireScan(scanId);
+      const groups = freeUpGroups.map((g) => ({ ...g }));
+      const dto: FreeUpDto = {
+        scan_id: scanId,
+        groups,
+        total_bytes: groups.reduce((sum, g) => sum + g.bytes, 0),
+        total_files: groups.reduce((sum, g) => sum + g.files, 0),
+        truncated: false,
+      };
+      return Promise.resolve(dto);
+    },
+    runFreeUp(scanId, groupIds) {
+      enter('run_free_up', { scanId, groupIds });
+      requireScan(scanId);
+      if (groupIds.length === 0) throw new IpcError('InvalidArgument', 'no hay carpetas elegidas');
+      const chosen = freeUpGroups.filter((g) => groupIds.includes(g.id));
+      if (chosen.length !== new Set(groupIds).size) {
+        throw new IpcError('InvalidArgument', 'una carpeta no está en la lista');
+      }
+      guardBusy();
+      guardDialog();
+      const bytes = chosen.reduce((sum, g) => sum + g.bytes, 0);
+      const report: FreeUpReportDto = {
+        requested: chosen.reduce((sum, g) => sum + g.files, 0),
+        requested_bytes: bytes,
+        freed_bytes: bytes,
+        pending: 0,
+        skipped: 0,
+        failed: 0,
+      };
+      freeUpGroups = freeUpGroups.filter((g) => !groupIds.includes(g.id));
+      return Promise.resolve(report);
+    },
+    getStaleTasks() {
+      enter('get_stale_tasks');
+      return Promise.resolve({ count: portable ? staleTasks : 0 });
     },
     onScanProgress(handler) {
       progressListeners.add(handler);
@@ -1016,6 +1093,24 @@ export function createMockIpc(options: MockOptions = {}): MockIpc {
     },
     setPortable(value) {
       portable = value;
+    },
+    setPortableScheduling(value) {
+      portableScheduling = value;
+    },
+    setPortablePackage(value) {
+      portablePackage = value;
+    },
+    setStaleTasks(count) {
+      staleTasks = count;
+    },
+    setDrives(next) {
+      drives = next === null ? null : next.map((d) => ({ ...d }));
+    },
+    setCloudStorage(storage) {
+      cloudStorage = structuredClone(storage);
+    },
+    setFreeUp(groups) {
+      freeUpGroups = groups.map((g) => ({ ...g }));
     },
     setAvailableUpdate(version) {
       availableUpdate = version;

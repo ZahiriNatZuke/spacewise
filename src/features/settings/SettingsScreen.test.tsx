@@ -286,6 +286,15 @@ describe('Ajustes: versión portable', () => {
     expect(screen.queryByText(/También se quitan las tareas programadas/)).toBeNull();
   });
 
+  // REQ-100: la portable con su carpeta de datos en una unidad fija sí programa tareas.
+  it('la portable que puede programar enseña la programación', async () => {
+    const mock = createMockIpc();
+    mock.controls.setPortable(true);
+    mock.controls.setPortableScheduling(true);
+    setup(mock.api);
+    expect(await screen.findByRole('heading', { name: 'Limpieza programada' })).toBeTruthy();
+  });
+
   it('en la versión instalada sigue la programación y se avisa de que se quitan las tareas', async () => {
     const mock = createMockIpc();
     const user = userEvent.setup();

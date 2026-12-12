@@ -14,6 +14,10 @@ import '../settings/settings.css';
  * se pintan como HTML; solo títulos, viñetas y negrita (`ReleaseNotes`). Instalar pide además la
  * confirmación nativa del backend, que decide si algo se descarga. Mientras esa confirmación está
  * abierta este diálogo se oculta, para que no haya dos avisos a la vez.
+ *
+ * La portable solo enlaza la página de versiones, salvo que la versión traiga el zip portable
+ * firmado (REQ-101): entonces también puede descargarlo; el backend comprueba la firma, deja los
+ * programas en `update\` y los cambia la próxima vez que se abra.
  */
 export function UpdateDialog({ info, onClose }: { info: UpdateInfoDto; onClose: () => void }) {
   const { api } = useApp();
@@ -22,6 +26,9 @@ export function UpdateDialog({ info, onClose }: { info: UpdateInfoDto; onClose: 
   // La confirmación nativa está abierta: este diálogo no se pinta hasta que responda.
   const [confirming, setConfirming] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // La portable dejó la versión nueva preparada para el próximo arranque.
+  const [staged, setStaged] = useState(false);
+  const canStage = info.portable && info.portable_package;
 
   const openReleases = () => {
     setError(null);
@@ -39,7 +46,15 @@ export function UpdateDialog({ info, onClose }: { info: UpdateInfoDto; onClose: 
     setConfirming(true);
     setError(null);
     api.installUpdate().then(
-      () => onClose(),
+      () => {
+        if (!canStage) {
+          onClose();
+          return;
+        }
+        setBusy(false);
+        setConfirming(false);
+        setStaged(true);
+      },
       (e: unknown) => {
         setBusy(false);
         setConfirming(false);
@@ -60,7 +75,33 @@ export function UpdateDialog({ info, onClose }: { info: UpdateInfoDto; onClose: 
       title={t('update.title')}
       onDismiss={busy ? undefined : onClose}
       actions={
-        info.portable ? (
+        staged ? (
+          <button type="button" className="settings-button" onClick={onClose}>
+            {t('update.close')}
+          </button>
+        ) : canStage ? (
+          <>
+            <button type="button" className="settings-button" disabled={busy} onClick={onClose}>
+              {t('update.later')}
+            </button>
+            <button
+              type="button"
+              className="settings-button"
+              disabled={busy}
+              onClick={openReleases}
+            >
+              {t('update.openReleases')}
+            </button>
+            <button
+              type="button"
+              className="settings-button settings-button-primary"
+              disabled={busy}
+              onClick={install}
+            >
+              {busy ? t('update.staging') : t('update.stage')}
+            </button>
+          </>
+        ) : info.portable ? (
           <>
             <button type="button" className="settings-button" onClick={onClose}>
               {t('update.close')}
@@ -93,9 +134,14 @@ export function UpdateDialog({ info, onClose }: { info: UpdateInfoDto; onClose: 
       <p>
         <UntrustedText value={t('update.body', { version: info.version ?? '' })} />
       </p>
-      {info.portable && (
+      {staged && (
+        <p role="status">
+          <UntrustedText value={t('update.staged', { version: info.version ?? '' })} />
+        </p>
+      )}
+      {info.portable && !staged && (
         <>
-          <p>{t('update.portable')}</p>
+          <p>{canStage ? t('update.portableStage') : t('update.portable')}</p>
           {info.releases_url !== null && <UntrustedText value={info.releases_url} />}
         </>
       )}

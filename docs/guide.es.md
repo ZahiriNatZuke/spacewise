@@ -65,12 +65,15 @@ La versión portable es un zip que no se instala. Descomprímelo en una carpeta 
 
 **Puedes ponerla en cualquier carpeta**: el Escritorio, Descargas, `D:\Herramientas`, una USB. La portable no se niega a arrancar por los permisos de su carpeta ni por el disco donde está. Su carpeta `data\` se protege con permisos propios en cuanto se puede (en un disco FAT32 o exFAT no se puede, y se queda sin protección). Lo que sí exige NTFS es el disco que **escaneas**: las unidades FAT32 o exFAT se ven en la lista, con «Formato no compatible», pero no se pueden escanear.
 
-Qué no hace la versión portable:
+Lo que cambia en la versión portable:
 
-- **No crea tareas programadas** (la sección [Limpieza programada](#6-limpieza-programada) solo funciona en la
-  versión instalada).
-- **No se actualiza sola.** Si hay una versión nueva, te avisa y te ofrece «Abrir la página de descargas»; la app no
-  descarga ni instala nada. Cómo actualizarla a mano está más abajo.
+- **Tareas programadas solo en una carpeta propia de una unidad fija.** Con el fichero `portable`, en una unidad fija
+  (no en una memoria USB ni en red) y en una carpeta en la que solo tu usuario puede escribir, la sección
+  [Limpieza programada](#6-limpieza-programada) funciona con el `spacewise-cli.exe` de esa carpeta. Si mueves la
+  carpeta, esas tareas no hacen nada y Spacewise te avisa la próxima vez que lo abras.
+- **Se actualiza sola solo si lo confirmas.** Si hay una versión nueva, te avisa. Si la versión trae el zip portable
+  firmado, «Descargar» lo baja, comprueba su firma y cambia los programas la próxima vez que abras Spacewise; si el
+  cambio falla, se quedan los de antes. Si no, te ofrece «Abrir la página de descargas».
 - **No añade su carpeta a la búsqueda de DLL:** el programa nunca carga bibliotecas desde ahí. Eso no quita la
   necesidad de ponerla en una carpeta de tu perfil.
 

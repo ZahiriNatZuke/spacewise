@@ -120,6 +120,70 @@ fn req022_on_a_removable_volume_every_rule_is_informative() {
     }
 }
 
+/// REQ-098: on a removable NTFS drive with an active Recycle Bin the file rules act like on a
+/// fixed drive (admin and `peligroso` stay informative), tool rules stay informative, nothing
+/// starts selected and permanent delete is never offered.
+#[test]
+fn req098_removable_with_bin_acts_only_with_file_rules() {
+    let mut executable = 0;
+    for r in rules() {
+        let on_fixed = classify(&r, VolumeClass::Fixed);
+        let on_usb = classify(&r, VolumeClass::RemovableWithBin);
+        if r.method == spacewise_rules::model::Method::Command {
+            assert_eq!(
+                on_usb,
+                Actionability::Informative(InformativeReason::RemovableVolume),
+                "{}",
+                r.id
+            );
+        } else {
+            assert_eq!(on_usb, on_fixed, "{}", r.id);
+            if on_usb == Actionability::Executable {
+                executable += 1;
+            }
+        }
+        assert!(
+            !is_preselected(&r, VolumeClass::RemovableWithBin),
+            "{}",
+            r.id
+        );
+        assert!(
+            !permanent_delete_eligible(&r, VolumeClass::RemovableWithBin),
+            "{}",
+            r.id
+        );
+        assert!(
+            !permanent_delete_allowed(&r.id, VolumeClass::RemovableWithBin),
+            "{}",
+            r.id
+        );
+    }
+    assert!(executable > 0);
+    assert_eq!(
+        classify(&rule("windows-temp"), VolumeClass::RemovableWithBin),
+        Actionability::Informative(InformativeReason::RequiresAdmin)
+    );
+}
+
+/// REQ-099: on a network drive every rule is informative, with that reason.
+#[test]
+fn req099_on_a_network_volume_every_rule_is_informative() {
+    for r in rules() {
+        assert_eq!(
+            classify(&r, VolumeClass::Network),
+            Actionability::Informative(InformativeReason::NetworkVolume),
+            "{}",
+            r.id
+        );
+        assert!(!is_preselected(&r, VolumeClass::Network), "{}", r.id);
+        assert!(
+            !permanent_delete_allowed(&r.id, VolumeClass::Network),
+            "{}",
+            r.id
+        );
+    }
+}
+
 #[test]
 fn req023_only_safe_executable_candidates_start_selected() {
     let all = rules();

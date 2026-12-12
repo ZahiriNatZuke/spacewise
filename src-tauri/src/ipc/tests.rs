@@ -151,6 +151,7 @@ impl Platform for TestPlatform {
                 label: "Windows".to_owned(),
                 filesystem: "NTFS".to_owned(),
                 media: VolumeMedia::Nvme,
+                cloud: None,
             },
             Volume {
                 letter: 'R',
@@ -161,6 +162,7 @@ impl Platform for TestPlatform {
                 label: String::new(),
                 filesystem: "NTFS".to_owned(),
                 media: VolumeMedia::Removable,
+                cloud: None,
             },
             Volume {
                 letter: 'X',
@@ -171,6 +173,7 @@ impl Platform for TestPlatform {
                 label: String::new(),
                 filesystem: "exFAT".to_owned(),
                 media: VolumeMedia::Removable,
+                cloud: None,
             },
         ]
     }
@@ -911,4 +914,51 @@ fn drives_carry_label_file_system_and_media() {
     let r = drives.iter().find(|d| d.letter == "R").expect("R");
     assert!(r.label.is_empty());
     assert_eq!(r.media, "removable");
+}
+
+/// REQ-087, REQ-098, REQ-099: the Google Drive virtual drive is listed but not scannable, a
+/// network drive is scannable whatever its file system, a removable drive says whether its
+/// Recycle Bin is active, and FAT32/exFAT stay unscannable.
+#[test]
+fn req087_req098_req099_drive_classes_reach_the_ui() {
+    use spacewise_scanner::volumes::CloudDrive;
+    let volume = |letter: char, class, fs: &str, label: &str, cloud| Volume {
+        letter,
+        root: format!("{letter}:\\"),
+        class,
+        total_bytes: 10,
+        free_bytes: 5,
+        label: label.to_owned(),
+        filesystem: fs.to_owned(),
+        media: VolumeMedia::Unknown,
+        cloud,
+    };
+    let google = read::DriveDto::from(&volume(
+        'G',
+        VolumeClass::Fixed,
+        "FAT32",
+        "Google Drive",
+        Some(CloudDrive::GoogleDrive),
+    ));
+    assert_eq!(google.cloud, Some("google_drive"));
+    assert!(!google.scannable);
+    let network = read::DriveDto::from(&volume('Z', VolumeClass::Network, "", "", None));
+    assert_eq!((network.class, network.scannable), ("network", true));
+    let smb_fat = read::DriveDto::from(&volume('Y', VolumeClass::Network, "FAT32", "", None));
+    assert!(smb_fat.scannable);
+    let usb = read::DriveDto::from(&volume(
+        'E',
+        VolumeClass::RemovableWithBin,
+        "NTFS",
+        "",
+        None,
+    ));
+    assert_eq!(
+        (usb.class, usb.recycle_bin, usb.scannable),
+        ("removable", true, true)
+    );
+    let stick = read::DriveDto::from(&volume('F', VolumeClass::Removable, "exFAT", "", None));
+    assert_eq!((stick.recycle_bin, stick.scannable), (false, false));
+    let fat = read::DriveDto::from(&volume('D', VolumeClass::Fixed, "FAT32", "", None));
+    assert!(!fat.scannable);
 }

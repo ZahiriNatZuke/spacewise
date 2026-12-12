@@ -76,8 +76,13 @@ pub enum RejectReason {
     OutsideRoot,
     /// The volume is removable or USB at the time of cleaning (REQ-001, REQ-031).
     RemovableVolume,
-    /// The class of the volume could not be read (network, unknown drive).
+    /// The class of the volume could not be read (unknown drive).
     UnknownVolume,
+    /// The volume is a network drive: never cleaned (REQ-099).
+    NetworkVolume,
+    /// The volume of the item is not the one of the preview: another serial or another letter
+    /// (REQ-031, REQ-098).
+    VolumeChanged,
     /// The rule id is not an active rule of the embedded seed.
     UnknownRule,
     /// The rule runs a tool (`command`); files are never deleted for it (REQ-024, REQ-050).
@@ -143,6 +148,8 @@ impl fmt::Display for RejectReason {
             Self::OutsideRoot => "outside the rule root",
             Self::RemovableVolume => "removable volume",
             Self::UnknownVolume => "unknown volume",
+            Self::NetworkVolume => "network volume",
+            Self::VolumeChanged => "the volume changed since the preview",
             Self::UnknownRule => "unknown rule",
             Self::NotFileRule => "the rule runs a tool",
             Self::NotExecutable => "the rule is not executable here",
@@ -183,6 +190,9 @@ pub fn decide(order: &Order<'_>, check: Result<VolumeClass, Refusal>) -> Decisio
         Actionability::Executable => {}
         Actionability::Informative(InformativeReason::RemovableVolume) => {
             return Decision::Rejected(RejectReason::RemovableVolume);
+        }
+        Actionability::Informative(InformativeReason::NetworkVolume) => {
+            return Decision::Rejected(RejectReason::NetworkVolume);
         }
         Actionability::Informative(_) | Actionability::Guide => {
             return Decision::Rejected(RejectReason::NotExecutable);

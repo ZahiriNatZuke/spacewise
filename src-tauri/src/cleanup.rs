@@ -17,7 +17,9 @@ use spacewise_cleaner::lock::CleanupLock;
 use spacewise_cleaner::oplog::OpLog;
 use spacewise_cleaner::recycle::Recycler;
 use spacewise_cleaner::recycle_bin::{RecycleBin, SystemRecycleBin};
-use spacewise_cleaner::revalidate::{Context, SystemVolumes};
+use spacewise_cleaner::revalidate::{
+    ConfirmedRemovable, Context, RemovableGrant, SystemRemovable, SystemVolumes, VolumeProbe,
+};
 use spacewise_cleaner::verify::acl::AclCheck;
 use spacewise_cleaner::verify::approvals::ApprovalStore;
 use spacewise_cleaner::verify::known::KnownTools;
@@ -53,6 +55,20 @@ pub trait CleanupBackend: Send + Sync {
     /// # Errors
     /// The executor could not be built (for instance the Recycle Bin thread did not start).
     fn with_executor(&self, body: &mut dyn FnMut(&dyn Executor)) -> Result<(), String>;
+
+    /// Like [`Self::with_executor`], with the one removable drive the user confirmed by name
+    /// cleanable while it is still the drive of the preview (REQ-098). Doubles that do not model
+    /// volumes keep their own executor.
+    ///
+    /// # Errors
+    /// As [`Self::with_executor`].
+    fn with_removable_executor(
+        &self,
+        _grant: RemovableGrant,
+        body: &mut dyn FnMut(&dyn Executor),
+    ) -> Result<(), String> {
+        self.with_executor(body)
+    }
 }
 
 /// The real machine.
@@ -107,12 +123,35 @@ impl CleanupBackend for SystemBackend {
     }
 
     fn with_executor(&self, body: &mut dyn FnMut(&dyn Executor)) -> Result<(), String> {
+        self.run_executor(&SystemVolumes, body)
+    }
+
+    fn with_removable_executor(
+        &self,
+        grant: RemovableGrant,
+        body: &mut dyn FnMut(&dyn Executor),
+    ) -> Result<(), String> {
+        let volumes = ConfirmedRemovable {
+            inner: &SystemVolumes,
+            probe: &SystemRemovable,
+            grant,
+        };
+        self.run_executor(&volumes, body)
+    }
+}
+
+impl SystemBackend {
+    fn run_executor(
+        &self,
+        volumes: &dyn VolumeProbe,
+        body: &mut dyn FnMut(&dyn Executor),
+    ) -> Result<(), String> {
         let protected = crate::logging::system_protected_set();
         let ctx = Context {
             protected: &protected,
             upcase: &SystemUpCase,
             short: &SystemShortNames,
-            volumes: &SystemVolumes,
+            volumes,
         };
         let recycler = Recycler::start().map_err(|e| format!("papelera: {e}"))?;
         let host = HostEnv::from_process();

@@ -1,5 +1,5 @@
-//! Drive enumeration (REQ-001): fixed and removable lettered drives, C: first,
-//! each with its class, capacity and free space.
+//! Drive enumeration (REQ-001, REQ-098, REQ-099): fixed, removable and mapped network
+//! lettered drives, C: first, each with its class, capacity and free space.
 
 use crate::ffi::r#enum as sys;
 
@@ -13,12 +13,89 @@ pub const DRIVE_RAMDISK: u32 = 6;
 pub const BUS_USB: u32 = 7;
 pub const BUS_NVME: u32 = 17;
 
-/// Class a drive travels with up to the UI: cleaning rules never act on
-/// `Removable` drives.
+/// Class a drive travels with up to the UI and down to the cleaner.
+///
+/// Cleaning rules act on `Fixed` drives. On a `RemovableWithBin` drive only the
+/// `seguro`/`revisar` file rules without admin act, after an extra native confirmation
+/// that names the drive (REQ-098). `Removable` and `Network` drives are never cleaned
+/// (REQ-022, REQ-099).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum VolumeClass {
     Fixed,
+    /// Removable or USB drive whose cleanup stays informative: not NTFS, no active
+    /// Recycle Bin, or not checked (the unattended CLI never checks).
     Removable,
+    /// Removable or USB NTFS drive with an active Recycle Bin (REQ-098).
+    RemovableWithBin,
+    /// Mapped network drive: scanned by a directory walk, never cleaned (REQ-099).
+    Network,
+}
+
+impl VolumeClass {
+    /// Removable or USB, with or without a Recycle Bin.
+    #[must_use]
+    pub const fn is_removable(self) -> bool {
+        matches!(self, Self::Removable | Self::RemovableWithBin)
+    }
+
+    /// The class an unattended run uses: a removable drive is never cleaned without the
+    /// native confirmation that names it (REQ-098), so it goes back to `Removable`.
+    #[must_use]
+    pub const fn unattended(self) -> Self {
+        match self {
+            Self::RemovableWithBin => Self::Removable,
+            other => other,
+        }
+    }
+}
+
+/// A virtual drive of a cloud client that is listed but never scanned (REQ-087).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CloudDrive {
+    /// The virtual drive of Google Drive for desktop (stream mode).
+    GoogleDrive,
+}
+
+/// Label Google Drive for desktop gives its virtual drive.
+pub const GOOGLE_DRIVE_LABEL: &str = "Google Drive";
+
+/// Recognises the virtual drive of a cloud client from its label and file system: Google
+/// Drive for desktop mounts a non-NTFS volume labelled «Google Drive» (REQ-087). An NTFS
+/// volume with that label is an ordinary disk the user named that way.
+#[must_use]
+pub fn cloud_drive_of(label: &str, filesystem: &str) -> Option<CloudDrive> {
+    (label.trim().eq_ignore_ascii_case(GOOGLE_DRIVE_LABEL)
+        && !filesystem.eq_ignore_ascii_case("NTFS"))
+    .then_some(CloudDrive::GoogleDrive)
+}
+
+/// Refines the class of a removable drive (REQ-098): NTFS with an active Recycle Bin becomes
+/// `RemovableWithBin`; anything else keeps its class.
+#[must_use]
+pub fn refine_removable(class: VolumeClass, filesystem: &str, recycle_bin: bool) -> VolumeClass {
+    match class {
+        VolumeClass::Removable | VolumeClass::RemovableWithBin
+            if filesystem.eq_ignore_ascii_case("NTFS") && recycle_bin =>
+        {
+            VolumeClass::RemovableWithBin
+        }
+        VolumeClass::RemovableWithBin => VolumeClass::Removable,
+        other => other,
+    }
+}
+
+/// Whether a scan of the drive may start: NTFS on fixed and removable drives (FAT32, exFAT
+/// and the rest stay unscannable), any file system on a network drive (REQ-099), never a
+/// cloud virtual drive (REQ-087). An unreadable file system is let through: the scan itself
+/// reports what it cannot do.
+#[must_use]
+pub fn scannable(class: VolumeClass, filesystem: &str, cloud: Option<CloudDrive>) -> bool {
+    if cloud.is_some() {
+        return false;
+    }
+    class == VolumeClass::Network
+        || filesystem.is_empty()
+        || filesystem.eq_ignore_ascii_case("NTFS")
 }
 
 /// Kind of storage behind a drive, for display only (nothing acts on it).
@@ -32,6 +109,8 @@ pub enum VolumeMedia {
     Hdd,
     /// USB stick or card.
     Removable,
+    /// Mapped network share.
+    Network,
     /// The device could not be queried.
     #[default]
     Unknown,
@@ -43,8 +122,11 @@ pub fn media_of(
     bus_type: Option<u32>,
     seek_penalty: Option<bool>,
 ) -> VolumeMedia {
-    if class == VolumeClass::Removable {
+    if class.is_removable() {
         return VolumeMedia::Removable;
+    }
+    if class == VolumeClass::Network {
+        return VolumeMedia::Network;
     }
     match (bus_type, seek_penalty) {
         (Some(BUS_NVME), _) => VolumeMedia::Nvme,
@@ -67,15 +149,18 @@ pub struct Volume {
     /// File system name (`NTFS`, `exFAT`...); empty when it cannot be read.
     pub filesystem: String,
     pub media: VolumeMedia,
+    /// The drive is the virtual drive of a cloud client: listed, never scanned (REQ-087).
+    pub cloud: Option<CloudDrive>,
 }
 
 /// Classifies a drive from `GetDriveTypeW` and the bus type (when known).
-/// Returns `None` for drives that must not be listed (network, CD, RAM, ...).
+/// Returns `None` for drives that must not be listed (CD, RAM, unknown...).
 pub fn classify(drive_type: u32, bus_type: Option<u32>) -> Option<VolumeClass> {
     match drive_type {
         DRIVE_REMOVABLE => Some(VolumeClass::Removable),
         DRIVE_FIXED if bus_type == Some(BUS_USB) => Some(VolumeClass::Removable),
         DRIVE_FIXED => Some(VolumeClass::Fixed),
+        DRIVE_REMOTE => Some(VolumeClass::Network),
         _ => None,
     }
 }
@@ -94,8 +179,10 @@ pub fn sort_c_first(volumes: &mut [Volume]) {
     volumes.sort_by_key(|v| (v.letter != 'C', v.letter));
 }
 
-/// Lists the mounted fixed and removable drives. Read-only, no elevation.
-/// Drives whose capacity cannot be read (empty readers) are skipped.
+/// Lists the mounted fixed, removable and mapped network drives. Read-only, no elevation.
+/// Drives whose capacity cannot be read (empty readers, disconnected shares) are skipped.
+/// Removable drives come back as `Removable`: [`refine_removable`] needs the Recycle Bin
+/// check, which lives with the cleaner.
 pub fn enumerate() -> Vec<Volume> {
     let mut out = Vec::new();
     for letter in letters_from_mask(sys::logical_drives_mask()) {
@@ -113,7 +200,12 @@ pub fn enumerate() -> Vec<Volume> {
             continue;
         };
         let (label, filesystem) = sys::volume_information(&root).unwrap_or_default();
-        let media = media_of(class, bus, sys::incurs_seek_penalty(letter));
+        let media = if class == VolumeClass::Network {
+            VolumeMedia::Network
+        } else {
+            media_of(class, bus, sys::incurs_seek_penalty(letter))
+        };
+        let cloud = cloud_drive_of(&label, &filesystem);
         out.push(Volume {
             letter,
             root,
@@ -123,6 +215,7 @@ pub fn enumerate() -> Vec<Volume> {
             label,
             filesystem,
             media,
+            cloud,
         });
     }
     sort_c_first(&mut out);
@@ -143,6 +236,7 @@ mod tests {
             label: String::new(),
             filesystem: String::new(),
             media: VolumeMedia::Unknown,
+            cloud: None,
         }
     }
 
@@ -178,9 +272,60 @@ mod tests {
             classify(DRIVE_REMOVABLE, None),
             Some(VolumeClass::Removable)
         );
-        for t in [DRIVE_REMOTE, DRIVE_CDROM, DRIVE_RAMDISK, 0, 1] {
+        assert_eq!(classify(DRIVE_REMOTE, None), Some(VolumeClass::Network));
+        for t in [DRIVE_CDROM, DRIVE_RAMDISK, 0, 1] {
             assert_eq!(classify(t, Some(BUS_NVME)), None);
         }
+    }
+
+    /// REQ-098 / REQ-099: the volume classifier. A removable NTFS drive with an active
+    /// Recycle Bin becomes actionable; without the bin, or on FAT32/exFAT, it stays
+    /// informative; a network drive never changes class; unattended runs drop the upgrade.
+    #[test]
+    fn removable_and_network_refinement() {
+        use VolumeClass::*;
+        assert_eq!(refine_removable(Removable, "NTFS", true), RemovableWithBin);
+        assert_eq!(refine_removable(Removable, "ntfs", true), RemovableWithBin);
+        assert_eq!(refine_removable(Removable, "NTFS", false), Removable);
+        assert_eq!(refine_removable(Removable, "exFAT", true), Removable);
+        assert_eq!(refine_removable(Removable, "FAT32", true), Removable);
+        assert_eq!(refine_removable(RemovableWithBin, "NTFS", false), Removable);
+        assert_eq!(refine_removable(Fixed, "NTFS", true), Fixed);
+        assert_eq!(refine_removable(Network, "NTFS", true), Network);
+        assert_eq!(RemovableWithBin.unattended(), Removable);
+        assert_eq!(Fixed.unattended(), Fixed);
+        assert_eq!(Network.unattended(), Network);
+        assert!(RemovableWithBin.is_removable() && Removable.is_removable());
+        assert!(!Fixed.is_removable() && !Network.is_removable());
+        assert_eq!(media_of(Network, None, None), VolumeMedia::Network);
+    }
+
+    /// REQ-087, REQ-098, REQ-099: what may be scanned.
+    #[test]
+    fn scannable_volumes() {
+        use VolumeClass::*;
+        assert!(scannable(Fixed, "NTFS", None));
+        assert!(scannable(RemovableWithBin, "NTFS", None));
+        assert!(scannable(Fixed, "", None));
+        assert!(!scannable(Removable, "exFAT", None));
+        assert!(!scannable(Removable, "FAT32", None));
+        assert!(scannable(Network, "NTFS", None));
+        assert!(scannable(Network, "SMB", None));
+        assert!(!scannable(Fixed, "FAT32", Some(CloudDrive::GoogleDrive)));
+    }
+
+    #[test]
+    fn google_drive_virtual_drive_is_recognised() {
+        assert_eq!(
+            cloud_drive_of("Google Drive", "FAT32"),
+            Some(CloudDrive::GoogleDrive)
+        );
+        assert_eq!(
+            cloud_drive_of(" google drive ", ""),
+            Some(CloudDrive::GoogleDrive)
+        );
+        assert_eq!(cloud_drive_of("Google Drive", "NTFS"), None);
+        assert_eq!(cloud_drive_of("Datos", "FAT32"), None);
     }
 
     #[test]

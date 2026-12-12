@@ -568,7 +568,7 @@ mod tests {
             &dialog,
             Language::Es,
             &format!("1.0{rlo}"),
-            &format!("notas{rlo}\nlinea 2")
+            &format!("- notas{rlo}\n- linea 2")
         ));
         let shown = dialog.shown.lock().unwrap();
         for spec in shown.iter() {
@@ -581,7 +581,14 @@ mod tests {
             assert!(!all.contains(rlo));
             assert!(all.contains("U+202E"));
         }
-        assert!(shown[1].details.as_deref().unwrap().contains("\nlinea 2"));
+        // Line breaks between list items stay real line breaks, not neutralized marks.
+        assert!(
+            shown[1]
+                .details
+                .as_deref()
+                .unwrap()
+                .contains("\n\u{2022} linea 2")
+        );
     }
 
     // No dialog text carries the indentation of the source: words are separated by one space.

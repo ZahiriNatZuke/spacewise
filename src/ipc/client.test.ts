@@ -6,9 +6,11 @@ vi.mock('@tauri-apps/api/core', () => ({ invoke }));
 vi.mock('@tauri-apps/api/event', () => ({ listen }));
 
 import commandsRs from '../../src-tauri/src/ipc/commands.rs?raw';
+import manualRs from '../../src-tauri/src/ipc/manual.rs?raw';
 import { COMMANDS, createClient, toIpcError } from './client';
 import { createMockIpc } from './mock';
 import {
+  DUPLICATES_PROGRESS_EVENT,
   FINISHED_EVENT,
   IpcError,
   PROGRESS_EVENT,
@@ -37,7 +39,7 @@ describe('command names', () => {
       .map((m) => m[1])
       .filter((n) => n !== 'splash_painted');
     expect(commandsRs).toContain('"splash_painted"');
-    expect(names).toHaveLength(30);
+    expect(names).toHaveLength(36);
     expect([...COMMANDS]).toEqual(names);
   });
 });
@@ -144,6 +146,27 @@ describe('client calls invoke with the exact name and arguments', () => {
       'mark_scheduled_result_seen',
       { taskId: 'tarea-1' },
     ],
+    ['getExpertMode', (c) => c.getExpertMode(), 'get_expert_mode', undefined],
+    ['setExpertMode', (c) => c.setExpertMode(true), 'set_expert_mode', { on: true }],
+    [
+      'expertRecycle',
+      (c) => c.expertRecycle(7, [3, 4]),
+      'expert_recycle',
+      { scanId: 7, nodeIds: [3, 4] },
+    ],
+    [
+      'findDuplicates',
+      (c) => c.findDuplicates(7, 1048576),
+      'find_duplicates',
+      { scanId: 7, minSize: 1048576 },
+    ],
+    ['cancelDuplicates', (c) => c.cancelDuplicates(), 'cancel_duplicates', undefined],
+    [
+      'recycleDuplicates',
+      (c) => c.recycleDuplicates(7, 2, [{ group: 0, copies: [1] }]),
+      'recycle_duplicates',
+      { scanId: 7, searchId: 2, selections: [{ group: 0, copies: [1] }] },
+    ],
   ];
 
   it.each(cases)('%s', async (_name, run, command, args) => {
@@ -207,6 +230,19 @@ describe('events', () => {
   it('uses the names the backend emits', () => {
     expect(PROGRESS_EVENT).toBe('scan://progress');
     expect(FINISHED_EVENT).toBe('scan://finished');
+    expect(DUPLICATES_PROGRESS_EVENT).toBe('duplicates://progress');
+    expect(manualRs).toContain(`"${DUPLICATES_PROGRESS_EVENT}"`);
+  });
+
+  it('listens to the progress of a duplicate search', async () => {
+    const unlisten = vi.fn();
+    listen.mockResolvedValue(unlisten);
+    const onProgress = vi.fn();
+    expect(await createClient().onDuplicatesProgress(onProgress)).toBe(unlisten);
+    expect(listen.mock.calls[0]?.[0]).toBe(DUPLICATES_PROGRESS_EVENT);
+    const handler = listen.mock.calls[0]?.[1] as (e: { payload: unknown }) => void;
+    handler({ payload: { scan_id: 2 } });
+    expect(onProgress).toHaveBeenCalledWith({ scan_id: 2 });
   });
 });
 

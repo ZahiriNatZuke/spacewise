@@ -3,7 +3,15 @@ import type { KeyboardEvent, ReactNode } from 'react';
 import type { HierarchyNode } from 'd3-hierarchy';
 
 import { useI18n, type MessageKey } from '../../i18n';
-import type { CandidateDto, Category, IpcApi, NodeId, NodeView } from '../../ipc/types';
+import {
+  IpcError,
+  type CandidateDto,
+  type Category,
+  type IpcApi,
+  type ManualReportDto,
+  type NodeId,
+  type NodeView,
+} from '../../ipc/types';
 import { defaultSelection } from '../cleanup/cleanup-model';
 import { ruleName } from '../rule-name';
 import { Segmented } from '../../components/Segmented';
@@ -45,7 +53,33 @@ export interface ExplorerProps {
   onGoToCleanup?: () => void;
   /** Sin el análisis en memoria (mapa guardado) no hay ruta que abrir en el Explorador de Windows. */
   canOpen?: boolean;
+  /**
+   * Modo experto encendido sobre el análisis vivo (REQ-091): ofrece «Enviar a la Papelera» en lo
+   * que no es del nivel Sistema ni lo contiene. Nunca con un mapa guardado.
+   */
+  expertMode?: boolean;
+  /** «Buscar duplicados» sobre el análisis vivo (REQ-095); sin ella no se ofrece. */
+  onFindDuplicates?: () => void;
 }
+
+/** Marcas por las que el backend no envía un nodo: nube o carpeta que no se leyó entera. */
+const NOT_SENDABLE: readonly string[] = ['cloud_only', 'unreadable', 'not_entered', 'truncated'];
+
+/** Lo que el modo experto puede enviar a la Papelera: solo una pista, el backend vuelve a mirar. */
+function sendable(node: NodeView, scanRoot: NodeId): boolean {
+  return (
+    node.id !== scanRoot &&
+    node.tier !== 'system' &&
+    node.contains_system !== true &&
+    !(node.flags ?? []).some((flag) => NOT_SENDABLE.includes(flag))
+  );
+}
+
+type Recycle =
+  | { status: 'working'; nodeId: NodeId }
+  | { status: 'done'; nodeId: NodeId; report: ManualReportDto }
+  | { status: 'cancelled'; nodeId: NodeId }
+  | { status: 'error'; nodeId: NodeId; reason: string };
 
 const CATEGORY_LABEL: Record<Category, MessageKey> = {
   games: 'explorer.category.games',
@@ -175,6 +209,8 @@ function ExplorerView({
   onAddToCleanup,
   onGoToCleanup,
   canOpen = true,
+  expertMode = false,
+  onFindDuplicates,
 }: ExplorerProps) {
   const { t, bytes, number, lang } = useI18n();
   const patternId = useId();
@@ -196,6 +232,9 @@ function ExplorerView({
   const main = useRef<HTMLDivElement>(null);
   const [stage, setStage] = useState({ width: TREEMAP_WIDTH, height: TREEMAP_HEIGHT });
   const [openError, setOpenError] = useState(false);
+  const [recycle, setRecycle] = useState<Recycle | null>(null);
+  /** Nodos ya enviados a la Papelera en esta vista: no se ofrecen otra vez. */
+  const [sent, setSent] = useState<ReadonlySet<NodeId>>(() => new Set());
   const pendingFocus = useRef<string | 'first' | null>(null);
   const currentId = trail[trail.length - 1]?.id ?? rootId;
 
@@ -445,6 +484,32 @@ function ExplorerView({
       .catch(() => setOpenError(true));
   };
 
+  const sendToBin = (nodeId: NodeId) => {
+    setRecycle({ status: 'working', nodeId });
+    // Solo el id: el backend resuelve la ruta, la enseña en su diálogo nativo y la revalida.
+    void Promise.resolve()
+      .then(() => api.expertRecycle(scanId, [nodeId]))
+      .then(
+        (report) => {
+          setRecycle({ status: 'done', nodeId, report });
+          if (report.moved_to_recycle_bin_bytes > 0 || report.items.some(movedToBin)) {
+            setSent((prev) => new Set(prev).add(nodeId));
+          }
+        },
+        (e: unknown) => {
+          if (e instanceof IpcError && e.code === 'Cancelled') {
+            setRecycle({ status: 'cancelled', nodeId });
+          } else {
+            setRecycle({
+              status: 'error',
+              nodeId,
+              reason: e instanceof IpcError ? e.message : '',
+            });
+          }
+        },
+      );
+  };
+
   let detail: ReactNode = null;
   if (shown !== undefined && shown !== null) {
     const d = shown.data;
@@ -463,6 +528,16 @@ function ExplorerView({
       .map((n) => n.data.name);
     const pathText = joinPath([...above, ...within]);
     const parentName = shown.parent?.data.name ?? currentName;
+    // Modo experto (REQ-091): el nodo en sí, también si es zona protegida de Datos del usuario.
+    const expertNode = expertMode && !d.isOthers ? d.node : null;
+    const canSend = expertNode !== null && sendable(expertNode, rootId) && !sent.has(expertNode.id);
+    const recycleHere = recycle !== null && recycle.nodeId === expertNode?.id ? recycle : null;
+    let expertNote: MessageKey | null = null;
+    if (expertNode !== null) {
+      if (expertNode.tier === 'system') expertNote = 'expert.systemLocked';
+      else if (expertNode.contains_system === true) expertNote = 'expert.containsSystem';
+      else if (expertNode.tier === 'user_data') expertNote = 'expert.userData';
+    }
     let cleanup: ReactNode = null;
     if (match !== undefined) {
       if (match.actionability.kind !== 'executable') {
@@ -545,12 +620,25 @@ function ExplorerView({
             </span>
           )}
           {d.isOthers && <p className="explorer-detail-note">{t('explorer.othersNote')}</p>}
-          {d.protectedZone && (
+          {d.protectedZone && expertNote === null && (
             <p className="explorer-detail-note explorer-detail-locked">{t('explorer.protected')}</p>
           )}
-          {(cleanup !== null || (canOpen && nodeId !== null)) && (
+          {expertNote !== null && (
+            <p className="explorer-detail-note explorer-detail-locked">{t(expertNote)}</p>
+          )}
+          {(cleanup !== null || canSend || (canOpen && nodeId !== null)) && (
             <div className="explorer-detail-actions">
               {cleanup}
+              {canSend && expertNode !== null && (
+                <button
+                  type="button"
+                  className="btn btn-danger"
+                  disabled={recycle?.status === 'working'}
+                  onClick={() => sendToBin(expertNode.id)}
+                >
+                  {recycleHere?.status === 'working' ? t('expert.recycling') : t('expert.recycle')}
+                </button>
+              )}
               {canOpen && nodeId !== null && (
                 <button
                   type="button"
@@ -569,6 +657,9 @@ function ExplorerView({
             <p className="explorer-detail-note" role="alert">
               {t('explorer.openFailed')}
             </p>
+          )}
+          {recycleHere !== null && recycleHere.status !== 'working' && (
+            <RecycleMessage recycle={recycleHere} />
           )}
         </div>
         <div className="explorer-detail-body">
@@ -669,6 +760,11 @@ function ExplorerView({
             })}
           </ol>
         </nav>
+        {onFindDuplicates !== undefined && (
+          <button type="button" className="btn btn-sm" onClick={onFindDuplicates}>
+            {t('duplicates.find')}
+          </button>
+        )}
         <Segmented
           className="explorer-modes"
           label={t('explorer.modeLabel')}
@@ -865,5 +961,41 @@ function ExplorerView({
         </div>
       )}
     </section>
+  );
+}
+
+function movedToBin(item: ManualReportDto['items'][number]): boolean {
+  return item.result === 'recycled' || item.result === 'contents_moved_to_recycle_bin';
+}
+
+/** Lo que pasó con «Enviar a la Papelera» (REQ-091). */
+function RecycleMessage({ recycle }: { recycle: Exclude<Recycle, { status: 'working' }> }) {
+  const { t, bytes, number } = useI18n();
+  if (recycle.status === 'cancelled') {
+    return (
+      <p className="explorer-detail-note" role="status">
+        {t('expert.recycleCancelled')}
+      </p>
+    );
+  }
+  if (recycle.status === 'error') {
+    return (
+      <p className="explorer-detail-note" role="alert">
+        <UntrustedText value={t('expert.recycleError', { reason: recycle.reason })} />
+      </p>
+    );
+  }
+  const { report } = recycle;
+  const done = report.items.filter(movedToBin).length;
+  const text =
+    done === 0
+      ? t('expert.notSent')
+      : done < report.items.length
+        ? t('expert.partial', { done: number(done), total: number(report.items.length) })
+        : t('expert.recycled', { size: bytes(report.moved_to_recycle_bin_bytes) });
+  return (
+    <p className="explorer-detail-note" role="status">
+      {text}
+    </p>
   );
 }

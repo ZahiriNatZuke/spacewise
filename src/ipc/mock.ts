@@ -12,7 +12,10 @@ import {
   type ErrorCode,
   type ExplorerView,
   type DriveDto,
+  type DuplicatesDto,
+  type DuplicatesProgressEvent,
   type FinishedEvent,
+  type ManualReportDto,
   type IpcApi,
   type NodeView,
   type OplogRecord,
@@ -71,6 +74,8 @@ export interface MockControls {
   setAvailableUpdate(version: string | null): void;
   /** Every command call so far, in order. */
   calls(): readonly MockCall[];
+  /** Whether expert mode is on in the simulated backend. */
+  expertMode(): boolean;
 }
 
 export interface MockOptions {
@@ -164,6 +169,9 @@ function toView(node: TreeNode, depth: number): NodeView {
     on_disk: Math.ceil(node.size / 4096) * 4096,
     protected: node.protected,
   };
+  // Windows is the System tier (REQ-089); the drive root holds it.
+  if (node.protected) view.tier = 'system';
+  if (node.id === 0) view.contains_system = true;
   if (node.children.length > 0) {
     if (depth > 0) {
       view.children = node.children
@@ -445,6 +453,10 @@ export function createMockIpc(options: MockOptions = {}): MockIpc {
   };
   let nextPickedFolder: string | null = null;
   let availableUpdate: string | null = null;
+  let expert = false;
+  let searchCounter = 0;
+  let lastSearch: DuplicatesDto | null = null;
+  const duplicatesListeners = new Set<(event: DuplicatesProgressEvent) => void>();
 
   const enter = (command: CommandName, args: Record<string, unknown> = {}): void => {
     calls.push({ command, args });
@@ -587,6 +599,72 @@ export function createMockIpc(options: MockOptions = {}): MockIpc {
       freed_bytes: dryRun ? 0 : sum((i) => i.action !== 'recycle' || permanent.has(i.id)),
       moved_to_recycle_bin_bytes: dryRun ? 0 : sum((i) => i.action === 'recycle'),
     };
+  };
+
+  /** A Recycle Bin report for these items, all recycled. */
+  const recycledReport = (items: { node_id: number; path: string; size: number }[]) => {
+    const report: ManualReportDto = {
+      items: items.map((i) => ({
+        node_id: i.node_id,
+        path: i.path,
+        size_on_disk: i.size,
+        result: 'recycled',
+      })),
+      cancelled: false,
+      lock_was_abandoned: false,
+      log_errors: 0,
+      moved_to_recycle_bin_bytes: items.reduce((sum, i) => sum + i.size, 0),
+    };
+    return report;
+  };
+  /** Path of a node of the simulated tree. */
+  const pathOf = (id: number): string => {
+    const names: string[] = [];
+    const walk = (node: TreeNode, trail: string[]): boolean => {
+      if (node.id === id) {
+        names.push(...trail, node.name);
+        return true;
+      }
+      return node.children.some((c) => walk(c, [...trail, node.name]));
+    };
+    const root = byId.get(0);
+    if (root) walk(root, []);
+    return names.join('\\').replace('C:\\\\', 'C:\\');
+  };
+  /** Two groups; one copy of the first is in Downloads (personal data, needs expert mode). */
+  const duplicateGroups = (): DuplicatesDto['groups'] => {
+    const day = 86_400_000;
+    const base = Date.UTC(2026, 10, 2, 9, 30);
+    return [
+      {
+        size: 700 * MIB,
+        recoverable: 1400 * MIB,
+        copies: [
+          { node_id: 101, path: 'D:\\Videos\\viaje.mp4', on_disk: 700 * MIB, modified_ms: base },
+          {
+            node_id: 102,
+            path: `${USER_DIR}\\Downloads\\viaje.mp4`,
+            on_disk: 700 * MIB,
+            modified_ms: base + day,
+            tier: 'user_data',
+          },
+          {
+            node_id: 103,
+            path: `${USER_DIR}\\AppData\\Local\\Temp\\viaje (1).mp4`,
+            on_disk: 700 * MIB,
+            modified_ms: base + 2 * day,
+          },
+        ],
+      },
+      {
+        size: 12 * MIB,
+        recoverable: 12 * MIB,
+        copies: [
+          { node_id: 201, path: 'D:\\Backup\\fotos.zip', on_disk: 12 * MIB, modified_ms: base },
+          { node_id: 202, path: 'D:\\Backup\\fotos (2).zip', on_disk: 12 * MIB, modified_ms: base },
+        ],
+      },
+    ];
   };
 
   const raw: IpcApi = {
@@ -972,6 +1050,107 @@ export function createMockIpc(options: MockOptions = {}): MockIpc {
       availableUpdate = null;
       return Promise.resolve();
     },
+    getExpertMode() {
+      enter('get_expert_mode');
+      return Promise.resolve(expert);
+    },
+    setExpertMode(on) {
+      enter('set_expert_mode', { on });
+      if (on && !expert) {
+        if (dialog === 'cancel') {
+          throw new IpcError('Cancelled', 'no se confirmó el modo experto; sigue apagado');
+        }
+        expert = true;
+      }
+      if (!on) expert = false;
+      return Promise.resolve(expert);
+    },
+    expertRecycle(scanId, nodeIds) {
+      enter('expert_recycle', { scanId, nodeIds });
+      if (nodeIds.length > 50) throw new IpcError('InvalidArgument', '«node_ids» supera los 50');
+      if (!expert) throw new IpcError('Rejected', 'el modo experto está apagado');
+      requireScan(scanId);
+      if (nodeIds.length === 0) throw new IpcError('Rejected', 'no se eligió ningún elemento');
+      const items = nodeIds.map((id) => {
+        const node = byId.get(id);
+        if (!node || id === 0) throw new IpcError('Rejected', `el nodo ${id} no se puede enviar`);
+        if (node.protected) {
+          throw new IpcError('Rejected', `el nodo ${id} es una zona protegida del sistema`);
+        }
+        return { node_id: id, path: pathOf(id), size: node.size };
+      });
+      guardBusy();
+      guardDialog();
+      return Promise.resolve(recycledReport(items));
+    },
+    findDuplicates(scanId, minSize) {
+      enter('find_duplicates', { scanId, minSize });
+      range('min_size', minSize, 64 * 1024, GIB);
+      requireScan(scanId);
+      const event: DuplicatesProgressEvent = {
+        scan_id: scanId,
+        phase: 'full',
+        files_done: 5,
+        files_total: 5,
+        bytes_done: 2124 * MIB,
+        bytes_total: 2124 * MIB,
+      };
+      duplicatesListeners.forEach((handler) => {
+        handler(event);
+      });
+      const groups = duplicateGroups().filter((g) => g.size >= minSize);
+      searchCounter += 1;
+      lastSearch = {
+        search_id: searchCounter,
+        scan_id: scanId,
+        min_size: minSize,
+        groups,
+        groups_dropped: 0,
+        recoverable: groups.reduce((sum, g) => sum + g.recoverable, 0),
+        skipped: { cloud: 2, system: 14, hardlinks: 1, reparse: 0, excluded: 0, unreadable: 0 },
+        cancelled: false,
+      };
+      return Promise.resolve(structuredClone(lastSearch));
+    },
+    cancelDuplicates() {
+      enter('cancel_duplicates');
+      throw new IpcError('NotFound', 'no hay una búsqueda de duplicados en curso');
+    },
+    recycleDuplicates(scanId, searchId, selections) {
+      enter('recycle_duplicates', { scanId, searchId, selections });
+      requireScan(scanId);
+      if (lastSearch === null || lastSearch.search_id !== searchId) {
+        throw new IpcError('NotFound', 'esa búsqueda de duplicados ya no está disponible');
+      }
+      const search = lastSearch;
+      const total = selections.reduce((sum, s) => sum + s.copies.length, 0);
+      if (total === 0) throw new IpcError('Rejected', 'no se eligió ninguna copia');
+      if (total > 50) throw new IpcError('Rejected', 'como mucho 50 copias por orden');
+      const items = selections.flatMap((s) => {
+        const group = search.groups[s.group];
+        if (!group) throw new IpcError('Rejected', `el grupo ${s.group} no está en la búsqueda`);
+        if (new Set(s.copies).size >= group.copies.length) {
+          throw new IpcError('Rejected', `en el grupo ${s.group} debe quedar al menos una copia`);
+        }
+        return s.copies.map((c) => {
+          const copy = group.copies[c];
+          if (!copy) throw new IpcError('Rejected', `la copia ${c} no está en el grupo`);
+          if (copy.tier === 'user_data' && !expert) {
+            throw new IpcError('Rejected', 'son datos personales: necesita el modo experto');
+          }
+          return { node_id: copy.node_id, path: copy.path, size: copy.on_disk };
+        });
+      });
+      guardBusy();
+      guardDialog();
+      return Promise.resolve(recycledReport(items));
+    },
+    onDuplicatesProgress(handler) {
+      duplicatesListeners.add(handler);
+      return Promise.resolve(() => {
+        duplicatesListeners.delete(handler);
+      });
+    },
     onScanProgress(handler) {
       progressListeners.add(handler);
       return Promise.resolve(() => {
@@ -1027,6 +1206,7 @@ export function createMockIpc(options: MockOptions = {}): MockIpc {
     emitProgress,
     finishScan,
     calls: () => calls,
+    expertMode: () => expert,
   };
 
   return { api, controls };

@@ -270,7 +270,7 @@ pub fn resolve_expert_order(
         .collect()
 }
 
-/// `C:\Users` for `C:\Users\name\Downloads\x`, or the item itself right below the drive: the
+/// `C:\Users` for `C:\Users\user\Downloads\x`, or the item itself right below the drive: the
 /// anchor the revalidation checks from (no reparse point from there down to the item).
 #[must_use]
 pub fn anchor(path: &str) -> Option<String> {
@@ -531,7 +531,7 @@ mod tests {
     #[test]
     fn anchor_is_the_first_folder_below_the_drive() {
         assert_eq!(
-            anchor(r"C:\Users\u\Downloads\x").as_deref(),
+            anchor(r"C:\Users\user\Downloads\x").as_deref(),
             Some(r"C:\Users")
         );
         assert_eq!(

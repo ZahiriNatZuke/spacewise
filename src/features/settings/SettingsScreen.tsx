@@ -10,6 +10,7 @@ import { useColorPatterns } from '../../lib/color-patterns';
 import { SchedulePanel } from '../schedule';
 import { UpdateDialog } from '../update/UpdateDialog';
 import { reasonOf } from './errors';
+import { ExclusionsSection } from './ExclusionsSection';
 import { ModalDialog } from '../../components/ModalDialog';
 import './settings.css';
 
@@ -207,6 +208,8 @@ export function SettingsScreen() {
         </label>
         <p className="settings-hint">{t('settings.patterns.hint')}</p>
       </section>
+
+      <ExclusionsSection settings={settings} readOnly={read_only} save={save} />
 
       <section className="settings-section" aria-labelledby="settings-updates">
         <h2 id="settings-updates">{t('settings.updates.heading')}</h2>

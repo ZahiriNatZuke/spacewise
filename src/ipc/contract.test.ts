@@ -19,6 +19,9 @@ import type {
   ExplorerView,
   ExportDto,
   FinishedEvent,
+  FolderDeltaDto,
+  GrowthDto,
+  HistoryPointDto,
   IpcErrorPayload,
   NodeView,
   OplogPage,
@@ -30,6 +33,7 @@ import type {
   ProgressEvent,
   ProtectedZoneDto,
   RecommendationsPage,
+  ScanHistoryDto,
   ScanStarted,
   ScheduledDto,
   ScheduledInput,
@@ -39,6 +43,7 @@ import type {
   TaskResultDto,
   TopDto,
   UpdateInfoDto,
+  VolumeHistoryDto,
 } from './types';
 import {
   ERROR_CODES,
@@ -174,6 +179,7 @@ const nodeShape: Shape<NodeView> = {
   others: opt(obj<OthersView>({ count: num, logical: num, on_disk: num })),
   more: opt(bool),
   protected: bool,
+  excluded: opt(bool),
 };
 
 const candidate = obj<CandidateDto>({
@@ -214,7 +220,10 @@ const settings = obj<Settings>({
   updates_enabled: bool,
   language: en(['es', 'en']),
   theme: en(['system', 'light', 'dark']),
+  exclusions: arr(str),
 });
+
+const folderDelta = obj<FolderDeltaDto>({ path: str, before: num, after: num });
 
 const cleanItem = obj<CleanItemDto>({
   id: num,
@@ -250,6 +259,30 @@ const previewItem = obj<PreviewItemDto>({
 });
 
 const SHAPES: Record<string, Req> = {
+  scan_history: obj<ScanHistoryDto>({
+    volumes: arr(
+      obj<VolumeHistoryDto>({
+        letter: str,
+        points: arr(
+          obj<HistoryPointDto>({
+            taken_at_ms: num,
+            capacity: num,
+            used: num,
+            categories: arr(num),
+          }),
+        ),
+        growth: opt(
+          obj<GrowthDto>({
+            from_ms: num,
+            to_ms: num,
+            grew: arr(folderDelta),
+            shrank: arr(folderDelta),
+          }),
+        ),
+        unreadable: opt(bool),
+      }),
+    ),
+  }),
   explorer_view: obj<ExplorerView>({
     version: num,
     root: { t: 'object', shape: nodeShape as Record<string, Field> },

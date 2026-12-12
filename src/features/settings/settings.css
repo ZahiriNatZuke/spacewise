@@ -118,3 +118,38 @@
 .settings-section > .segmented {
   align-self: flex-start;
 }
+
+/* Exclusiones (REQ-097): lista de patrones con su botón de quitar. */
+.settings-exclusions {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  box-shadow: 0 0 0 var(--stroke-rule) var(--color-rule);
+  background: var(--color-surface);
+}
+
+.settings-exclusions li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  min-height: var(--size-btn);
+  padding: var(--space-1) var(--space-3);
+  border-bottom: var(--stroke-rule) solid var(--color-rule);
+}
+
+.settings-exclusions li:last-child {
+  border-bottom: none;
+}
+
+.settings-exclusion {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  font-size: var(--font-size-sm);
+}
+
+.settings-grow {
+  flex: 1;
+}

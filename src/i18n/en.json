@@ -583,6 +583,14 @@
     "scanAnalyzed": "{done} analyzed of about {used} in use",
     "scanAnalyzedPlain": "analyzed",
     "scanFinalizing": "Working out what can be freed…",
+    "finalStepLine": "Step {n} of {steps}: {what}",
+    "finalStepCount": "{what} ({done} of {total})",
+    "finalStep": {
+      "tree": "sorting folders and sizes",
+      "rules": "applying the cleanup rules",
+      "protected": "looking for protected items inside",
+      "sizes": "measuring what can be freed"
+    },
     "scanIndeterminate": "Analyzing…",
     "scanAnalyzedOf": "analyzed of about {used} in use",
     "scanValueText": "{summary}, {percent} %",

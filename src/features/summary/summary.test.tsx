@@ -289,6 +289,31 @@ describe('resumen de una unidad', () => {
     expect(screen.queryByText(/ 99 %/)).toBeNull();
   });
 
+  it('tras el recorrido dice en qué paso está y cuánto lleva, sin quedarse parada', async () => {
+    const mock = await scanned(false);
+    await screen.findAllByText('Esperando los primeros resultados…');
+    const done = { allocated_bytes: 10 * GIB, entries: 1500, directories: 300, done: true };
+    act(() => {
+      mock.controls.emitProgress({ ...done, finalizing: { step: 'tree', done: 0, total: 0 } });
+    });
+    expect(await screen.findByText('Paso 1 de 4: ordenando carpetas y tamaños')).toBeTruthy();
+    act(() => {
+      mock.controls.emitProgress({ ...done, finalizing: { step: 'rules', done: 12, total: 85 } });
+    });
+    expect(
+      await screen.findByText('Paso 2 de 4: aplicando las reglas de limpieza (12 de 85)'),
+    ).toBeTruthy();
+    expect(screen.getByRole('status').textContent).toBe(
+      'Calculando lo que se puede liberar… aplicando las reglas de limpieza',
+    );
+    act(() => {
+      mock.controls.emitProgress({ ...done, finalizing: { step: 'sizes', done: 0, total: 0 } });
+    });
+    expect(await screen.findByText('Paso 4 de 4: midiendo cuánto se libera')).toBeTruthy();
+    // Los números del recorrido siguen a la vista.
+    expect(screen.getByText(/^1\.?200 archivos$/)).toBeTruthy();
+  });
+
   it('«Lo más grande hasta ahora» lista carpetas y archivos bajo «Elemento»', async () => {
     const mock = await scanned(false);
     await screen.findAllByText('Esperando los primeros resultados…');

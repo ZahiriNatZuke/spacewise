@@ -568,6 +568,14 @@ button.stow-seg {
   white-space: nowrap;
 }
 
+/* Paso del trabajo tras el recorrido («Paso 2 de 4: …»): ocupa el sitio de la ruta, que ya no llega. */
+.scan-step {
+  flex: 1 1 12rem;
+  min-width: 0;
+  color: var(--color-ink-2);
+  font-variant-numeric: tabular-nums;
+}
+
 /* Icono de «Volver a analizar», en la cabecera y en el bloque del último análisis guardado. */
 .disk-scan .btn-icon,
 .unscanned-action .btn-icon {

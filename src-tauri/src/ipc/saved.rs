@@ -183,6 +183,7 @@ pub fn load_saved_scan(state: &AppState, letter: &str) -> IpcResult<LoadedScanDt
             header.meta.volume_class,
             &settings,
             &never,
+            &|_| {},
         );
         let zones = zones::measure(&tree, &rule_env.protected);
         let exclusion_env = scan::ExclusionEnv::from_rule_env(&rule_env);

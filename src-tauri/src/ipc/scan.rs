@@ -13,7 +13,9 @@ use std::time::Duration;
 
 use serde::Serialize;
 use spacewise_helper::client::HelperError;
-use spacewise_rules::candidates::{CandidateInputs, CandidateReport, build_candidates};
+use spacewise_rules::candidates::{
+    CandidateInputs, CandidateReport, CandidateStage, build_candidates_with_stage,
+};
 use spacewise_rules::exclusions::{self, ExclusionSet};
 use spacewise_rules::load::load_embedded;
 use spacewise_rules::normalize::{ShortNames, UpCase};
@@ -55,6 +57,29 @@ pub struct TopDto {
     pub category: Category,
 }
 
+/// Step of the work that follows the walk, while the screen says «Calculando lo que se puede
+/// liberar…».
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum FinalStep {
+    /// Building the tree: sizes, hardlinks and categories of every entry.
+    Tree,
+    /// Matching the cleanup rules against the tree (`done` of `total` rules).
+    Rules,
+    /// Looking for protected entries inside what the rules found (`done` of `total` folders).
+    Protected,
+    /// Measuring what the cleanups really free.
+    Sizes,
+}
+
+/// Where the work after the walk is. `total` is 0 when the step has no count.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+pub struct FinalizingDto {
+    pub step: FinalStep,
+    pub done: u64,
+    pub total: u64,
+}
+
 /// Payload of [`PROGRESS_EVENT`].
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct ProgressEvent {
@@ -75,6 +100,10 @@ pub struct ProgressEvent {
     /// Omitted in the first and the final events.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub current_path: Option<String>,
+    /// After the walk (`done`), the step of the work that remains before the result. Several
+    /// events with `done` may come: the counters stay those of the walk.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub finalizing: Option<FinalizingDto>,
 }
 
 impl ProgressEvent {
@@ -100,7 +129,91 @@ impl ProgressEvent {
             done: p.done,
             cancelled: p.cancelled,
             current_path: p.current_path.clone(),
+            finalizing: None,
         }
+    }
+}
+
+/// How often the steps after the walk are reported (the first event of each step always goes).
+const FINAL_STEP_INTERVAL: Duration = Duration::from_millis(250);
+
+/// Reports the steps after the walk with the counters of the last event of the walk.
+struct Finalizing<'a> {
+    id: u64,
+    sink: &'a dyn EventSink,
+    started: std::time::Instant,
+    /// Last event sent, and when the last step event was sent.
+    last: Mutex<(Option<ProgressEvent>, Option<std::time::Instant>)>,
+}
+
+impl<'a> Finalizing<'a> {
+    fn new(id: u64, sink: &'a dyn EventSink, started: std::time::Instant) -> Self {
+        Self {
+            id,
+            sink,
+            started,
+            last: Mutex::new((None, None)),
+        }
+    }
+
+    fn lock(&self) -> MutexGuard<'_, (Option<ProgressEvent>, Option<std::time::Instant>)> {
+        self.last
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+
+    /// Sends an event of the walk; the final one of a walk that was not cancelled already says
+    /// that the tree is being built.
+    fn walk(&self, mut event: ProgressEvent) {
+        if event.done && !event.cancelled {
+            event.finalizing = Some(FinalizingDto {
+                step: FinalStep::Tree,
+                done: 0,
+                total: 0,
+            });
+        }
+        self.sink.progress(&event);
+        let mut last = self.lock();
+        if event.finalizing.is_some() {
+            last.1 = Some(std::time::Instant::now());
+        }
+        last.0 = Some(event);
+    }
+
+    /// Reports a step. Sent when the step changes, or at most once per [`FINAL_STEP_INTERVAL`].
+    /// `entries` and `files` fill the counters when no walk event came (a rescan from the
+    /// journal reads only the changes).
+    fn step(&self, step: FinalStep, done: u64, total: u64, entries: u64, files: u64) {
+        let mut last = self.lock();
+        let same_step = last
+            .0
+            .as_ref()
+            .and_then(|e| e.finalizing)
+            .is_some_and(|f| f.step == step);
+        if same_step && last.1.is_some_and(|at| at.elapsed() < FINAL_STEP_INTERVAL) {
+            return;
+        }
+        let mut event = last.0.clone().unwrap_or_else(|| ProgressEvent {
+            scan_id: self.id,
+            entries,
+            directories: entries.saturating_sub(files),
+            logical_bytes: 0,
+            allocated_bytes: 0,
+            access_denied: 0,
+            categories: [0; 8],
+            elapsed_ms: 0,
+            top: Vec::new(),
+            done: true,
+            cancelled: false,
+            current_path: None,
+            finalizing: None,
+        });
+        event.done = true;
+        event.current_path = None;
+        event.elapsed_ms = u64::try_from(self.started.elapsed().as_millis()).unwrap_or(u64::MAX);
+        event.finalizing = Some(FinalizingDto { step, done, total });
+        self.sink.progress(&event);
+        *last = (Some(event), Some(std::time::Instant::now()));
     }
 }
 
@@ -670,11 +783,12 @@ fn run_scan(
     let failed = |message: String| ended(Outcome::Failed, Some(message));
     // Files listed, from the final progress event (entries minus folders).
     let files = AtomicU64::new(0);
+    let finalizing = Finalizing::new(id, sink, started);
     let progress = |p: &Progress| {
         if p.done {
             files.store(p.entries.saturating_sub(p.directories), Ordering::Relaxed);
         }
-        sink.progress(&ProgressEvent::from_progress(id, p));
+        finalizing.walk(ProgressEvent::from_progress(id, p));
     };
     // Before reading anything: what changes from here on is for the next rescan.
     let mut journal = request.letter.and_then(|l| platform.journal(l));
@@ -750,14 +864,28 @@ fn run_scan(
     let volume_serial = request.volume_serial.or(read_serial);
     // One environment per scan: the `ProtectedSet` is built (and its cloud-root warnings logged)
     // once and shared by the report and by `Loaded`.
+    // Building the tree takes no cancel: a cancel that came meanwhile stops here.
+    if cancel.is_cancelled() {
+        return (ended(Outcome::Cancelled, None), None);
+    }
     let rule_env = platform.rule_env();
     let is_cancelled = || cancel.is_cancelled();
+    let (entries, listed_files) = (tree.len() as u64, files.load(Ordering::Relaxed));
+    let stage = |stage: CandidateStage| {
+        let (step, done, total) = match stage {
+            CandidateStage::Matching { done, total } => (FinalStep::Rules, done, total),
+            CandidateStage::Checking { done, total } => (FinalStep::Protected, done, total),
+            CandidateStage::Measuring => (FinalStep::Sizes, 0, 0),
+        };
+        finalizing.step(step, done as u64, total as u64, entries, listed_files);
+    };
     let (report, rules_note) = build_report(
         &rule_env,
         &tree,
         request.volume,
         &request.settings,
         &is_cancelled,
+        &stage,
     );
     // The phases after the walk poll the token too: a cancel answers in about a second.
     if cancel.is_cancelled() {
@@ -1002,6 +1130,7 @@ pub(super) fn build_report(
     volume: VolumeClass,
     settings: &Settings,
     cancelled: &(dyn Fn() -> bool + Sync),
+    stage: &dyn Fn(CandidateStage),
 ) -> (CandidateReport, Option<String>) {
     let rules = match load_embedded() {
         Ok(rules) => rules,
@@ -1032,16 +1161,19 @@ pub(super) fn build_report(
     };
     let report = with_rule_env(rule_env, settings, |resolver, rule_env| {
         let upcase = (rule_env.upcase)();
-        build_candidates(&CandidateInputs {
-            rules: &rules,
-            resolver,
-            protected: &rule_env.protected,
-            tree,
-            volume,
-            upcase: upcase.as_ref(),
-            links: rule_env.links.as_ref(),
-            cancelled,
-        })
+        build_candidates_with_stage(
+            &CandidateInputs {
+                rules: &rules,
+                resolver,
+                protected: &rule_env.protected,
+                tree,
+                volume,
+                upcase: upcase.as_ref(),
+                links: rule_env.links.as_ref(),
+                cancelled,
+            },
+            stage,
+        )
     });
     let report = exclusions::apply_to_report(
         report,

@@ -32,31 +32,41 @@ pub struct SystemUpCase;
 
 impl UpCase for SystemUpCase {
     fn upper(&self, component: &str) -> String {
-        let src: Vec<u16> = component.encode_utf16().collect();
-        if src.is_empty() {
-            return String::new();
+        // The invariant uppercase of ASCII is `a`-`z` to `A`-`Z` and nothing else: no call to the
+        // system (and no two buffers) for the names that are almost all of a volume.
+        if component.is_ascii() {
+            return component.to_ascii_uppercase();
         }
-        let mut dst = vec![0u16; src.len()];
-        // SAFETY: `src` is a valid UTF-16 slice and `dst` has room for the same number of
-        // units (simple uppercase mapping never changes the length). The locale name is the
-        // static invariant name; version and reserved pointers are optional and unused.
-        let written = unsafe {
-            LCMapStringEx(
-                LOCALE_NAME_INVARIANT,
-                LCMAP_UPPERCASE,
-                &src,
-                Some(&mut dst),
-                None,
-                None,
-                LPARAM(0),
-            )
-        };
-        match usize::try_from(written) {
-            Ok(n) if n == src.len() => {
-                String::from_utf16(&dst).unwrap_or_else(|_| UnicodeUpCase.upper(component))
-            }
-            _ => UnicodeUpCase.upper(component),
+        system_upper(component)
+    }
+}
+
+/// [`SystemUpCase`] through `LCMapStringEx`, for any text.
+fn system_upper(component: &str) -> String {
+    let src: Vec<u16> = component.encode_utf16().collect();
+    if src.is_empty() {
+        return String::new();
+    }
+    let mut dst = vec![0u16; src.len()];
+    // SAFETY: `src` is a valid UTF-16 slice and `dst` has room for the same number of
+    // units (simple uppercase mapping never changes the length). The locale name is the
+    // static invariant name; version and reserved pointers are optional and unused.
+    let written = unsafe {
+        LCMapStringEx(
+            LOCALE_NAME_INVARIANT,
+            LCMAP_UPPERCASE,
+            &src,
+            Some(&mut dst),
+            None,
+            None,
+            LPARAM(0),
+        )
+    };
+    match usize::try_from(written) {
+        Ok(n) if n == src.len() => {
+            String::from_utf16(&dst).unwrap_or_else(|_| UnicodeUpCase.upper(component))
         }
+        _ => UnicodeUpCase.upper(component),
     }
 }
 
@@ -386,6 +396,15 @@ mod tests {
 
     fn fake_expand(s: &str) -> Option<String> {
         Some(s.replace("%FOO%", r"C:\Users\user"))
+    }
+
+    // The ASCII shortcut must agree with the system table on every ASCII character.
+    #[test]
+    fn the_ascii_shortcut_matches_the_system_table() {
+        let all: String = (0u8..0x80).map(char::from).collect();
+        assert_eq!(SystemUpCase.upper(&all), system_upper(&all));
+        assert_eq!(SystemUpCase.upper("node_modules"), "NODE_MODULES");
+        assert_eq!(SystemUpCase.upper("straße"), system_upper("straße"));
     }
 
     #[test]

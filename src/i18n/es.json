@@ -583,6 +583,14 @@
     "scanAnalyzed": "{done} analizados de unos {used} ocupados",
     "scanAnalyzedPlain": "analizados",
     "scanFinalizing": "Calculando lo que se puede liberar…",
+    "finalStepLine": "Paso {n} de {steps}: {what}",
+    "finalStepCount": "{what} ({done} de {total})",
+    "finalStep": {
+      "tree": "ordenando carpetas y tamaños",
+      "rules": "aplicando las reglas de limpieza",
+      "protected": "buscando lo protegido dentro",
+      "sizes": "midiendo cuánto se libera"
+    },
     "scanIndeterminate": "Analizando…",
     "scanAnalyzedOf": "analizados de unos {used} ocupados",
     "scanValueText": "{summary}, {percent} %",

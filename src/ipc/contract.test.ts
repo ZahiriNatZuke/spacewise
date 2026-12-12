@@ -25,6 +25,8 @@ import type {
   EmptiedBinDto,
   ExplorerView,
   ExportDto,
+  FinalizingDto,
+  FinalStep,
   FinishedEvent,
   FolderDeltaDto,
   FreeUpDto,
@@ -115,6 +117,7 @@ const opt = (f: Req): Opt => ({ ...f, optional: true });
 // Enum lists. `satisfies` makes the compiler reject a value that is not in the type; the Rust
 // side checks the lists against the real enums (`enums.json`), and the test below compares both.
 const RISK = ['seguro', 'revisar', 'peligroso'] as const satisfies readonly Risk[];
+const FINAL_STEP = ['tree', 'rules', 'protected', 'sizes'] as const satisfies readonly FinalStep[];
 const METHOD = ['command', 'delete', 'recycle'] as const satisfies readonly Method[];
 const CATEGORY = [
   'games',
@@ -496,6 +499,7 @@ const SHAPES: Record<string, Req> = {
     done: bool,
     cancelled: bool,
     current_path: opt(str),
+    finalizing: opt(obj<FinalizingDto>({ step: en(FINAL_STEP), done: num, total: num })),
   }),
   finished_event: obj<FinishedEvent>({
     scan_id: num,
@@ -740,6 +744,7 @@ describe('IPC contract: Rust fixtures against types.ts', () => {
       risk: RISK,
       method: METHOD,
       scan_outcome: OUTCOME,
+      final_step: FINAL_STEP,
       update_status: UPDATE,
       weekday: WEEKDAY,
       task_mode: MODE,

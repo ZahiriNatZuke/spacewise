@@ -24,6 +24,12 @@
       "UnsupportedInPortable",
       "Internal"
     ],
+    "final_step": [
+      "tree",
+      "rules",
+      "protected",
+      "sizes"
+    ],
     "item_result": [
       "dry_run",
       "moved_to_recycle_bin",

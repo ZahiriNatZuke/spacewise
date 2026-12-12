@@ -44,7 +44,9 @@ use crate::ipc::read::{
     ActionabilityDto, CandidateDto, DisabledRuleDto, DriveDto, RecommendationsPage, ScanStarted,
 };
 use crate::ipc::saved::{LoadedScanDto, SavedScanDto, SavedScansSizeDto};
-use crate::ipc::scan::{FinishedEvent, Outcome, ProgressEvent, SavedEvent, TopDto};
+use crate::ipc::scan::{
+    FinalStep, FinalizingDto, FinishedEvent, Outcome, ProgressEvent, SavedEvent, TopDto,
+};
 use crate::ipc::zones::ProtectedZoneDto;
 use crate::scheduled_ipc::{ScheduleDto, ScheduledDto, ScheduledInput, StaleTasksDto, WeekdayDto};
 use crate::settings::Settings;
@@ -467,9 +469,15 @@ fn cases() -> Vec<Case> {
         done: false,
         cancelled: false,
         current_path: Some(r"D:\Juegos\Steam".to_owned()),
+        finalizing: Some(FinalizingDto {
+            step: FinalStep::Rules,
+            done: 3,
+            total: 85,
+        }),
     };
     let progress_final = ProgressEvent {
         current_path: None,
+        finalizing: None,
         done: true,
         ..progress.clone()
     };
@@ -921,6 +929,8 @@ fn cases() -> Vec<Case> {
                 "category": Category::BAR_ORDER.iter().map(to_value).collect::<Vec<_>>(),
                 "risk": variants!(Risk => Risk::Safe, Risk::Review, Risk::Dangerous),
                 "method": variants!(Method => Method::Command, Method::Delete, Method::Recycle),
+                "final_step": variants!(FinalStep => FinalStep::Tree, FinalStep::Rules,
+                    FinalStep::Protected, FinalStep::Sizes),
                 "scan_outcome": variants!(Outcome => Outcome::Completed, Outcome::Cancelled,
                     Outcome::Failed),
                 "update_status": variants!(UpdateStatus => UpdateStatus::Disabled,

@@ -5,7 +5,10 @@
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::sync::Mutex;
 
-use spacewise_rules::candidates::{Candidate, CandidateInputs, CandidateReport, build_candidates};
+use spacewise_rules::candidates::{
+    Candidate, CandidateInputs, CandidateReport, CandidateStage, build_candidates,
+    build_candidates_with_stage,
+};
 use spacewise_rules::detect::Probe;
 use spacewise_rules::estimate::{
     LinkSource, estimate_one, estimate_selection, estimate_selection_total,
@@ -970,6 +973,66 @@ fn req030_a_candidate_with_protected_entries_inside_is_cleaned_only_entry_by_ent
         "the protected entries free nothing: only own.tmp and build.log count"
     );
     assert_eq!(report.total_freeable_bytes(), 15 * MIB);
+}
+
+// The protected entries are found however deep they lie, with names that the normalization
+// changes (trailing dots and spaces, mixed case).
+#[test]
+fn req030_protected_entries_deep_inside_a_candidate_are_found() {
+    let mut b = Builder::new(r"C:\");
+    b.file(&format!(r"{LOCAL}\Temp\a\b. \c\d\e\f\g\own.tmp"), 10 * MIB);
+    b.file(
+        &format!(r"{LOCAL}\Temp\a\b. \c\d\e\f\g\.GIT\objects\x"),
+        20 * MIB,
+    );
+    b.file(&format!(r"{LOCAL}\Temp\z\Secrets\key.txt"), MIB);
+    let report = run(&b.finish(), VolumeClass::Fixed);
+    let temp = find(&report, "user-temp");
+    assert_eq!(temp.len(), 1);
+    assert!(temp[0].protected_inside);
+    assert_eq!(temp[0].freeable_bytes(), 10 * MIB);
+}
+
+// The scan screen shows where the rules are: every rule, then every candidate, then the sizes.
+#[test]
+fn the_stages_of_the_candidates_are_reported_in_order() {
+    let tree = temp_with_project();
+    let env = MapEnv::new(ENV);
+    let protected = ProtectedSet::build_basic(&env, &FixedSyncRoots::default());
+    let probe = DirsProbe::new(&[r"C:\Users\usuario"]);
+    let resolver = Resolver::new(&env, &protected, &probe, &MarkerSettings::new());
+    let rules = load_embedded().unwrap();
+    let stages = Mutex::new(Vec::new());
+    let report = build_candidates_with_stage(
+        &CandidateInputs {
+            rules: &rules,
+            resolver: &resolver,
+            protected: &protected,
+            tree: &tree,
+            volume: VolumeClass::Fixed,
+            upcase: &UnicodeUpCase,
+            links: &FakeLinks::default(),
+            cancelled: &|| false,
+        },
+        &|s| stages.lock().unwrap().push(s),
+    );
+    let stages = stages.into_inner().unwrap();
+    let total = rules.entries.len();
+    assert_eq!(
+        stages.first(),
+        Some(&CandidateStage::Matching { done: 0, total })
+    );
+    assert!(stages.contains(&CandidateStage::Matching {
+        done: total - 1,
+        total
+    }));
+    let candidates = report.candidates.len();
+    assert!(candidates > 0);
+    assert!(stages.contains(&CandidateStage::Checking {
+        done: candidates - 1,
+        total: candidates
+    }));
+    assert_eq!(stages.last(), Some(&CandidateStage::Measuring));
 }
 
 #[test]

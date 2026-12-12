@@ -687,6 +687,15 @@ impl ProtectedSet {
         self.tier_roots(tier).any(|r| r.starts_with(p))
     }
 
+    /// Normalized form of the entry `name` inside the normalized folder `parent`, with the
+    /// list's normalizers (see [`crate::normalize::normalize_child`]). `None` when the name needs
+    /// the full path: normalize that with [`Self::normalize`] or test it with
+    /// [`Self::is_protected`].
+    #[must_use]
+    pub fn normalize_child(&self, parent: &NormalizedPath, name: &str) -> Option<NormalizedPath> {
+        crate::normalize::normalize_child(parent, name, self.upcase.as_ref(), self.short.as_ref())
+    }
+
     /// Normalizes `path` like the list does (for callers that check many related paths).
     ///
     /// # Errors

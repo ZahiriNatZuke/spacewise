@@ -483,6 +483,21 @@ export interface ProgressEvent {
    * first and the final events.
    */
   current_path?: string;
+  /**
+   * After the walk (`done`): the step of the work that remains before the result. Several events
+   * with `done` may come; the counters stay those of the walk.
+   */
+  finalizing?: FinalizingDto;
+}
+
+/** Steps after the walk: the tree, the rules, the protected entries inside, the sizes. */
+export type FinalStep = 'tree' | 'rules' | 'protected' | 'sizes';
+
+/** Where the work after the walk is; `total` is 0 when the step has no count. */
+export interface FinalizingDto {
+  step: FinalStep;
+  done: number;
+  total: number;
 }
 
 export type ScanOutcome = 'completed' | 'cancelled' | 'failed';

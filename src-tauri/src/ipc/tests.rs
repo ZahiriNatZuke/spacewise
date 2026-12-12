@@ -24,7 +24,9 @@ use super::app;
 use super::error::{ErrorCode, IpcError};
 use super::guard;
 use super::read;
-use super::scan::{EventSink, FinishedEvent, Outcome, ProgressEvent, SavedEvent, ScanRequest};
+use super::scan::{
+    EventSink, FinalStep, FinishedEvent, Outcome, ProgressEvent, SavedEvent, ScanRequest,
+};
 use crate::data_dir::{DataDir, DataMode};
 use crate::logging::{RotatingLog, Sanitizer};
 use crate::platform::{Platform, RuleEnv, SavedBase};
@@ -411,6 +413,53 @@ fn req005_scan_reports_progress_and_the_explorer_reads_the_result() {
         assert!(read::get_node(&f.state, scan_id, 0, Some(depth)).is_ok());
     }
     assert!(!f.state.hub.is_running());
+}
+
+// After the walk the screen says which step is running instead of standing still: the tree,
+// then the rules, the protected entries inside what they found and the sizes, in that order, with
+// the counters of the walk.
+#[test]
+fn after_the_walk_the_progress_names_each_step() {
+    let f = fixture();
+    populate(&f.tree);
+    let (_, finished, sink) = scan_and_wait(&f, "c");
+    assert_eq!(finished.outcome, Outcome::Completed);
+    let progress = sink.progress.lock().unwrap();
+    let first_done = progress.iter().position(|p| p.done).expect("a final event");
+    let walk_end = &progress[first_done];
+    assert_eq!(
+        walk_end.finalizing.map(|f| f.step),
+        Some(FinalStep::Tree),
+        "the end of the walk already says the tree is being built"
+    );
+    assert!(
+        progress[..first_done]
+            .iter()
+            .all(|p| p.finalizing.is_none())
+    );
+    let after = &progress[first_done..];
+    assert!(after.iter().all(|p| p.done && p.finalizing.is_some()));
+    assert!(after.iter().all(|p| p.entries == walk_end.entries));
+    let steps: Vec<FinalStep> = after
+        .iter()
+        .filter_map(|p| p.finalizing.map(|f| f.step))
+        .collect();
+    let mut order = steps.clone();
+    order.dedup();
+    assert_eq!(
+        order,
+        [
+            FinalStep::Tree,
+            FinalStep::Rules,
+            FinalStep::Protected,
+            FinalStep::Sizes
+        ]
+    );
+    let rules = after
+        .iter()
+        .find_map(|p| p.finalizing.filter(|f| f.step == FinalStep::Rules))
+        .expect("rules step");
+    assert!(rules.total > 0 && rules.done < rules.total);
 }
 
 // The `ProtectedSet` (and the cloud-root warnings it logs when built) exists once per scan.

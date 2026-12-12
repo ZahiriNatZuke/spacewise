@@ -6,6 +6,8 @@ the MIT license.
 
 > Versión en español: [README.es.md](README.es.md)
 
+![Spacewise Summary after scanning drive C: a bar splits the used space into games, apps, system, other and personal files, and below it a table lists what can be recovered, with size, risk and whether it comes back](docs/screenshot.en.png)
+
 Built with Tauri 2, Rust and React.
 
 ## What it does

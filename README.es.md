@@ -6,6 +6,8 @@ abierto, con licencia MIT.
 
 > English version: [README.md](README.md)
 
+![Resumen de Spacewise tras analizar el disco C: una barra reparte el espacio usado entre juegos, aplicaciones, sistema, otros y archivos personales, y debajo una tabla lista lo que se puede recuperar, con su tamaño, su riesgo y si se regenera](docs/screenshot.es.png)
+
 Hecho con Tauri 2, Rust y React.
 
 ## Qué hace

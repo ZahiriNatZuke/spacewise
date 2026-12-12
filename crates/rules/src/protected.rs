@@ -295,6 +295,33 @@ impl ProtectedSet {
         )
     }
 
+    /// The set the elevated helper uses for one rule (REQ-093): the whole compiled list, with the
+    /// exact folders of that rule in [`crate::elevated`] carved out. An unknown rule has none.
+    #[must_use]
+    pub fn build_for_elevated_rule(
+        env: &dyn EnvSource,
+        sync: &dyn SyncRootSource,
+        upcase: Box<dyn UpCase + Send + Sync>,
+        short: Box<dyn ShortNames + Send + Sync>,
+        rule_id: &str,
+    ) -> Self {
+        let mut set = Self::build(env, sync, upcase, short);
+        for template in crate::elevated::exceptions(rule_id) {
+            match expand_template(template, env)
+                .and_then(|p| normalize(&p, set.upcase.as_ref(), set.short.as_ref()).ok())
+            {
+                Some(p) => set.exceptions.push(p),
+                None => set.unresolved.push(template),
+            }
+        }
+        set
+    }
+
+    /// Protects one more path and what is inside.
+    pub fn protect(&mut self, path: &str) {
+        self.add_root(path);
+    }
+
     /// Builds the set, resolving `%VAR%` templates from `env` and adding the registered sync
     /// roots. Entries that do not normalize are dropped (they cannot match anything).
     #[must_use]

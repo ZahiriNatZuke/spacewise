@@ -265,7 +265,9 @@ fn the_pipe_only_lets_its_user_in() {
     // The ACL of the real object: one entry, for this user, and nothing inherited.
     let (_, server) = launch::create_pipe().unwrap();
     let acl = spacewise_helper::ffi::pipe::dacl(&server).unwrap();
-    assert_eq!(acl, format!("D:P(A;;FA;;;{sid})"));
+    // Windows writes the built-in administrator (the user of the CI runners) as an alias.
+    let shown = if sid.ends_with("-500") { "LA" } else { &sid };
+    assert_eq!(acl, format!("D:P(A;;FA;;;{shown})"));
 
     // With the ACL of somebody else (SYSTEM), this user is kept out.
     let name = format!("{}{:032x}", launch::PIPE_PREFIX, std::process::id());

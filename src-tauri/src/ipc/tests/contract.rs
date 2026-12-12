@@ -27,7 +27,7 @@ use spacewise_scanner::view::{CategoryBytes, ExplorerView, NodeView, OthersView}
 use crate::ipc::app::{DeleteLocalDataDto, SettingsDto};
 use crate::ipc::clean::{
     CleanItemDto, CleanReportDto, EmptiedBinDto, ExportDto, OplogPage, PreviewCommandDto,
-    PreviewDto, PreviewItemDto, ReasonDto,
+    PreviewDto, PreviewItemDto, PreviewSkippedDto, ReasonDto,
 };
 use crate::ipc::cloud::{
     CloudStorageDto, DriveFsDto, FreeUpDto, FreeUpGroupDto, FreeUpReportDto, SyncRootDto,
@@ -629,11 +629,18 @@ fn cases() -> Vec<Case> {
                 plan_id: "plan1".to_owned(),
                 items: vec![plan_item_full],
                 total_bytes: 4096,
+                skipped: vec![PreviewSkippedDto {
+                    candidate_id: 4,
+                    rule_id: "pip-cache".to_owned(),
+                    reason: "tool_not_found",
+                    tool: "pip",
+                }],
             },
             Some(&PreviewDto {
                 plan_id: "plan1".to_owned(),
                 items: vec![plan_item_min],
                 total_bytes: 4096,
+                skipped: Vec::new(),
             }),
         ),
         case(

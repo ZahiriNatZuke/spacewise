@@ -999,6 +999,43 @@ fn a_command_with_a_verified_tool_runs() {
     assert_eq!(result.items_done, 1);
 }
 
+/// A tool that disappears after the task was saved (pip, npm...) skips only its rule: the rest of
+/// the scheduled run goes on.
+#[test]
+fn a_missing_tool_skips_its_rule_and_the_run_goes_on() {
+    let fx = Fx::new();
+    fx.local_file(r"uv\cache\pkg.bin", 30 * KB);
+    fx.local_file(r"CrashDumps\a.dmp", 8 * KB);
+    let bin = fx.tree.dir("bin").unwrap();
+    fs::write(bin.join("uv.exe"), b"MZ placeholder").unwrap();
+    let host = HostEnv::from_vars([("PATH", bin.as_os_str())]);
+    let verifier = Fixed(VerificationStatus::Verified);
+    let runner = Runner::new(
+        &host,
+        Resolver::new(host.search_path(), &[]),
+        &verifier,
+        RunConfig::default(),
+    );
+    let mut task = fx.task("both", TaskMode::Clean, &["uv-cache", "crashdumps"]);
+    fx.approve(&mut task, Some(&runner));
+    fx.write_tasks(&[task]);
+    // The tool is uninstalled before the run.
+    fs::remove_file(bin.join("uv.exe")).unwrap();
+    let result = run_task("both", &fx.services(Some(&runner)));
+    assert_eq!(result.outcome, Outcome::Cleaned, "{result:?}");
+    assert!(fx.exec.commands.borrow().is_empty());
+    assert_eq!(fx.exec.cleaned.borrow().len(), 1, "{result:?}");
+    assert_eq!(result.items_done, 1);
+    assert!(
+        result
+            .warnings
+            .iter()
+            .any(|w| w.contains("uv-cache") && w.contains("tool not available")),
+        "{:?}",
+        result.warnings
+    );
+}
+
 // --- unattended run with the real executor (T19 round 3) ---------------------------------------
 
 /// The real [`SystemExecutor`], recording where each entry landed in the Recycle Bin so the

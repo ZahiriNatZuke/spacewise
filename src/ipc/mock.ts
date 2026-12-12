@@ -25,6 +25,7 @@ import {
   type OplogRecord,
   type PreviewDto,
   type PreviewItemDto,
+  type PreviewSkippedDto,
   type ProgressEvent,
   type ProtectedZoneDto,
   type RecommendationsChangedEvent,
@@ -118,6 +119,8 @@ export interface MockOptions {
   elevatedCandidates?: boolean;
   /** The administrator helper exists (default true). */
   elevationAvailable?: boolean;
+  /** Command rules whose tool is not on the computer: rule id → tool name (default none). */
+  missingTools?: Readonly<Record<string, string>>;
 }
 
 export interface MockIpc {
@@ -1189,14 +1192,27 @@ export function createMockIpc(options: MockOptions = {}): MockIpc {
         throw new IpcError('InvalidArgument', 'ids vacíos o repetidos');
       }
       requireLive(scanId);
-      const items: PreviewItemDto[] = candidateIds.map((cid, index) => {
+      const skipped: PreviewSkippedDto[] = [];
+      const items: PreviewItemDto[] = [];
+      for (const cid of candidateIds) {
         const c = CANDIDATES[cid];
         if (!c) throw new IpcError('NotFound', 'candidato desconocido');
         if (c.actionability.kind !== 'executable') {
           throw new IpcError('Rejected', 'este candidato no se puede ejecutar');
         }
+        const missing = options.missingTools?.[c.rule_id];
+        if (c.method === 'command' && missing !== undefined) {
+          // Como el backend: la regla queda fuera con su motivo y el resto sigue.
+          skipped.push({
+            candidate_id: c.id,
+            rule_id: c.rule_id,
+            reason: 'tool_not_found',
+            tool: missing,
+          });
+          continue;
+        }
         const item: PreviewItemDto = {
-          id: index,
+          id: items.length,
           candidate_id: c.id,
           rule_id: c.rule_id,
           path: c.path,
@@ -1211,15 +1227,20 @@ export function createMockIpc(options: MockOptions = {}): MockIpc {
             ...(c.id === UNKNOWN_TOOL_ID ? { reason: 'firma no reconocida' } : {}),
           };
         }
-        return item;
-      });
-      planCounter += 1;
+        items.push(item);
+      }
+      let planId = '';
+      if (items.length > 0) {
+        planCounter += 1;
+        planId = `plan-${planCounter}`;
+        plans.set(planId, { id: planId, items });
+      }
       const dto: PreviewDto = {
-        plan_id: `plan-${planCounter}`,
+        plan_id: planId,
         items,
         total_bytes: items.reduce((s, i) => s + i.size_on_disk, 0),
+        ...(skipped.length > 0 ? { skipped } : {}),
       };
-      plans.set(dto.plan_id, { id: dto.plan_id, items });
       return Promise.resolve(dto);
     },
     dryRun(planId) {

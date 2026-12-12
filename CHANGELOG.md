@@ -53,6 +53,11 @@ All notable changes to Spacewise are recorded here. The format follows
   inside Users no longer all count as "Other". AppData counts as Apps, and tool folders such as .npm, .vscode or conda
   count as Development.
 - **Scan again button:** it stays on one line and its icon is drawn at its proper size.
+- **Review cleanup:** it no longer stays closed when pip is not found. A cleanup whose tool is missing is skipped with
+  a notice at the top of the review ("pip was not found"), and the rest is reviewed and cleaned as usual; a scheduled
+  cleanup skips it the same way. pip is now also found when Python was installed only for the py launcher, for the
+  current user or with `pip install --user`, never through the Microsoft Store shortcuts. If the review cannot open,
+  the reason shows next to the button.
 
 ## [0.2.0] - 2026-12-12
 

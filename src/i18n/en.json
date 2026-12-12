@@ -217,6 +217,7 @@
     "total": "Up to {size} could be freed.",
     "selected": "{count} chosen, {size}",
     "previewButton": "Review cleanup",
+    "previewFailed": "The review could not open: {error}",
     "risk": {
       "seguro": "Safe",
       "revisar": "Review",
@@ -367,7 +368,8 @@
       "clean": "Clean {size}",
       "simulate": "Simulate without deleting",
       "note": "What goes to the Recycle Bin can be recovered. Every cleanup is kept in the log.",
-      "shaderWarning": "This includes shader caches: they come back on their own, but the next time you open each game it may take several minutes to load while they are rebuilt."
+      "shaderWarning": "This includes shader caches: they come back on their own, but the next time you open each game it may take several minutes to load while they are rebuilt.",
+      "skipped": "Skipped “{name}”: {tool} was not found on this computer. The rest is reviewed as usual."
     },
     "permanent": {
       "title": "Permanent delete",

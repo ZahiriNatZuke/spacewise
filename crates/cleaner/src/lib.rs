@@ -16,6 +16,7 @@ pub mod lock;
 pub mod manual;
 pub mod oplog;
 pub mod plan;
+pub mod python_lookup;
 pub mod recycle;
 pub mod recycle_bin;
 pub mod revalidate;

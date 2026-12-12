@@ -45,6 +45,7 @@ import type {
   ReasonDto,
   PreviewDto,
   PreviewItemDto,
+  PreviewSkippedDto,
   ProgressEvent,
   ProtectedZoneDto,
   LoadedScanDto,
@@ -415,7 +416,21 @@ const SHAPES: Record<string, Req> = {
     tasks_failed_count: num,
     tasks_failed: arr(str),
   }),
-  preview: obj<PreviewDto>({ plan_id: str, items: arr(previewItem), total_bytes: num }),
+  preview: obj<PreviewDto>({
+    plan_id: str,
+    items: arr(previewItem),
+    total_bytes: num,
+    skipped: opt(
+      arr(
+        obj<PreviewSkippedDto>({
+          candidate_id: num,
+          rule_id: str,
+          reason: en(['tool_not_found'] as const),
+          tool: str,
+        }),
+      ),
+    ),
+  }),
   clean_report: obj<CleanReportDto>({
     plan_id: str,
     dry_run: bool,

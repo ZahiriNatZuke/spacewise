@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 
 import { I18nProvider } from '../../i18n';
-import { createMockIpc } from '../../ipc/mock';
+import { createMockIpc, type MockOptions } from '../../ipc/mock';
 import { IpcError } from '../../ipc/types';
 import type { CandidateDto, CleanReportDto, IpcApi, PreviewDto } from '../../ipc/types';
 import { CleanupView } from './CleanupView';
@@ -11,8 +11,8 @@ import type { CleanupCandidate } from './cleanup-model';
 
 const GIB = 1024 ** 3;
 
-async function setup(overrides: Partial<IpcApi> = {}) {
-  const mock = createMockIpc();
+async function setup(overrides: Partial<IpcApi> = {}, options: MockOptions = {}) {
+  const mock = createMockIpc(options);
   const { scan_id } = await mock.api.startScan('C');
   await Promise.resolve();
   const api: IpcApi = { ...mock.api, ...overrides };
@@ -801,5 +801,49 @@ describe('lista de limpieza fiel a la maqueta', () => {
     await screen.findByRole('heading', { name: /Elementos omitidos \(1\)/ });
     expect(screen.getByText('Omitido (otro programa lo estaba usando)')).toBeTruthy();
     expect(screen.queryByText(/cambió o está en uso/)).toBeNull();
+  });
+});
+
+describe('una herramienta que no está no bloquea la revisión', () => {
+  it('con la selección por defecto y npm sin encontrar, la revisión se abre con el aviso arriba', async () => {
+    const { user, controls } = await setup({}, { missingTools: { 'cache-npm': 'npm' } });
+    await user.click(screen.getByRole('button', { name: 'Revisar limpieza' }));
+    const screenEl = await review();
+    const notice = within(screenEl).getByRole('status');
+    expect(notice.textContent).toContain('Se saltó «Caché de npm»: no se encontró npm');
+    // Bajo la cabecera, antes de la lista: donde se mira al entrar, no al final.
+    const list = within(screenEl).getByRole('list', { name: /limpiezas/i });
+    expect(notice.compareDocumentPosition(list) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(screenEl.querySelector('.review-head')!.nextElementSibling).toBe(notice);
+    // El resto sí se revisa y se puede limpiar.
+    expect(within(list).queryByText('Caché de npm')).toBeNull();
+    expect(within(list).getByText('Archivos temporales del usuario')).toBeTruthy();
+    expect(screen.getByRole('button', { name: /^Limpiar/ })).toHaveProperty('disabled', false);
+    expect(screen.queryByRole('alert')).toBeNull();
+    const built = controls.calls().filter((c) => c.command === 'build_preview');
+    expect(built).toHaveLength(1);
+  });
+
+  it('si todas las elegidas se saltan, la revisión se abre y no deja limpiar', async () => {
+    const { user } = await setup({}, { missingTools: { 'cache-npm': 'npm' } });
+    await user.click(checkbox(/Local\\Temp/));
+    await user.click(screen.getByRole('button', { name: 'Revisar limpieza' }));
+    const screenEl = await review();
+    expect(within(screenEl).getByRole('status').textContent).toContain('no se encontró npm');
+    expect(screen.getByRole('button', { name: /^Limpiar/ })).toHaveProperty('disabled', true);
+  });
+
+  it('si la revisión no se puede abrir, el aviso sale junto al botón', async () => {
+    const { user } = await setup({
+      buildPreview: () => Promise.reject(new IpcError('Failed', 'no se pudo leer un elemento')),
+    });
+    const button = screen.getByRole('button', { name: 'Revisar limpieza' });
+    await user.click(button);
+    const alert = await screen.findByRole('alert');
+    expect(alert.textContent).toContain('No se pudo abrir la revisión');
+    expect(alert.textContent).toContain('no se pudo leer un elemento');
+    const dock = alert.closest('.cleanup-dock');
+    expect(dock).not.toBeNull();
+    expect(dock!.contains(button)).toBe(true);
   });
 });

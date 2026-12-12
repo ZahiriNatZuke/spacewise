@@ -13,7 +13,7 @@ use spacewise_rules::ffi::links::LinkInfo;
 use spacewise_rules::model::{Method, Risk};
 use spacewise_rules::normalize::{NoShortNames, UnicodeUpCase, normalize_basic};
 use spacewise_rules::policy::{Actionability, InformativeReason};
-use spacewise_rules::protected::{FixedSyncRoots, MapEnv, ProtectedSet};
+use spacewise_rules::protected::{FixedSyncRoots, MapEnv, ProtectedSet, Tier};
 use spacewise_scanner::tree::{NodeFlags, NodeId, NodeInfo, Tree, TreeBuilder};
 
 fn env() -> MapEnv {
@@ -295,6 +295,28 @@ fn layered_exclusions_add_protection() {
     assert!(!layered.is_protected(r"C:\Users\usuario\AppData\Local\Temp\other"));
     assert!(!layered.is_protected(r"D:\Projects\web\app\src"));
     assert_eq!(layered.exclusions().len(), 2);
+}
+
+#[test]
+fn layered_exclusions_hold_in_the_expert_scope_and_keep_the_tiers() {
+    // The expert-mode and duplicates removals enforce only the System tier (REQ-091, REQ-096);
+    // the user's exclusions still protect there (REQ-097), and the tiers are unchanged.
+    let layered = ProtectedSet::build_basic(&env(), &FixedSyncRoots::default())
+        .with_exclusions(set(&[r"%USERPROFILE%\Downloads\keep"]))
+        .system_tier_only();
+    assert!(layered.is_protected(r"C:\Users\usuario\Downloads\keep\a.txt"));
+    assert!(!layered.is_protected(r"C:\Users\usuario\Downloads\setup.exe"));
+    assert!(layered.is_protected(r"C:\Windows\notepad.exe"));
+    assert_eq!(
+        layered.tier_of(r"C:\Users\usuario\Downloads"),
+        Some(Tier::UserData)
+    );
+    // The same order of construction as the app's: exclusions layered after the scope.
+    let other = ProtectedSet::build_basic(&env(), &FixedSyncRoots::default())
+        .system_tier_only()
+        .with_exclusions(set(&[r"%USERPROFILE%\Downloads\keep"]));
+    assert!(other.is_protected(r"C:\Users\usuario\Downloads\keep"));
+    assert!(!other.is_protected(r"C:\Users\usuario\Downloads\other"));
 }
 
 // ---- candidates (REQ-097: never a candidate of any rule) -------------------------------------

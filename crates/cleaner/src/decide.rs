@@ -63,6 +63,10 @@ pub enum SkipReason {
     PathChanged,
     /// The rule root could not be opened or resolved.
     RootUnavailable,
+    /// The size or the modification time differs from the analysis (duplicates, REQ-096).
+    ContentChanged,
+    /// The copy that was to stay no longer exists or changed (duplicates, REQ-096).
+    KeptCopyMissing,
 }
 
 /// Why the order itself is refused. Nothing is deleted and the refusal is logged.
@@ -131,6 +135,8 @@ impl fmt::Display for SkipReason {
             Self::OtherVolume => f.write_str("the item is on another volume"),
             Self::PathChanged => f.write_str("the final path changed"),
             Self::RootUnavailable => f.write_str("the rule root is unavailable"),
+            Self::ContentChanged => f.write_str("the item changed since the analysis"),
+            Self::KeptCopyMissing => f.write_str("the copy that stays is gone or changed"),
         }
     }
 }

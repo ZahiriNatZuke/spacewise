@@ -28,6 +28,7 @@ const COMMANDS: &[&str] = &[
     "get_cloud_storage",
     "get_free_up",
     "run_free_up",
+    "get_stale_tasks",
     "list_scheduled",
     "create_scheduled",
     "update_scheduled",

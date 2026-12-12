@@ -410,6 +410,7 @@ fn cases() -> Vec<Case> {
                 rejected: Some("reason".to_owned()),
                 portable: true,
                 keeps_scheduled: true,
+                scheduling: true,
             },
         ),
         plain("delete_local_data", &delete_local),
@@ -522,6 +523,7 @@ fn cases() -> Vec<Case> {
                 notes: Some("notes".to_owned()),
                 portable: true,
                 releases_url: Some("https://example.com/releases".to_owned()),
+                portable_package: true,
                 message: Some("message".to_owned()),
             },
             Some(&UpdateInfoDto {
@@ -530,6 +532,7 @@ fn cases() -> Vec<Case> {
                 notes: None,
                 portable: false,
                 releases_url: None,
+                portable_package: false,
                 message: None,
             }),
         ),

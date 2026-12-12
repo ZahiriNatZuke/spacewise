@@ -22,7 +22,7 @@ use spacewise_cleaner::scheduled_store::{
 use spacewise_scheduler::security::owner_is_trusted;
 use spacewise_scheduler::{
     CLI_FILE_NAME, PathCorrection, Schedule, SchedulerError, TaskDefinition, TaskScheduler,
-    Weekday, correct_cli_paths, validate_cli_path,
+    Weekday, cli_is_missing, correct_cli_paths, validate_cli_path, validate_portable_cli_path,
 };
 
 use crate::ipc::error::{IpcError, IpcResult};
@@ -378,6 +378,73 @@ pub fn installed_cli() -> Option<PathBuf> {
     installed_cli_with(&SystemInstall)
 }
 
+/// Path of the portable CLI next to this executable (REQ-100), decided on the safe side like
+/// [`installed_cli_with`]: the final folder of the running executable must be on a fixed drive (a
+/// USB drive or card can be swapped under the same letter), the CLI must be there, and the folder
+/// and the CLI must be closed to other accounts (T23 C1: another account must not be able to
+/// change what the tasks run). Anything else gives `None` and the commands answer
+/// `UnsupportedInPortable`.
+#[must_use]
+pub fn portable_cli_with(
+    probe: &dyn InstallProbe,
+    drive_is_fixed: &dyn Fn(char) -> bool,
+) -> Option<PathBuf> {
+    let running = probe.final_path(&probe.exe_dir()?)?;
+    let folder = without_verbatim(&running)?;
+    let cli = folder.join(CLI_FILE_NAME);
+    if let Err(error) = validate_portable_cli_path(&cli, drive_is_fixed) {
+        tracing::info!(%error, "portable fuera de una unidad fija: sin tareas programadas");
+        return None;
+    }
+    if !probe.is_file(&cli) {
+        return None;
+    }
+    if !probe.closed_to_others(&folder) || !probe.closed_to_others(&cli) {
+        tracing::warn!(
+            "la carpeta portable o el CLI admiten escritura de otras cuentas: sin tareas programadas"
+        );
+        return None;
+    }
+    Some(cli)
+}
+
+/// [`portable_cli_with`] over the real system.
+#[must_use]
+pub fn portable_cli() -> Option<PathBuf> {
+    use spacewise_cleaner::revalidate::{SystemVolumes, VolumeProbe};
+    use spacewise_scanner::volumes::VolumeClass;
+    portable_cli_with(&SystemInstall, &|letter| {
+        SystemVolumes.class(letter) == Some(VolumeClass::Fixed)
+    })
+}
+
+/// Tasks of the user's folder whose CLI is no longer where they point (REQ-100): a portable
+/// folder that was moved. Windows cannot start them, so they do nothing; the app warns.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+pub struct StaleTasksDto {
+    pub count: u32,
+}
+
+/// `get_stale_tasks`: only the portable build asks; the installed one corrects its tasks at
+/// start-up (REQ-070).
+///
+/// # Errors
+/// `Failed` when the scheduler cannot be read.
+pub fn get_stale_tasks_impl(state: &AppState) -> IpcResult<StaleTasksDto> {
+    if state.data_dir.mode() != crate::data_dir::DataMode::Portable {
+        return Ok(StaleTasksDto { count: 0 });
+    }
+    let entries = state.scheduler.list().map_err(scheduler_error)?;
+    let count = entries
+        .iter()
+        .filter_map(|e| e.definition.as_ref().ok())
+        .filter(|d| cli_is_missing(&d.command, &|p: &Path| p.is_file()))
+        .count();
+    Ok(StaleTasksDto {
+        count: u32::try_from(count).unwrap_or(u32::MAX),
+    })
+}
+
 fn cli_path(state: &AppState) -> IpcResult<&Path> {
     state
         .cli_path
@@ -663,6 +730,11 @@ pub fn correct_at_startup(
 }
 
 // ---- Tauri wrappers -----------------------------------------------------------------------------
+
+#[tauri::command(async)]
+pub fn get_stale_tasks(state: tauri::State<'_, AppState>) -> IpcResult<StaleTasksDto> {
+    guard::run(|| self::get_stale_tasks_impl(&state))
+}
 
 #[tauri::command(async)]
 pub fn list_scheduled(state: tauri::State<'_, AppState>) -> IpcResult<Vec<ScheduledDto>> {

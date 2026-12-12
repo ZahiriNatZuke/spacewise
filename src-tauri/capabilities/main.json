@@ -30,6 +30,7 @@
     "allow-get-cloud-storage",
     "allow-get-free-up",
     "allow-run-free-up",
+    "allow-get-stale-tasks",
     "allow-list-scheduled",
     "allow-create-scheduled",
     "allow-update-scheduled",

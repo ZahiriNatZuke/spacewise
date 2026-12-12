@@ -710,5 +710,62 @@
         "capacity": "Capacity"
       }
     }
+  },
+  "expert": {
+    "banner": "Expert mode is on: protected personal data can be sent to the Recycle Bin.",
+    "turnOff": "Turn off",
+    "heading": "Expert mode",
+    "hint": "Unlocks «Send to Recycle Bin» in Explore for Documents, Desktop, Pictures, Videos, Music, Downloads, steamapps\\common and .git folders. Windows, programs, credentials, browser sessions, Store apps and cloud folders stay locked. Everything goes to the Recycle Bin and every order asks again. It turns off when the app closes.",
+    "toggle": "Turn on expert mode",
+    "cancelled": "Expert mode was not turned on.",
+    "error": "Expert mode could not be changed: {reason}",
+    "recycle": "Send to Recycle Bin",
+    "recycling": "Sending…",
+    "recycled": "{size} went to the Recycle Bin. The map still shows the scan: scan again to see it updated.",
+    "partial": "{done} of {total} items went to the Recycle Bin; the rest changed since the scan and was left alone.",
+    "notSent": "Nothing was sent: it changed since the scan or could not be moved.",
+    "recycleCancelled": "Nothing was sent.",
+    "recycleError": "It was not sent: {reason}",
+    "userData": "Protected personal data: with expert mode it can only go to the Recycle Bin.",
+    "systemLocked": "Protected system data: never offers actions.",
+    "containsSystem": "Holds protected system data: it cannot be sent to the Recycle Bin."
+  },
+  "duplicates": {
+    "find": "Find duplicates",
+    "heading": "Duplicate files",
+    "back": "Back to Explore",
+    "intro": "Files with the same size and the same content (SHA-256). Cloud files, system data, hard links and links are left out. Nothing is touched until you choose and confirm.",
+    "minSize": "Smallest file",
+    "search": "Search",
+    "searching": "Searching: {phase}",
+    "phase": {
+      "sizes": "grouping by size",
+      "partial": "comparing the first 64 KB",
+      "full": "comparing whole files"
+    },
+    "progress": "{done} of {total} files · {size}",
+    "cancel": "Cancel search",
+    "cancelled": "Search cancelled: these are the groups found so far.",
+    "none": "No duplicates found.",
+    "summary": "{groups} groups · {size} could be recovered",
+    "dropped": "{count} more groups were not listed.",
+    "skipped": "Left out: {cloud} in the cloud, {system} system, {hardlinks} hard links, {reparse} links, {excluded} excluded, {unreadable} unreadable.",
+    "group": "{count} copies of {size} · {recoverable} recoverable",
+    "modified": "modified {date}",
+    "personal": "Personal data",
+    "needsExpert": "needs expert mode",
+    "removed": "In the Recycle Bin",
+    "keepOne": "At least one copy of each group stays.",
+    "selected": "{count} selected · {size}",
+    "tooMany": "At most 50 copies per order.",
+    "recycle": "Send selected to Recycle Bin",
+    "recycling": "Sending…",
+    "recycled": "{count} copies went to the Recycle Bin ({size}).",
+    "leftAlone": "{count} copies were left alone: they changed since the search or the copy that stays is gone.",
+    "recycleCancelled": "Nothing was sent.",
+    "error": "The search could not be done: {reason}",
+    "recycleError": "Not sent: {reason}",
+    "pick": "Send {name} to the Recycle Bin",
+    "showMore": "Show more groups"
   }
 }

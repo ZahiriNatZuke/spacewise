@@ -45,6 +45,7 @@
         }
       ],
       "excluded": true,
+      "contains_system": true,
       "flags": [
         "hardlink",
         "cloud_only",
@@ -61,7 +62,8 @@
         "logical": 10,
         "on_disk": 40
       },
-      "protected": true
+      "protected": true,
+      "tier": "system"
     },
     "version": 1
   },

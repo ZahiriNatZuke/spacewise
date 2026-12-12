@@ -335,8 +335,11 @@ fn req097_explorer_marked_flags_the_excluded_nodes_only() {
     let cfg = PruneConfig::default();
     let plain = view::explorer_with(&t, 0, &cfg, &|_| false).unwrap();
     assert!(!plain.root.excluded && plain.root.children.iter().all(|c| !c.excluded));
-    let marked =
-        view::explorer_marked(&t, 0, &cfg, &|_| false, &|id| t.name_lossy(id) == "f2").unwrap();
+    let marked = view::explorer_marked(&t, 0, &cfg, &|id| view::NodeMark {
+        excluded: t.name_lossy(id) == "f2",
+        ..view::NodeMark::default()
+    })
+    .unwrap();
     let marks: Vec<(String, bool, bool)> = marked
         .root
         .children

@@ -7,6 +7,7 @@ pub mod commands;
 pub mod error;
 pub mod guard;
 pub mod history;
+pub mod manual;
 pub mod open;
 pub mod read;
 pub mod saved;

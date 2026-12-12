@@ -710,5 +710,62 @@
         "capacity": "Capacidad"
       }
     }
+  },
+  "expert": {
+    "banner": "Modo experto activado: se pueden enviar a la Papelera datos personales protegidos.",
+    "turnOff": "Apagar",
+    "heading": "Modo experto",
+    "hint": "Desbloquea «Enviar a la Papelera» en Explorar para Documentos, Escritorio, Imágenes, Vídeos, Música, Descargas, steamapps\\common y carpetas .git. Windows, los programas, las credenciales, las sesiones de navegadores, las apps de la Store y las carpetas de nube siguen bloqueados. Todo va a la Papelera y cada orden vuelve a preguntar. Se apaga al cerrar la app.",
+    "toggle": "Activar el modo experto",
+    "cancelled": "No se activó el modo experto.",
+    "error": "No se pudo cambiar el modo experto: {reason}",
+    "recycle": "Enviar a la Papelera",
+    "recycling": "Enviando…",
+    "recycled": "{size} fue a la Papelera. El mapa sigue mostrando el análisis: vuelve a analizar para verlo al día.",
+    "partial": "{done} de {total} elementos fueron a la Papelera; el resto cambió desde el análisis y no se tocó.",
+    "notSent": "No se envió nada: cambió desde el análisis o no se pudo mover.",
+    "recycleCancelled": "No se envió nada.",
+    "recycleError": "No se envió: {reason}",
+    "userData": "Datos personales protegidos: con el modo experto solo pueden ir a la Papelera.",
+    "systemLocked": "Datos protegidos del sistema: nunca ofrecen acciones.",
+    "containsSystem": "Contiene datos protegidos del sistema: no se puede enviar a la Papelera."
+  },
+  "duplicates": {
+    "find": "Buscar duplicados",
+    "heading": "Archivos duplicados",
+    "back": "Volver a Explorar",
+    "intro": "Archivos con el mismo tamaño y el mismo contenido (SHA-256). Quedan fuera los archivos de nube, los datos del sistema, los enlaces duros y los vínculos. No se toca nada hasta que eliges y confirmas.",
+    "minSize": "Archivo más pequeño",
+    "search": "Buscar",
+    "searching": "Buscando: {phase}",
+    "phase": {
+      "sizes": "agrupando por tamaño",
+      "partial": "comparando los primeros 64 KB",
+      "full": "comparando archivos enteros"
+    },
+    "progress": "{done} de {total} archivos · {size}",
+    "cancel": "Cancelar la búsqueda",
+    "cancelled": "Búsqueda cancelada: estos son los grupos encontrados hasta ahora.",
+    "none": "No se encontraron duplicados.",
+    "summary": "{groups} grupos · se podrían recuperar {size}",
+    "dropped": "No se listaron {count} grupos más.",
+    "skipped": "Fuera de la búsqueda: {cloud} en la nube, {system} del sistema, {hardlinks} enlaces duros, {reparse} vínculos, {excluded} excluidos, {unreadable} ilegibles.",
+    "group": "{count} copias de {size} · {recoverable} recuperables",
+    "modified": "modificado el {date}",
+    "personal": "Datos personales",
+    "needsExpert": "necesita el modo experto",
+    "removed": "En la Papelera",
+    "keepOne": "Queda al menos una copia de cada grupo.",
+    "selected": "{count} elegidas · {size}",
+    "tooMany": "Como mucho 50 copias por orden.",
+    "recycle": "Enviar las elegidas a la Papelera",
+    "recycling": "Enviando…",
+    "recycled": "{count} copias fueron a la Papelera ({size}).",
+    "leftAlone": "{count} copias no se tocaron: cambiaron desde la búsqueda o ya no está la copia que se queda.",
+    "recycleCancelled": "No se envió nada.",
+    "error": "No se pudo hacer la búsqueda: {reason}",
+    "recycleError": "No se envió: {reason}",
+    "pick": "Enviar {name} a la Papelera",
+    "showMore": "Ver más grupos"
   }
 }

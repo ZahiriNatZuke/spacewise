@@ -15,6 +15,11 @@ import type {
   DeleteLocalDataDto,
   DisabledRuleDto,
   DriveDto,
+  DuplicateCopyDto,
+  DuplicateGroupDto,
+  DuplicatesDto,
+  DuplicatesProgressEvent,
+  DuplicatesSkippedDto,
   EmptiedBinDto,
   ExplorerView,
   ExportDto,
@@ -23,6 +28,8 @@ import type {
   GrowthDto,
   HistoryPointDto,
   IpcErrorPayload,
+  ManualItemDto,
+  ManualReportDto,
   NodeView,
   OplogPage,
   OthersView,
@@ -55,6 +62,7 @@ import {
   type InformativeReason,
   type Method,
   type NodeFlag,
+  type ProtectedTier,
   type Risk,
   type ScanOutcome,
   type TaskMode,
@@ -154,6 +162,7 @@ const UPDATE = [
 const CLEAN_ACTION = ['recycle', 'permanent_delete', 'command'] as const;
 const PREVIEW_ACTION = ['recycle', 'command'] as const;
 const KIND = ['executable', 'guide', 'informative'] as const;
+const TIER = ['system', 'user_data'] as const satisfies readonly ProtectedTier[];
 
 const brake = obj<BrakeDto>({ enabled: bool, factor: num, min_bytes: num, runs: num });
 
@@ -183,6 +192,8 @@ const nodeShape: Shape<NodeView> = {
   more: opt(bool),
   protected: bool,
   excluded: opt(bool),
+  tier: opt(en(TIER)),
+  contains_system: opt(bool),
 };
 
 const candidate = obj<CandidateDto>({
@@ -369,6 +380,62 @@ const SHAPES: Record<string, Req> = {
     moved_to_recycle_bin_bytes: num,
   }),
   emptied_bin: obj<EmptiedBinDto>({ bytes: num, items: num }),
+  manual_report: obj<ManualReportDto>({
+    items: arr(
+      obj<ManualItemDto>({
+        node_id: num,
+        path: str,
+        size_on_disk: num,
+        result: str,
+        contents_recycled: opt(num),
+        contents_kept: opt(num),
+        contents_failed: opt(num),
+      }),
+    ),
+    cancelled: bool,
+    lock_was_abandoned: bool,
+    log_errors: num,
+    moved_to_recycle_bin_bytes: num,
+  }),
+  duplicates: obj<DuplicatesDto>({
+    search_id: num,
+    scan_id: num,
+    min_size: num,
+    groups: arr(
+      obj<DuplicateGroupDto>({
+        size: num,
+        recoverable: num,
+        copies: arr(
+          obj<DuplicateCopyDto>({
+            node_id: num,
+            path: str,
+            on_disk: num,
+            modified_ms: num,
+            tier: opt(en(TIER)),
+          }),
+        ),
+      }),
+    ),
+    groups_dropped: num,
+    recoverable: num,
+    skipped: obj<DuplicatesSkippedDto>({
+      cloud: num,
+      system: num,
+      hardlinks: num,
+      reparse: num,
+      excluded: num,
+      unreadable: num,
+    }),
+    cancelled: bool,
+  }),
+  duplicates_progress_event: obj<DuplicatesProgressEvent>({
+    scan_id: num,
+    phase: en(['sizes', 'partial', 'full']),
+    files_done: num,
+    files_total: num,
+    bytes_done: num,
+    bytes_total: num,
+  }),
   oplog_page: obj<OplogPage>({ total: num, offset: num, items: arr(any) }),
   export: obj<ExportDto>({ exported: bool, lines: num }),
   progress_event: obj<ProgressEvent>({

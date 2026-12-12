@@ -1,0 +1,121 @@
+/* Pantalla de duplicados (REQ-095, REQ-096). */
+.duplicates {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.duplicates-head {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+}
+
+.duplicates-head h2 {
+  margin: 0;
+  font-size: var(--font-size-lg);
+}
+
+.duplicates-intro,
+.duplicates-muted {
+  margin: 0;
+  color: var(--color-ink-2);
+  font-size: var(--font-size-sm);
+}
+
+.duplicates-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3);
+}
+
+.duplicates-progress progress {
+  inline-size: 100%;
+}
+
+.duplicates-summary {
+  margin: 0;
+  font-weight: var(--font-weight-semibold);
+}
+
+.duplicates-error {
+  color: var(--color-danger-ink);
+}
+
+.duplicates-groups {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.duplicates-group {
+  padding: var(--space-3);
+  border: var(--stroke-rule) solid var(--color-rule);
+  border-radius: var(--radius-control);
+  background: var(--color-surface);
+}
+
+.duplicates-group h3 {
+  margin: 0 0 var(--space-2);
+  font-size: var(--font-size-md);
+}
+
+.duplicates-group ul {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.duplicates-group li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.duplicates-group li[data-removed] {
+  color: var(--color-ink-3);
+}
+
+.duplicates-group label {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: var(--space-2);
+  min-inline-size: 0;
+}
+
+.duplicates-path {
+  overflow-wrap: anywhere;
+}
+
+.duplicates-tag {
+  padding: 0 var(--space-2);
+  border: var(--stroke-rule) solid var(--color-rule-strong);
+  border-radius: var(--radius-control);
+  font-size: var(--font-size-xs);
+}
+
+.duplicates-footer {
+  position: sticky;
+  bottom: 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3);
+  padding: var(--space-3) 0;
+  border-block-start: var(--stroke-rule) solid var(--color-rule);
+  background: var(--color-content-bg);
+}
+
+.duplicates-footer p {
+  flex: 1;
+  margin: 0;
+}

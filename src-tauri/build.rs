@@ -38,6 +38,12 @@ const COMMANDS: &[&str] = &[
     "check_for_update",
     "install_update",
     "get_scan_history",
+    "get_expert_mode",
+    "set_expert_mode",
+    "expert_recycle",
+    "find_duplicates",
+    "cancel_duplicates",
+    "recycle_duplicates",
 ];
 
 fn main() {

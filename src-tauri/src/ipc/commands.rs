@@ -14,6 +14,10 @@ use super::clean::{self, CleanReportDto, EmptiedBinDto, ExportDto, OplogPage, Pr
 use super::error::IpcResult;
 use super::guard;
 use super::history::{self, ScanHistoryDto};
+use super::manual::{
+    self, DUPLICATES_PROGRESS_EVENT, DuplicateSelection, DuplicatesDto, DuplicatesProgressEvent,
+    DuplicatesSink, ManualReportDto,
+};
 use super::open;
 use super::read::{self, DriveDto, RecommendationsPage, ScanStarted};
 use super::saved::{self, LoadedScanDto, SavedScanDto, SavedScansSizeDto};
@@ -201,6 +205,64 @@ pub fn open_in_explorer(state: State<'_, AppState>, scan_id: u64, node_id: u32) 
     guard::run(|| open::open_in_explorer(&state, scan_id, node_id))
 }
 
+/// Sends the progress of a duplicate search to the window.
+struct TauriDupesSink<R: Runtime>(AppHandle<R>);
+
+impl<R: Runtime> DuplicatesSink for TauriDupesSink<R> {
+    fn progress(&self, event: &DuplicatesProgressEvent) {
+        if let Err(error) = self.0.emit(DUPLICATES_PROGRESS_EVENT, event) {
+            tracing::warn!(%error, "no se pudo emitir el progreso de duplicados");
+        }
+    }
+}
+
+#[tauri::command]
+pub fn get_expert_mode(state: State<'_, AppState>) -> IpcResult<bool> {
+    guard::run(|| Ok(manual::get_expert_mode(&state)))
+}
+
+/// Turning expert mode on opens a native dialog: off the main thread.
+#[tauri::command(async)]
+pub fn set_expert_mode(state: State<'_, AppState>, on: bool) -> IpcResult<bool> {
+    guard::run(|| manual::set_expert_mode(&state, on))
+}
+
+/// Node ids of the live scan, never paths (REQ-091).
+#[tauri::command(async)]
+pub fn expert_recycle(
+    state: State<'_, AppState>,
+    scan_id: u64,
+    node_ids: Vec<u32>,
+) -> IpcResult<ManualReportDto> {
+    guard::run(|| manual::expert_recycle(&state, scan_id, &node_ids))
+}
+
+#[tauri::command(async)]
+pub fn find_duplicates<R: Runtime>(
+    app: AppHandle<R>,
+    state: State<'_, AppState>,
+    scan_id: u64,
+    min_size: u64,
+) -> IpcResult<DuplicatesDto> {
+    guard::run(|| manual::find_duplicates(&state, &TauriDupesSink(app), scan_id, min_size))
+}
+
+#[tauri::command]
+pub fn cancel_duplicates(state: State<'_, AppState>) -> IpcResult<()> {
+    guard::run(|| manual::cancel_duplicates(&state))
+}
+
+/// Indices into the last search, never paths (REQ-096).
+#[tauri::command(async)]
+pub fn recycle_duplicates(
+    state: State<'_, AppState>,
+    scan_id: u64,
+    search_id: u64,
+    selections: Vec<DuplicateSelection>,
+) -> IpcResult<ManualReportDto> {
+    guard::run(|| manual::recycle_duplicates(&state, scan_id, search_id, &selections))
+}
+
 /// The UI has painted its first frame with content: shows the window created hidden. Takes no
 /// argument; the capability allows it only for the `main` window.
 #[tauri::command]
@@ -255,4 +317,10 @@ pub const COMMAND_NAMES: &[&str] = &[
     "check_for_update",
     "install_update",
     "get_scan_history",
+    "get_expert_mode",
+    "set_expert_mode",
+    "expert_recycle",
+    "find_duplicates",
+    "cancel_duplicates",
+    "recycle_duplicates",
 ];

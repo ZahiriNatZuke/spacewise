@@ -14,6 +14,7 @@ import type {
 } from '../../ipc/types';
 import { UntrustedText } from '../../lib/UntrustedText';
 import { useColorPatterns } from '../../lib/color-patterns';
+import { ExpertModeSection } from '../expert/ExpertModeSection';
 import { SchedulePanel } from '../schedule';
 import { UpdateDialog } from '../update/UpdateDialog';
 import { reasonOf } from './errors';
@@ -251,6 +252,8 @@ export function SettingsScreen() {
       </section>
 
       <SavedScansSection api={api} epoch={savedEpoch} onDeleted={forgetSaved} busy={deleting} />
+
+      <ExpertModeSection />
 
       <section className="settings-section" aria-labelledby="settings-data">
         <h2 id="settings-data">{t('settings.data.heading')}</h2>

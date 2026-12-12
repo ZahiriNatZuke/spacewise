@@ -1,4 +1,4 @@
-import { render, screen, within } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -83,6 +83,49 @@ describe('Explorar después de cerrar la app', () => {
     expect(await screen.findByRole('group', { name: /^Space usage, / })).toBeTruthy();
     expect(screen.getByRole('navigation', { name: 'Path' }).textContent).toContain('C:');
     expect(screen.queryByRole('button', { name: 'Add to cleanup' })).toBeNull();
+  });
+
+  it('con el modo experto encendido no ofrece enviar, buscar duplicados ni liberar (REQ-084)', async () => {
+    const user = userEvent.setup();
+    const mock = createMockIpc({ savedScans: ['C'] });
+    mock.controls.setCloudStorage({
+      roots: [
+        {
+          id: 0,
+          provider: 'onedrive',
+          name: 'OneDrive - Personal',
+          path: 'C:\\Users\\usuario\\OneDrive',
+          measured: true,
+          local_bytes: 3 * 1024 ** 3,
+          online_only_bytes: 0,
+          pinned_bytes: 0,
+          files: 10,
+          online_only_files: 0,
+          can_free_up: true,
+        },
+      ],
+    });
+    await mock.api.setExpertMode(true);
+    render(<App api={mock.api} language="en" />);
+    await heading('Summary');
+    await user.keyboard('{Alt>}2{/Alt}');
+    await heading('Explore');
+    const main = screen.getByRole('main');
+    await user.click(within(main).getByRole('button', { name: 'Explore' }));
+    expect(await screen.findByText(/^Saved scan of /)).toBeTruthy();
+    await screen.findByRole('group', { name: /^Space usage, / });
+    expect(await screen.findByText('OneDrive - Personal')).toBeTruthy();
+    const freeUp = screen.getByRole('button', { name: /^Free up space/ });
+    expect((freeUp as HTMLButtonElement).disabled).toBe(true);
+    expect(screen.queryByRole('button', { name: 'Find duplicates' })).toBeNull();
+    // A folder that expert mode would offer on a live scan.
+    await user.hover((await screen.findAllByRole('button', { name: /^Juegos/ }))[0]!);
+    await waitFor(() =>
+      expect(screen.getByRole('complementary', { name: 'Selection details' }).textContent).toMatch(
+        /Juegos/,
+      ),
+    );
+    expect(screen.queryByRole('button', { name: 'Send to Recycle Bin' })).toBeNull();
   });
 });
 

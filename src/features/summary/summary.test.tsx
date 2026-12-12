@@ -506,6 +506,39 @@ describe('escaneos guardados (REQ-083, REQ-084)', () => {
     expect(mock.controls.calls().some((c) => c.command === 'build_preview')).toBe(false);
   });
 
+  it('con el guardado cargado, «Liberar espacio» de la nube no se ofrece (REQ-084)', async () => {
+    const mock = createMockIpc({ savedScans: ['C'] });
+    mock.controls.setCloudStorage({
+      roots: [
+        {
+          id: 0,
+          provider: 'onedrive',
+          name: 'OneDrive - Personal',
+          path: 'C:\\Users\\usuario\\OneDrive',
+          measured: true,
+          local_bytes: 3 * 1024 ** 3,
+          online_only_bytes: 0,
+          pinned_bytes: 0,
+          files: 10,
+          online_only_files: 0,
+          can_free_up: true,
+        },
+      ],
+    });
+    render(<App api={mock.api} language="es" />);
+    await userEvent.click(
+      within(await findSavedSection()).getByRole('button', { name: 'Explorar' }),
+    );
+    expect(await screen.findByText(/^Escaneo guardado del /)).toBeTruthy();
+    await userEvent.keyboard('{Alt>}1{/Alt}');
+    expect(
+      await screen.findByText(/^Recomendaciones estimadas a partir del análisis del /),
+    ).toBeTruthy();
+    expect(await screen.findByText('OneDrive - Personal')).toBeTruthy();
+    const freeUp = screen.getByRole('button', { name: 'Liberar espacio (sigue en la nube)' });
+    expect((freeUp as HTMLButtonElement).disabled).toBe(true);
+  });
+
   it('un guardado que no se puede leer se aparta con un aviso', async () => {
     const mock = createMockIpc({ savedScans: ['C'] });
     mock.controls.failNext('load_saved_scan', 'NotFound');

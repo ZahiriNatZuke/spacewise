@@ -405,6 +405,7 @@ export function Shell() {
             <p role="status" className="summary-strip">
               {t('explorer.readOnlyStrip', { date: date(readOnly.finishedAtMs) })}
             </p>
+            {/* Solo para mirar (REQ-084): sin limpieza, modo experto, duplicados ni «Liberar espacio». */}
             <Explorer
               key={readOnly.scanId}
               api={api}
@@ -412,6 +413,7 @@ export function Shell() {
               rootId={ROOT_ID}
               sizeMode={state.sizeMode}
             />
+            <CloudPanel letter={state.drive} scanId={null} />
           </>
         ) : dupesFor === state.scanId ? (
           <DuplicatesScreen

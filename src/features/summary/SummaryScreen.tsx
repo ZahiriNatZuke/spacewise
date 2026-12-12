@@ -604,9 +604,10 @@ export function SummaryScreen() {
               </div>
             </>
           )}
+          {/* «Liberar espacio» solo con el análisis vivo: un escaneo guardado no actúa (REQ-084). */}
           <CloudPanel
             letter={drive.letter}
-            scanId={doneId !== null && state.scanId === doneId ? doneId : null}
+            scanId={doneId !== null && state.scanId === doneId && readOnly === null ? doneId : null}
             cloudDrive={drive.cloud !== undefined}
           />
         </>

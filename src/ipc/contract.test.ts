@@ -9,6 +9,7 @@ import type {
   ActionabilityDto,
   BrakeDto,
   CandidateDto,
+  CategoryBytes,
   CleanItemDto,
   CleanReportDto,
   DeleteLocalDataDto,
@@ -252,6 +253,7 @@ const SHAPES: Record<string, Req> = {
   explorer_view: obj<ExplorerView>({
     version: num,
     root: { t: 'object', shape: nodeShape as Record<string, Field> },
+    category_bytes: opt(obj<CategoryBytes>({ logical: arr(num), on_disk: arr(num) })),
   }),
   drive: obj<DriveDto>({
     letter: str,

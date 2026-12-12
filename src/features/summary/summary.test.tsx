@@ -61,6 +61,35 @@ describe('umbral relativo de «Otros»', () => {
     expect(seg.free).toBe(40 * GIB);
   });
 
+  it('con los bytes por categoría de la raíz, cada archivo cuenta en la suya', () => {
+    // `Users` entera es «Otros» por su categoría dominante, pero dentro hay documentos,
+    // datos de apps y cachés: la barra los separa como la barra en vivo del escaneo.
+    const root: NodeView = {
+      ...node('C:\\', 'other', 0),
+      children: [node('Users', 'other', 40 * GIB), node('Windows', 'system', 20 * GIB)],
+    };
+    const onDisk = [0, 15 * GIB, 20 * GIB, 0, 5 * GIB, 8 * GIB, 12 * GIB, 0];
+    const seg = Object.fromEntries(
+      buildSegments(root, drive, 'disk', {
+        on_disk: onDisk,
+        logical: onDisk.map((b) => b / 2),
+      }).map((s) => [s.key, s.bytes]),
+    );
+    expect(seg.other).toBe(5 * GIB);
+    expect(seg.apps).toBe(15 * GIB);
+    expect(seg.personal).toBe(12 * GIB);
+    expect(seg.cache).toBe(8 * GIB);
+    const total = Object.values(seg).reduce((a, b) => a + b, 0);
+    expect(total).toBe(drive.total_bytes);
+    const logical = Object.fromEntries(
+      buildSegments(root, drive, 'logical', {
+        on_disk: onDisk,
+        logical: onDisk.map((b) => b / 2),
+      }).map((s) => [s.key, s.bytes]),
+    );
+    expect(logical.apps).toBe(7.5 * GIB);
+  });
+
   it('con un disco chico el mínimo de 64 MiB manda sobre el 1 %', () => {
     const small: DriveDto = { ...drive, total_bytes: 2 * GIB, free_bytes: 1 * GIB };
     const root: NodeView = {
@@ -397,7 +426,11 @@ describe('un resultado por disco', () => {
     });
     await screen.findByRole('group', { name: 'En qué se usa el disco' });
     await userEvent.click(screen.getAllByRole('button', { name: /Windows/ })[0]!);
-    expect(await screen.findByText('Se descartó al analizar D:')).toBeTruthy();
+    // C: tiene su último análisis guardado: el título habla de él y una nota dice por qué ya no
+    // está su detalle, sin presentarlo como si la barra fuera de D:.
+    expect(await screen.findByText('Así estaba el disco en el último análisis')).toBeTruthy();
+    expect(screen.getByText(/Sus detalles se descartaron al analizar D:/)).toBeTruthy();
+    expect(screen.queryByText('Se descartó al analizar D:')).toBeNull();
     expect(screen.queryByText('Este disco aún no se ha analizado')).toBeNull();
     // Y al volver a D: su resultado sigue ahí.
     await userEvent.click(screen.getByRole('button', { name: /Datos/ }));

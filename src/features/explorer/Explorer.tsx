@@ -43,6 +43,8 @@ export interface ExplorerProps {
   /** Sin esta función el panel no ofrece nada de limpieza ni consulta candidatos. */
   onAddToCleanup?: (candidateId: number) => void;
   onGoToCleanup?: () => void;
+  /** Sin el análisis en memoria (mapa guardado) no hay ruta que abrir en el Explorador de Windows. */
+  canOpen?: boolean;
 }
 
 const CATEGORY_LABEL: Record<Category, MessageKey> = {
@@ -172,6 +174,7 @@ function ExplorerView({
   queued = [],
   onAddToCleanup,
   onGoToCleanup,
+  canOpen = true,
 }: ExplorerProps) {
   const { t, bytes, number, lang } = useI18n();
   const patternId = useId();
@@ -545,10 +548,10 @@ function ExplorerView({
           {d.protectedZone && (
             <p className="explorer-detail-note explorer-detail-locked">{t('explorer.protected')}</p>
           )}
-          {(cleanup !== null || nodeId !== null) && (
+          {(cleanup !== null || (canOpen && nodeId !== null)) && (
             <div className="explorer-detail-actions">
               {cleanup}
-              {nodeId !== null && (
+              {canOpen && nodeId !== null && (
                 <button
                   type="button"
                   className={cleanup !== null ? 'btn btn-ghost' : 'btn'}

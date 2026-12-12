@@ -1,5 +1,5 @@
 import { driveDisplayName } from '../lib/drive-label';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 
 import { StateMessage } from '../components/StateMessage';
@@ -8,6 +8,13 @@ import { SettingsScreen } from '../features/settings/SettingsScreen';
 import { UpdateGate } from '../features/update/UpdateGate';
 import { CleanupView } from '../features/cleanup/CleanupView';
 import { Explorer } from '../features/explorer/Explorer';
+import {
+  MAP_DEPTH,
+  buildFolderMap,
+  folderMapApi,
+  loadFolderMap,
+  saveFolderMap,
+} from '../features/explorer/folder-map';
 import { HistoryScreen } from '../features/history/HistoryScreen';
 import { buildSegments, type Segment } from '../features/summary/model';
 import { SummaryScreen } from '../features/summary/SummaryScreen';
@@ -140,7 +147,7 @@ function ViewButton({ view, index }: { view: View; index: number }) {
 }
 
 export function Shell() {
-  const { t, bytes, number } = useI18n();
+  const { t, bytes, number, date } = useI18n();
   const {
     api,
     state,
@@ -180,7 +187,7 @@ export function Shell() {
           setMini({
             scanId,
             letter: drive.letter,
-            segments: buildSegments(view.root, drive, sizeMode),
+            segments: buildSegments(view.root, drive, sizeMode, view.category_bytes),
           });
         }
       },
@@ -190,6 +197,36 @@ export function Shell() {
       alive = false;
     };
   }, [api, scanId, drive, sizeMode]);
+  // Mapa de carpetas del análisis para Explorar después, cuando ya no esté en memoria. Solo
+  // carpetas grandes, sin archivos (folder-map.ts); se guarda una vez por análisis terminado.
+  const finishedAtMs = state.scanStats?.scanId === scanId ? state.scanStats.finishedAtMs : null;
+  const scannedLetter = drive?.letter ?? null;
+  useEffect(() => {
+    if (scanId === null || scannedLetter === null || finishedAtMs === null) return;
+    let alive = true;
+    api.getNode(scanId, ROOT_ID, MAP_DEPTH).then(
+      (view) => {
+        if (alive) saveFolderMap(buildFolderMap(view, scannedLetter, finishedAtMs));
+      },
+      () => undefined,
+    );
+    return () => {
+      alive = false;
+    };
+  }, [api, scanId, scannedLetter, finishedAtMs]);
+  // Sin análisis en memoria, Explorar enseña el último mapa guardado de la unidad, solo para mirar.
+  const savedMap = useMemo(
+    () =>
+      state.view === 'explorer' && scanId === null && state.drive !== null
+        ? loadFolderMap(state.drive)
+        : null,
+    [state.view, scanId, state.drive],
+  );
+  const savedApi = useMemo(
+    () => (savedMap === null ? null : folderMapApi(api, savedMap)),
+    [api, savedMap],
+  );
+
   const miniSegments =
     mini !== null && mini.scanId === scanId && mini.letter === state.drive
       ? mini.segments.filter((seg) => seg.key !== 'free' && seg.bytes > 0)
@@ -345,6 +382,19 @@ export function Shell() {
           />
         ) : state.drive === null ? (
           <StateMessage title={t('view.selectDrive')} />
+        ) : state.scanId === null && savedMap !== null && savedApi !== null ? (
+          <>
+            <p role="status" className="summary-strip">
+              {t('explorer.savedStrip', { date: date(savedMap.finishedAtMs) })}
+            </p>
+            <Explorer
+              api={savedApi}
+              scanId={-savedMap.finishedAtMs}
+              rootId={ROOT_ID}
+              sizeMode={state.sizeMode}
+              canOpen={false}
+            />
+          </>
         ) : state.scanId === null ? (
           <StateMessage title={t('view.noScan')} />
         ) : (

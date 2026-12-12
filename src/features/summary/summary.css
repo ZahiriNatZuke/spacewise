@@ -568,7 +568,10 @@ button.stow-seg {
   white-space: nowrap;
 }
 
-.disk-scan .btn-icon {
+/* Icono de «Volver a analizar», en la cabecera y en el bloque del último análisis guardado. */
+.disk-scan .btn-icon,
+.unscanned-action .btn-icon {
+  flex: none;
   width: var(--size-icon, 16px);
   height: var(--size-icon, 16px);
   margin-inline-end: var(--space-2);
@@ -579,9 +582,11 @@ button.stow-seg {
   stroke-linejoin: round;
 }
 
-.disk-scan {
+.disk-scan,
+.unscanned-action .btn-primary {
   display: inline-flex;
   align-items: center;
+  white-space: nowrap;
 }
 
 /* Barra de acción anclada abajo (maqueta base.css .dock): lo marcado y «Revisar limpieza». */

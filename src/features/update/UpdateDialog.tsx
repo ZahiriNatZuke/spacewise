@@ -6,17 +6,21 @@ import { UntrustedText } from '../../lib/UntrustedText';
 import { useApp } from '../../app/state';
 import { reasonOf } from '../settings/errors';
 import { ModalDialog } from '../../components/ModalDialog';
+import { ReleaseNotes } from './ReleaseNotes';
 import '../settings/settings.css';
 
 /**
- * «Hay una versión nueva, ¿instalar?» (REQ-052). Las notas de versión vienen de internet: se
- * pintan siempre como texto plano, nunca como HTML ni Markdown. Instalar pide además la
- * confirmación nativa del backend, que decide si algo se descarga.
+ * «Hay una versión nueva, ¿instalar?» (REQ-052). Las notas de versión vienen de internet: nunca
+ * se pintan como HTML; solo títulos, viñetas y negrita (`ReleaseNotes`). Instalar pide además la
+ * confirmación nativa del backend, que decide si algo se descarga. Mientras esa confirmación está
+ * abierta este diálogo se oculta, para que no haya dos avisos a la vez.
  */
 export function UpdateDialog({ info, onClose }: { info: UpdateInfoDto; onClose: () => void }) {
   const { api } = useApp();
   const { t } = useI18n();
   const [busy, setBusy] = useState(false);
+  // La confirmación nativa está abierta: este diálogo no se pinta hasta que responda.
+  const [confirming, setConfirming] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const openReleases = () => {
@@ -32,17 +36,24 @@ export function UpdateDialog({ info, onClose }: { info: UpdateInfoDto; onClose: 
 
   const install = () => {
     setBusy(true);
+    setConfirming(true);
     setError(null);
     api.installUpdate().then(
       () => onClose(),
       (e: unknown) => {
         setBusy(false);
-        // Decir que no en el diálogo nativo no es un error.
-        if (e instanceof IpcError && e.code === 'Cancelled') return;
+        setConfirming(false);
+        // Decir que no en el diálogo nativo cierra este también: la respuesta ya está dada.
+        if (e instanceof IpcError && e.code === 'Cancelled') {
+          onClose();
+          return;
+        }
         setError(reasonOf(e));
       },
     );
   };
+
+  if (confirming) return null;
 
   return (
     <ModalDialog
@@ -91,9 +102,7 @@ export function UpdateDialog({ info, onClose }: { info: UpdateInfoDto; onClose: 
       {info.notes !== null && info.notes !== '' && (
         <>
           <h3>{t('update.notes')}</h3>
-          <div className="settings-notes">
-            <UntrustedText value={info.notes} />
-          </div>
+          <ReleaseNotes notes={info.notes} />
         </>
       )}
       {error !== null && (

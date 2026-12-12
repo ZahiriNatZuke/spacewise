@@ -9,7 +9,7 @@ use serde::Serialize;
 
 use crate::categorize::{Category, VolumeBreakdown};
 use crate::prune::{self, Others, PruneConfig, Pruned};
-use crate::tree::{NodeFlags, NodeId, Tree};
+use crate::tree::{NodeFlags, NodeId, ROOT, Tree};
 
 /// Version of the DTO layout; bump on a breaking change.
 pub const VIEW_VERSION: u32 = 1;
@@ -68,6 +68,15 @@ pub struct NodeView {
     pub protected: bool,
 }
 
+/// Bytes of the files of the whole scan per category, in the order of the first eight
+/// segments of [`Category::BAR_ORDER`]: what the volume bar shows, file by file, instead of
+/// giving each top folder a single colour.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+pub struct CategoryBytes {
+    pub logical: [u64; 8],
+    pub on_disk: [u64; 8],
+}
+
 /// The explorer message: a pruned subtree.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct ExplorerView {
@@ -75,6 +84,9 @@ pub struct ExplorerView {
     pub version: u32,
     /// The subtree.
     pub root: NodeView,
+    /// Only when `root` is the root of the scan: the bytes of the whole scan per category.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub category_bytes: Option<CategoryBytes>,
 }
 
 /// One segment of the volume bar.
@@ -153,9 +165,14 @@ pub fn explorer_with(
     is_protected: &dyn Fn(NodeId) -> bool,
 ) -> Option<ExplorerView> {
     let pruned = prune::prune(tree, root, cfg)?;
+    let category_bytes = (root == ROOT).then(|| CategoryBytes {
+        logical: tree.category_totals_logical(),
+        on_disk: tree.category_totals(),
+    });
     Some(ExplorerView {
         version: VIEW_VERSION,
         root: node_view(tree, &pruned, is_protected),
+        category_bytes,
     })
 }
 

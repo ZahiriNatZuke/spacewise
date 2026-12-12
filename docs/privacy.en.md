@@ -20,13 +20,15 @@ Everything is stored in `%LOCALAPPDATA%\Spacewise\` (for example, `C:\Users\user
 | Data | What it is for | Where | How long it is kept |
 |---|---|---|---|
 | Preferences | Remember your settings | `%LOCALAPPDATA%\Spacewise\` | Until you change them or delete the data |
-| Last scan | Show the result without scanning again | `%LOCALAPPDATA%\Spacewise\` | Until the next scan, or until deleted |
+| Last scan | Show the result without scanning again, and explore its large folders | `%LOCALAPPDATA%\Spacewise\` | Until the next scan, or until deleted |
 | Operation log | Know what was sent to the Recycle Bin or deleted, so it can be restored | `%LOCALAPPDATA%\Spacewise\` | Until deleted; rotated by size |
 | App diagnostics (`spacewise.log`) | Help find errors | `%LOCALAPPDATA%\Spacewise\logs\` | Rotated: 10 MB per file, 5 files |
 | CLI diagnostics (`spacewise-cli.log`) | The same, for the command line | `%LOCALAPPDATA%\Spacewise\logs\` | Rotated: 10 MB per file, 5 files |
 
 Notes on this data:
 
+- **The last scan keeps the names of large folders**, with their sizes and categories, so Explore can show them after
+  the app is closed. It never keeps file names. "Delete local data" removes it.
 - **File paths appear in the operation log**, because without them nothing can be restored. That log never leaves
   your machine.
 - **Diagnostic logs are sanitized before they are written**: your user name, the computer name and the domain are

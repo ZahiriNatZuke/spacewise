@@ -66,6 +66,32 @@ describe('recorrido por las cinco vistas con el simulador', () => {
   });
 });
 
+describe('Explorar después de cerrar la app', () => {
+  it('enseña el último mapa guardado del disco, solo para mirar', async () => {
+    const user = userEvent.setup();
+    const first = render(<App api={createMockIpc().api} language="en" />);
+    await heading('Summary');
+    await user.click(await screen.findByRole('button', { name: /Scan this drive/ }));
+    await screen.findByRole('group', { name: 'What the drive is used for' });
+    await vi.waitFor(() =>
+      expect(window.localStorage.getItem('spacewise.folderMap.C')).not.toBeNull(),
+    );
+    first.unmount();
+
+    // Otro arranque: el análisis ya no está en memoria.
+    render(<App api={createMockIpc().api} language="en" />);
+    await heading('Summary');
+    await user.keyboard('{Alt>}2{/Alt}');
+    await heading('Explore');
+    expect(await screen.findByText(/^Last saved scan, from /)).toBeTruthy();
+    expect(screen.queryByText('Scan a drive in Summary to explore it.')).toBeNull();
+    expect(await screen.findByRole('group', { name: /^Space usage, / })).toBeTruthy();
+    expect(screen.getByRole('navigation', { name: 'Path' }).textContent).toContain('C:');
+    expect(screen.queryByRole('button', { name: 'Show in Explorer' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Add to cleanup' })).toBeNull();
+  });
+});
+
 describe('pulsar un disco del riel lleva a su Resumen desde cualquier pantalla', () => {
   const VIEW_KEYS = [
     ['Explore', '2'],

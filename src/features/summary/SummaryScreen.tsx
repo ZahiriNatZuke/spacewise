@@ -121,7 +121,7 @@ export function SummaryScreen() {
         setResult({
           scanId: doneId,
           data: {
-            segments: buildSegments(view.root, drive, sizeMode),
+            segments: buildSegments(view.root, drive, sizeMode, view.category_bytes),
             items: page.items,
             zones: page.protected_zones ?? [],
             freeable: page.total_freeable_bytes,
@@ -317,16 +317,21 @@ export function SummaryScreen() {
                 onActive={setActive}
               />
               <section className="unscanned" aria-labelledby="unscanned-title">
+                {/* El título habla del análisis guardado de esta unidad; que otra unidad
+                    descartara su detalle en memoria es una nota aparte, no lo que se muestra. */}
                 <h2 id="unscanned-title" className="unscanned-title">
-                  {discardedBy === undefined
-                    ? t('summary.lastScanTitle')
-                    : t('summary.discardedTitle', { letter: discardedBy })}
+                  {t('summary.lastScanTitle')}
                 </h2>
                 <p className="unscanned-text">
                   {t('summary.lastScanText', { size: bytes(saved.freeableBytes) })}
                   {saved.cleanedBytes > 0 &&
                     ` ${t('summary.lastScanCleaned', { size: bytes(saved.cleanedBytes) })}`}
                 </p>
+                {discardedBy !== undefined && (
+                  <p className="unscanned-text">
+                    {t('summary.lastScanDiscarded', { letter: discardedBy })}
+                  </p>
+                )}
                 {unsupportedFormat(drive) === null && (
                   <div className="unscanned-action">
                     <button

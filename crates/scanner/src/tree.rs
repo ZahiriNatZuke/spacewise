@@ -519,12 +519,22 @@ impl Tree {
     /// of their own, so each byte is counted once, in its file's category.
     #[must_use]
     pub fn category_totals(&self) -> [u64; 8] {
+        self.category_totals_by(|n| n.on_disk)
+    }
+
+    /// Like [`Self::category_totals`], with logical bytes.
+    #[must_use]
+    pub fn category_totals_logical(&self) -> [u64; 8] {
+        self.category_totals_by(|n| n.logical)
+    }
+
+    fn category_totals_by(&self, size: impl Fn(&Node) -> u64) -> [u64; 8] {
         let mut t = [0u64; 8];
         for n in &self.nodes {
             if !n.flags.contains(NodeFlags::DIR)
                 && let Some(slot) = t.get_mut(n.category.bar_index())
             {
-                *slot = slot.saturating_add(n.on_disk);
+                *slot = slot.saturating_add(size(n));
             }
         }
         t

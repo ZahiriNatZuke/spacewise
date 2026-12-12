@@ -181,6 +181,46 @@ fn req011_bar_adds_up_and_difference_is_unaccounted() {
     assert_eq!(bar.total(), 100 * GIB);
 }
 
+// The bar of the Summary counts each file in its own category: a top folder that mixes
+// documents, app data and caches is not painted in one colour (`Users` as «Otros»).
+#[test]
+fn root_view_carries_the_bytes_per_category_of_the_whole_scan() {
+    let mut b = TreeBuilder::new();
+    let root = b.add(None, &w(r"C:\"), dir()).unwrap();
+    let users = b.add(Some(root), &w("Users"), dir()).unwrap();
+    let me = b.add(Some(users), &w("me"), dir()).unwrap();
+    let docs = b.add(Some(me), &w("Documents"), dir()).unwrap();
+    b.add(Some(docs), &w("a.bin"), file(10 * GIB)).unwrap();
+    let appdata = b.add(Some(me), &w("AppData"), dir()).unwrap();
+    let local = b.add(Some(appdata), &w("Local"), dir()).unwrap();
+    let app = b.add(Some(local), &w("SomeApp"), dir()).unwrap();
+    b.add(Some(app), &w("data.db"), file(20 * GIB)).unwrap();
+    let temp = b.add(Some(local), &w("Temp"), dir()).unwrap();
+    b.add(Some(temp), &w("x.bin"), file(5 * GIB)).unwrap();
+    let other = b.add(Some(me), &w("stuff"), dir()).unwrap();
+    b.add(Some(other), &w("y.bin"), file(GIB)).unwrap();
+    let t = b.finish();
+
+    let msg = view::explorer(&t, 0, &PruneConfig::default()).unwrap();
+    let bytes = msg
+        .category_bytes
+        .expect("the root view carries the totals");
+    assert_eq!(bytes.on_disk[Category::Personal.bar_index()], 10 * GIB);
+    assert_eq!(bytes.on_disk[Category::Apps.bar_index()], 20 * GIB);
+    assert_eq!(bytes.on_disk[Category::Cache.bar_index()], 5 * GIB);
+    assert_eq!(bytes.on_disk[Category::Other.bar_index()], GIB);
+    assert_eq!(bytes.logical, bytes.on_disk);
+    assert_eq!(
+        bytes.on_disk.iter().sum::<u64>(),
+        t.on_disk(0),
+        "every byte once"
+    );
+
+    // Any other node: no totals.
+    let sub = view::explorer(&t, users, &PruneConfig::default()).unwrap();
+    assert!(sub.category_bytes.is_none());
+}
+
 #[test]
 fn volume_message_always_has_ten_segments_in_bar_order() {
     let bar = VolumeBreakdown::compute(&[0; 8], 10 * GIB, 0);
@@ -204,7 +244,7 @@ fn json_snapshot_of_the_explorer_and_volume_messages() {
 
     let msg = view::explorer(&t, 0, &PruneConfig::default()).unwrap();
     let json = serde_json::to_string(&msg).unwrap();
-    let expected = r#"{"version":1,"root":{"id":0,"name":"C:\\","kind":"dir","category":"other","logical":212860928,"on_disk":212860928,"children":[{"id":1,"name":"steamapps","kind":"dir","category":"games","logical":209715200,"on_disk":209715200,"children":[{"id":2,"name":"g.pak","kind":"file","category":"games","logical":209715200,"on_disk":209715200,"protected":false}],"protected":false}],"others":{"count":3,"logical":3145728,"on_disk":3145728},"protected":false}}"#;
+    let expected = r#"{"version":1,"root":{"id":0,"name":"C:\\","kind":"dir","category":"other","logical":212860928,"on_disk":212860928,"children":[{"id":1,"name":"steamapps","kind":"dir","category":"games","logical":209715200,"on_disk":209715200,"children":[{"id":2,"name":"g.pak","kind":"file","category":"games","logical":209715200,"on_disk":209715200,"protected":false}],"protected":false}],"others":{"count":3,"logical":3145728,"on_disk":3145728},"protected":false},"category_bytes":{"logical":[209715200,0,0,0,0,0,3145728,0],"on_disk":[209715200,0,0,0,0,0,3145728,0]}}"#;
     assert_eq!(json, expected);
 
     let bar = VolumeBreakdown::compute(&t.category_totals(), 1000 * MIB, 500 * MIB);

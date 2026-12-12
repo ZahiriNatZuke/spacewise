@@ -107,7 +107,9 @@ están descargados cuentan como 0 bytes en tu disco y no se descargan.
 ## 4. Explorar
 
 **Explorar** te deja ver carpeta por carpeta qué ocupa más. Necesitas haber escaneado el disco antes (si no, dice
-«Escanea un disco en Resumen para explorarlo»).
+«Escanea un disco en Resumen para explorarlo»). Al cerrar la app, o tras escanear otro disco, Explorar enseña las
+carpetas grandes del último escaneo del disco, con su fecha; los archivos no se guardan, y para abrir una carpeta en el
+Explorador de Windows hay que volver a escanear.
 
 - Puedes cambiar el **Tipo de gráfico** entre **Anillos** y **Mosaico**.
 - Pulsa un bloque para entrar en esa carpeta; arriba, la **Ruta** te permite volver atrás.

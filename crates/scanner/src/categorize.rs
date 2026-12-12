@@ -131,6 +131,9 @@ const APPS: &[&str] = &[
     "program files (x86)",
     "windowsapps",
     "programdata",
+    // Per-user data and installs of the apps (`AppData\Local\Programs`, `Roaming`): without it
+    // all of a user's AppData counted as «Otros».
+    "appdata",
 ];
 const DEV: &[&str] = &[
     "node_modules",
@@ -147,6 +150,14 @@ const DEV: &[&str] = &[
     "target",
     "venv",
     ".venv",
+    ".npm",
+    ".vscode",
+    ".conda",
+    "anaconda3",
+    "miniconda3",
+    ".pyenv",
+    ".bun",
+    ".deno",
 ];
 const CACHE: &[&str] = &[
     "temp",
@@ -325,6 +336,16 @@ mod tests {
         assert_eq!(classify_dir(o, &w("OneDrive - Acme")), Category::Cloud);
         assert_eq!(classify_dir(o, &w("Temp")), Category::Cache);
         assert_eq!(classify_dir(Category::Games, &w("Bin")), Category::Games);
+        assert_eq!(classify_dir(o, &w("AppData")), Category::Apps);
+        assert_eq!(classify_dir(o, &w(".npm")), Category::Dev);
+    }
+
+    #[test]
+    fn caches_inside_appdata_stay_caches() {
+        let appdata = classify_dir(Category::Other, &w("AppData"));
+        let local = classify_dir(appdata, &w("Local"));
+        assert_eq!(local, Category::Apps);
+        assert_eq!(classify_dir(local, &w("Temp")), Category::Cache);
     }
 
     #[test]

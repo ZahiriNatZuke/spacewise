@@ -77,6 +77,7 @@
     "ruleSuffix": "{category} · regla «{rule}»",
     "openInExplorer": "Abrir en el Explorador",
     "openFailed": "No se pudo abrir el Explorador de Windows.",
+    "savedStrip": "Último análisis guardado, del {date}. No es el estado de ahora: vuelve a analizar para limpiar o abrir carpetas.",
     "contentOf": "Contenido de {name} · {size}",
     "keyEnter": "Intro",
     "keyBack": "Retroceso",
@@ -584,6 +585,7 @@
     "lastScanStrip": "{when}. Es el último análisis guardado, no el estado de ahora.",
     "lastScanTitle": "Así estaba el disco en el último análisis",
     "lastScanText": "Entonces se podían recuperar {size}. Para ver el espacio de hoy y limpiar, vuelve a analizar.",
+    "lastScanDiscarded": "Sus detalles se descartaron al analizar {letter}:, porque solo se guarda un análisis en memoria a la vez.",
     "lastScanCleaned": "Después de ese análisis limpiaste {size}."
   },
   "unit": {

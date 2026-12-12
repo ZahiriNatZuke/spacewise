@@ -1,22 +1,20 @@
-/* Franja del modo experto (REQ-090): arriba del contenido y fija al desplazar. */
-.expert-banner {
-  position: sticky;
-  top: 0;
-  z-index: 2;
+/* Franja del modo experto (REQ-090): un aviso como los demás (.summary-strip, tono de advertencia),
+   fuera del panel que se desplaza para que siga a la vista, alineado con el relleno del contenido. */
+.content-area > .expert-banner {
   display: flex;
+  flex: none;
   align-items: center;
   gap: var(--space-3);
-  margin: calc(-1 * var(--space-6)) calc(-1 * var(--space-6)) var(--space-4);
-  padding: var(--space-2) var(--space-6);
-  border-block-end: var(--stroke-gap) solid var(--color-warn);
-  background: var(--color-surface-2);
-  color: var(--color-ink);
-  font-size: var(--font-size-sm);
+  margin: var(--space-4) var(--space-6) 0;
 }
 
 .expert-banner p {
   flex: 1;
   margin: 0;
+}
+
+.expert-banner .btn {
+  flex: none;
 }
 
 .expert-banner-icon {

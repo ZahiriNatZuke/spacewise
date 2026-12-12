@@ -8,7 +8,7 @@ export function ExpertBanner() {
   const expert = useExpertMode();
   if (expert === null || !expert.on) return null;
   return (
-    <div className="expert-banner" role="status">
+    <div className="expert-banner summary-strip" data-tone="warn" role="status">
       <svg viewBox="0 0 16 16" aria-hidden="true" className="expert-banner-icon">
         <path d="M8 2 14.5 13.5h-13zM8 6.5v3.5M8 11.5v.5" />
       </svg>

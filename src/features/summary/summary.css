@@ -639,6 +639,11 @@ button.stow-seg {
   color: var(--color-ink);
 }
 
+.summary-strip[data-tone='warn'] {
+  border-inline-start-color: var(--color-warn);
+  color: var(--color-ink);
+}
+
 /* Disco sin analizar: la barra arriba y, debajo, el mensaje y el botón alineados a la izquierda. */
 .unscanned {
   display: flex;

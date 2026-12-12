@@ -36,7 +36,8 @@ async function expectInert(page: Page) {
       const code = char.codePointAt(0) ?? 0;
       if (ranges.some(([from, to]) => code >= from && code <= to)) raw.push(code);
     }
-    const main = document.querySelector('main');
+    // El panel que se desplaza es `.content`, dentro de <main>.
+    const main = document.querySelector('main .content');
     return {
       pwned: (window as { __pwned?: unknown }).__pwned,
       injected: document.querySelectorAll('#root img, #root script, #root iframe, #root [onerror]')

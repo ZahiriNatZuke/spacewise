@@ -27,6 +27,7 @@ import {
   type PreviewItemDto,
   type ProgressEvent,
   type ProtectedZoneDto,
+  type SavedEvent,
   type SavedScanDto,
   type ScanHistoryDto,
   type ScanOutcome,
@@ -97,7 +98,7 @@ export interface MockControls {
    * of that drive had finished at `finishedAtMs` in an earlier session (REQ-082).
    */
   setSavedScan(letter: string, finishedAtMs: number | null): void;
-  /** The next completed scan cannot be saved: its finished event carries this `save_error`. */
+  /** The next completed scan cannot be saved: its saved event carries this `save_error`. */
   failNextSave(error: 'disk_full' | 'failed'): void;
   /** Every command call so far, in order. */
   calls(): readonly MockCall[];
@@ -593,6 +594,7 @@ export function createMockIpc(options: MockOptions = {}): MockIpc {
   const failEvery = new Map<CommandName, IpcError>();
   const progressListeners = new Set<(event: ProgressEvent) => void>();
   const finishedListeners = new Set<(event: FinishedEvent) => void>();
+  const savedListeners = new Set<(event: SavedEvent) => void>();
   const plans = new Map<string, Plan>();
   let busy = false;
   let portable = false;
@@ -783,7 +785,6 @@ export function createMockIpc(options: MockOptions = {}): MockIpc {
       readableLetter = currentLetter;
       readOnly = false;
       readableFinishedAt = finishedAt;
-      if (saveError === null) savedScans.set(currentLetter, savedScan(currentLetter, finishedAt));
       nextSaveError = null;
     }
     emitProgress({ done: true, cancelled: outcome === 'cancelled', current_path: undefined });
@@ -795,10 +796,19 @@ export function createMockIpc(options: MockOptions = {}): MockIpc {
       elapsed_ms: 38_000,
       finished_at_ms: finishedAt,
       ...(message === undefined ? {} : { message }),
-      ...(saveError === null ? {} : { save_error: saveError }),
     };
     finishedListeners.forEach((handler) => {
       handler(event);
+    });
+    if (outcome !== 'completed') return;
+    // Como el backend: el escaneo se guarda después de avisar que terminó (REQ-082).
+    if (saveError === null) savedScans.set(currentLetter, savedScan(currentLetter, finishedAt));
+    const saved: SavedEvent = {
+      scan_id: currentScan,
+      ...(saveError === null ? {} : { save_error: saveError }),
+    };
+    savedListeners.forEach((handler) => {
+      handler(saved);
     });
   };
 
@@ -1571,6 +1581,12 @@ export function createMockIpc(options: MockOptions = {}): MockIpc {
       finishedListeners.add(handler);
       return Promise.resolve(() => {
         finishedListeners.delete(handler);
+      });
+    },
+    onScanSaved(handler) {
+      savedListeners.add(handler);
+      return Promise.resolve(() => {
+        savedListeners.delete(handler);
       });
     },
   };

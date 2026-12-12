@@ -23,7 +23,10 @@ use super::manual::{
 use super::open;
 use super::read::{self, DriveDto, RecommendationsPage, ScanStarted};
 use super::saved::{self, LoadedScanDto, SavedScanDto, SavedScansSizeDto};
-use super::scan::{EventSink, FINISHED_EVENT, FinishedEvent, PROGRESS_EVENT, ProgressEvent};
+use super::scan::{
+    EventSink, FINISHED_EVENT, FinishedEvent, PROGRESS_EVENT, ProgressEvent, SAVED_EVENT,
+    SavedEvent,
+};
 use crate::settings::Settings;
 use crate::state::AppState;
 
@@ -40,6 +43,12 @@ impl<R: Runtime> EventSink for TauriSink<R> {
     fn finished(&self, event: &FinishedEvent) {
         if let Err(error) = self.0.emit(FINISHED_EVENT, event) {
             tracing::warn!(%error, "no se pudo emitir el fin del análisis");
+        }
+    }
+
+    fn saved(&self, event: &SavedEvent) {
+        if let Err(error) = self.0.emit(SAVED_EVENT, event) {
+            tracing::warn!(%error, "no se pudo emitir el guardado del análisis");
         }
     }
 }

@@ -261,11 +261,11 @@ pub fn get_saved_scans_size(state: &AppState) -> SavedScansSizeDto {
 /// A live scan of this session stays in memory. Returns what was deleted.
 ///
 /// # Errors
-/// `Busy` while a scan runs or a saved scan is being read (it may be writing or reading a file),
+/// `Busy` while a scan runs, a saved scan is being read or a finished scan is still being saved,
 /// `Failed` when a file cannot be deleted (the rest are still deleted).
 pub fn delete_saved_scans(state: &AppState) -> IpcResult<SavedScansSizeDto> {
     let dir = state.data_dir.scans_dir();
-    let outcome = state.hub.while_idle(|| {
+    let outcome = state.hub.while_idle_and_saved(|| {
         if is_link(&dir) {
             return Err(IpcError::failed(
                 "la carpeta de escaneos es un punto de reanálisis",

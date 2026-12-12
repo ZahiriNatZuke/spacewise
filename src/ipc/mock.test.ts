@@ -1,7 +1,13 @@
 import { describe, expect, it, vi } from 'vitest';
 
 import { createMockIpc } from './mock';
-import { IpcError, type FinishedEvent, type NodeView, type ScheduledInput } from './types';
+import {
+  IpcError,
+  type FinishedEvent,
+  type NodeView,
+  type SavedEvent,
+  type ScheduledInput,
+} from './types';
 
 async function scanned() {
   const mock = createMockIpc();
@@ -95,6 +101,26 @@ describe('mock scan flow and events', () => {
       elapsed_ms: expect.any(Number),
       finished_at_ms: expect.any(Number),
     });
+  });
+
+  it('emits saved after finished, with the save error only when the save failed', async () => {
+    const mock = createMockIpc();
+    const order: string[] = [];
+    const saved = vi.fn<(e: SavedEvent) => void>(() => order.push('saved'));
+    await mock.api.onScanFinished(() => order.push('finished'));
+    await mock.api.onScanSaved(saved);
+    const first = await mock.api.startScan('C');
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(order).toEqual(['finished', 'saved']);
+    expect(saved).toHaveBeenLastCalledWith({ scan_id: first.scan_id });
+    expect((await mock.api.listSavedScans()).map((s) => s.letter)).toEqual(['C']);
+
+    mock.controls.failNextSave('disk_full');
+    const second = await mock.api.startScan('C');
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(saved).toHaveBeenLastCalledWith({ scan_id: second.scan_id, save_error: 'disk_full' });
   });
 
   it('offers a permanent-delete candidate only when asked, with the new backend data', async () => {

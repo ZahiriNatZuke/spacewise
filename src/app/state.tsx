@@ -351,7 +351,8 @@ const AppContext = createContext<AppContextValue | null>(null);
 
 export function AppProvider({ api, children }: { api: IpcApi; children: ReactNode }) {
   const [state, dispatch] = useReducer(reducer, INITIAL_STATE, withSavedSizeMode);
-  // Los escaneos guardados se leen al arrancar y tras cada escaneo terminado o borrado.
+  // Los escaneos guardados se leen al arrancar, cuando un escaneo termina de guardarse
+  // (`scan://saved`, después de `scan://finished`) y tras borrarlos.
   const refreshSaved = useCallback(() => {
     try {
       api.listSavedScans().then(
@@ -365,24 +366,41 @@ export function AppProvider({ api, children }: { api: IpcApi; children: ReactNod
   // El resultado se guarda a nombre de la unidad escaneada, se mire la que se mire.
   const scan = useScan(
     api,
-    useCallback(
-      (letter, event) => {
-        refreshSaved();
-        dispatch({
-          type: 'scan-done',
-          letter,
+    useCallback((letter, event) => {
+      dispatch({
+        type: 'scan-done',
+        letter,
+        scanId: event.scan_id,
+        stats: {
           scanId: event.scan_id,
-          stats: {
-            scanId: event.scan_id,
-            files: event.files,
-            elapsedMs: event.elapsed_ms,
-            finishedAtMs: event.finished_at_ms,
-          },
-        });
-      },
-      [refreshSaved],
-    ),
+          files: event.files,
+          elapsedMs: event.elapsed_ms,
+          finishedAtMs: event.finished_at_ms,
+        },
+      });
+    }, []),
   );
+  // El guardado va en segundo plano tras avisar del fin: la lista se pone al día cuando acaba.
+  useEffect(() => {
+    let alive = true;
+    const unlisten: (() => void)[] = [];
+    try {
+      void api
+        .onScanSaved(() => {
+          if (alive) refreshSaved();
+        })
+        .then(
+          (fn) => (alive ? unlisten.push(fn) : fn()),
+          () => undefined,
+        );
+    } catch {
+      // Sin el evento, la lista se relee al volver a arrancar.
+    }
+    return () => {
+      alive = false;
+      unlisten.forEach((fn) => fn());
+    };
+  }, [api, refreshSaved]);
   const active = isScanActive(scan.state);
   // Reloj propio del frontend: avanza cada segundo aunque el backend no mande progreso.
   const [now, setNow] = useState(() => Date.now());

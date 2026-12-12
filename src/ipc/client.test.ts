@@ -7,11 +7,13 @@ vi.mock('@tauri-apps/api/event', () => ({ listen }));
 
 import commandsRs from '../../src-tauri/src/ipc/commands.rs?raw';
 import manualRs from '../../src-tauri/src/ipc/manual.rs?raw';
+import scanRs from '../../src-tauri/src/ipc/scan.rs?raw';
 import { COMMANDS, createClient, toIpcError } from './client';
 import { createMockIpc } from './mock';
 import {
   DUPLICATES_PROGRESS_EVENT,
   FINISHED_EVENT,
+  SAVED_EVENT,
   IpcError,
   PROGRESS_EVENT,
   type IpcApi,
@@ -232,23 +234,34 @@ describe('error conversion', () => {
 });
 
 describe('events', () => {
-  it('listens to the two scan events and passes the payload', async () => {
+  it('listens to the three scan events and passes the payload', async () => {
     const unlisten = vi.fn();
     listen.mockResolvedValue(unlisten);
     const client = createClient();
     const onProgress = vi.fn();
     const onFinished = vi.fn();
+    const onSaved = vi.fn();
     expect(await client.onScanProgress(onProgress)).toBe(unlisten);
     await client.onScanFinished(onFinished);
-    expect(listen.mock.calls.map((c) => c[0] as string)).toEqual([PROGRESS_EVENT, FINISHED_EVENT]);
+    await client.onScanSaved(onSaved);
+    expect(listen.mock.calls.map((c) => c[0] as string)).toEqual([
+      PROGRESS_EVENT,
+      FINISHED_EVENT,
+      SAVED_EVENT,
+    ]);
     const handler = listen.mock.calls[0]?.[1] as (e: { payload: unknown }) => void;
     handler({ payload: { scan_id: 1 } });
     expect(onProgress).toHaveBeenCalledWith({ scan_id: 1 });
+    const saved = listen.mock.calls[2]?.[1] as (e: { payload: unknown }) => void;
+    saved({ payload: { scan_id: 1, save_error: 'disk_full' } });
+    expect(onSaved).toHaveBeenCalledWith({ scan_id: 1, save_error: 'disk_full' });
   });
 
   it('uses the names the backend emits', () => {
     expect(PROGRESS_EVENT).toBe('scan://progress');
     expect(FINISHED_EVENT).toBe('scan://finished');
+    expect(SAVED_EVENT).toBe('scan://saved');
+    expect(scanRs).toContain(`"${SAVED_EVENT}"`);
     expect(DUPLICATES_PROGRESS_EVENT).toBe('duplicates://progress');
     expect(manualRs).toContain(`"${DUPLICATES_PROGRESS_EVENT}"`);
   });

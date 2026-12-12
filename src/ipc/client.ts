@@ -7,11 +7,13 @@ import {
   FINISHED_EVENT,
   IpcError,
   PROGRESS_EVENT,
+  SAVED_EVENT,
   type DuplicatesProgressEvent,
   type ErrorCode,
   type FinishedEvent,
   type IpcApi,
   type ProgressEvent,
+  type SavedEvent,
 } from './types';
 
 /** Command names, in step with `COMMAND_NAMES` in src-tauri/src/ipc/commands.rs. */
@@ -155,6 +157,10 @@ export function createClient(): IpcApi {
       }),
     onScanFinished: (handler) =>
       listen<FinishedEvent>(FINISHED_EVENT, (e) => {
+        handler(e.payload);
+      }),
+    onScanSaved: (handler) =>
+      listen<SavedEvent>(SAVED_EVENT, (e) => {
         handler(e.payload);
       }),
   };

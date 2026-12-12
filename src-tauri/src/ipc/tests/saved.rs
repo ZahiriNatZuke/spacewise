@@ -15,6 +15,7 @@ use super::super::app;
 use super::super::clean;
 use super::super::cloud;
 use super::super::error::ErrorCode;
+use super::super::history;
 use super::super::open;
 use super::super::read;
 use super::super::saved;
@@ -48,9 +49,9 @@ fn find(f: &Fixture, scan_id: u64, path: &[&str]) -> NodeId {
 fn a_finished_scan_is_saved_and_listed_per_drive() {
     let f = fixture();
     let total = populate(&f.tree);
-    let (_, finished, _) = scan_and_wait(&f, "C");
+    let (scan_id, finished, sink) = scan_and_wait(&f, "C");
     assert_eq!(finished.outcome, Outcome::Completed);
-    assert_eq!(finished.save_error, None);
+    assert_eq!(sink.wait_saved(scan_id).save_error, None);
     assert!(saved_path(&f, 'C').is_file());
     assert!(!saved_path(&f, 'R').exists());
 
@@ -337,4 +338,76 @@ fn free_up_is_rejected_on_a_saved_scan() {
         ErrorCode::Rejected
     );
     assert!(f.state.lock_free_up().is_none());
+}
+
+// The scan is reported finished as soon as its tree and report are ready: the `.sws` file and the
+// history digest are written afterwards, in the background, and announced by the saved event.
+#[test]
+fn the_scan_is_finished_before_it_is_saved_and_saves_never_go_back_in_time() {
+    let f = fixture();
+    populate(&f.tree);
+    let held = f.state.hub.hold_saves();
+
+    let (first_sink, first_rx) = recorder();
+    let first = read::start_scan(&f.state, Arc::clone(&first_sink) as Arc<dyn EventSink>, "C")
+        .expect("start");
+    let finished = first_rx.recv_timeout(WAIT).expect("finished");
+    assert_eq!(finished.outcome, Outcome::Completed);
+    // The result is usable at once; nothing is written yet.
+    assert!(read::get_node(&f.state, first.scan_id, 0, None).is_ok());
+    assert!(!saved_path(&f, 'C').exists());
+    assert!(f.state.hub.is_saving());
+    assert!(first_sink.saved_events().is_empty());
+    // A pending save does not hold the next scan back, but nothing deletes the files under it.
+    assert_eq!(code(saved::delete_saved_scans(&f.state)), ErrorCode::Busy);
+    assert_eq!(code(app::delete_local_data(&f.state)), ErrorCode::Busy);
+
+    f.tree.file(r"nuevo\y.bin", &[1u8; 4_000]).expect("file");
+    let (second_sink, second_rx) = recorder();
+    let second = read::start_scan(
+        &f.state,
+        Arc::clone(&second_sink) as Arc<dyn EventSink>,
+        "C",
+    )
+    .expect("start while the first one saves");
+    let newest = second_rx.recv_timeout(WAIT).expect("finished");
+    assert_eq!(newest.outcome, Outcome::Completed);
+    assert!(!saved_path(&f, 'C').exists());
+
+    drop(held);
+    assert_eq!(first_sink.wait_saved(first.scan_id).save_error, None);
+    assert_eq!(second_sink.wait_saved(second.scan_id).save_error, None);
+    assert!(!f.state.hub.is_saving());
+    // Whichever save ran first, the file is the newest scan's.
+    let header = persist::read_header(&saved_path(&f, 'C')).expect("header");
+    assert_eq!(header.meta.finished_at_ms, newest.finished_at_ms);
+    // Both scans left their history point.
+    let history = history::get_scan_history(&f.state).expect("history");
+    assert_eq!(history.volumes[0].points.len(), 2);
+    assert!(saved::delete_saved_scans(&f.state).is_ok());
+}
+
+#[test]
+fn cancelled_and_failed_scans_send_no_saved_event() {
+    let f = fixture();
+    populate(&f.tree);
+    let (sink, rx) = recorder();
+    f.platform.gate.set(false);
+    let started =
+        read::start_scan(&f.state, Arc::clone(&sink) as Arc<dyn EventSink>, "C").expect("start");
+    read::cancel_scan(&f.state, started.scan_id).expect("cancel");
+    f.platform.gate.set(true);
+    assert_eq!(
+        rx.recv_timeout(WAIT).expect("finished").outcome,
+        Outcome::Cancelled
+    );
+    f.platform.panic_on_rule_env.store(true, Ordering::SeqCst);
+    read::start_scan(&f.state, Arc::clone(&sink) as Arc<dyn EventSink>, "C").expect("start");
+    assert_eq!(
+        rx.recv_timeout(WAIT).expect("finished").outcome,
+        Outcome::Failed
+    );
+    assert!(!f.state.hub.is_saving());
+    assert!(sink.saved_events().is_empty());
+    assert!(!saved_path(&f, 'C').exists());
 }

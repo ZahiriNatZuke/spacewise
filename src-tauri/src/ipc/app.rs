@@ -157,7 +157,8 @@ pub fn pick_marker_folder(state: &AppState, marker: &str) -> IpcResult<PickedFol
 /// recreates it. Settings go back to the defaults; the log stays closed until the next start.
 ///
 /// # Errors
-/// `Busy` while a scan runs, `Failed` when the folder is not usable.
+/// `Busy` while a scan runs or a finished scan is still being saved, `Failed` when the folder is
+/// not usable.
 pub fn delete_local_data(state: &AppState) -> IpcResult<DeleteLocalDataDto> {
     if state.lock_cleanup_run().is_some() {
         return Err(IpcError::busy("hay una limpieza en curso"));
@@ -167,7 +168,7 @@ pub fn delete_local_data(state: &AppState) -> IpcResult<DeleteLocalDataDto> {
     // the mutex and holds the hub lock for the whole deletion, so no scan can start in between
     // (T23 C3).
     let (report, tasks) = super::clean::with_mutex(state, |_guard| {
-        state.hub.while_idle(|| delete_under_locks(state))
+        state.hub.while_idle_and_saved(|| delete_under_locks(state))
     })?;
     // The saved scans went with the folder (REQ-085): a saved tree in memory goes too.
     state.hub.forget_saved();

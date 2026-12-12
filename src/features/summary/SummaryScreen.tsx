@@ -302,7 +302,7 @@ export function SummaryScreen() {
   // Sin escaneo guardado en disco queda el resumen del último análisis en el almacenamiento local.
   const saved: SavedScan | null =
     showEmpty && drive !== undefined && savedScan === undefined ? loadLastScan(drive.letter) : null;
-  const saveError = scanState.status === 'done' ? scanState.event.save_error : undefined;
+  const saveError = scanState.status === 'done' ? scanState.saveError : undefined;
 
   return (
     <div className="summary">

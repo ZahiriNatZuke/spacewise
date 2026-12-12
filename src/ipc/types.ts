@@ -480,9 +480,17 @@ export interface FinishedEvent {
   elapsed_ms: number;
   /** When the scan ended, in milliseconds since the Unix epoch: format it in local time. */
   finished_at_ms: number;
+}
+
+/**
+ * Payload of `scan://saved`: after `scan://finished` of a completed scan, once its saved file and
+ * its history point were written in the background (REQ-082, REQ-086).
+ */
+export interface SavedEvent {
+  scan_id: number;
   /**
-   * Only when a completed scan could not be saved to disk (REQ-082): `disk_full` or `failed`. The
-   * previous saved scan of the drive is kept.
+   * Only when the scan could not be saved to disk (REQ-082): `disk_full` or `failed`. The previous
+   * saved scan of the drive is kept.
    */
   save_error?: 'disk_full' | 'failed';
 }
@@ -520,6 +528,7 @@ export interface SavedScansSizeDto {
 
 export const PROGRESS_EVENT = 'scan://progress';
 export const FINISHED_EVENT = 'scan://finished';
+export const SAVED_EVENT = 'scan://saved';
 
 export type TaskMode = 'scan_only' | 'clean';
 export type TaskOutcome = 'scanned' | 'cleaned' | 'skipped' | 'invalid' | 'failed';
@@ -842,6 +851,8 @@ export interface IpcApi {
   getStaleTasks(): Promise<StaleTasksDto>;
   onScanProgress(handler: (event: ProgressEvent) => void): Promise<Unlisten>;
   onScanFinished(handler: (event: FinishedEvent) => void): Promise<Unlisten>;
+  /** A completed scan finished writing its saved file and history point (after `finished`). */
+  onScanSaved(handler: (event: SavedEvent) => void): Promise<Unlisten>;
 }
 
 /** What `check_for_update` found (`UpdateInfoDto` in updater_ipc.rs). `failed` is not an error. */

@@ -6,7 +6,6 @@
     "finished_at_ms": 1764750000000,
     "message": "reason",
     "outcome": "failed",
-    "save_error": "disk_full",
     "scan_id": 1
   },
   "minimal": {

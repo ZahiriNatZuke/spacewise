@@ -21,16 +21,37 @@ export function UsageHistory({ api }: UsageHistoryProps) {
 
   useEffect(() => {
     let alive = true;
-    api.getScanHistory().then(
-      (value) => {
-        if (alive) setHistory(value);
-      },
-      () => {
-        if (alive) setFailed(true);
-      },
-    );
+    const unlisten: (() => void)[] = [];
+    const read = () => {
+      api.getScanHistory().then(
+        (value) => {
+          if (!alive) return;
+          setHistory(value);
+          setFailed(false);
+        },
+        () => {
+          if (alive) setFailed(true);
+        },
+      );
+    };
+    read();
+    // El extracto de un escaneo se escribe en segundo plano, después de avisar del fin: se relee
+    // cuando `scan://saved` dice que ya está.
+    try {
+      void api
+        .onScanSaved(() => {
+          if (alive) read();
+        })
+        .then(
+          (fn) => (alive ? unlisten.push(fn) : fn()),
+          () => undefined,
+        );
+    } catch {
+      // Sin el evento, el historial se relee al volver a la vista.
+    }
     return () => {
       alive = false;
+      unlisten.forEach((fn) => fn());
     };
   }, [api]);
 

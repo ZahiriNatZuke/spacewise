@@ -26,14 +26,18 @@ la sección «Cambios a requisitos del MVP» reescribe. Los nuevos empiezan en R
 
 ### Último escaneo completo por disco
 
-- **REQ-082** — Al terminar un escaneo, el motor guarda el árbol completo de esa unidad (todas las carpetas y
-  archivos con nombre, tamaños lógico y en disco, atributos de nube, categoría, `FileId` y fecha) en
-  `<datos>\scans\<serial-del-volumen>.sws`, sustituyendo atómicamente el anterior de esa misma unidad. El fichero
-  lleva cabecera con versión de formato, serial y letra del volumen, `UsnJournalID` y USN final si se conocen,
-  fecha, contadores, va comprimido con la Compression API de Windows y termina con un SHA-256 de todo lo anterior.
-  Un escaneo cancelado o fallido no toca el fichero guardado.
+- **REQ-082** — Tras avisar que un escaneo terminó, el motor guarda en segundo plano el árbol completo de esa
+  unidad (todas las carpetas y archivos con nombre, tamaños lógico y en disco, atributos de nube, categoría,
+  `FileId` y fecha) en `<datos>\scans\<serial-del-volumen>.sws`, sustituyendo atómicamente el anterior de esa
+  misma unidad. El fichero lleva cabecera con versión de formato, serial y letra del volumen, `UsnJournalID` y
+  USN final si se conocen, fecha, contadores, va comprimido con la Compression API de Windows y termina con un
+  SHA-256 de todo lo anterior.
+  Un escaneo cancelado o fallido no toca el fichero guardado. El resultado se explora y se limpia sin esperar
+  al guardado; los guardados van de uno en uno y uno más viejo nunca pisa el de un escaneo más reciente de la
+  misma unidad. Cuando acaba, el motor avisa (`scan://saved`, con el error si no se pudo guardar) y la
+  interfaz pone al día la lista de escaneos guardados y el historial.
   - Request: "siempre guardar como el dato completo del último scan" (2026-12-12 13:34)
-  - Verify: test de ida y vuelta (árbol sintético → fichero → árbol igual nodo a nodo); test de escritura atómica (fallo simulado a mitad deja el anterior intacto); test de escaneo cancelado; manual en la PC con C: midiendo tamaño del fichero y tiempo de guardado (T-PC1)
+  - Verify: test de ida y vuelta (árbol sintético → fichero → árbol igual nodo a nodo); test de escritura atómica (fallo simulado a mitad deja el anterior intacto); test de escaneo cancelado; test de que el fin del escaneo llega antes del guardado y de que un guardado viejo no pisa uno nuevo (`the_scan_is_finished_before_it_is_saved_and_saves_never_go_back_in_time`); manual en la PC con C: midiendo tamaño del fichero y tiempo de guardado (T-PC1)
 
 - **REQ-083** — Al arrancar, cada disco con escaneo guardado muestra en el Resumen su desglose por categorías,
   su fecha y el botón «Explorar». Explorar carga el fichero guardado en el mismo hueco de memoria que un escaneo
@@ -61,10 +65,10 @@ la sección «Cambios a requisitos del MVP» reescribe. Los nuevos empiezan en R
 
 ### Historial y crecimiento
 
-- **REQ-086** — Cada escaneo terminado añade al historial de su volumen un extracto: fecha, capacidad, usado,
-  bytes por categoría y el tamaño de cada carpeta hasta profundidad 3. Se guardan los 30 extractos más recientes
-  por volumen. El Historial muestra la evolución del usado y, para el último escaneo, las carpetas que más
-  crecieron y menguaron respecto al extracto anterior.
+- **REQ-086** — Cada escaneo terminado añade al historial de su volumen un extracto (en segundo plano, junto al
+  guardado de REQ-082): fecha, capacidad, usado, bytes por categoría y el tamaño de cada carpeta hasta
+  profundidad 3. Se guardan los 30 extractos más recientes por volumen. El Historial muestra la evolución del
+  usado y, para el último escaneo, las carpetas que más crecieron y menguaron respecto al extracto anterior.
   - Request: "Ya el historial … sería más un resumen, un extracto de cada uno" (2026-12-12 13:34); non-goal del MVP «historial y crecimiento entre escaneos»
   - Verify: test del cálculo de diferencias entre dos extractos sintéticos; test de rotación a 30; test de componente del Historial
 
@@ -251,6 +255,9 @@ Then el ayudante ejecuta solo esa regla, la app muestra el resultado y el ayudan
 
 - Rendimiento: guardar el escaneo de C: en menos de 15 s y cargarlo en menos de 10 s en la máquina de
   referencia; la exploración de un guardado cumple REQ-042 (menos de 200 ms por nodo).
+- Ninguna función nueva alarga el escaneo: guardar el escaneo completo y el extracto del historial ocurren
+  después de avisar que el escaneo terminó, en segundo plano (petición del usuario del 2026-12-12: "buscamos
+  eficiencia, efectividad y estabilidad").
 - Memoria: el pico al cargar un guardado no supera el límite de REQ-041.
 - Seguridad: modelo de amenazas actualizado (F4, F8 y la frontera nueva F9 del ayudante) antes de implementar.
 - Privacidad: REQ-085.

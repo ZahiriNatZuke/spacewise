@@ -4,6 +4,7 @@
 //!
 //! The UI never sends a path: it names a drive letter, and the root is built here.
 
+use std::collections::HashMap;
 use std::panic::{self, AssertUnwindSafe};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -42,6 +43,8 @@ use crate::state::AppState;
 pub const PROGRESS_EVENT: &str = "scan://progress";
 /// Event emitted once when a scan ends, whatever the outcome.
 pub const FINISHED_EVENT: &str = "scan://finished";
+/// Event emitted once after a completed scan was saved in the background (REQ-082, REQ-086).
+pub const SAVED_EVENT: &str = "scan://saved";
 
 /// One of the largest nodes found so far.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -125,6 +128,13 @@ pub struct FinishedEvent {
     pub elapsed_ms: u64,
     /// When the scan ended, in milliseconds since the Unix epoch (the UI shows it in local time).
     pub finished_at_ms: u64,
+}
+
+/// Payload of [`SAVED_EVENT`]: sent after [`FINISHED_EVENT`] of a completed scan, once its `.sws`
+/// file and its history digest were written (or could not be).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct SavedEvent {
+    pub scan_id: u64,
     /// The completed scan could not be saved to disk (REQ-082): `disk_full` or `failed`. The
     /// previous saved scan of the volume is kept; the live result is not affected.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -144,7 +154,6 @@ impl FinishedEvent {
             files: 0,
             elapsed_ms: 0,
             finished_at_ms,
-            save_error: None,
         }
     }
 }
@@ -153,6 +162,7 @@ impl FinishedEvent {
 pub trait EventSink: Send + Sync {
     fn progress(&self, event: &ProgressEvent);
     fn finished(&self, event: &FinishedEvent);
+    fn saved(&self, event: &SavedEvent);
 }
 
 /// Where the tree in memory comes from.
@@ -276,6 +286,8 @@ struct HubState {
     /// A saved scan is being read into memory (`load_saved`).
     loading: bool,
     loaded: Option<Arc<Loaded>>,
+    /// Completed scans whose files are still being written in the background.
+    saving: u32,
 }
 
 impl HubState {
@@ -288,6 +300,26 @@ impl HubState {
 struct HubShared {
     next_id: AtomicU64,
     state: Mutex<HubState>,
+    /// Held while a finished scan writes its files: two saves never write at once.
+    saves: Mutex<SaveLedger>,
+}
+
+/// What the background saves have written so far.
+#[derive(Default)]
+pub(super) struct SaveLedger {
+    /// `finished_at_ms` of the newest scan saved per volume serial: an older scan whose save comes
+    /// late never overwrites a newer file.
+    last_saved: HashMap<u64, u64>,
+}
+
+/// What a completed scan still has to write once it has been reported as finished.
+pub(super) struct PendingSave {
+    /// Folder of the saved scans and the header of the file; `None` when the scan is not saved
+    /// (no drive letter, serial or folder).
+    file: Option<(PathBuf, ScanMeta)>,
+    history: Option<HistoryTarget>,
+    capacity: u64,
+    finished_at_ms: u64,
 }
 
 /// How the folders are read. The result is the same tree.
@@ -362,6 +394,41 @@ impl ScanHub {
         result
     }
 
+    /// Like [`Self::while_idle`], and also `Busy` while a finished scan is still writing its files
+    /// in the background: for the commands that delete those files, so a late save never brings
+    /// one back.
+    ///
+    /// # Errors
+    /// `Busy` when a scan runs or a save is pending; otherwise whatever `body` returns.
+    pub fn while_idle_and_saved<T>(&self, body: impl FnOnce() -> IpcResult<T>) -> IpcResult<T> {
+        let state = self.lock();
+        if state.busy() {
+            return Err(IpcError::busy("hay un análisis en curso"));
+        }
+        if state.saving > 0 {
+            return Err(IpcError::busy("se está guardando el último análisis"));
+        }
+        let result = body();
+        drop(state);
+        result
+    }
+
+    /// Whether a finished scan is still writing its files.
+    #[cfg(test)]
+    #[must_use]
+    pub fn is_saving(&self) -> bool {
+        self.lock().saving > 0
+    }
+
+    /// Holds every background save until the guard is dropped.
+    #[cfg(test)]
+    pub(super) fn hold_saves(&self) -> MutexGuard<'_, SaveLedger> {
+        self.0
+            .saves
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+
     /// Starts a scan on its own thread and returns its id.
     ///
     /// # Errors
@@ -394,27 +461,81 @@ impl ScanHub {
                 let result = panic::catch_unwind(AssertUnwindSafe(|| {
                     run_scan(id, &cancel, platform.as_ref(), sink.as_ref(), request)
                 }));
-                let (event, loaded) = match result {
+                let (event, done) = match result {
                     Ok(done) => done,
                     Err(_) => (
                         FinishedEvent::new(id, Outcome::Failed, Some(IpcError::internal().message)),
                         None,
                     ),
                 };
+                let done = done.map(|(loaded, pending)| (Arc::new(loaded), pending));
                 {
                     let mut state = hub.lock();
                     state.running = None;
-                    if let Some(done) = loaded {
-                        state.loaded = Some(Arc::new(done));
+                    if let Some((loaded, _)) = &done {
+                        state.loaded = Some(Arc::clone(loaded));
+                        state.saving += 1;
                     }
                 }
+                // The scan is over for the user as soon as the tree and the report are ready; its
+                // files are written afterwards, still on this thread (only a completed scan gets
+                // here: a cancelled or failed one never touches them, REQ-082).
                 sink.finished(&event);
+                if let Some((loaded, pending)) = done {
+                    let save_error = hub.save(pending, &loaded.tree);
+                    drop(loaded);
+                    {
+                        let mut state = hub.lock();
+                        state.saving = state.saving.saturating_sub(1);
+                    }
+                    sink.saved(&SavedEvent {
+                        scan_id: id,
+                        save_error,
+                    });
+                }
             });
         if spawned.is_err() {
             self.lock().running = None;
             return Err(IpcError::failed("no se pudo iniciar el análisis"));
         }
         Ok(id)
+    }
+
+    /// Writes the files of a completed scan: its `.sws` (REQ-082) and its history digest
+    /// (REQ-086). Saves run one at a time, and a scan older than the last one saved for its volume
+    /// keeps the newer file. A panic is logged and reported as `failed`; it never poisons the hub.
+    fn save(&self, pending: PendingSave, tree: &Tree) -> Option<&'static str> {
+        let mut ledger = self
+            .0
+            .saves
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let result = panic::catch_unwind(AssertUnwindSafe(|| {
+            let mut save_error = None;
+            if let Some((dir, meta)) = &pending.file {
+                let serial = meta.volume_serial;
+                let newer_saved = ledger
+                    .last_saved
+                    .get(&serial)
+                    .is_some_and(|&last| last > meta.finished_at_ms);
+                if newer_saved {
+                    tracing::info!("ya se guardó un análisis más reciente de esta unidad");
+                } else {
+                    save_error = save_scan(dir, meta, tree);
+                    if save_error.is_none() {
+                        ledger.last_saved.insert(serial, meta.finished_at_ms);
+                    }
+                }
+            }
+            if let Some(history) = &pending.history {
+                record_history(history, tree, pending.capacity, pending.finished_at_ms);
+            }
+            save_error
+        }));
+        result.unwrap_or_else(|_| {
+            tracing::error!("el guardado del análisis falló de forma inesperada");
+            Some("failed")
+        })
     }
 
     /// Asks the running scan `id` to stop.
@@ -538,7 +659,7 @@ fn run_scan(
     platform: &dyn Platform,
     sink: &dyn EventSink,
     request: ScanRequest,
-) -> (FinishedEvent, Option<Loaded>) {
+) -> (FinishedEvent, Option<(Loaded, PendingSave)>) {
     let started = std::time::Instant::now();
     let elapsed_ms = || u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX);
     let ended = |outcome: Outcome, message: Option<String>| {
@@ -635,9 +756,9 @@ fn run_scan(
     event.entries = tree.len() as u64;
     event.files = files.load(Ordering::Relaxed);
     // Only a completed scan reaches this point: a cancelled or failed one never touches the
-    // saved file (REQ-082).
-    if let (Some(serial), Some(letter), Some(dir)) =
-        (volume_serial, request.letter, request.scans_dir.as_deref())
+    // saved file (REQ-082). The file is written after the finished event, by the scan thread.
+    let file = if let (Some(serial), Some(letter), Some(dir)) =
+        (volume_serial, request.letter, request.scans_dir)
     {
         // Only a tree read through the helper has every folder (a walked one misses those the user
         // cannot read), so only that one keeps the journal position a rescan starts from.
@@ -653,12 +774,17 @@ fn run_scan(
             capacity: request.capacity,
             free_bytes: request.free_bytes,
         };
-        event.save_error = save_scan(dir, &meta, &tree);
-    }
+        Some((dir, meta))
+    } else {
+        None
+    };
+    let pending = PendingSave {
+        file,
+        history: request.history,
+        capacity: request.capacity,
+        finished_at_ms: event.finished_at_ms,
+    };
     let zones = zones::measure(&tree, &rule_env.protected);
-    if let Some(history) = &request.history {
-        record_history(history, &tree, request.capacity, event.finished_at_ms);
-    }
     let exclusion_env = ExclusionEnv::from_rule_env(&rule_env);
     let loaded = Loaded {
         exclusion_env,
@@ -676,7 +802,7 @@ fn run_scan(
         settings: request.settings,
         journal,
     };
-    (event, Some(loaded))
+    (event, Some((loaded, pending)))
 }
 
 /// Saves a completed scan; on failure the previous file stays and the reason goes to the log

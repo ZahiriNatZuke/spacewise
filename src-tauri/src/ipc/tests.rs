@@ -24,7 +24,7 @@ use super::app;
 use super::error::{ErrorCode, IpcError};
 use super::guard;
 use super::read;
-use super::scan::{EventSink, FinishedEvent, Outcome, ProgressEvent, ScanRequest};
+use super::scan::{EventSink, FinishedEvent, Outcome, ProgressEvent, SavedEvent, ScanRequest};
 use crate::data_dir::{DataDir, DataMode};
 use crate::logging::{RotatingLog, Sanitizer};
 use crate::platform::{Platform, RuleEnv, SavedBase};
@@ -251,6 +251,10 @@ impl Platform for TestPlatform {
 struct Recorder {
     progress: Mutex<Vec<ProgressEvent>>,
     finished: Mutex<Sender<FinishedEvent>>,
+    /// Ids of the finished events, in order, to check that `saved` always comes after them.
+    finished_ids: Mutex<Vec<u64>>,
+    saved: Mutex<Vec<SavedEvent>>,
+    saved_signal: Condvar,
 }
 
 impl EventSink for Recorder {
@@ -259,7 +263,42 @@ impl EventSink for Recorder {
     }
 
     fn finished(&self, event: &FinishedEvent) {
+        self.finished_ids.lock().unwrap().push(event.scan_id);
         let _ = self.finished.lock().unwrap().send(event.clone());
+    }
+
+    fn saved(&self, event: &SavedEvent) {
+        assert!(
+            self.finished_ids.lock().unwrap().contains(&event.scan_id),
+            "saved before finished"
+        );
+        self.saved.lock().unwrap().push(event.clone());
+        self.saved_signal.notify_all();
+    }
+}
+
+impl Recorder {
+    /// Waits for the saved event of `scan_id` (the files of a completed scan are written after
+    /// its finished event).
+    fn wait_saved(&self, scan_id: u64) -> SavedEvent {
+        let saved = self.saved.lock().unwrap();
+        let (saved, timeout) = self
+            .saved_signal
+            .wait_timeout_while(saved, WAIT, |events| {
+                !events.iter().any(|e| e.scan_id == scan_id)
+            })
+            .unwrap();
+        assert!(!timeout.timed_out(), "no saved event for scan {scan_id}");
+        saved
+            .iter()
+            .find(|e| e.scan_id == scan_id)
+            .cloned()
+            .expect("saved event")
+    }
+
+    /// The saved events received so far.
+    fn saved_events(&self) -> Vec<SavedEvent> {
+        self.saved.lock().unwrap().clone()
     }
 }
 
@@ -269,6 +308,9 @@ fn recorder() -> (Arc<Recorder>, Receiver<FinishedEvent>) {
         Arc::new(Recorder {
             progress: Mutex::new(Vec::new()),
             finished: Mutex::new(tx),
+            finished_ids: Mutex::new(Vec::new()),
+            saved: Mutex::new(Vec::new()),
+            saved_signal: Condvar::new(),
         }),
         rx,
     )
@@ -327,6 +369,10 @@ fn scan_and_wait(f: &Fixture, letter: &str) -> (u64, FinishedEvent, Arc<Recorder
         read::start_scan(&f.state, Arc::clone(&sink) as Arc<dyn EventSink>, letter).expect("start");
     let finished = rx.recv_timeout(WAIT).expect("finished event");
     assert_eq!(finished.scan_id, started.scan_id);
+    // A completed scan writes its files after the finished event: the tests read them after.
+    if finished.outcome == Outcome::Completed {
+        sink.wait_saved(started.scan_id);
+    }
     (started.scan_id, finished, sink)
 }
 

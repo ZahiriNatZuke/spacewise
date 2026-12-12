@@ -40,7 +40,7 @@ use crate::ipc::read::{
     ActionabilityDto, CandidateDto, DisabledRuleDto, DriveDto, RecommendationsPage, ScanStarted,
 };
 use crate::ipc::saved::{LoadedScanDto, SavedScanDto, SavedScansSizeDto};
-use crate::ipc::scan::{FinishedEvent, Outcome, ProgressEvent, TopDto};
+use crate::ipc::scan::{FinishedEvent, Outcome, ProgressEvent, SavedEvent, TopDto};
 use crate::ipc::zones::ProtectedZoneDto;
 use crate::scheduled_ipc::{ScheduleDto, ScheduledDto, ScheduledInput, StaleTasksDto, WeekdayDto};
 use crate::settings::Settings;
@@ -683,7 +683,6 @@ fn cases() -> Vec<Case> {
                 files: 0,
                 elapsed_ms: 1200,
                 finished_at_ms: 1_764_750_000_000,
-                save_error: Some("disk_full"),
             },
             Some(&FinishedEvent {
                 scan_id: 1,
@@ -693,6 +692,16 @@ fn cases() -> Vec<Case> {
                 files: 8,
                 elapsed_ms: 38_000,
                 finished_at_ms: 1_764_750_038_000,
+            }),
+        ),
+        case(
+            "saved_event",
+            &SavedEvent {
+                scan_id: 1,
+                save_error: Some("disk_full"),
+            },
+            Some(&SavedEvent {
+                scan_id: 1,
                 save_error: None,
             }),
         ),

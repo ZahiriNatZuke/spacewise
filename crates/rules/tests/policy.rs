@@ -157,6 +157,14 @@ fn req098_removable_with_bin_acts_only_with_file_rules() {
                 "{}",
                 r.id
             );
+        } else if on_fixed == Actionability::Elevated {
+            // The helper only works on the system's own folders (REQ-093).
+            assert_eq!(
+                on_usb,
+                Actionability::Informative(InformativeReason::RequiresAdmin),
+                "{}",
+                r.id
+            );
         } else {
             assert_eq!(on_usb, on_fixed, "{}", r.id);
             if on_usb == Actionability::Executable {

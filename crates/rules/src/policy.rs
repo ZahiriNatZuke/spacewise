@@ -62,7 +62,9 @@ pub fn classify(rule: &Rule, volume: VolumeClass) -> Actionability {
         }
     }
     if rule.requires_admin {
-        if elevated::action(&rule.id).is_some() {
+        // The helper works on the compiled folders of the system: on a USB drive an admin rule
+        // stays informative (REQ-098).
+        if volume == VolumeClass::Fixed && elevated::action(&rule.id).is_some() {
             return Actionability::Elevated;
         }
         return Actionability::Informative(InformativeReason::RequiresAdmin);

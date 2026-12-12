@@ -786,6 +786,8 @@
     "freeUpNeedsScan": "Scan this drive to see which files can be freed up.",
     "drivefsTitle": "Google Drive cache",
     "drivefsText": "Google Drive for desktop keeps its local cache, copies of what you open, on this drive ({drive}:): {cache} of cache ({total} in total, {accounts}).",
+    "drivefsTextOther": "Google Drive for desktop keeps its local cache, copies of what you open, on drive {drive}:, not on this one. It takes {cache} of cache ({total} in total, {accounts}).",
+    "drivefsTextUnknown": "Google Drive for desktop keeps its local cache, copies of what you open, on this computer: {cache} of cache ({total} in total, {accounts}).",
     "drivefsAccountsOne": "1 account",
     "drivefsAccountsMany": "{count} accounts",
     "drivefsLine": "Google Drive for desktop local cache on {drive}: {cache}.",

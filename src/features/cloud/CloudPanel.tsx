@@ -5,7 +5,7 @@ import { useI18n } from '../../i18n';
 import type { CloudStorageDto, IpcApi } from '../../ipc/types';
 import { UntrustedText } from '../../lib/UntrustedText';
 import { reasonOf } from '../settings/errors';
-import { drivefsDisplay, PROVIDER_LABEL, rootsOnDrive } from './cloud-model';
+import { drivefsDisplay, drivefsTextKey, PROVIDER_LABEL, rootsOnDrive } from './cloud-model';
 import { FreeUpDialog } from './FreeUpDialog';
 import './cloud.css';
 
@@ -173,7 +173,7 @@ export function CloudPanel({ letter, scanId, cloudDrive = false }: Props) {
         <div className="cloud-drivefs">
           <h3>{t('cloud.drivefsTitle')}</h3>
           <p>
-            {t('cloud.drivefsText', {
+            {t(drivefsTextKey(drivefs, letter), {
               drive: drivefs.drive.toUpperCase(),
               cache: bytes(drivefs.content_cache_bytes),
               total: bytes(drivefs.total_bytes),

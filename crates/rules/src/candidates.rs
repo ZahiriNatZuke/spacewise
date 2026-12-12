@@ -46,6 +46,10 @@ pub struct Candidate {
     /// Protected entries (`.git`, `.env*`, `secrets`...) lie inside: they are never cleaned and
     /// their size is left out of the estimate (REQ-030).
     pub protected_inside: bool,
+    /// The topmost protected entries below [`Candidate::node`] (empty unless
+    /// `protected_inside`). Anything that recomputes the estimate (the user's exclusions,
+    /// REQ-097) leaves these out as well, so the figure never counts them again.
+    pub protected_entries: Vec<NodeId>,
     /// Index (in [`CandidateReport::candidates`]) of the closest candidate that holds this one.
     /// Both show their own size, but a file in both frees space once: the totals of the report
     /// and of a selection count it for the outer one only (REQ-021).
@@ -276,6 +280,7 @@ pub fn build_candidates_with_stage(
                         estimate: Estimate::default(),
                         contents_only: is_rule_root,
                         protected_inside: false,
+                        protected_entries: Vec::new(),
                         nested_in: None,
                     },
                     on_protected,
@@ -301,6 +306,7 @@ pub fn build_candidates_with_stage(
             candidate.node,
             inputs.protected,
             &mut excluded,
+            &mut candidate.protected_entries,
             inputs.cancelled,
         ) {
             candidate.protected_inside = true;
@@ -400,13 +406,15 @@ pub fn build_candidates_with_stage(
     report
 }
 
-/// Adds to `excluded` the topmost protected entries below `node` (not `node` itself) and says
-/// whether there is any. A protected subtree is not walked further.
+/// Adds to `excluded` the topmost protected entries below `node` (not `node` itself), lists
+/// them in `entries` (also those another candidate already marked) and says whether there is
+/// any. A protected subtree is not walked further.
 fn mark_protected_below(
     tree: &Tree,
     node: NodeId,
     protected: &ProtectedSet,
     excluded: &mut HashSet<NodeId>,
+    entries: &mut Vec<NodeId>,
     cancelled: &(dyn Fn() -> bool + Sync),
 ) -> bool {
     let mut found = false;
@@ -443,9 +451,11 @@ fn mark_protected_below(
         let mut next_parents: Vec<Option<NormalizedPath>> = Vec::new();
         for (&(id, _), (hit, own)) in level.iter().zip(verdicts) {
             if excluded.contains(&id) {
+                entries.push(id);
                 found = true;
             } else if hit {
                 excluded.insert(id);
+                entries.push(id);
                 found = true;
             } else if tree.is_dir(id) {
                 let at = next_parents.len();

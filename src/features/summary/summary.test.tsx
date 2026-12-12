@@ -362,7 +362,7 @@ describe('resumen de una unidad', () => {
     expect(segs.map((e) => e.style.getPropertyValue('--i'))).toEqual(segs.map((_, i) => String(i)));
   });
 
-  it('señalar un segmento atenúa el resto de la barra y las filas de otras categorías', async () => {
+  it('señalar un segmento atenúa el resto de la barra, las filas de otras categorías y las zonas protegidas', async () => {
     await scanned();
     const bar = await screen.findByRole('group', { name: 'En qué se usa el disco' });
     await screen.findByRole('table', { name: 'Qué puedes recuperar' });
@@ -378,8 +378,13 @@ describe('resumen de una unidad', () => {
       const mapped = own !== null && own !== 'unaccounted' ? own : 'other';
       expect(row.dataset.dim === 'true').toBe(mapped !== key);
     }
+    // Las zonas protegidas, al final de la tabla, no tienen categoría: también se atenúan.
+    const zones = Array.from(document.querySelectorAll<HTMLElement>('tr.cand-zone'));
+    expect(zones.length).toBeGreaterThan(0);
+    expect(zones.every((z) => z.dataset.dim === 'true')).toBe(true);
     await userEvent.unhover(segs[0]!);
     expect(segs.every((e) => e.dataset.dim === 'false')).toBe(true);
+    expect(zones.every((z) => z.dataset.dim === undefined)).toBe(true);
   });
 
   it('muestra las recomendaciones en el orden de la barra con sus campos (REQ-103)', async () => {

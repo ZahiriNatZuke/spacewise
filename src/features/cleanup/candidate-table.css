@@ -150,7 +150,8 @@
   color: var(--color-ink-2);
 }
 
-/* Marca fija más texto: el estado nunca va solo por color. */
+/* Punto de color más texto: el estado nunca va solo por color. Un círculo relleno no se confunde
+   con una casilla marcable (la única casilla de la fila es la de la izquierda). */
 .mark-cell {
   display: inline-flex;
   align-items: center;
@@ -163,17 +164,17 @@
   flex: none;
   width: var(--cand-mk);
   height: var(--cand-mk);
-  border: var(--stroke-icon) solid currentColor;
+  border-radius: var(--radius-dot);
+  background: currentColor;
+  color: var(--color-ink-3);
 }
 
 .risk[data-risk='seguro'] .mk {
   color: var(--color-ok);
-  background: currentColor;
 }
 
 .risk[data-risk='revisar'] .mk {
   color: var(--color-warn);
-  background: linear-gradient(90deg, currentColor 50%, transparent 50%);
 }
 
 .risk[data-risk='peligroso'] {
@@ -182,16 +183,16 @@
 }
 
 .risk[data-risk='peligroso'] .mk {
-  border-radius: var(--radius-check);
-  background: linear-gradient(45deg, transparent 42%, currentColor 42% 58%, transparent 58%);
+  color: var(--color-danger);
 }
 
-.regen .mk {
-  color: var(--color-ink-3);
-}
-
+/* «Se regenera»: sí en verde (vuelve solo), no en rojo (lo que se limpia no vuelve). */
 .regen[data-regen='yes'] .mk {
-  background: currentColor;
+  color: var(--color-ok);
+}
+
+.regen[data-regen='no'] .mk {
+  color: var(--color-danger);
 }
 
 .lock {
@@ -286,10 +287,13 @@
   font-family: 'Cascadia Mono', Consolas, monospace;
 }
 
-/* El Resumen señala una categoría en la barra o la leyenda: el resto de filas baja (DESIGN.md, atenuar). */
-.cand-row {
-  transition: opacity var(--duration-hover) var(--ease-out);
-}
-.cand-row[data-dim='true'] {
+/* El Resumen señala una categoría en la barra o la leyenda: el resto de filas baja (DESIGN.md, atenuar).
+   La opacidad va en el contenido de las celdas y no en la fila: una fila con opacidad se pinta encima
+   de sus vecinas y, en la línea entre dos filas, el puntero saltaba de una a otra sin parar. */
+.cand-row[data-dim='true'] > td > * {
   opacity: var(--dim-opacity);
+}
+
+.cand-row > td > * {
+  transition: opacity var(--duration-hover) var(--ease-out);
 }

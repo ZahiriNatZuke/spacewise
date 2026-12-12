@@ -40,6 +40,7 @@
   --radius-check: 3px;
   --radius-control: 4px;
   --radius-dialog: 6px;
+  --radius-dot: 50%; /* punto de estado (riesgo, se regenera) */
   --size-titlebar: 32px;
   --size-winctl-width: 46px;
   --size-winctl-icon: 10px;

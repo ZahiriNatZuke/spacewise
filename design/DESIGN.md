@@ -202,7 +202,7 @@ Acero neutro con un punto verde, verde casco para el marco, amarillo grúa para 
 Orden fijo de slots; el color sigue a la categoría, no a su tamaño. Claro / oscuro: Juegos #EC4647 / #EB6263 · Aplicaciones #1F6DCA / #338CED · Sistema #F47230 / #E76624 · Desarrollo #00B894 / #00A888 · Otros (ocre) #AB8632 / #BD9536 · Temporales y cachés #EE7FAC / #E24D8B · Archivos personales #008A17 / #0AAC23 · Nube #3398C2 / #37A4D5. No categóricos: «Sistema y no contabilizado» es acero rayado (`unaccounted-steel`), «Libre» es canal vacío con filete (`free-stroke`), «Zona protegida» es rayado a 135° encima de la categoría. Tinta de etiqueta por slot en la tabla de `palette.json` (`labelInk`).
 
 ### Estado
-Seguro `status-ok` (#1B7A3A; oscuro #4CC27A), Revisar `status-warn` (#8A5A00; oscuro #E3A63A), Riesgo `danger-red`. Siempre marca fija (check, triángulo, octógono) más texto, en celda fija; nunca solo color ni badge ni serie de gráfico.
+Seguro `status-ok` (#1B7A3A; oscuro #4CC27A), Revisar `status-warn` (#8A5A00; oscuro #E3A63A), Riesgo `danger-red`. Siempre punto de color redondo más texto, en celda fija (el punto no se parece a una casilla marcable, que sí es interactiva); nunca solo color ni badge ni serie de gráfico. «Se regenera» usa el mismo punto: Sí en `status-ok`, No en `danger-red`. Protegido no lleva punto: candado gris.
 
 ### Named Rules
 **The Crane Yellow Rule.** El amarillo grúa solo marca acción o selección activa. No entra en gráficos (Otros es ocre justamente para no parecerse al botón).
@@ -261,7 +261,7 @@ La carga es rectangular: radio 0 en la barra, segmentos, anillos y mosaico. Radi
 56 px de alto a todo el ancho, radio 0, segmentos por orden de slot, luego no contabilizado, luego libre. Una costilla de 1 px en tinta 2 al 35 % cada 10 GB, escala de 12 px debajo. Segmento mínimo de 4 px; etiqueta dentro solo si mide 96 px o más. Al señalar un segmento, fila o entrada de leyenda, el resto baja al 35 % de opacidad. La leyenda (10 entradas, muestra de 12×12, nombre, tamaño y porcentaje) está siempre presente; cada entrada es enfocable y existe vista de tabla equivalente.
 
 ### Manifiesto (tabla)
-Filete exterior de 1 px, filas de 44 px, cabecera en `surface-2` con etiquetas de 12 px en versalitas de ancho estrecho, cifras a la derecha, marca de categoría de 4×22 px a la izquierda del nombre, estado en celda fija con marca y texto. Hover de fila en `surface-2`. Las filas protegidas van en tinta 2 con rayado y sin menú de acciones.
+Filete exterior de 1 px, filas de 44 px, cabecera en `surface-2` con etiquetas de 12 px en versalitas de ancho estrecho, cifras a la derecha, marca de categoría de 4×22 px a la izquierda del nombre, estado en celda fija con punto de color y texto. El atenuado de las filas no resaltadas va en el contenido de las celdas, no en la fila: una opacidad en la fila la pinta encima de sus vecinas y el puntero rebota entre las dos en el borde compartido. Hover de fila en `surface-2`. Las filas protegidas van en tinta 2 con rayado y sin menú de acciones.
 
 ### Riel y barra de título
 Verde casco; elementos de 7 px de relleno y 4 px de radio; el activo en `hull-active` con una marca vertical amarilla de 3×16 px. Cada disco: nombre, tamaño y minibarra de 6 px. Controles de ventana estándar de Windows (el cierre se pone rojo `#C42B1C` al pasar el ratón).

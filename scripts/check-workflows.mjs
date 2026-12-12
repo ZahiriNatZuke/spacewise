@@ -16,9 +16,10 @@ const root = resolve(process.argv[2] ?? join(import.meta.dirname, '..'));
 const SKIP_DIRS = new Set(['node_modules', 'target', '.git', 'dist', 'gen']);
 const RELEASE_JOB = 'release';
 // Excepción acotada (T41): el job que abre el PR semanal de la tabla de hashes solo puede pedir
-// estos dos permisos de escritura, y solo en ese workflow.
+// estos permisos de escritura, y solo en ese workflow. `issues` es para avisar con un issue cuando
+// el repositorio no deja que Actions cree el PR.
 const PR_JOB_WRITES = new Map([
-  ['known-tools.yml', { job: 'open-pr', perms: new Set(['contents', 'pull-requests']) }],
+  ['known-tools.yml', { job: 'open-pr', perms: new Set(['contents', 'pull-requests', 'issues']) }],
 ]);
 const SHA40 = /^[0-9a-f]{40}$/;
 const DIGEST = /^sha256:[0-9a-f]{64}$/;

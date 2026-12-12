@@ -13,10 +13,20 @@ interface ResultsPanelProps {
   api: IpcApi;
   report: CleanReportDto;
   onBack: () => void;
+  /** Vuelve al Resumen; sin esta prop solo se ofrece volver a la lista de Limpieza. */
+  onSummary?: () => void;
+  /** Vaciar la Papelera libera espacio: el disco se vuelve a leer. */
+  onSpaceChanged?: () => void;
 }
 
 /** REQ-029: «movido a la Papelera» no es «liberado»; vaciar la Papelera es un paso aparte. */
-export function ResultsPanel({ api, report, onBack }: ResultsPanelProps) {
+export function ResultsPanel({
+  api,
+  report,
+  onBack,
+  onSummary,
+  onSpaceChanged,
+}: ResultsPanelProps) {
   const { t, bytes, number } = useI18n();
   const [confirmBin, setConfirmBin] = useState(false);
   const [binMessage, setBinMessage] = useState<string | null>(null);
@@ -27,6 +37,7 @@ export function ResultsPanel({ api, report, onBack }: ResultsPanelProps) {
     try {
       const done = await api.emptyRecycleBin();
       setBinMessage(t('cleanup.bin.done', { items: done.items, size: bytes(done.bytes) }));
+      onSpaceChanged?.();
     } catch (error) {
       if (error instanceof IpcError && error.code === 'Cancelled') {
         setBinMessage(t('cleanup.bin.cancelled'));
@@ -146,6 +157,11 @@ export function ResultsPanel({ api, report, onBack }: ResultsPanelProps) {
       )}
       {binMessage !== null && <p role="status">{binMessage}</p>}
       <div className="results-actions">
+        {onSummary !== undefined && (
+          <button type="button" className="btn-primary" onClick={onSummary}>
+            {t('cleanup.results.backSummary')}
+          </button>
+        )}
         <button type="button" onClick={onBack}>
           {t('cleanup.results.back')}
         </button>

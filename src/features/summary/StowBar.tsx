@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type CSSProperties } from 'react';
 
 import { useI18n, type MessageKey } from '../../i18n';
-import { SEGMENT_ORDER, type Segment, type SegmentKey } from './model';
+import { COLOR_CATEGORIES, SEGMENT_ORDER, type Segment, type SegmentKey } from './model';
 
 export const LABEL: Record<SegmentKey, MessageKey> = {
   games: 'summary.cat.games',
@@ -85,6 +85,15 @@ interface StowBarProps {
   onActive?: (key: SegmentKey | null) => void;
   /** Animación de estiba: los segmentos entran de izquierda a derecha y las costillas al final. */
   animate?: boolean;
+  /** Categoría elegida con un clic (filtra la lista de abajo); `null` si ninguna. */
+  filter?: SegmentKey | null;
+  /** Clic en una categoría con color: la elige, o la suelta si ya estaba elegida. */
+  onFilter?: (key: SegmentKey | null) => void;
+}
+
+/** Solo las categorías con color filtran la lista: «Libre» y «no contabilizado» no tienen filas. */
+function filterable(key: SegmentKey): boolean {
+  return (COLOR_CATEGORIES as readonly SegmentKey[]).includes(key);
 }
 
 /**
@@ -98,6 +107,8 @@ export function StowBar({
   active: activeProp,
   onActive,
   animate = false,
+  filter = null,
+  onFilter,
 }: StowBarProps) {
   const { t, bytes, number } = useI18n();
   const [own, setOwn] = useState<SegmentKey | null>(null);
@@ -118,6 +129,8 @@ export function StowBar({
   const free = byKey.get('free')?.bytes ?? 0;
   const used = Math.max(0, capacity - free);
   const dim = (key: SegmentKey) => (active !== null && active !== key ? 'true' : 'false');
+  const canFilter = (key: SegmentKey) => onFilter !== undefined && filterable(key);
+  const pick = (key: SegmentKey) => onFilter?.(filter === key ? null : key);
 
   return (
     <section className="stow" aria-labelledby="stow-title">
@@ -134,23 +147,40 @@ export function StowBar({
         style={barStyle}
         onMouseLeave={() => setActive(null)}
       >
-        {shown.map((s, i) => (
-          <div
-            key={s.key}
-            className="stow-seg"
-            data-category={s.key}
-            data-dim={dim(s.key)}
-            style={{ flexGrow: s.bytes, '--i': i } as CSSProperties}
-            title={`${t(LABEL[s.key])}: ${bytes(s.bytes)}`}
-            onMouseEnter={() => setActive(s.key)}
-          >
-            {s.key !== 'free' && s.fraction * barWidth >= LABEL_MIN_PX && (
-              <span className="stow-seg-label" aria-hidden="true">
-                {t(LABEL[s.key])}
-              </span>
-            )}
-          </div>
-        ))}
+        {shown.map((s, i) => {
+          const label = s.key !== 'free' && s.fraction * barWidth >= LABEL_MIN_PX && (
+            <span className="stow-seg-label" aria-hidden="true">
+              {t(LABEL[s.key])}
+            </span>
+          );
+          const common = {
+            className: 'stow-seg',
+            'data-category': s.key,
+            'data-dim': dim(s.key),
+            style: { flexGrow: s.bytes, '--i': i } as CSSProperties,
+            title: `${t(LABEL[s.key])}: ${bytes(s.bytes)}`,
+            onMouseEnter: () => setActive(s.key),
+          };
+          // Con el ratón, un clic en el segmento filtra; con el teclado se usa la leyenda (mismos
+          // botones), así que el segmento no entra en el orden de tabulación.
+          return canFilter(s.key) ? (
+            <button
+              key={s.key}
+              type="button"
+              tabIndex={-1}
+              aria-pressed={filter === s.key}
+              data-filter={filter === s.key ? 'true' : undefined}
+              onClick={() => pick(s.key)}
+              {...common}
+            >
+              {label}
+            </button>
+          ) : (
+            <div key={s.key} {...common}>
+              {label}
+            </div>
+          );
+        })}
       </div>
       <p className="stow-foot">
         <span>
@@ -199,6 +229,10 @@ export function StowBar({
                   type="button"
                   className="stow-legend-item"
                   data-on={active === s.key ? 'true' : 'false'}
+                  data-filter={filter === s.key ? 'true' : undefined}
+                  aria-pressed={canFilter(s.key) ? filter === s.key : undefined}
+                  title={canFilter(s.key) ? t('summary.filterHint') : undefined}
+                  onClick={canFilter(s.key) ? () => pick(s.key) : undefined}
                   onMouseEnter={() => setActive(s.key)}
                   onMouseLeave={() => setActive(null)}
                   onFocus={() => setActive(s.key)}

@@ -150,6 +150,8 @@ export function Shell() {
     queueCandidate,
     focusHandled,
     reviewHandled,
+    markCleaned,
+    refreshDrives,
   } = useApp();
   const subtitleKey = SUBTITLE[state.view];
   const scheme = useColorScheme(state.theme);
@@ -331,6 +333,15 @@ export function Shell() {
             onReviewHandled={reviewHandled}
             onBackToSummary={() => setView('summary')}
             onReviewChange={setReviewing}
+            hiddenIds={
+              state.cleaned !== null && state.cleaned.scanId === state.scanId
+                ? state.cleaned.ids
+                : undefined
+            }
+            onCleaned={(ids, freed) => {
+              if (state.scanId !== null) markCleaned(state.scanId, ids, freed);
+            }}
+            onSpaceChanged={refreshDrives}
           />
         ) : state.drive === null ? (
           <StateMessage title={t('view.selectDrive')} />

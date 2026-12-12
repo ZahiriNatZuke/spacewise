@@ -832,22 +832,58 @@ export function createMockIpc(options: MockOptions = {}): MockIpc {
     };
   };
 
-  /** A Recycle Bin report for these items, all recycled. */
-  const recycledReport = (items: { node_id: number; path: string; size: number }[]) => {
+  /**
+   * A Recycle Bin report for these items, with the engine's tokens. `kept` is what stayed inside a
+   * folder (excluded or protected entries): the folder stays and only the rest goes, as the
+   * engine does.
+   */
+  const recycledReport = (
+    items: { node_id: number; path: string; size: number; kept?: number; keptEntries?: number }[],
+  ) => {
     const report: ManualReportDto = {
-      items: items.map((i) => ({
-        node_id: i.node_id,
-        path: i.path,
-        size_on_disk: i.size,
-        result: 'recycled',
-      })),
+      items: items.map((i) => {
+        const kept = i.kept ?? 0;
+        return kept > 0
+          ? {
+              node_id: i.node_id,
+              path: i.path,
+              size_on_disk: i.size,
+              result: 'contents_moved_to_recycle_bin',
+              contents_recycled: 1,
+              contents_kept: i.keptEntries ?? 1,
+              contents_failed: 0,
+              kept_bytes: kept,
+              failed_bytes: 0,
+            }
+          : {
+              node_id: i.node_id,
+              path: i.path,
+              size_on_disk: i.size,
+              result: 'moved_to_recycle_bin',
+              kept_bytes: 0,
+              failed_bytes: 0,
+            };
+      }),
       cancelled: false,
       lock_was_abandoned: false,
       log_errors: 0,
-      moved_to_recycle_bin_bytes: items.reduce((sum, i) => sum + i.size, 0),
+      moved_to_recycle_bin_bytes: items.reduce((sum, i) => sum + i.size - (i.kept ?? 0), 0),
+      kept_bytes: items.reduce((sum, i) => sum + (i.kept ?? 0), 0),
     };
     return report;
   };
+  /** Excluded or protected entries below `node` that a send would leave in place (topmost only). */
+  const keptBelow = (node: TreeNode): { bytes: number; entries: number } =>
+    node.children.reduce(
+      (acc, child) => {
+        if (child.protected || mockIsExcluded(child.path, settings.exclusions)) {
+          return { bytes: acc.bytes + child.size, entries: acc.entries + 1 };
+        }
+        const inner = keptBelow(child);
+        return { bytes: acc.bytes + inner.bytes, entries: acc.entries + inner.entries };
+      },
+      { bytes: 0, entries: 0 },
+    );
   /** Path of a node of the simulated tree. */
   const pathOf = (id: number): string => {
     const names: string[] = [];
@@ -1176,7 +1212,7 @@ export function createMockIpc(options: MockOptions = {}): MockIpc {
           size_on_disk: i.size_on_disk,
           action,
           ...(i.command ? { command_line: i.command.command_line } : {}),
-          result: action === 'recycle' ? 'recycled' : 'freed',
+          result: action === 'recycle' ? 'moved_to_recycle_bin' : 'freed',
         };
       });
       return Promise.resolve(report(planId, items, false, permanent));
@@ -1454,7 +1490,14 @@ export function createMockIpc(options: MockOptions = {}): MockIpc {
         if (mockIsExcluded(node.path, settings.exclusions)) {
           throw new IpcError('Rejected', `«${node.path}» está en una ruta excluida en Ajustes`);
         }
-        return { node_id: id, path: pathOf(id), size: node.size };
+        const kept = keptBelow(node);
+        return {
+          node_id: id,
+          path: pathOf(id),
+          size: node.size,
+          kept: kept.bytes,
+          keptEntries: kept.entries,
+        };
       });
       guardBusy();
       guardDialog();

@@ -502,4 +502,28 @@ describe('mock: el modo experto no envía rutas excluidas (REQ-097)', () => {
     expect((await api.getNode(scanId, child!.id)).root.excluded).toBe(true);
     expect(await codeOf(api.expertRecycle(scanId, [child!.id]))).toBe('Rejected');
   });
+  it('con una subcarpeta excluida dentro, cuenta solo lo enviado y dice lo que se quedó', async () => {
+    const { api, scanId } = await scanned();
+    await api.setExpertMode(true);
+    const root = (await api.getNode(scanId, 0)).root;
+    const parent = root.children?.find(
+      (c) => c.kind === 'dir' && !c.protected && !c.contains_system,
+    );
+    expect(parent).toBeDefined();
+    const inside = (await api.getNode(scanId, parent!.id)).root.children?.find(
+      (c) => c.kind === 'dir' && !c.protected,
+    );
+    expect(inside).toBeDefined();
+    const current = (await api.getSettings()).settings;
+    await api.setSettings({
+      ...current,
+      exclusions: [`C:\\${parent!.name}\\${inside!.name}`],
+    });
+    const report = await api.expertRecycle(scanId, [parent!.id]);
+    expect(report.items[0]?.result).toBe('contents_moved_to_recycle_bin');
+    const item = report.items[0]!;
+    expect(report.kept_bytes).toBeGreaterThan(0);
+    expect(item.kept_bytes).toBe(report.kept_bytes);
+    expect(report.moved_to_recycle_bin_bytes + report.kept_bytes).toBe(item.size_on_disk);
+  });
 });

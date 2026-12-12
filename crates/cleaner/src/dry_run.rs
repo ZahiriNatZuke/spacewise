@@ -33,6 +33,10 @@ pub enum ItemResult {
         kept: u64,
         /// Entries the Recycle Bin did not take, or not verifiably.
         failed: u64,
+        /// Paths of the entries left in place on purpose, to size what stayed.
+        kept_paths: Vec<PathBuf>,
+        /// Paths of the entries that stayed or are not verifiably in the bin.
+        failed_paths: Vec<PathBuf>,
     },
     /// Deleted for good: the space is free (REQ-050).
     Freed {
@@ -132,6 +136,8 @@ impl ItemResult {
                     recycled: r.recycled.len() as u64,
                     kept: r.kept_protected + r.kept_cloud,
                     failed: r.not_recycled + r.unverified,
+                    kept_paths: r.kept_paths,
+                    failed_paths: r.failed_paths,
                 }
             }
             CleanOutcome::Deleted(DeleteOutcome::Deleted { entries }) => Self::Freed { entries },
@@ -209,6 +215,7 @@ impl ItemResult {
                 recycled,
                 kept,
                 failed,
+                ..
             } => Some(format!("recycled={recycled} kept={kept} failed={failed}")),
             Self::Freed { entries } => Some(format!("entries={entries}")),
             Self::PartiallyFreed { deleted, failed } => {

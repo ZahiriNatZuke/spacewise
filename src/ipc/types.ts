@@ -389,6 +389,25 @@ export interface PreviewDto {
   total_bytes: number;
 }
 
+/**
+ * Root of the result token of a cleanup item, as the engine writes it (`ItemResult::token` in
+ * `crates/cleaner/src/dry_run.rs`). The contract test compares this list with Rust's.
+ */
+export type ItemResultRoot =
+  | 'dry_run'
+  | 'moved_to_recycle_bin'
+  | 'contents_moved_to_recycle_bin'
+  | 'freed'
+  | 'partially_freed'
+  | 'not_recycled'
+  | 'unverified'
+  | 'skipped'
+  | 'rejected'
+  | 'failed'
+  | 'command_ran'
+  | 'command_not_run'
+  | 'not_started';
+
 export interface CleanItemDto {
   id: number;
   rule_id: string;
@@ -396,7 +415,7 @@ export interface CleanItemDto {
   size_on_disk: number;
   action: 'recycle' | 'permanent_delete' | 'command';
   command_line?: string;
-  /** Stable token: `recycled`, `freed`, `dry_run`, `skipped:...`, ... */
+  /** Stable token (`ItemResultRoot`, maybe with `:reason`): `moved_to_recycle_bin`, `freed`, `dry_run`, ... */
   result: string;
   /** The package changed after the check: the run is untrusted a posteriori (REQ-074). */
   untrusted_after?: string;
@@ -685,11 +704,15 @@ export interface ManualItemDto {
   node_id: NodeId;
   path: string;
   size_on_disk: number;
-  /** Stable token: `recycled`, `contents_moved_to_recycle_bin`, `skipped:...`, `rejected:...`. */
+  /** Stable token (`ItemResultRoot`, maybe with `:reason`): `moved_to_recycle_bin`, `contents_moved_to_recycle_bin`, `skipped`, ... */
   result: string;
   contents_recycled?: number;
   contents_kept?: number;
   contents_failed?: number;
+  /** Bytes of the scan that stayed inside the folder on purpose (protected, excluded, cloud). */
+  kept_bytes: number;
+  /** Bytes of the scan that stayed because the Recycle Bin did not take them. */
+  failed_bytes: number;
 }
 
 export interface ManualReportDto {
@@ -697,8 +720,10 @@ export interface ManualReportDto {
   cancelled: boolean;
   lock_was_abandoned: boolean;
   log_errors: number;
-  /** In the Recycle Bin, not free until it is emptied. */
+  /** In the Recycle Bin, not free until it is emptied; what stayed inside a folder is not counted. */
   moved_to_recycle_bin_bytes: number;
+  /** Bytes left in place on purpose inside the folders of the order (excluded or protected). */
+  kept_bytes: number;
 }
 
 export const DUPLICATES_PROGRESS_EVENT = 'duplicates://progress';

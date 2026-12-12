@@ -818,6 +818,9 @@
     "notSent": "Nothing was sent: it changed since the scan or could not be moved.",
     "recycleCancelled": "Nothing was sent.",
     "recycleError": "It was not sent: {reason}",
+    "kept": "{size} stayed where it was: it is excluded in Settings, protected or only in the cloud.",
+    "allKept": "Nothing was sent: everything inside ({size}) is excluded in Settings, protected or only in the cloud.",
+    "failedInside": "{size} could not be sent and is still where it was.",
     "userData": "Protected personal data: with expert mode it can only go to the Recycle Bin.",
     "systemLocked": "Protected system data: never offers actions.",
     "containsSystem": "Holds protected system data: it cannot be sent to the Recycle Bin."

@@ -23,8 +23,9 @@
 use std::collections::BTreeSet;
 use std::io;
 use std::os::windows::fs::MetadataExt;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
+use spacewise_rules::normalize::{NormalizedPath, normalize};
 use spacewise_rules::protected::{ProtectedSet, Tier};
 use spacewise_scanner::tree::{NodeFlags, NodeId, ROOT, Tree};
 
@@ -343,6 +344,27 @@ pub struct ManualItemReport {
     pub path: String,
     pub size_on_disk: u64,
     pub result: ItemResult,
+    /// Bytes of the scan that a folder sent entry by entry left in place on purpose
+    /// (protected, excluded or cloud). Zero until [`ManualReport::measure`].
+    pub kept_bytes: u64,
+    /// Bytes of the scan that stayed because the Recycle Bin did not take them, or not
+    /// verifiably. Zero until [`ManualReport::measure`].
+    pub failed_bytes: u64,
+}
+
+impl ManualItemReport {
+    /// Bytes of this item now in the Recycle Bin: what stayed inside a folder is not counted.
+    #[must_use]
+    pub fn sent_bytes(&self) -> u64 {
+        match self.result {
+            ItemResult::MovedToRecycleBin { .. } | ItemResult::ContentsMovedToRecycleBin { .. } => {
+                self.size_on_disk
+                    .saturating_sub(self.kept_bytes)
+                    .saturating_sub(self.failed_bytes)
+            }
+            _ => 0,
+        }
+    }
 }
 
 /// Result of a manual order.
@@ -355,21 +377,90 @@ pub struct ManualReport {
 }
 
 impl ManualReport {
-    /// Bytes now in the Recycle Bin (sizes of the scan).
+    /// Bytes now in the Recycle Bin (sizes of the scan), without what stayed inside the
+    /// folders: call [`Self::measure`] first.
     #[must_use]
     pub fn moved_to_recycle_bin_bytes(&self) -> u64 {
         self.items
             .iter()
-            .filter(|i| {
-                matches!(
-                    i.result,
-                    ItemResult::MovedToRecycleBin { .. }
-                        | ItemResult::ContentsMovedToRecycleBin { .. }
-                )
-            })
-            .map(|i| i.size_on_disk)
-            .sum()
+            .map(ManualItemReport::sent_bytes)
+            .fold(0, u64::saturating_add)
     }
+
+    /// Bytes left in place on purpose inside the folders of the order.
+    #[must_use]
+    pub fn kept_bytes(&self) -> u64 {
+        self.items
+            .iter()
+            .map(|i| i.kept_bytes)
+            .fold(0, u64::saturating_add)
+    }
+
+    /// Sizes, from the scan `tree` the order came from, what each folder sent entry by entry
+    /// left in place. `ctx` normalizes the paths the walk saw the way the tree's are compared.
+    /// An entry the scan does not know (created after it) counts as zero.
+    pub fn measure(&mut self, ctx: &Context<'_>, tree: &Tree) {
+        for item in &mut self.items {
+            let ItemResult::ContentsMovedToRecycleBin {
+                kept_paths,
+                failed_paths,
+                ..
+            } = &item.result
+            else {
+                continue;
+            };
+            let kept = scan_bytes_at(ctx, tree, item.node, kept_paths).min(item.size_on_disk);
+            let failed = scan_bytes_at(ctx, tree, item.node, failed_paths)
+                .min(item.size_on_disk.saturating_sub(kept));
+            item.kept_bytes = kept;
+            item.failed_bytes = failed;
+        }
+    }
+}
+
+/// Sum of the scan sizes of `paths` (each the item at `node` or an entry below it). A path
+/// that is not in the tree, or that does not normalize, counts as zero.
+#[must_use]
+pub fn scan_bytes_at(ctx: &Context<'_>, tree: &Tree, node: NodeId, paths: &[PathBuf]) -> u64 {
+    if paths.is_empty() || !tree.contains(node) {
+        return 0;
+    }
+    let Ok(top) = normalize(&tree.path(node), ctx.upcase, ctx.short) else {
+        return 0;
+    };
+    paths
+        .iter()
+        .filter_map(|p| normalize(&p.to_string_lossy(), ctx.upcase, ctx.short).ok())
+        .filter_map(|want| node_below(ctx, tree, node, &top, &want))
+        .map(|id| tree.on_disk(id))
+        .fold(0, u64::saturating_add)
+}
+
+/// The node of `want`, found from `node` (whose normalized path is `top`) one component at a
+/// time, comparing the names of the tree folded like the list.
+fn node_below(
+    ctx: &Context<'_>,
+    tree: &Tree,
+    node: NodeId,
+    top: &NormalizedPath,
+    want: &NormalizedPath,
+) -> Option<NodeId> {
+    if !want.starts_with(top) {
+        return None;
+    }
+    let depth = top.as_str().split('\\').filter(|c| !c.is_empty()).count();
+    let mut id = node;
+    for component in want
+        .as_str()
+        .split('\\')
+        .filter(|c| !c.is_empty())
+        .skip(depth)
+    {
+        id = tree
+            .children(id)
+            .find(|&c| ctx.upcase.upper(&tree.name_lossy(c)) == component)?;
+    }
+    Some(id)
 }
 
 /// Why a manual order did not run.
@@ -508,6 +599,8 @@ pub fn run_locked(
             path: ready.item.path.clone(),
             size_on_disk: ready.item.size_on_disk,
             result,
+            kept_bytes: 0,
+            failed_bytes: 0,
         });
     }
     if report.cancelled {

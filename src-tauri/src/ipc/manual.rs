@@ -20,7 +20,7 @@ use spacewise_cleaner::manual::{
     self, ExpertMode, ManualKind, ManualReport, OrderRejected, ReadyItem, RunError,
 };
 use spacewise_rules::protected::{ProtectedSet, Tier};
-use spacewise_scanner::tree::NodeId;
+use spacewise_scanner::tree::{NodeId, Tree};
 
 use super::clean::{RunSlot, is_busy};
 use super::error::{IpcError, IpcResult};
@@ -96,6 +96,11 @@ pub struct ManualItemDto {
     /// Only for `contents_moved_to_recycle_bin`: entries the Recycle Bin did not take.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub contents_failed: Option<u64>,
+    /// Bytes of the scan left in place on purpose inside the folder (protected, excluded or
+    /// cloud entries); 0 when nothing stayed.
+    pub kept_bytes: u64,
+    /// Bytes of the scan that stayed because the Recycle Bin did not take them; 0 when none.
+    pub failed_bytes: u64,
 }
 
 /// Report of `expert_recycle` and `recycle_duplicates`.
@@ -105,8 +110,11 @@ pub struct ManualReportDto {
     pub cancelled: bool,
     pub lock_was_abandoned: bool,
     pub log_errors: u32,
-    /// Bytes now in the Recycle Bin: not free until the bin is emptied (REQ-029).
+    /// Bytes now in the Recycle Bin: not free until the bin is emptied (REQ-029). What stayed
+    /// inside a folder of the order is not counted.
     pub moved_to_recycle_bin_bytes: u64,
+    /// Bytes left in place on purpose inside the folders of the order (REQ-030, REQ-097).
+    pub kept_bytes: u64,
 }
 
 /// Payload of [`DUPLICATES_PROGRESS_EVENT`].
@@ -273,7 +281,7 @@ fn removal_error(error: RemovalRejected) -> IpcError {
     IpcError::rejected(message)
 }
 
-fn report_dto(report: &ManualReport) -> ManualReportDto {
+pub(crate) fn report_dto(report: &ManualReport) -> ManualReportDto {
     let items = report
         .items
         .iter()
@@ -283,6 +291,7 @@ fn report_dto(report: &ManualReport) -> ManualReportDto {
                     recycled,
                     kept,
                     failed,
+                    ..
                 } => Some((recycled, kept, failed)),
                 _ => None,
             };
@@ -294,6 +303,8 @@ fn report_dto(report: &ManualReport) -> ManualReportDto {
                 contents_recycled: contents.map(|c| c.0),
                 contents_kept: contents.map(|c| c.1),
                 contents_failed: contents.map(|c| c.2),
+                kept_bytes: i.kept_bytes,
+                failed_bytes: i.failed_bytes,
             }
         })
         .collect();
@@ -303,17 +314,20 @@ fn report_dto(report: &ManualReport) -> ManualReportDto {
         lock_was_abandoned: report.lock_was_abandoned,
         log_errors: report.log_errors,
         moved_to_recycle_bin_bytes: report.moved_to_recycle_bin_bytes(),
+        kept_bytes: report.kept_bytes(),
     }
 }
 
 /// Runs a confirmed order under the cleanup mutex, with `ctx_set` as the protected list the
 /// revalidation enforces. Marks the run as this process's cleanup, so `cancel_cleanup` stops it
-/// and no other cleanup starts meanwhile.
+/// and no other cleanup starts meanwhile. `tree` is the scan the order came from: it sizes
+/// what stayed inside each folder, so only what went is reported as sent.
 fn run_order(
     state: &AppState,
     ctx_set: &ProtectedSet,
     items: &[ReadyItem],
     kind: ManualKind,
+    tree: &Tree,
 ) -> IpcResult<ManualReportDto> {
     let cancel = CancelToken::new();
     let _slot = RunSlot::take(state, &cancel)?;
@@ -322,7 +336,7 @@ fn run_order(
     state
         .backend
         .with_manual(ctx_set, &mut |ctx, recycler| {
-            out = Some(manual::run(
+            let mut run = manual::run(
                 lock,
                 state.backend.oplog(),
                 ctx,
@@ -330,7 +344,11 @@ fn run_order(
                 items,
                 kind,
                 &cancel,
-            ));
+            );
+            if let Ok(report) = &mut run {
+                report.measure(ctx, tree);
+            }
+            out = Some(run);
         })
         .map_err(IpcError::failed)?;
     match out.ok_or_else(IpcError::internal)? {
@@ -439,7 +457,7 @@ pub fn expert_recycle(
     let ctx_set = protected
         .system_tier_only()
         .with_exclusions(excluded.set().clone());
-    run_order(state, &ctx_set, &ready, ManualKind::Expert)
+    run_order(state, &ctx_set, &ready, ManualKind::Expert, &loaded.tree)
 }
 
 // ---- duplicates -------------------------------------------------------------------------------
@@ -666,13 +684,21 @@ pub fn recycle_duplicates(
         protected
     }
     .with_exclusions(excluded.set().clone());
-    run_order(state, &ctx_set, &ready, ManualKind::Duplicates { expert })
+    run_order(
+        state,
+        &ctx_set,
+        &ready,
+        ManualKind::Duplicates { expert },
+        &loaded.tree,
+    )
 }
 
 #[cfg(test)]
 #[allow(clippy::expect_used, clippy::unwrap_used)]
 mod tests {
     use super::*;
+    use spacewise_cleaner::decide::SkipReason;
+    use spacewise_cleaner::manual::ManualItemReport;
 
     #[test]
     fn filetimes_become_unix_milliseconds() {
@@ -685,5 +711,60 @@ mod tests {
     #[test]
     fn expert_mode_starts_off() {
         assert!(!ManualState::default().expert().is_on());
+    }
+
+    fn item(node: NodeId, size: u64, result: ItemResult, kept: u64) -> ManualItemReport {
+        ManualItemReport {
+            node,
+            path: format!(r"C:\Users\user\Downloads\n{node}"),
+            size_on_disk: size,
+            result,
+            kept_bytes: kept,
+            failed_bytes: 0,
+        }
+    }
+
+    // REQ-029, REQ-097: the token the engine sends for an item sent whole, and only what went
+    // counted as sent: an excluded subfolder that stayed inside a folder is reported apart.
+    #[test]
+    fn req097_the_report_counts_only_what_went_and_says_what_stayed() {
+        let report = ManualReport {
+            items: vec![
+                item(
+                    1,
+                    1000,
+                    ItemResult::MovedToRecycleBin {
+                        bin_path: std::path::PathBuf::from(r"C:\$Recycle.Bin\S-1\$R1"),
+                    },
+                    0,
+                ),
+                item(
+                    2,
+                    5000,
+                    ItemResult::ContentsMovedToRecycleBin {
+                        recycled: 2,
+                        kept: 1,
+                        failed: 0,
+                        kept_paths: vec![std::path::PathBuf::from(
+                            r"\\?\C:\Users\user\Downloads\n2\keep",
+                        )],
+                        failed_paths: Vec::new(),
+                    },
+                    3000,
+                ),
+                item(3, 700, ItemResult::Skipped(SkipReason::InUse), 0),
+            ],
+            cancelled: false,
+            lock_was_abandoned: false,
+            log_errors: 0,
+        };
+        let dto = report_dto(&report);
+        assert_eq!(dto.items[0].result, "moved_to_recycle_bin");
+        assert_eq!(dto.items[1].result, "contents_moved_to_recycle_bin");
+        assert_eq!(dto.items[1].kept_bytes, 3000);
+        assert_eq!(dto.items[1].contents_kept, Some(1));
+        assert_eq!(dto.moved_to_recycle_bin_bytes, 1000 + 2000);
+        assert_eq!(dto.kept_bytes, 3000);
+        assert_eq!(dto.items[2].kept_bytes, 0);
     }
 }

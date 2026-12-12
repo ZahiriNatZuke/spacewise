@@ -12,7 +12,7 @@ import {
   type NodeId,
   type NodeView,
 } from '../../ipc/types';
-import { defaultSelection } from '../cleanup/cleanup-model';
+import { defaultSelection, isInRecycleBin } from '../cleanup/cleanup-model';
 import { ruleName } from '../rule-name';
 import { Segmented } from '../../components/Segmented';
 import { StateMessage } from '../../components/StateMessage';
@@ -980,7 +980,7 @@ function ExplorerView({
 }
 
 function movedToBin(item: ManualReportDto['items'][number]): boolean {
-  return item.result === 'recycled' || item.result === 'contents_moved_to_recycle_bin';
+  return isInRecycleBin(item.result);
 }
 
 /** Lo que pasó con «Enviar a la Papelera» (REQ-091). */
@@ -1002,15 +1002,23 @@ function RecycleMessage({ recycle }: { recycle: Exclude<Recycle, { status: 'work
   }
   const { report } = recycle;
   const done = report.items.filter(movedToBin).length;
-  const text =
+  // Lo que se quedó dentro de una carpeta (excluido, protegido o en la nube) no cuenta como enviado.
+  const failed = report.items.reduce((sum, item) => sum + item.failed_bytes, 0);
+  const parts =
     done === 0
-      ? t('expert.notSent')
-      : done < report.items.length
-        ? t('expert.partial', { done: number(done), total: number(report.items.length) })
-        : t('expert.recycled', { size: bytes(report.moved_to_recycle_bin_bytes) });
+      ? [t('expert.notSent')]
+      : report.moved_to_recycle_bin_bytes === 0 && report.kept_bytes > 0
+        ? [t('expert.allKept', { size: bytes(report.kept_bytes) })]
+        : [
+            done < report.items.length
+              ? t('expert.partial', { done: number(done), total: number(report.items.length) })
+              : t('expert.recycled', { size: bytes(report.moved_to_recycle_bin_bytes) }),
+            report.kept_bytes > 0 ? t('expert.kept', { size: bytes(report.kept_bytes) }) : null,
+            failed > 0 ? t('expert.failedInside', { size: bytes(failed) }) : null,
+          ];
   return (
     <p className="explorer-detail-note" role="status">
-      {text}
+      {parts.filter((part) => part !== null).join(' ')}
     </p>
   );
 }

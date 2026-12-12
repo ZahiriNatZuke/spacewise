@@ -12,7 +12,7 @@
         "contents_recycled": 5,
         "id": 1,
         "path": "C:\\Users\\user\\AppData\\Local\\npm-cache",
-        "result": "recycled",
+        "result": "moved_to_recycle_bin",
         "rule_id": "npm-cache",
         "size_on_disk": 4096,
         "untrusted_after": "the package changed"
@@ -32,7 +32,7 @@
         "action": "recycle",
         "id": 1,
         "path": "C:\\Users\\user\\AppData\\Local\\npm-cache",
-        "result": "recycled",
+        "result": "moved_to_recycle_bin",
         "rule_id": "npm-cache",
         "size_on_disk": 4096
       }

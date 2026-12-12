@@ -38,14 +38,46 @@ const ROOT = dir(1, 'Disco', 100 * GIB, {
   ],
 });
 
+// El token que escribe el motor (`ItemResult::token`), no uno inventado: con `recycled` la UI decía
+// «No se envió nada» aunque se había enviado.
 const REPORT: ManualReportDto = {
   items: [
-    { node_id: 2, path: 'C:\\Users\\user\\Documents', size_on_disk: 40 * GIB, result: 'recycled' },
+    {
+      node_id: 2,
+      path: 'C:\\Users\\user\\Documents',
+      size_on_disk: 40 * GIB,
+      result: 'moved_to_recycle_bin',
+      kept_bytes: 0,
+      failed_bytes: 0,
+    },
   ],
   cancelled: false,
   lock_was_abandoned: false,
   log_errors: 0,
   moved_to_recycle_bin_bytes: 40 * GIB,
+  kept_bytes: 0,
+};
+
+/** Una carpeta con una subcarpeta excluida: se queda la carpeta y lo excluido, el resto se va. */
+const WITH_KEPT: ManualReportDto = {
+  items: [
+    {
+      node_id: 5,
+      path: 'C:\\Juegos',
+      size_on_disk: 8 * GIB,
+      result: 'contents_moved_to_recycle_bin',
+      contents_recycled: 3,
+      contents_kept: 1,
+      contents_failed: 0,
+      kept_bytes: 3 * GIB,
+      failed_bytes: 0,
+    },
+  ],
+  cancelled: false,
+  lock_was_abandoned: false,
+  log_errors: 0,
+  moved_to_recycle_bin_bytes: 5 * GIB,
+  kept_bytes: 3 * GIB,
 };
 
 function setup(
@@ -119,6 +151,39 @@ describe('Explorer: modo experto (REQ-091)', () => {
     expect(await within(detail()).findByRole('status')).toBeTruthy();
     expect(detail().textContent).toContain('fue a la Papelera');
     expect(sendButton()).toBeNull();
+  });
+
+  it('con el token real del motor dice lo enviado, no «No se envió nada»', async () => {
+    const { user } = setup({ expertMode: true });
+    await point(user, /Documents/);
+    await user.click(sendButton()!);
+    const status = await within(detail()).findByRole('status');
+    expect(status.textContent).toContain('40 GB fue a la Papelera');
+    expect(status.textContent).not.toContain('No se envió nada');
+  });
+
+  it('cuenta solo lo enviado y dice lo que se quedó por estar excluido (REQ-097)', async () => {
+    const { user } = setup({ expertMode: true }, () => Promise.resolve(WITH_KEPT));
+    await point(user, /Juegos/);
+    await user.click(sendButton()!);
+    const status = await within(detail()).findByRole('status');
+    expect(status.textContent).toContain('5 GB fue a la Papelera');
+    expect(status.textContent).toContain('Se quedó 3 GB en su sitio');
+    expect(status.textContent).not.toContain('8 GB');
+  });
+
+  it('si todo lo de dentro está excluido, dice que no se envió nada', async () => {
+    const allKept: ManualReportDto = {
+      ...WITH_KEPT,
+      items: [{ ...WITH_KEPT.items[0]!, contents_recycled: 0, kept_bytes: 8 * GIB }],
+      moved_to_recycle_bin_bytes: 0,
+      kept_bytes: 8 * GIB,
+    };
+    const { user } = setup({ expertMode: true }, () => Promise.resolve(allKept));
+    await point(user, /Juegos/);
+    await user.click(sendButton()!);
+    const status = await within(detail()).findByRole('status');
+    expect(status.textContent).toContain('No se envió nada: todo lo que hay dentro (8 GB)');
   });
 
   it('si el diálogo nativo se cancela, no se envía nada y se dice', async () => {

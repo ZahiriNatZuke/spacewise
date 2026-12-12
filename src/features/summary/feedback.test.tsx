@@ -171,7 +171,7 @@ describe('después de limpiar', () => {
     const done = {
       ...report,
       dry_run: false,
-      items: [{ ...report.items[0]!, result: 'recycled' }],
+      items: [{ ...report.items[0]!, result: 'moved_to_recycle_bin' }],
     };
     expect(cleanedCandidateIds([c], done)).toEqual([7]);
     // Lo omitido (en uso) sigue ofreciéndose.

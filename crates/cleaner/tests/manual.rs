@@ -15,8 +15,8 @@ use spacewise_cleaner::dry_run::ItemResult;
 use spacewise_cleaner::engine::CancelToken;
 use spacewise_cleaner::lock::CleanupLock;
 use spacewise_cleaner::manual::{
-    ExpertMode, MAX_ITEMS, ManualKind, OrderRejected, ReadyItem, identify, resolve_expert_order,
-    run,
+    ExpertMode, MAX_ITEMS, ManualItemReport, ManualKind, ManualReport, OrderRejected, ReadyItem,
+    identify, resolve_expert_order, run, scan_bytes_at,
 };
 use spacewise_cleaner::oplog::OpLog;
 use spacewise_cleaner::recycle::Recycler;
@@ -334,4 +334,81 @@ fn a_cloud_file_is_refused() {
         resolve_expert_order(&tree, &[id], &protected(&profile), ExpertMode::On),
         Err(OrderRejected::Cloud(id))
     );
+}
+
+// REQ-030, REQ-097: a folder sent entry by entry with an excluded subfolder inside reports as
+// sent only what went; the subfolder that stayed is sized from the scan, from the path the walk
+// saw (`\\?\`-prefixed final path, long names) matched against the tree's.
+#[test]
+fn what_stayed_inside_a_folder_is_not_counted_as_sent() {
+    let t = SyntheticTree::new().unwrap();
+    t.file(r"profile\Downloads\mixed\a.bin", &vec![1u8; 64 * 1024])
+        .unwrap();
+    t.file(
+        r"profile\Downloads\mixed\keep\b.bin",
+        &vec![2u8; 128 * 1024],
+    )
+    .unwrap();
+    t.file(
+        r"profile\Downloads\mixed\keep\deep\c.bin",
+        &vec![3u8; 32 * 1024],
+    )
+    .unwrap();
+    let tree = scan_tree(t.root());
+    let mixed = node(&tree, r"profile\Downloads\mixed");
+    let keep = node(&tree, r"profile\Downloads\mixed\keep");
+    let deep = node(&tree, r"profile\Downloads\mixed\keep\deep\c.bin");
+    let total = tree.on_disk(mixed);
+    let kept = tree.on_disk(keep);
+    assert!(kept > 0 && kept < total);
+
+    let set = protected(&t.path("profile"));
+    let ctx = Context {
+        protected: &set,
+        upcase: &SystemUpCase,
+        short: &SystemShortNames,
+        volumes: &Fixed,
+    };
+    // The walk names entries by the final path of their folder's handle.
+    let final_keep = fs::canonicalize(t.path(r"profile\Downloads\mixed\keep")).unwrap();
+    let final_c = fs::canonicalize(t.path(r"profile\Downloads\mixed\keep\deep\c.bin")).unwrap();
+    assert_eq!(
+        scan_bytes_at(&ctx, &tree, mixed, std::slice::from_ref(&final_keep)),
+        kept
+    );
+    assert_eq!(
+        scan_bytes_at(&ctx, &tree, mixed, &[final_c]),
+        tree.on_disk(deep)
+    );
+    // Not below the item, or not in the scan: nothing.
+    let outside = fs::canonicalize(t.root()).unwrap();
+    assert_eq!(scan_bytes_at(&ctx, &tree, mixed, &[outside]), 0);
+    assert_eq!(
+        scan_bytes_at(&ctx, &tree, mixed, &[final_keep.join("new.bin")]),
+        0
+    );
+
+    let mut report = ManualReport {
+        items: vec![ManualItemReport {
+            node: mixed,
+            path: tree.path(mixed),
+            size_on_disk: total,
+            result: ItemResult::ContentsMovedToRecycleBin {
+                recycled: 1,
+                kept: 1,
+                failed: 0,
+                kept_paths: vec![final_keep],
+                failed_paths: Vec::new(),
+            },
+            kept_bytes: 0,
+            failed_bytes: 0,
+        }],
+        cancelled: false,
+        lock_was_abandoned: false,
+        log_errors: 0,
+    };
+    report.measure(&ctx, &tree);
+    assert_eq!(report.items[0].kept_bytes, kept);
+    assert_eq!(report.kept_bytes(), kept);
+    assert_eq!(report.moved_to_recycle_bin_bytes(), total - kept);
 }

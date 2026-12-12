@@ -13,6 +13,10 @@ use std::path::PathBuf;
 
 use serde::Serialize;
 use serde_json::{Value, json};
+use spacewise_cleaner::decide::{RejectReason, SkipReason};
+use spacewise_cleaner::dry_run::{CommandNotRun, ItemResult};
+use spacewise_cleaner::manual::{ManualItemReport, ManualReport};
+use spacewise_cleaner::recycle::NotRecycledReason;
 use spacewise_cleaner::scheduled_store::{
     Brake, BrakedRule, Outcome as TaskOutcome, RuleBytes, TaskMode, TaskResult,
 };
@@ -165,12 +169,110 @@ fn item(full: bool) -> CleanItemDto {
         size_on_disk: 4096,
         action: if full { "command" } else { "recycle" },
         command_line: full.then(|| "npm cache clean --force".to_owned()),
-        result: "recycled".to_owned(),
+        result: recycled_token(),
         untrusted_after: full.then(|| "the package changed".to_owned()),
         contents_recycled: full.then_some(5),
         contents_kept: full.then_some(1),
         contents_failed: full.then_some(0),
     }
+}
+
+/// The token the engine writes for an item sent whole to the Recycle Bin: the examples use it,
+/// never a hand-written one, so the UI cannot key on a token the engine does not send.
+fn recycled_token() -> String {
+    ItemResult::MovedToRecycleBin {
+        bin_path: PathBuf::from(r"C:\$Recycle.Bin\S-1-5-21\$R0001"),
+    }
+    .token()
+}
+
+/// One example of every result of an item; a new variant breaks the build until it is listed.
+fn item_results() -> Vec<ItemResult> {
+    fn exhaustive(x: &ItemResult) {
+        match x {
+            ItemResult::DryRun
+            | ItemResult::MovedToRecycleBin { .. }
+            | ItemResult::ContentsMovedToRecycleBin { .. }
+            | ItemResult::Freed { .. }
+            | ItemResult::PartiallyFreed { .. }
+            | ItemResult::NotRecycled(_)
+            | ItemResult::Unverified
+            | ItemResult::Skipped(_)
+            | ItemResult::Rejected(_)
+            | ItemResult::Failed(_)
+            | ItemResult::CommandRan { .. }
+            | ItemResult::CommandNotRun { .. }
+            | ItemResult::NotStarted => {}
+        }
+    }
+    let all = vec![
+        ItemResult::DryRun,
+        ItemResult::MovedToRecycleBin {
+            bin_path: PathBuf::from(r"C:\$Recycle.Bin\S-1-5-21\$R0001"),
+        },
+        ItemResult::ContentsMovedToRecycleBin {
+            recycled: 3,
+            kept: 1,
+            failed: 0,
+            kept_paths: vec![PathBuf::from(format!(r"{HOME}\Downloads\old\keep"))],
+            failed_paths: Vec::new(),
+        },
+        ItemResult::Freed { entries: 1 },
+        ItemResult::PartiallyFreed {
+            deleted: 1,
+            failed: 1,
+        },
+        ItemResult::NotRecycled(NotRecycledReason::Cloud),
+        ItemResult::Unverified,
+        ItemResult::Skipped(SkipReason::InUse),
+        ItemResult::Rejected(RejectReason::NotExecutable),
+        ItemResult::Failed(5),
+        ItemResult::CommandRan {
+            exit_code: Some(0),
+            timed_out: false,
+            sha256: None,
+            approved_by_user: false,
+            untrusted_after: None,
+        },
+        ItemResult::CommandNotRun {
+            reason: CommandNotRun::HashChanged,
+            detail: "hash".to_owned(),
+        },
+        ItemResult::NotStarted,
+    ];
+    all.iter().for_each(exhaustive);
+    all
+}
+
+/// The token without its reason (`command_not_run:hash_changed` is `command_not_run`).
+fn token_root(result: &ItemResult) -> String {
+    let token = result.token();
+    token.split(':').next().unwrap_or_default().to_owned()
+}
+
+/// The results a manual order counts as sent to the Recycle Bin, asked to the engine's own
+/// report rather than listed by hand.
+fn in_recycle_bin_tokens() -> Vec<String> {
+    item_results()
+        .into_iter()
+        .filter(|result| {
+            let report = ManualReport {
+                items: vec![ManualItemReport {
+                    node: 1,
+                    path: format!(r"{HOME}\Downloads\old"),
+                    size_on_disk: 4096,
+                    result: result.clone(),
+                    kept_bytes: 0,
+                    failed_bytes: 0,
+                }],
+                cancelled: false,
+                lock_was_abandoned: false,
+                log_errors: 0,
+            };
+            report.moved_to_recycle_bin_bytes() > 0
+        })
+        .map(|result| token_root(&result))
+        .collect()
 }
 
 fn brake() -> Brake {
@@ -551,26 +653,32 @@ fn cases() -> Vec<Case> {
                     contents_recycled: Some(3),
                     contents_kept: Some(1),
                     contents_failed: Some(0),
+                    kept_bytes: 1024,
+                    failed_bytes: 0,
                 }],
                 cancelled: false,
                 lock_was_abandoned: false,
                 log_errors: 0,
-                moved_to_recycle_bin_bytes: 4096,
+                moved_to_recycle_bin_bytes: 3072,
+                kept_bytes: 1024,
             },
             Some(&ManualReportDto {
                 items: vec![ManualItemDto {
                     node_id: 7,
                     path: format!(r"{HOME}\Downloads\old"),
                     size_on_disk: 4096,
-                    result: "skipped:changed".to_owned(),
+                    result: "skipped".to_owned(),
                     contents_recycled: None,
                     contents_kept: None,
                     contents_failed: None,
+                    kept_bytes: 0,
+                    failed_bytes: 0,
                 }],
                 cancelled: true,
                 lock_was_abandoned: true,
                 log_errors: 1,
                 moved_to_recycle_bin_bytes: 0,
+                kept_bytes: 0,
             }),
         ),
         case(
@@ -662,7 +770,7 @@ fn cases() -> Vec<Case> {
             &OplogPage {
                 total: 1,
                 offset: 0,
-                items: vec![json!({ "event": "item", "result": "recycled" })],
+                items: vec![json!({ "event": "item", "result": recycled_token() })],
             },
         ),
         plain(
@@ -824,6 +932,8 @@ fn cases() -> Vec<Case> {
                 "task_outcome": variants!(TaskOutcome => TaskOutcome::Scanned,
                     TaskOutcome::Cleaned, TaskOutcome::Skipped, TaskOutcome::Invalid,
                     TaskOutcome::Failed),
+                "item_result": item_results().iter().map(token_root).collect::<Vec<_>>(),
+                "item_result_in_recycle_bin": in_recycle_bin_tokens(),
             }),
             minimal: None,
         },

@@ -114,7 +114,9 @@ la sección «Cambios a requisitos del MVP» reescribe. Los nuevos empiezan en R
   el total (como mucho 50 elementos por orden), y por cada elemento aplica la revalidación de REQ-031 (identidad
   `FileId`, reparse points, volumen fijo) y la comprobación contra el nivel Sistema. Va siempre a la Papelera,
   nunca borrado definitivo; los archivos de nube nunca se tocan (REQ-033). Todo queda en el log de operaciones
-  con la marca «modo experto».
+  con la marca «modo experto». El resultado cuenta como enviado solo lo que fue a la Papelera: lo que se quedó
+  dentro de una carpeta (excluido en Ajustes, protegido, de nube o que la Papelera no aceptó) se mide con los
+  tamaños del análisis y se dice aparte.
   - Request: "limpiar archivos bloqueados por defecto que no sean del sistema" (2026-12-12 13:39)
   - Verify: tests del motor en sandbox: un nodo de Descargas va a la Papelera con el modo encendido y se rechaza apagado; un nodo cuyo descendiente es `.ssh` se rechaza; un junction sustituido entre escaneo y orden se rechaza; más de 50 ids se rechaza; test de que el IPC no acepta rutas
 

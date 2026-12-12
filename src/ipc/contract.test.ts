@@ -71,6 +71,7 @@ import {
   type DriveMedia,
   type ErrorCode,
   type InformativeReason,
+  type ItemResultRoot,
   type Method,
   type NodeFlag,
   type ProtectedTier,
@@ -82,6 +83,7 @@ import {
   type Verification,
   type Weekday,
 } from './types';
+import { isInRecycleBin, resultKind } from '../features/cleanup/cleanup-model';
 
 // ---- schema -------------------------------------------------------------------------------
 
@@ -156,6 +158,21 @@ const TASK_OUTCOME = [
   'invalid',
   'failed',
 ] as const satisfies readonly TaskOutcome[];
+const ITEM_RESULT = [
+  'dry_run',
+  'moved_to_recycle_bin',
+  'contents_moved_to_recycle_bin',
+  'freed',
+  'partially_freed',
+  'not_recycled',
+  'unverified',
+  'skipped',
+  'rejected',
+  'failed',
+  'command_ran',
+  'command_not_run',
+  'not_started',
+] as const satisfies readonly ItemResultRoot[];
 const WEEKDAY = [
   'monday',
   'tuesday',
@@ -415,12 +432,15 @@ const SHAPES: Record<string, Req> = {
         contents_recycled: opt(num),
         contents_kept: opt(num),
         contents_failed: opt(num),
+        kept_bytes: num,
+        failed_bytes: num,
       }),
     ),
     cancelled: bool,
     lock_was_abandoned: bool,
     log_errors: num,
     moved_to_recycle_bin_bytes: num,
+    kept_bytes: num,
   }),
   duplicates: obj<DuplicatesDto>({
     search_id: num,
@@ -724,11 +744,29 @@ describe('IPC contract: Rust fixtures against types.ts', () => {
       weekday: WEEKDAY,
       task_mode: MODE,
       task_outcome: TASK_OUTCOME,
+      item_result: ITEM_RESULT,
+      item_result_in_recycle_bin: ITEM_RESULT.filter(isInRecycleBin),
     };
     expect(Object.keys(rust).sort()).toEqual(Object.keys(ts).sort());
     for (const [key, values] of Object.entries(ts)) {
       expect([...(rust[key] ?? [])].sort(), key).toEqual([...values].sort());
     }
+  });
+
+  it('the UI reads every result token the engine writes', () => {
+    // Rust lists every `ItemResult` token and which ones its report counts as sent to the Recycle
+    // Bin (`item_result_in_recycle_bin`); the UI must say «sent» for exactly those.
+    const rust = fixtures.get('enums')?.full as Record<string, string[]>;
+    const tokens = rust['item_result'] ?? [];
+    expect(tokens.length).toBeGreaterThan(0);
+    expect(tokens.filter(isInRecycleBin).sort()).toEqual(
+      [...(rust['item_result_in_recycle_bin'] ?? [])].sort(),
+    );
+    // With a reason after `:` it is still the same result.
+    expect(isInRecycleBin('moved_to_recycle_bin')).toBe(true);
+    expect(resultKind('skipped:in_use')).toBe('skipped');
+    // `recycled` is not a token of the engine: nothing counts it as sent.
+    expect(isInRecycleBin('recycled')).toBe(false);
   });
 
   it('detects a field dropped or added on one side', () => {

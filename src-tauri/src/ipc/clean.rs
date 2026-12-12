@@ -200,6 +200,7 @@ fn clean_report_dto(report: &CleanReport) -> CleanReportDto {
                 recycled,
                 kept,
                 failed,
+                ..
             } => (None, Some((*recycled, *kept, *failed))),
             _ => (None, None),
         };
@@ -984,6 +985,8 @@ mod item_dto_tests {
                 recycled: 4,
                 kept: 2,
                 failed: 1,
+                kept_paths: Vec::new(),
+                failed_paths: Vec::new(),
             },
             ItemResult::DryRun,
         ]));

@@ -6,26 +6,32 @@
         "contents_failed": 0,
         "contents_kept": 1,
         "contents_recycled": 3,
+        "failed_bytes": 0,
+        "kept_bytes": 1024,
         "node_id": 7,
         "path": "C:\\Users\\user\\Downloads\\old",
         "result": "contents_moved_to_recycle_bin",
         "size_on_disk": 4096
       }
     ],
+    "kept_bytes": 1024,
     "lock_was_abandoned": false,
     "log_errors": 0,
-    "moved_to_recycle_bin_bytes": 4096
+    "moved_to_recycle_bin_bytes": 3072
   },
   "minimal": {
     "cancelled": true,
     "items": [
       {
+        "failed_bytes": 0,
+        "kept_bytes": 0,
         "node_id": 7,
         "path": "C:\\Users\\user\\Downloads\\old",
-        "result": "skipped:changed",
+        "result": "skipped",
         "size_on_disk": 4096
       }
     ],
+    "kept_bytes": 0,
     "lock_was_abandoned": true,
     "log_errors": 1,
     "moved_to_recycle_bin_bytes": 0

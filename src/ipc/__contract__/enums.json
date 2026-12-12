@@ -24,6 +24,25 @@
       "UnsupportedInPortable",
       "Internal"
     ],
+    "item_result": [
+      "dry_run",
+      "moved_to_recycle_bin",
+      "contents_moved_to_recycle_bin",
+      "freed",
+      "partially_freed",
+      "not_recycled",
+      "unverified",
+      "skipped",
+      "rejected",
+      "failed",
+      "command_ran",
+      "command_not_run",
+      "not_started"
+    ],
+    "item_result_in_recycle_bin": [
+      "moved_to_recycle_bin",
+      "contents_moved_to_recycle_bin"
+    ],
     "method": [
       "command",
       "delete",

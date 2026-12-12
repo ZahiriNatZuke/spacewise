@@ -12,6 +12,7 @@ import {
   type IpcApi,
   type ManualReportDto,
 } from '../../ipc/types';
+import { isInRecycleBin } from '../cleanup/cleanup-model';
 import { UntrustedText } from '../../lib/UntrustedText';
 import { untrustedLabel } from '../../lib/untrusted-text';
 import {
@@ -48,8 +49,7 @@ type Sending =
   | { status: 'cancelled' }
   | { status: 'error'; reason: string };
 
-const moved = (item: ManualReportDto['items'][number]) =>
-  item.result === 'recycled' || item.result === 'contents_moved_to_recycle_bin';
+const moved = (item: ManualReportDto['items'][number]) => isInRecycleBin(item.result);
 
 export interface DuplicatesScreenProps {
   api: IpcApi;

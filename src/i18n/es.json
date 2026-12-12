@@ -818,6 +818,9 @@
     "notSent": "No se envió nada: cambió desde el análisis o no se pudo mover.",
     "recycleCancelled": "No se envió nada.",
     "recycleError": "No se envió: {reason}",
+    "kept": "Se quedó {size} en su sitio: está excluido en Ajustes, protegido o solo en la nube.",
+    "allKept": "No se envió nada: todo lo que hay dentro ({size}) está excluido en Ajustes, protegido o solo en la nube.",
+    "failedInside": "{size} no se pudo enviar y sigue en su sitio.",
     "userData": "Datos personales protegidos: con el modo experto solo pueden ir a la Papelera.",
     "systemLocked": "Datos protegidos del sistema: nunca ofrecen acciones.",
     "containsSystem": "Contiene datos protegidos del sistema: no se puede enviar a la Papelera."

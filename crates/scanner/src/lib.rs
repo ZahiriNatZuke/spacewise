@@ -13,6 +13,7 @@ pub mod prune;
 pub mod reparse;
 pub mod sizing;
 pub mod strategy;
+pub mod syncroots;
 pub mod tree;
 pub mod view;
 pub mod volumes;

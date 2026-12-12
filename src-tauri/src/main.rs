@@ -4,6 +4,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod cleanup;
+mod cloud;
 mod data_dir;
 mod ffi;
 mod ipc;
@@ -89,6 +90,9 @@ fn main() {
             ipc::commands::open_in_explorer,
             ipc::commands::app_ready,
             ipc::commands::splash_painted,
+            ipc::commands::get_cloud_storage,
+            ipc::commands::get_free_up,
+            ipc::commands::run_free_up,
             scheduled_ipc::list_scheduled,
             scheduled_ipc::create_scheduled,
             scheduled_ipc::update_scheduled,

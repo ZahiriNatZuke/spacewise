@@ -11,7 +11,9 @@ use spacewise_cleaner::plan::PlanStore;
 use spacewise_scheduler::{ComTaskScheduler, TaskScheduler};
 
 use crate::cleanup::{CleanupBackend, SystemBackend};
+use crate::cloud::{CloudSource, SystemCloud};
 use crate::data_dir::{DataDir, DataDirError, DataMode};
+use crate::ipc::cloud::FreeUpPreview;
 use crate::ipc::scan::ScanHub;
 use crate::logging::{self, RotatingLog};
 use crate::native_confirm::{NativeDialog, SaveDialog, SystemDialogs};
@@ -61,6 +63,10 @@ pub struct AppState {
     pub cli_path: Option<PathBuf>,
     /// Opens the compiled releases page and the `ms-settings:` page of a rule (`shell_open.rs`).
     pub shell: Arc<dyn ShellOpener>,
+    /// Sync roots and the Google Drive cache (REQ-087, REQ-088); tests inject a double.
+    pub cloud: Arc<dyn CloudSource>,
+    /// The «Liberar espacio» list of the live scan: the only source of paths for a free-up.
+    pub free_up: Mutex<Option<FreeUpPreview>>,
 }
 
 /// The installed CLI, except in portable mode: a copy with a `portable` file never registers,
@@ -116,12 +122,21 @@ impl AppState {
             scheduler: Arc::new(ComTaskScheduler::new()),
             cli_path: portable_aware_cli(portable, scheduled_ipc::installed_cli),
             shell: Arc::new(SystemShell),
+            cloud: Arc::new(SystemCloud),
+            free_up: Mutex::new(None),
         }
     }
 
     /// The running-cleanup slot, recovering from a poisoned lock.
     pub fn lock_cleanup_run(&self) -> MutexGuard<'_, Option<CancelToken>> {
         self.cleanup_run
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+
+    /// The stored free-up list, recovering from a poisoned lock.
+    pub fn lock_free_up(&self) -> MutexGuard<'_, Option<FreeUpPreview>> {
+        self.free_up
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
     }

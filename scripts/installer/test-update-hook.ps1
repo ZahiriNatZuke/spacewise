@@ -62,6 +62,7 @@ try {
   Assert-That (Test-Path (Join-Path $installDir 'Spacewise.exe')) 'se instalo Spacewise.exe'
   $cli = Join-Path $installDir 'spacewise-cli.exe'
   Assert-That (Test-Path $cli) 'se instalo spacewise-cli.exe'
+  Assert-That (Test-Path (Join-Path $installDir 'spacewise-helper.exe')) 'se instalo spacewise-helper.exe junto a Spacewise.exe'
   Assert-That (-not (Test-Path (Join-Path $installDir 'spacewise-app.exe'))) 'no hay spacewise-app.exe'
   Assert-That (Test-Path $uninstKey) 'existe la clave Uninstall\Spacewise'
   Assert-That (Test-Path -LiteralPath $shortcut) 'existe el acceso directo del menu Inicio'
@@ -83,7 +84,7 @@ try {
   # 4. Desinstalacion: la tarea desaparece. uninstall.exe se copia a una carpeta temporal y vuelve
   #    enseguida, asi que se espera a que desaparezca la carpeta.
   Start-Process -FilePath (Join-Path $installDir 'uninstall.exe') -ArgumentList '/S' -Wait
-  Assert-That (Wait-Until { -not (Test-Path -LiteralPath $installDir) }) 'la desinstalacion borro la carpeta Programs\Spacewise'
+  Assert-That (Wait-Until { -not (Test-Path -LiteralPath $installDir) }) 'la desinstalacion borro la carpeta Programs\Spacewise (con spacewise-helper.exe)'
   Assert-That (-not (Get-ScheduledTask -TaskPath $taskPath -TaskName $taskName -ErrorAction SilentlyContinue)) 'la tarea ya no existe tras desinstalar'
   Assert-That (-not (Get-SpacewiseTask)) 'no queda ninguna tarea \Spacewise\'
   Assert-That (-not (Test-Path $uninstKey)) 'la clave Uninstall\Spacewise desaparecio'

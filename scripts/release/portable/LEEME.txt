@@ -1,7 +1,7 @@
 Spacewise - versión portable (sin tareas programadas)
 =====================================================
 
-Esta carpeta trae Spacewise.exe (la aplicación), spacewise-cli.exe (la línea de comandos), LICENSE y
+Esta carpeta trae Spacewise.exe (la aplicación), spacewise-cli.exe (la línea de comandos), spacewise-helper.exe (el ayudante que pide permisos de administrador solo cuando hacen falta), LICENSE y
 este texto. Son los mismos programas que lleva el instalador.
 
 CÓMO USARLA

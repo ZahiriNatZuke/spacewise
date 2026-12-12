@@ -48,7 +48,9 @@ use crate::ipc::scan::{
     FinalStep, FinalizingDto, FinishedEvent, Outcome, ProgressEvent, SavedEvent, TopDto,
 };
 use crate::ipc::zones::ProtectedZoneDto;
-use crate::scheduled_ipc::{ScheduleDto, ScheduledDto, ScheduledInput, StaleTasksDto, WeekdayDto};
+use crate::scheduled_ipc::{
+    ApprovalDto, ScheduleDto, ScheduledDto, ScheduledInput, StaleTasksDto, WeekdayDto,
+};
 use crate::settings::Settings;
 use crate::updater_ipc::{UpdateInfoDto, UpdateStatus};
 
@@ -388,6 +390,10 @@ fn cases() -> Vec<Case> {
         rules: vec!["npm-cache".to_owned()],
         brake: brake(),
         preview_bytes: BTreeMap::from([("npm-cache".to_owned(), 4096)]),
+        approval: Some(ApprovalDto {
+            items: 2,
+            bytes: 4096,
+        }),
         schedule: Some(ScheduleDto::Weekly {
             days: vec![WeekdayDto::Monday, WeekdayDto::Sunday],
             hour: 9,
@@ -396,6 +402,7 @@ fn cases() -> Vec<Case> {
         next_run: Some("2026-12-05T09:30:00".to_owned()),
     };
     let scheduled_minimal = ScheduledDto {
+        approval: None,
         schedule: Some(ScheduleDto::Daily {
             hour: 9,
             minute: 30,
@@ -442,6 +449,7 @@ fn cases() -> Vec<Case> {
         "rules": ["npm-cache"],
         "brake": { "enabled": true, "factor": 3, "min_bytes": 1_073_741_824u64, "runs": 5 },
         "preview_bytes": { "npm-cache": 4096 },
+        "plan_id": "0123456789abcdef0123456789abcdef",
         "schedule": { "kind": "weekly", "days": ["monday"], "hour": 9, "minute": 30 },
     });
     let input_minimal = json!({

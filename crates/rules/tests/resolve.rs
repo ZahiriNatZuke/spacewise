@@ -777,3 +777,59 @@ fn projects_detection_reads_a_bounded_number_of_folders() {
     let r = Resolver::new(&env, &set, &probe, &MarkerSettings::new());
     assert!(!installed(&r, Marker::Projects));
 }
+
+/// Scheduled-run scope: the CLI reads the marker values the user saved in the app's settings
+/// file (the `markers` map, the same names the app uses), unknown names are ignored, a missing
+/// file or field configures nothing, and a malformed field is an error (the run must not clean).
+#[test]
+fn marker_settings_are_read_from_the_app_settings_file() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("settings.json");
+    assert!(
+        MarkerSettings::read_from_settings(&file)
+            .unwrap()
+            .get(Marker::Projects)
+            .is_none()
+    );
+    std::fs::write(
+        &file,
+        r#"{"version":5,"markers":{"Projects":"D:\\Elegida","DriveD":"D:\\","Nope":"x"},"exclusions":[]}"#,
+    )
+    .unwrap();
+    let read = MarkerSettings::read_from_settings(&file).unwrap();
+    assert_eq!(read.get(Marker::Projects), Some(r"D:\Elegida"));
+    assert_eq!(read.get(Marker::SteamLibrary), None);
+
+    std::fs::write(&file, r#"{"version":5}"#).unwrap();
+    assert!(
+        MarkerSettings::read_from_settings(&file)
+            .unwrap()
+            .get(Marker::Projects)
+            .is_none()
+    );
+    std::fs::write(&file, r#"{"markers":["D:\\x"]}"#).unwrap();
+    assert!(MarkerSettings::read_from_settings(&file).is_err());
+    std::fs::write(&file, "{not json").unwrap();
+    assert!(MarkerSettings::read_from_settings(&file).is_err());
+}
+
+/// The configured `{Projects}` wins over a detected one: with `Projects` and `Elegida` both on
+/// disk, the configured `Elegida` is what the resolver expands.
+#[test]
+fn a_configured_projects_folder_wins_over_the_detected_one() {
+    let env = env_with(&[]);
+    let set = protected(&env);
+    let probe = FakeProbe::with_dirs(&[
+        r"C:\Users\usuario",
+        r"C:\Users\usuario\Projects",
+        r"C:\Users\usuario\Elegida",
+    ]);
+    let detected = Resolver::new(&env, &set, &probe, &MarkerSettings::new());
+    let m = detected.resolve(r"{Projects}\*\.angular\cache").unwrap();
+    assert_eq!(m.root().as_str(), r"C:\USERS\USUARIO\PROJECTS");
+
+    let chosen = MarkerSettings::from_names([("Projects", r"C:\Users\usuario\Elegida")]);
+    let configured = Resolver::new(&env, &set, &probe, &chosen);
+    let m = configured.resolve(r"{Projects}\*\.angular\cache").unwrap();
+    assert_eq!(m.root().as_str(), r"C:\USERS\USUARIO\ELEGIDA");
+}

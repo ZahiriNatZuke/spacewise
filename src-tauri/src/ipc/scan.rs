@@ -19,7 +19,6 @@ use spacewise_rules::candidates::{
 use spacewise_rules::exclusions::{self, ExclusionSet};
 use spacewise_rules::load::load_embedded;
 use spacewise_rules::normalize::{ShortNames, UpCase};
-use spacewise_rules::pattern::Marker;
 use spacewise_rules::protected::MapEnv;
 use spacewise_rules::protected::ProtectedSet;
 use spacewise_rules::resolve::{MarkerSettings, Resolver};
@@ -1107,12 +1106,14 @@ pub fn with_rule_env<T>(
     settings: &Settings,
     body: impl FnOnce(&Resolver<'_>, &RuleEnv) -> T,
 ) -> T {
-    let mut markers = MarkerSettings::new();
-    for (name, value) in &settings.markers {
-        if let Some(marker) = Marker::from_name(name) {
-            markers.set(marker, value);
-        }
-    }
+    // The same builder the CLI uses for a scheduled run (`MarkerSettings::read_from_settings`),
+    // so both resolve `{Projects}` to the folder chosen in Settings.
+    let markers = MarkerSettings::from_names(
+        settings
+            .markers
+            .iter()
+            .map(|(name, value)| (name.as_str(), value.as_str())),
+    );
     let resolver = Resolver::with_normalizers(
         rule_env.env.as_ref(),
         &rule_env.protected,

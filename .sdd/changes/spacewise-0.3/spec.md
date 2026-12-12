@@ -229,6 +229,38 @@ la sección «Cambios a requisitos del MVP» reescribe. Los nuevos empiezan en R
   - Request: "dar la opción … títulos en la tabla … «Qué es», «Se libera», «Riesgo», «Se regenera» … que tú le des en «Se libera» … y entonces te lo ponga por espacio, de mayor a menor o de menor a mayor. Por riesgo, todos los que están en riesgo para un lado, los que están sin riesgo para otro. «Se regenera», los que están en sí para un lado y los que están en no para otro." (revisión de un amigo que el usuario transmitió el 2026-12-12)
   - Verify: tests de componente de cada cabecera y su segundo y tercer clic, `aria-sort`, teclado, orden estable y selección, detalle y señalado conservados + manual en la PC
 
+### Corrección de la prueba en la PC del 2026-12-12
+
+- **REQ-105** — La limpieza programada actúa solo sobre lo que el usuario aprobó en la app:
+  - Ámbito: el CLI resuelve los marcadores de carpeta (`{Projects}` y el resto) con las carpetas elegidas en
+    Ajustes, leídas del mismo `settings.json` y con la misma función que la app (`MarkerSettings`), y aplica las
+    mismas exclusiones (REQ-097). Solo si Ajustes no elige carpeta se usa la detectada, igual que en la app.
+  - Conjunto aprobado: al guardar una tarea en modo «limpiar», la UI pide una vista previa del análisis de esta
+    sesión y manda solo su id de plan; el backend guarda como conjunto aprobado sus elementos de las reglas de la
+    tarea (regla + ruta + tamaño, hasta 20 000) en `scheduled\approved\<tarea>.<aprobación>.json`, y la tarea
+    guarda el id, la cantidad y el total. Sin análisis o sin elementos que aprobar, la tarea no se guarda.
+  - En cada ejecución solo se limpia lo que está dentro del conjunto aprobado; lo demás se salta, se registra en
+    el oplog, se avisa con un toast y cuenta como saltado. Si el archivo del conjunto falta o no coincide con la
+    tarea, la ejecución falla sin tocar nada.
+  - Freno de lo aprobado: si lo que va a mover supera lo aprobado en más de max(10 %, 256 MiB), no mueve nada,
+    se informa con «frenada: …» por regla y no se registra en el historial de la tarea. Se mantiene el freno
+    relativo por regla de REQ-068.
+  - Tareas de versiones anteriores: una tarea «limpiar» sin conjunto aprobado no limpia nada (sale como saltada,
+    con el motivo «guárdala de nuevo») hasta que se edita y se guarda tras analizar; la app la marca con un aviso.
+    Las tareas «solo analizar» siguen igual.
+  - Request: «la limpieza programada ignora la carpeta de proyectos elegida en Ajustes … ese freno solo salta con diferencias de más de 1 GB» (informe del coordinador de la prueba en la PC del 2026-12-12: la app proponía 60 MB de una caché de Angular de prueba y la tarea iba a mover 21,3 GB de los proyectos reales; la paró el freno de 1 GB)
+  - Verify: tests de Rust `a_scheduled_run_uses_the_projects_folder_chosen_in_settings`,
+    `a_scheduled_run_never_cleans_what_was_not_approved`,
+    `a_clean_task_of_an_earlier_version_cleans_nothing_until_saved_again`,
+    `an_approved_set_that_does_not_match_the_task_is_refused` y `a_run_over_the_approved_estimate_moves_nothing`
+    (`crates/cli`), `the_approval_limit_is_ten_percent_or_256_mib`,
+    `a_run_over_the_approved_estimate_is_stopped_as_a_whole` y
+    `only_the_approved_items_survive_and_the_rest_is_reported` (`unattended.rs`),
+    `approved_sets_round_trip_must_match_the_task_and_are_pruned` (`scheduled_store.rs`),
+    `a_configured_projects_folder_wins_over_the_detected_one` (`crates/rules`),
+    `a_clean_task_stores_the_approved_preview_and_refuses_without_one` (`src-tauri`); vitest
+    `schedule.test.tsx`, `mock.test.ts` y contrato; manual en la PC (T-PC7)
+
 ## Cambios a requisitos del MVP
 
 - **REQ-018** (reescrito) — Las zonas protegidas se escanean y se miden como el resto y se ven con su tamaño y un
@@ -246,6 +278,8 @@ la sección «Cambios a requisitos del MVP» reescribe. Los nuevos empiezan en R
   Resumen de la anterior dice «Último escaneo del <fecha>» y su botón «Explorar» lo carga. El aviso «Se descartó
   al analizar X:» desaparece.
 - **REQ-079** (ampliado) — La portable gana tareas programadas y actualización según REQ-100 y REQ-101.
+- **REQ-068** (ampliado) — Además del freno relativo por regla, una tarea «limpiar» solo actúa sobre el
+  conjunto aprobado al guardarla y con el freno de lo aprobado de REQ-105.
 - **REQ-015** (ampliado) — La lista de recomendaciones del Resumen se ordena por defecto como dice REQ-103 y se
   puede reordenar por columnas según REQ-104.
 - **D1** (reescrito) — Zonas protegidas en dos niveles: Sistema nunca ofrece acciones; Datos del usuario solo con

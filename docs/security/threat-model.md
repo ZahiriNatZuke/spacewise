@@ -199,7 +199,7 @@ ode.exe`; o se comprueba `x.` por handle y el shell manda a la Papelera `x`. | F
 | F6-1 | E | AT2 | Una tarea programada con privilegios altos o contraseña guardada. | Tarea del propio usuario, `LeastPrivilege`, `TASK_LOGON_INTERACTIVE_TOKEN`, sin contraseña, carpeta `\Spacewise\`. | REQ-067 | T22 |
 | F6-2 | E | AT1 | Inyección en la línea de `schtasks` con texto del usuario. | API COM `ITaskService` (o XML generado con tipos); ningún camino invoca `schtasks.exe`; la acción solo lleva el id de la tarea. | REQ-067 | T22 |
 | F6-3 | T | AT1 | El CLI borra rutas pasadas en la línea de comandos. | `clean` solo ejecuta un plan o una definición de tarea; una ruta como argumento → error de uso. | REQ-066 | T18 |
-| F6-4 | E | AT1 | Una tarea desatendida borra de más (regla `revisar`, borrado definitivo, crecimiento anómalo). | Por defecto solo escanea y avisa; en «limpiar», solo reglas `seguro` elegidas, siempre a la Papelera, freno relativo por regla. | REQ-068 | T18 |
+| F6-4 | E | AT1 | Una tarea desatendida borra de más (regla `revisar`, borrado definitivo, crecimiento anómalo). | Por defecto solo escanea y avisa; en «limpiar», solo reglas `seguro` elegidas, siempre a la Papelera, freno relativo por regla y, desde la 0.3.0, solo lo aprobado en la vista previa con el freno de lo aprobado (F6-11). | REQ-068, REQ-105 | T18 |
 | F6-5 | T | AT2 | La acción de la tarea apunta a otro `spacewise-cli.exe`. | La ruta del CLI sale de `InstallLocation` de `HKCU` y nunca de `current_exe`; la app la revalida al abrirse y tras actualizar. Un test lanza una copia del CLI fuera de la carpeta de instalación y comprueba que no se registra (en curso, T23 B2). | REQ-070, REQ-079 | T22 |
 | F6-10 | E, T | AT2 | `\Spacewise\` es común a todo el equipo: otro usuario puede crear la carpeta antes con permisos hostiles, y un administrador puede reescribir o borrar tareas ajenas. | Una subcarpeta por SID con permisos propios y un filtro por `UserId` en `list`, `correct_cli_paths` y `remove_all` (en curso, T23 B3). | REQ-067, REQ-070, REQ-072 | T22 |
 | F6-6 | D | AT2 | Limpieza manual y programada a la vez corrompen `history.json` o el registro. | Mutex `Local\Spacewise-<SID>-cleanup`; rotación solo con el mutex tomado; mutex abandonado se toma y se registra. | REQ-078 | T17, T18 |
@@ -362,7 +362,7 @@ T23/T38 encuentran un comando cuya validación en Rust no puede ser completa. La
 
 ## 12. Cambios de la 0.3.0 (`.sdd/changes/spacewise-0.3/`)
 
-Esta sección amplía las fronteras F4 y F8 y añade F9. Lo anterior sigue vigente salvo donde se dice.
+Esta sección amplía las fronteras F4, F6 y F8 y añade F9. Lo anterior sigue vigente salvo donde se dice.
 
 ### F4 — Sistema de archivos (ampliado)
 
@@ -382,6 +382,12 @@ Esta sección amplía las fronteras F4 y F8 y añade F9. Lo anterior sigue vigen
 | F8-6 El escaneo guardado expone nombres de archivos del usuario | Information disclosure | Fichero en `%LOCALAPPDATA%\Spacewise\scans\`, sin contenido de archivos, nunca sale del equipo; borrable desde Ajustes y con «Borrar datos locales»; política de privacidad actualizada (REQ-085) |
 | F8-7 Un `.sws` manipulado hace fallar o engaña al motor | Tampering / DoS | Validación estricta al cargar (versión, tamaños, SHA-256, rangos, ciclos); un guardado es de solo lectura y no puede originar limpiezas (REQ-084, REQ-085) |
 | F8-8 La actualización portable instala un zip ajeno | Tampering | Firma verificada con la clave pública incrustada del updater antes de tocar nada; cambio de `.exe` atómico en el arranque (REQ-101) |
+
+### F6 — Programador de tareas y CLI desatendido (ampliado)
+
+| Amenaza | STRIDE | Mitigación |
+|---|---|---|
+| F6-11 La limpieza programada actúa fuera de lo que el usuario vio: el CLI resolvía `{Projects}` con la carpeta detectada y no con la elegida en Ajustes (prueba en la PC del 2026-12-12: se aprobaron 60 MB y la tarea iba a mover 21,3 GB), o el ámbito vuelve a divergir por otra causa | Tampering | El CLI lee los marcadores del mismo `settings.json` y con la misma función que la app (`MarkerSettings`), junto a las exclusiones. Al guardar una tarea «limpiar», el backend guarda como conjunto aprobado los elementos (regla + ruta + tamaño) de la vista previa de esta sesión, por id de plan y nunca con rutas de la WebView; al ejecutarse solo actúa sobre esos elementos y lo demás se salta, se registra y se avisa. Freno de lo aprobado: si lo que va a mover supera lo aprobado en más de max(10 %, 256 MiB), no mueve nada. Una tarea «limpiar» de una versión anterior, sin conjunto aprobado, no limpia nada hasta guardarla de nuevo (REQ-105) |
 
 ### F9 — Ayudante elevado (nuevo)
 
@@ -406,3 +412,4 @@ Esta sección amplía las fronteras F4 y F8 y añade F9. Lo anterior sigue vigen
 | REQ-092 a REQ-094 | T-PC2, T-PC3 |
 | REQ-098, REQ-099 | T11 |
 | REQ-101 | T12 |
+| REQ-105 | T-FIX-SCHED |

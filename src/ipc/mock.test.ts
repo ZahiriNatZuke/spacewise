@@ -337,13 +337,26 @@ describe('mock scheduled tasks', () => {
       schedule: { kind: 'daily', hour: 9, minute: 30 },
     });
     expect(await api.listScheduled()).toEqual([created]);
-    const updated = await api.updateScheduled(created.id, {
+    expect(created.approval).toBeNull();
+    const { scan_id } = await api.startScan('C');
+    const page = await api.getRecommendations(scan_id, 0, 50);
+    const ids = page.items.filter((c) => c.rule_id === 'temp-usuario').map((c) => c.id);
+    const preview = await api.buildPreview(scan_id, ids);
+    const clean: ScheduledInput = {
       drive: 'D',
       mode: 'clean',
       rules: ['temp-usuario'],
       schedule: { kind: 'weekly', days: ['monday', 'monday', 'friday'], hour: 22, minute: 0 },
-    });
+    };
+    // «Limpiar» needs the preview the user saw: it becomes the approved set of the task.
+    expect(await codeOf(api.updateScheduled(created.id, clean))).toBe('InvalidArgument');
+    expect(await codeOf(api.updateScheduled(created.id, { ...clean, plan_id: 'otra' }))).toBe(
+      'Rejected',
+    );
+    const updated = await api.updateScheduled(created.id, { ...clean, plan_id: preview.plan_id });
     expect(updated).toMatchObject({ id: created.id, mode: 'clean', target: 'D:\\' });
+    expect(updated.approval).toEqual({ items: ids.length, bytes: preview.total_bytes });
+    expect(updated.preview_bytes).toEqual({ 'temp-usuario': preview.total_bytes });
     expect(updated.schedule).toEqual({
       kind: 'weekly',
       days: ['monday', 'friday'],

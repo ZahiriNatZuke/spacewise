@@ -720,13 +720,44 @@ export function createMockIpc(options: MockOptions = {}): MockIpc {
     const brake = input.brake ?? { enabled: true, factor: 3, min_bytes: GIB, runs: 5 };
     range('factor', brake.factor, 1, 1000);
     range('ejecuciones', brake.runs, 1, 50);
+    const mode = input.mode ?? 'scan_only';
+    const preview = { ...previewBytes };
+    let approval: ScheduledDto['approval'] = null;
+    // Like `approve` in the backend: a «clean» task keeps what the preview of this session showed
+    // for its rules, and nothing else.
+    if (mode === 'clean') {
+      if (input.plan_id === undefined) {
+        throw new IpcError(
+          'InvalidArgument',
+          'para limpiar, la tarea necesita la vista previa de un análisis de esta sesión',
+        );
+      }
+      const found = plans.get(input.plan_id);
+      if (!found) throw new IpcError('Rejected', 'la vista previa ya no existe');
+      const approved = found.items.filter((i) => rules.includes(i.rule_id));
+      if (approved.length === 0) {
+        throw new IpcError(
+          'InvalidArgument',
+          'la vista previa no tiene nada de las reglas elegidas',
+        );
+      }
+      for (const item of approved) preview[item.rule_id] = 0;
+      for (const item of approved) {
+        preview[item.rule_id] = (preview[item.rule_id] ?? 0) + item.size_on_disk;
+      }
+      approval = {
+        items: approved.length,
+        bytes: approved.reduce((sum, i) => sum + i.size_on_disk, 0),
+      };
+    }
     return {
       id,
-      mode: input.mode ?? 'scan_only',
+      mode,
       target: `${input.drive.toUpperCase()}:\\`,
       rules: [...rules],
       brake: { ...brake },
-      preview_bytes: { ...previewBytes },
+      preview_bytes: preview,
+      approval,
       schedule,
       next_run: nextRun(schedule),
     };

@@ -544,7 +544,14 @@
     "error": {
       "noDrive": "Elige un disco primero.",
       "save": "No se pudo guardar la tarea.",
-      "delete": "No se pudo borrar la tarea."
+      "delete": "No se pudo borrar la tarea.",
+      "needScan": "Para que una tarea limpie, analiza el disco primero: solo limpiará lo que apruebes en la vista previa de ese análisis.",
+      "nothingToApprove": "El último análisis no encontró nada de las reglas elegidas: no hay nada que aprobar todavía."
+    },
+    "approval": {
+      "summary": "Solo limpia lo aprobado al guardarla: {count} elementos, {size}.",
+      "missing": "Esta tarea se creó con una versión anterior y no limpiará nada hasta que la guardes de nuevo: pulsa «Editar», revisa las reglas y pulsa «Guardar».",
+      "help": "Al guardar, la tarea aprueba lo que la vista previa muestra ahora para las reglas elegidas. Al ejecutarse solo limpia eso: lo nuevo o lo que esté en otra carpeta se salta y se avisa, y si fuera a mover más de lo aprobado (con un margen del 10 % o de 256 MB, el mayor) no mueve nada."
     },
     "day": {
       "monday": "lunes",

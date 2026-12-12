@@ -7,6 +7,7 @@ import { describe, expect, it } from 'vitest';
 
 import type {
   ActionabilityDto,
+  ApprovalDto,
   BrakeDto,
   CandidateDto,
   CategoryBytes,
@@ -519,6 +520,7 @@ const SHAPES: Record<string, Req> = {
     rules: arr(str),
     brake,
     preview_bytes: record(num),
+    approval: nullable(obj<ApprovalDto>({ items: num, bytes: num })),
     schedule: nullable(schedule),
     next_run: nullable(str),
   }),
@@ -529,6 +531,7 @@ const SHAPES: Record<string, Req> = {
     rules: arr(str),
     brake,
     preview_bytes: record(num),
+    approval: nullable(obj<ApprovalDto>({ items: num, bytes: num })),
     schedule: nullable(schedule),
     next_run: nullable(str),
   }),
@@ -538,6 +541,7 @@ const SHAPES: Record<string, Req> = {
     rules: opt(arr(str)),
     brake: opt(brake),
     preview_bytes: opt(record(num)),
+    plan_id: opt(str),
     schedule,
   }),
   task_result: obj<TaskResultDto>({

@@ -119,6 +119,20 @@ Cada tarea posee sus ficheros; si dos tareas tocan el mismo, la segunda espera a
     «Reducir animaciones»)
   - Where: nube
 
+### Grupo I — Corrección de la prueba en la PC
+
+- [x] T-FIX-SCHED — La limpieza programada usa la carpeta de proyectos de Ajustes y solo limpia lo aprobado, con
+  el freno de lo aprobado (REQ-105, REQ-068 ampliado)
+  - Files or modules: `crates/rules/src/resolve.rs`, `crates/rules/src/exclusions.rs`, `crates/cli/src/plan.rs`,
+    `crates/cli/src/scheduled.rs`, `crates/cleaner/src/scheduled_store.rs`, `crates/cleaner/src/unattended.rs`,
+    `src-tauri/src/scheduled_ipc.rs`, `src-tauri/src/ipc/scan.rs`, `src/features/schedule/SchedulePanel.tsx`,
+    `src/ipc/*`, `src/i18n/*.json`
+  - Verification: tests de Rust y vitest de REQ-105 en verde en CI
+  - Where: nube
+- [ ] T-PC7 — Prueba manual de REQ-105: tarea «limpiar» guardada tras analizar con una carpeta de proyectos
+  elegida; la ejecución solo mueve lo aprobado; una tarea de la 0.2.x sale como saltada con su aviso
+  - Where: PC
+
 ### Grupo G — Cierre
 
 - [ ] T13 — Versión 0.3.0 (Cargo, package.json, tauri.conf.json, lock), CHANGELOG con la 0.2.1 dentro, guías
@@ -148,7 +162,7 @@ workspace; se añaden features). Si una tarea necesita un crate nuevo, se anota 
 - Unidad y sandbox en Rust para formato, validación, niveles, revalidación, duplicados, exclusiones, USN y
   protocolo del ayudante (CI `windows-latest`).
 - Vitest para UI y contrato.
-- Manual en la PC: T-PC1 a T-PC6.
+- Manual en la PC: T-PC1 a T-PC7.
 
 ## Riesgos
 

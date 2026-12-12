@@ -594,7 +594,18 @@ export interface ScheduledInput {
   brake?: BrakeDto;
   /** Bytes per rule shown by the preview: the reference of the first run. */
   preview_bytes?: Record<string, number>;
+  /**
+   * Id of the preview (`build_preview` of the live scan) the user saw for the chosen rules.
+   * Required in «clean» mode: the backend turns its items into the approved set of the task.
+   */
+  plan_id?: string;
   schedule: ScheduleDto;
+}
+
+/** What a «clean» task may clean: the items and bytes of the preview approved when saving it. */
+export interface ApprovalDto {
+  items: number;
+  bytes: number;
 }
 
 export interface ScheduledDto {
@@ -604,6 +615,11 @@ export interface ScheduledDto {
   rules: string[];
   brake: BrakeDto;
   preview_bytes: Record<string, number>;
+  /**
+   * `null` for «solo escanear» and for a «clean» task of an earlier version, which cleans nothing
+   * until it is saved again.
+   */
+  approval: ApprovalDto | null;
   /** `null` when the Windows task is missing or unreadable. */
   schedule: ScheduleDto | null;
   /** Next run from the Task Scheduler, local time `YYYY-MM-DDTHH:MM:SS`; `null` when unknown. */

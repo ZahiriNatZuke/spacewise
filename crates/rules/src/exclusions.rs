@@ -606,9 +606,27 @@ fn compile_one(
 /// # Errors
 /// The file cannot be read or its exclusions are not valid.
 pub fn read_from_settings(path: &Path) -> Result<Vec<String>, String> {
+    let Some(value) = read_settings_json(path)? else {
+        return Ok(Vec::new());
+    };
+    let Some(list) = value.get("exclusions") else {
+        return Ok(Vec::new());
+    };
+    let list: Vec<String> = serde_json::from_value(list.clone())
+        .map_err(|e| format!("settings exclusions are not a list of text: {e}"))?;
+    normalize_patterns(&list).map_err(|e| format!("settings exclusions: {e}"))
+}
+
+/// The app's settings file as JSON, read with the app's size limit (REQ-062). `None` when the
+/// file does not exist. Shared by every reader of the settings outside the app (exclusions,
+/// marker values), so the CLI sees the same file the same way.
+///
+/// # Errors
+/// The file cannot be read, is too large or is not JSON.
+pub(crate) fn read_settings_json(path: &Path) -> Result<Option<serde_json::Value>, String> {
     let file = match std::fs::File::open(path) {
         Ok(f) => f,
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
         Err(e) => return Err(format!("settings file cannot be read: {e}")),
     };
     let mut bytes = Vec::new();
@@ -618,14 +636,9 @@ pub fn read_from_settings(path: &Path) -> Result<Vec<String>, String> {
     if bytes.len() as u64 > MAX_SETTINGS_BYTES {
         return Err("settings file is too large".to_owned());
     }
-    let value: serde_json::Value =
-        serde_json::from_slice(&bytes).map_err(|e| format!("settings file is not JSON: {e}"))?;
-    let Some(list) = value.get("exclusions") else {
-        return Ok(Vec::new());
-    };
-    let list: Vec<String> = serde_json::from_value(list.clone())
-        .map_err(|e| format!("settings exclusions are not a list of text: {e}"))?;
-    normalize_patterns(&list).map_err(|e| format!("settings exclusions: {e}"))
+    serde_json::from_slice(&bytes)
+        .map(Some)
+        .map_err(|e| format!("settings file is not JSON: {e}"))
 }
 
 /// A copy of the [`KNOWN_VARIABLES`] of `env`, to compile exclusions again later without the

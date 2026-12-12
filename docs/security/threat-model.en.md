@@ -192,7 +192,7 @@ ode.exe`; or `x.` is checked by handle and the shell sends `x` to the Recycle Bi
 | F6-1 | E | AT2 | A scheduled task with high privileges or a stored password. | Task owned by the user, `LeastPrivilege`, `TASK_LOGON_INTERACTIVE_TOKEN`, no password, `\Spacewise\` folder. | REQ-067 | T22 |
 | F6-2 | E | AT1 | Injection into a `schtasks` command line with user text. | COM API `ITaskService` (or typed generated XML); no path calls `schtasks.exe`; the action only carries the task id. | REQ-067 | T22 |
 | F6-3 | T | AT1 | The CLI deletes paths passed on the command line. | `clean` only runs a plan or a task definition; a path as an argument → usage error. | REQ-066 | T18 |
-| F6-4 | E | AT1 | An unattended task deletes too much (`revisar` rule, permanent deletion, abnormal growth). | By default it only scans and notifies; in "clean" mode, only chosen `seguro` rules, always to the Recycle Bin, relative per-rule brake. | REQ-068 | T18 |
+| F6-4 | E | AT1 | An unattended task deletes too much (`revisar` rule, permanent deletion, abnormal growth). | By default it only scans and notifies; in "clean" mode, only chosen `seguro` rules, always to the Recycle Bin, relative per-rule brake and, since 0.3.0, only what was approved in the preview, with the approval brake (F6-11). | REQ-068, REQ-105 | T18 |
 | F6-5 | T | AT2 | The task action points to another `spacewise-cli.exe`. | The CLI path comes from `InstallLocation` in `HKCU`, never from `current_exe`; the app revalidates it on start and after updating. A test launches a copy of the CLI from outside the install folder and checks that it is not registered (in progress, T23 B2). | REQ-070, REQ-079 | T22 |
 | F6-10 | E, T | AT2 | `\Spacewise\` is shared by the whole machine: another user can create the folder first with hostile permissions, and an administrator can rewrite or delete others' tasks. | One subfolder per SID with its own permissions and a `UserId` filter in `list`, `correct_cli_paths` and `remove_all` (in progress, T23 B3). | REQ-067, REQ-070, REQ-072 | T22 |
 | F6-6 | D | AT2 | Manual and scheduled cleanup at the same time corrupt `history.json` or the log. | `Local\Spacewise-<SID>-cleanup` mutex; rotation only while holding the mutex; an abandoned mutex is taken and logged. | REQ-078 | T17, T18 |
@@ -351,7 +351,7 @@ find a command whose Rust validation cannot be complete. Task T20 applies this d
 
 ## 12. Changes in 0.3.0 (`.sdd/changes/spacewise-0.3/`)
 
-This section extends boundaries F4 and F8 and adds F9. Everything above still holds unless stated here.
+This section extends boundaries F4, F6 and F8 and adds F9. Everything above still holds unless stated here.
 
 ### F4 — File system (extended)
 
@@ -371,6 +371,12 @@ This section extends boundaries F4 and F8 and adds F9. Everything above still ho
 | F8-6 The saved scan exposes the user's file names | Information disclosure | File under `%LOCALAPPDATA%\Spacewise\scans\`, no file contents, never leaves the machine; deletable from Settings and with "Delete local data"; privacy policy updated (REQ-085) |
 | F8-7 A tampered `.sws` crashes or misleads the engine | Tampering / DoS | Strict validation on load (version, sizes, SHA-256, ranges, cycles); a saved scan is read-only and cannot start a cleanup (REQ-084, REQ-085) |
 | F8-8 The portable update installs a foreign zip | Tampering | Signature checked with the embedded updater public key before anything changes; atomic `.exe` swap at startup (REQ-101) |
+
+### F6 — Task Scheduler and unattended CLI (extended)
+
+| Threat | STRIDE | Mitigation |
+|---|---|---|
+| F6-11 A scheduled cleanup acts outside what the user saw: the CLI resolved `{Projects}` to the detected folder instead of the one chosen in Settings (PC test of 2026-12-12: 60 MB approved, the task was going to move 21.3 GB), or the scope diverges again for another reason | Tampering | The CLI reads the markers from the same `settings.json` and with the same function as the app (`MarkerSettings`), next to the exclusions. When a "clean" task is saved, the backend stores as its approved set the items (rule + path + size) of this session's preview, by plan id and never with paths from the WebView; at run time it acts only on those items and the rest is skipped, logged and reported. Approval brake: if what it would move exceeds the approved total by more than max(10 %, 256 MiB), nothing moves. A "clean" task of an earlier version, with no approved set, cleans nothing until it is saved again (REQ-105) |
 
 ### F9 — Elevated helper (new)
 
@@ -395,3 +401,4 @@ This section extends boundaries F4 and F8 and adds F9. Everything above still ho
 | REQ-092 to REQ-094 | T-PC2, T-PC3 |
 | REQ-098, REQ-099 | T11 |
 | REQ-101 | T12 |
+| REQ-105 | T-FIX-SCHED |

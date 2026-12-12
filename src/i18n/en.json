@@ -544,7 +544,14 @@
     "error": {
       "noDrive": "Choose a drive first.",
       "save": "The task could not be saved.",
-      "delete": "The task could not be deleted."
+      "delete": "The task could not be deleted.",
+      "needScan": "For a task to clean, scan the drive first: it will only clean what you approve in the preview of that scan.",
+      "nothingToApprove": "The last scan found nothing for the chosen rules: there is nothing to approve yet."
+    },
+    "approval": {
+      "summary": "Cleans only what was approved when saved: {count} items, {size}.",
+      "missing": "This task was created by an earlier version and will clean nothing until you save it again: press “Edit”, review the rules and press “Save”.",
+      "help": "When you save, the task approves what the preview shows now for the chosen rules. When it runs it cleans only that: anything new or in another folder is skipped and reported, and if it would move more than was approved (with a margin of 10 % or 256 MB, whichever is larger) it moves nothing."
     },
     "day": {
       "monday": "Monday",

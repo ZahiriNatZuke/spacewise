@@ -31,6 +31,11 @@ All notable changes to Spacewise are recorded here. The format follows
   fails it. The weekly known-tools job opens an issue with the proposed branch when the repository does not let
   Actions create pull requests, instead of failing.
 
+### Security
+
+- **serde_json 1.0.157:** updated from 1.0.154 to pick up the fixes for RUSTSEC-2026-0649, RUSTSEC-2026-0650 and
+  RUSTSEC-2026-0659.
+
 ## [0.1.0] - 2026-12-03
 
 First public release.

@@ -80,7 +80,8 @@ pub struct ScanMeta {
     pub volume_class: VolumeClass,
     /// `UsnJournalID` of the volume when the scan knew it (MFT/USN scan, REQ-094).
     pub usn_journal_id: Option<u64>,
-    /// Last USN applied to the tree when known (REQ-094).
+    /// Journal position the tree is up to date to, when known: the first USN not applied yet
+    /// (REQ-094).
     pub last_usn: Option<i64>,
     /// When the scan ended, in milliseconds since the Unix epoch.
     pub finished_at_ms: u64,

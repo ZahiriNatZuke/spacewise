@@ -124,6 +124,9 @@ The **Scan with administrator permissions** link reads the drive's file index in
 asks you first. The result is the same, and it also includes the folders your user cannot read. The normal scan is still
 the default and asks for nothing.
 
+The next scan with administrator permissions of the same drive reads only what changed since the last one, as long as
+Windows still keeps the record of those changes; otherwise it reads the whole index again.
+
 ## 4. Explore
 
 **Explore** lets you see, folder by folder, what takes the most room. You need to have scanned the drive first

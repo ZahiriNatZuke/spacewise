@@ -126,6 +126,9 @@ El enlace **Análisis con permisos de administrador** lee el índice de archivos
 por carpeta. Windows te pide permiso antes. El resultado es el mismo, y además incluye las carpetas que tu usuario no
 puede leer. El análisis normal sigue siendo el de siempre y no pide nada.
 
+El siguiente análisis con permisos de administrador de esa unidad lee solo lo que cambió desde el anterior, mientras
+Windows conserve el registro de esos cambios; si no, vuelve a leer el índice entero.
+
 ## 4. Explorar
 
 **Explorar** te deja ver carpeta por carpeta qué ocupa más. Necesitas haber escaneado el disco antes (si no, dice

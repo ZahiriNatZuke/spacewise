@@ -34,7 +34,7 @@ use spacewise_scanner::walk::{self, ScanConfig};
 use super::error::{IpcError, IpcResult};
 use super::zones::{self, ProtectedZoneDto};
 use crate::helper_client::ElevatedSession;
-use crate::platform::{Platform, RuleEnv};
+use crate::platform::{Platform, RuleEnv, SavedBase};
 use crate::settings::Settings;
 use crate::state::AppState;
 
@@ -557,6 +557,7 @@ fn run_scan(
     };
     // Before reading anything: what changes from here on is for the next rescan.
     let mut journal = request.letter.and_then(|l| platform.journal(l));
+    let elevated = matches!(request.method, ScanMethod::Elevated(_));
     let read = match request.method {
         ScanMethod::Walk => walk::scan(
             &request.root,
@@ -568,11 +569,20 @@ fn run_scan(
         .map(|scan| (!scan.cancelled).then(|| (scan.volume_serial, Tree::from_scan(scan))))
         .map_err(|e| e.to_string()),
         ScanMethod::Elevated(mut session) => {
+            let letter = request.letter.unwrap_or('C');
+            let scans_dir = request.scans_dir.as_deref();
+            let known_serial = request.volume_serial;
+            // A double in the tests, otherwise the saved scan of this volume in the data folder.
+            let mut saved_base = |serial: u64| {
+                platform.saved_base(letter, serial).or_else(|| {
+                    saved_base_on_disk(scans_dir?, letter, known_serial.unwrap_or(serial))
+                })
+            };
             let result = scan_elevated(
                 session.as_mut(),
-                request.letter.unwrap_or('C'),
+                letter,
                 &request.root,
-                platform,
+                &mut saved_base,
                 cancel,
                 &progress,
                 request.config.progress_interval,
@@ -629,12 +639,15 @@ fn run_scan(
     if let (Some(serial), Some(letter), Some(dir)) =
         (volume_serial, request.letter, request.scans_dir.as_deref())
     {
+        // Only a tree read through the helper has every folder (a walked one misses those the user
+        // cannot read), so only that one keeps the journal position a rescan starts from.
+        let saved_journal = journal.filter(|_| elevated);
         let meta = ScanMeta {
             volume_serial: serial,
             letter,
             volume_class: request.volume,
-            usn_journal_id: None,
-            last_usn: None,
+            usn_journal_id: saved_journal.map(|j| j.journal_id),
+            last_usn: saved_journal.map(|j| j.next_usn),
             finished_at_ms: event.finished_at_ms,
             elapsed_ms: event.elapsed_ms,
             capacity: request.capacity,
@@ -719,13 +732,13 @@ fn scan_elevated(
     session: &mut dyn ElevatedSession,
     letter: char,
     root: &Path,
-    platform: &dyn Platform,
+    saved_base: &mut dyn FnMut(u64) -> Option<SavedBase>,
     cancel: &CancelToken,
     progress: &dyn ProgressSink,
     interval: Duration,
 ) -> Result<ElevatedScan, HelperError> {
     let (serial, root_id) = mft::folder_identity(root)?;
-    if let Some(base) = platform.saved_base(letter, serial) {
+    if let Some(base) = saved_base(serial) {
         let mut listings = Vec::new();
         let end = session.read_usn(letter, base.journal, cancel, &mut |l| listings.push(l))?;
         match end {
@@ -764,6 +777,40 @@ fn scan_elevated(
         journal: None,
         rescan: false,
     })
+}
+
+/// The saved scan of a volume as the base of a rescan (REQ-094): only one written after an elevated
+/// scan, which keeps its journal position, of the same drive letter (the paths in the tree start
+/// with it). Anything else, or a file that does not load, means a full scan.
+fn saved_base_on_disk(dir: &Path, letter: char, serial: u64) -> Option<SavedBase> {
+    let path = dir.join(persist::file_name(serial));
+    if !path.is_file() {
+        return None;
+    }
+    let usable = |meta: &ScanMeta| {
+        let journal = JournalCursor {
+            journal_id: meta.usn_journal_id?,
+            next_usn: meta.last_usn?,
+        };
+        (meta.volume_serial == serial && meta.letter.eq_ignore_ascii_case(&letter))
+            .then_some(journal)
+    };
+    // The header alone says whether the tree is worth reading.
+    match persist::read_header(&path) {
+        Ok(header) if usable(&header.meta).is_some() => {}
+        Ok(_) => return None,
+        Err(error) => {
+            tracing::info!(%error, "el escaneo guardado no sirve de base: análisis completo");
+            return None;
+        }
+    }
+    match persist::load(&path) {
+        Ok((header, tree)) => usable(&header.meta).map(|journal| SavedBase { tree, journal }),
+        Err(error) => {
+            tracing::info!(%error, "el escaneo guardado no sirve de base: análisis completo");
+            None
+        }
+    }
 }
 
 fn count_files(tree: &Tree) -> u64 {

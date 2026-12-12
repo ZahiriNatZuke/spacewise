@@ -402,3 +402,44 @@ fn req099_a_network_drive_is_never_scanned_with_admin() {
     let walked = scan(&cx, "N");
     assert!(total(&cx, walked) > 0);
 }
+
+#[test]
+fn req094_the_saved_elevated_scan_is_the_base_of_the_next_one() {
+    use spacewise_scanner::persist;
+
+    let (cx, calls) = with_helper(cx(vec![]), |_| {});
+    let file = cx
+        .state
+        .data_dir
+        .scans_dir()
+        .join(persist::file_name(0x5EED_0000 + u64::from('C')));
+    // A walked scan misses the folders the user cannot read: it keeps no journal position.
+    scan(&cx, "C");
+    let walked = persist::read_header(&file).expect("saved");
+    assert_eq!(walked.meta.usn_journal_id, None);
+    assert_eq!(walked.meta.last_usn, None);
+
+    let (first, finished) = scan_elevated(&cx);
+    assert_eq!(finished.outcome, Outcome::Completed);
+    assert_eq!(
+        asked(&calls),
+        ["open C:", "mft C"],
+        "the walked scan is no base"
+    );
+    let before = total(&cx, first);
+    let saved = persist::read_header(&file).expect("saved");
+    assert_eq!(saved.meta.usn_journal_id, Some(START.journal_id));
+    assert_eq!(saved.meta.last_usn, Some(START.next_usn));
+
+    cx.tree.file(r"nueva\n.bin", &[1; 3_000]).expect("new");
+    let (second, finished) = scan_elevated(&cx);
+    assert_eq!(finished.outcome, Outcome::Completed);
+    assert_eq!(total(&cx, second), before + 3_000);
+    assert_eq!(
+        asked(&calls),
+        ["open C:", "mft C", "open C:", "usn C 100"],
+        "only the changes since the saved scan"
+    );
+    let saved = persist::read_header(&file).expect("saved");
+    assert_eq!(saved.meta.last_usn, Some(END.next_usn));
+}

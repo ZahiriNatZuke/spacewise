@@ -218,6 +218,88 @@ pub fn confirm_permanent_delete(
     answer.primary && answer.checked
 }
 
+/// Cleaning on a removable drive (REQ-098): the drive is named by letter and label, and the
+/// figures come from the stored plan. Only the primary button counts.
+#[must_use]
+pub fn confirm_removable_cleanup(
+    dialog: &dyn NativeDialog,
+    language: Language,
+    letter: char,
+    label: &str,
+    items: u64,
+    bytes: u64,
+) -> bool {
+    let size = format_bytes(bytes);
+    let label = untrusted_text(label.trim());
+    let drive = if label.is_empty() {
+        format!("{letter}:")
+    } else {
+        format!("{letter}: ({label})")
+    };
+    let answer = dialog.show(&DialogSpec {
+        title: TITLE.to_owned(),
+        instruction: tr(
+            language,
+            &format!("Limpiar en la unidad extraíble {drive}"),
+            &format!("Clean up on the removable drive {drive}"),
+        ),
+        content: tr(
+            language,
+            &format!(
+                "Se enviarán a la Papelera de {drive} {items} elemento(s), {size}. Si la unidad se desconecta o se cambia por otra antes de terminar, no se tocará nada más."
+            ),
+            &format!(
+                "{items} item(s), {size}, will go to the Recycle Bin of {drive}. If the drive is unplugged or swapped for another before the end, nothing else is touched."
+            ),
+        ),
+        details: None,
+        checkbox: None,
+        primary: tr(
+            language,
+            &format!("Limpiar en {letter}:"),
+            &format!("Clean up on {letter}:"),
+        ),
+        cancel: cancel(language),
+    });
+    answer.primary
+}
+
+/// «Liberar espacio» in a cloud folder (REQ-088): the files stay in the cloud and the sync
+/// client removes the local copy. Figures and provider come from the stored candidates.
+#[must_use]
+pub fn confirm_free_up(
+    dialog: &dyn NativeDialog,
+    language: Language,
+    provider: &str,
+    files: u64,
+    bytes: u64,
+) -> bool {
+    let size = format_bytes(bytes);
+    let provider = untrusted_text(provider);
+    let answer = dialog.show(&DialogSpec {
+        title: TITLE.to_owned(),
+        instruction: tr(
+            language,
+            "Liberar espacio (se queda en la nube)",
+            "Free up space (stays in the cloud)",
+        ),
+        content: tr(
+            language,
+            &format!(
+                "{provider} quitará la copia local de {files} archivo(s), {size}. Los archivos siguen en la nube y se descargan otra vez al abrirlos. No se borra nada."
+            ),
+            &format!(
+                "{provider} will remove the local copy of {files} file(s), {size}. The files stay in the cloud and download again when opened. Nothing is deleted."
+            ),
+        ),
+        details: None,
+        checkbox: None,
+        primary: tr(language, "Liberar espacio", "Free up space"),
+        cancel: cancel(language),
+    });
+    answer.primary
+}
+
 /// Approval of a tool in «versión desconocida» (REQ-076): path, SHA-256 and reason come from the
 /// stored plan. The reason is composed in the language of the app from its codes; a text the
 /// verifier does not know shows raw. Everything goes through [`untrusted_text`].
@@ -638,6 +720,33 @@ mod tests {
             "y",
             "z"
         ));
+    }
+
+    // REQ-098: the removable drive is named, and only the button counts.
+    #[test]
+    fn the_removable_dialog_names_the_drive() {
+        let dialog = ScriptedDialog::new(vec![BUTTON_ONLY]);
+        assert!(confirm_removable_cleanup(
+            &dialog,
+            Language::Es,
+            'E',
+            "USB",
+            3,
+            2048
+        ));
+        let shown = dialog.shown.lock().unwrap();
+        assert!(shown[0].instruction.contains("E: (USB)"), "{shown:?}");
+        let no = ScriptedDialog::new(vec![DialogAnswer::CANCELLED]);
+        assert!(!confirm_removable_cleanup(&no, Language::En, 'E', "", 1, 1));
+    }
+
+    // REQ-088: freeing up has its own confirmation.
+    #[test]
+    fn freeing_up_is_a_yes_only_with_the_button() {
+        let yes = ScriptedDialog::new(vec![BUTTON_ONLY]);
+        assert!(confirm_free_up(&yes, Language::En, "OneDrive", 2, 4096));
+        let no = ScriptedDialog::new(vec![DialogAnswer::CANCELLED]);
+        assert!(!confirm_free_up(&no, Language::Es, "OneDrive", 2, 4096));
     }
 
     // REQ-029: the bin has its own confirmation.

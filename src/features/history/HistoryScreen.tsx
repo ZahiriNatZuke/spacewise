@@ -17,6 +17,7 @@ const DEST_LABEL: Record<Destination, MessageKey> = {
   permanent: 'history.dest.permanent',
   tool: 'history.dest.tool',
   bin: 'history.dest.bin',
+  cloud: 'history.dest.cloud',
   note: 'history.dest.note',
 };
 
@@ -111,6 +112,7 @@ export function HistoryScreen({ api, scanId }: HistoryScreenProps) {
 
   const title = (entry: HistoryEntry) => {
     if (entry.destination === 'bin') return t('history.what.bin');
+    if (entry.destination === 'cloud') return t('history.what.cloud');
     if (entry.destination === 'note') return t('history.what.note');
     return nameOf(entry) ?? t('history.unknownRule');
   };

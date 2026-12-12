@@ -24,7 +24,7 @@ pub struct RuleEnv {
 
 /// The machine the app runs on.
 pub trait Platform: Send + Sync {
-    /// Mounted fixed and removable drives, `C:` first.
+    /// Mounted fixed, removable and network drives, `C:` first.
     fn volumes(&self) -> Vec<Volume>;
     /// Scan limits for a drive (strategy by disk type).
     fn scan_config(&self, letter: char) -> ScanConfig;
@@ -44,7 +44,17 @@ pub struct SystemPlatform;
 
 impl Platform for SystemPlatform {
     fn volumes(&self) -> Vec<Volume> {
-        volumes::enumerate()
+        let mut list = volumes::enumerate();
+        // A removable NTFS drive with an active Recycle Bin can be cleaned after a confirmation
+        // that names it (REQ-098); the check is read again before each cleanup.
+        #[cfg(windows)]
+        for v in &mut list {
+            if v.class.is_removable() {
+                let bin = spacewise_cleaner::ffi::recycle_probe::recycle_bin_active(v.letter);
+                v.class = volumes::refine_removable(v.class, &v.filesystem, bin);
+            }
+        }
+        list
     }
 
     fn scan_config(&self, letter: char) -> ScanConfig {

@@ -15,7 +15,7 @@ use spacewise_scanner::categorize::Category;
 use spacewise_scanner::prune::PruneConfig;
 use spacewise_scanner::tree::NodeId;
 use spacewise_scanner::view::{self, ExplorerView};
-use spacewise_scanner::volumes::{Volume, VolumeClass, VolumeMedia};
+use spacewise_scanner::volumes::{self, CloudDrive, Volume, VolumeClass, VolumeMedia};
 use spacewise_scanner::walk::ScanConfig;
 
 use super::error::{IpcError, IpcResult};
@@ -29,8 +29,17 @@ use crate::state::AppState;
 pub struct DriveDto {
     pub letter: String,
     pub root: String,
-    /// `fixed` or `removable`.
+    /// `fixed`, `removable` or `network`.
     pub class: &'static str,
+    /// A removable drive with an active Recycle Bin: its `seguro`/`revisar` file rules can act
+    /// after a native confirmation that names the drive (REQ-098). Always false otherwise.
+    pub recycle_bin: bool,
+    /// The drive can be scanned: NTFS on fixed and removable drives, any file system on a network
+    /// drive, never a cloud virtual drive (REQ-087, REQ-099).
+    pub scannable: bool,
+    /// Virtual drive of a cloud client (`google_drive`): listed, never scanned (REQ-087).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub cloud: Option<&'static str>,
     pub total_bytes: u64,
     pub free_bytes: u64,
     /// Volume label («Windows», «Datos»); omitted when the volume has none.
@@ -39,7 +48,7 @@ pub struct DriveDto {
     /// File system (`NTFS`, `exFAT`...); omitted when it cannot be read.
     #[serde(skip_serializing_if = "String::is_empty")]
     pub filesystem: String,
-    /// `nvme`, `ssd`, `hdd`, `removable` or `unknown`.
+    /// `nvme`, `ssd`, `hdd`, `removable`, `network` or `unknown`.
     pub media: &'static str,
 }
 
@@ -50,8 +59,14 @@ impl From<&Volume> for DriveDto {
             root: v.root.clone(),
             class: match v.class {
                 VolumeClass::Fixed => "fixed",
-                VolumeClass::Removable => "removable",
+                VolumeClass::Removable | VolumeClass::RemovableWithBin => "removable",
+                VolumeClass::Network => "network",
             },
+            recycle_bin: v.class == VolumeClass::RemovableWithBin,
+            scannable: volumes::scannable(v.class, &v.filesystem, v.cloud),
+            cloud: v.cloud.map(|c| match c {
+                CloudDrive::GoogleDrive => "google_drive",
+            }),
             total_bytes: v.total_bytes,
             free_bytes: v.free_bytes,
             label: v.label.clone(),
@@ -61,6 +76,7 @@ impl From<&Volume> for DriveDto {
                 VolumeMedia::Ssd => "ssd",
                 VolumeMedia::Hdd => "hdd",
                 VolumeMedia::Removable => "removable",
+                VolumeMedia::Network => "network",
                 VolumeMedia::Unknown => "unknown",
             },
         }
@@ -78,7 +94,8 @@ pub struct ScanStarted {
 pub struct ActionabilityDto {
     /// `executable`, `guide` or `informative`.
     pub kind: &'static str,
-    /// Only for `informative`: `removable_volume`, `requires_admin` or `dangerous`.
+    /// Only for `informative`: `removable_volume`, `network_volume`, `requires_admin` or
+    /// `dangerous`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub reason: Option<&'static str>,
 }
@@ -98,6 +115,7 @@ impl From<Actionability> for ActionabilityDto {
                 kind: "informative",
                 reason: Some(match reason {
                     InformativeReason::RemovableVolume => "removable_volume",
+                    InformativeReason::NetworkVolume => "network_volume",
                     InformativeReason::RequiresAdmin => "requires_admin",
                     InformativeReason::Dangerous => "dangerous",
                 }),
@@ -268,9 +286,17 @@ pub fn start_scan(
         .into_iter()
         .find(|v| v.letter == letter)
         .ok_or_else(|| IpcError::not_found(format!("la unidad {letter}: no está disponible")))?;
-    // Only NTFS is scanned. A file system that cannot be read is let through: the scan itself
-    // reports what it cannot do.
-    if !volume.filesystem.is_empty() && !volume.filesystem.eq_ignore_ascii_case("NTFS") {
+    // A cloud virtual drive is never walked: listing it could make the client download
+    // (REQ-087).
+    if volume.cloud.is_some() {
+        return Err(IpcError::rejected(format!(
+            "la unidad {letter}: es una unidad en la nube; Spacewise no la escanea"
+        )));
+    }
+    // Only NTFS is scanned, except on a network drive, which is walked whatever its file system
+    // (REQ-099). A file system that cannot be read is let through: the scan itself reports what
+    // it cannot do.
+    if !volumes::scannable(volume.class, &volume.filesystem, volume.cloud) {
         return Err(IpcError::rejected(format!(
             "la unidad {letter}: tiene formato {}; Spacewise solo escanea unidades NTFS",
             volume.filesystem

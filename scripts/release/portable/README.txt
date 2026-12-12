@@ -1,5 +1,5 @@
-Spacewise - portable version (no scheduled tasks)
-=================================================
+Spacewise - portable version
+============================
 
 This folder holds Spacewise.exe (the application), spacewise-cli.exe (the command line), LICENSE
 and this text. They are the same programs the installer ships.
@@ -20,13 +20,23 @@ WHERE IT KEEPS ITS DATA
   protected and stays unprotected, but Spacewise starts anyway and never saves anything outside
   its folder behind your back.
 - Only NTFS drives are scanned: FAT32 and exFAT drives are listed as "Unsupported format" and
-  cannot be scanned.
+  cannot be scanned. Network drives are scanned but never cleaned.
+
+SCHEDULED TASKS
+- Only with the "portable" file, with the folder on a fixed drive (not a USB stick or a network
+  drive) and in a folder only your user can write to. The tasks then use the spacewise-cli.exe of
+  this folder. Otherwise the scheduling section is hidden. spacewise-cli.exe always refuses
+  "tasks", and refuses "clean --task" off a fixed drive.
+- If you move the folder, the tasks no longer find spacewise-cli.exe and do nothing; Spacewise
+  tells you the next time you open it. Create them again in Settings.
+
+UPDATES
+- With the check turned on it tells you a newer version exists. If the release carries the signed
+  portable zip, you can have it downloaded: Spacewise checks its signature with the Spacewise key,
+  keeps it in the "update" folder and swaps Spacewise.exe and spacewise-cli.exe the next time you
+  open it. If the swap fails, the previous programs stay.
 
 WHAT THE PORTABLE VERSION DOES NOT DO
-- It schedules no tasks: it never creates, changes or deletes Windows Task Scheduler tasks. The
-  scheduling section is hidden and spacewise-cli.exe refuses "tasks" and "clean --task".
-- It does not update itself. With the check turned on it tells you a newer version exists and
-  offers to open the downloads page; it downloads and installs nothing.
 - It writes nothing to the Windows registry and creates no shortcuts or startup entries.
 
 HOW TO UPDATE BY HAND

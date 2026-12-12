@@ -25,6 +25,9 @@ use crate::ipc::clean::{
     CleanItemDto, CleanReportDto, EmptiedBinDto, ExportDto, OplogPage, PreviewCommandDto,
     PreviewDto, PreviewItemDto, ReasonDto,
 };
+use crate::ipc::cloud::{
+    CloudStorageDto, DriveFsDto, FreeUpDto, FreeUpGroupDto, FreeUpReportDto, SyncRootDto,
+};
 use crate::ipc::error::{ErrorCode, IpcError};
 use crate::ipc::history::{
     FolderDeltaDto, GrowthDto, HistoryPointDto, ScanHistoryDto, VolumeHistoryDto,
@@ -39,7 +42,7 @@ use crate::ipc::read::{
 use crate::ipc::saved::{LoadedScanDto, SavedScanDto, SavedScansSizeDto};
 use crate::ipc::scan::{FinishedEvent, Outcome, ProgressEvent, TopDto};
 use crate::ipc::zones::ProtectedZoneDto;
-use crate::scheduled_ipc::{ScheduleDto, ScheduledDto, ScheduledInput, WeekdayDto};
+use crate::scheduled_ipc::{ScheduleDto, ScheduledDto, ScheduledInput, StaleTasksDto, WeekdayDto};
 use crate::settings::Settings;
 use crate::updater_ipc::{UpdateInfoDto, UpdateStatus};
 
@@ -393,6 +396,9 @@ fn cases() -> Vec<Case> {
                 letter: "C".to_owned(),
                 root: r"C:\".to_owned(),
                 class: "fixed",
+                recycle_bin: false,
+                scannable: true,
+                cloud: Some("google_drive"),
                 total_bytes: 1000,
                 free_bytes: 400,
                 label: "Windows".to_owned(),
@@ -403,6 +409,9 @@ fn cases() -> Vec<Case> {
                 letter: "E".to_owned(),
                 root: r"E:\".to_owned(),
                 class: "removable",
+                recycle_bin: true,
+                scannable: true,
+                cloud: None,
                 total_bytes: 500,
                 free_bytes: 100,
                 label: String::new(),
@@ -491,6 +500,7 @@ fn cases() -> Vec<Case> {
                 rejected: Some("reason".to_owned()),
                 portable: true,
                 keeps_scheduled: true,
+                scheduling: true,
             },
         ),
         plain("delete_local_data", &delete_local),
@@ -715,6 +725,7 @@ fn cases() -> Vec<Case> {
                 notes: Some("notes".to_owned()),
                 portable: true,
                 releases_url: Some("https://example.com/releases".to_owned()),
+                portable_package: true,
                 message: Some("message".to_owned()),
             },
             Some(&UpdateInfoDto {
@@ -723,9 +734,66 @@ fn cases() -> Vec<Case> {
                 notes: None,
                 portable: false,
                 releases_url: None,
+                portable_package: false,
                 message: None,
             }),
         ),
+        case(
+            "cloud_storage",
+            &CloudStorageDto {
+                roots: vec![SyncRootDto {
+                    id: 0,
+                    provider: "onedrive",
+                    name: "OneDrive - Personal".to_owned(),
+                    path: format!(r"{HOME}\OneDrive"),
+                    measured: true,
+                    local_bytes: 4096,
+                    online_only_bytes: 8192,
+                    pinned_bytes: 1024,
+                    files: 3,
+                    online_only_files: 1,
+                    can_free_up: true,
+                }],
+                drivefs: Some(DriveFsDto {
+                    drive: "C".to_owned(),
+                    content_cache_bytes: 2048,
+                    total_bytes: 4096,
+                    accounts: 1,
+                }),
+            },
+            Some(&CloudStorageDto {
+                roots: Vec::new(),
+                drivefs: None,
+            }),
+        ),
+        plain(
+            "free_up",
+            &FreeUpDto {
+                scan_id: 7,
+                groups: vec![FreeUpGroupDto {
+                    id: 0,
+                    root: "OneDrive - Personal".to_owned(),
+                    folder: format!(r"{HOME}\OneDrive\Fotos"),
+                    bytes: 4096,
+                    files: 2,
+                }],
+                total_bytes: 4096,
+                total_files: 2,
+                truncated: false,
+            },
+        ),
+        plain(
+            "free_up_report",
+            &FreeUpReportDto {
+                requested: 2,
+                requested_bytes: 4096,
+                freed_bytes: 4096,
+                pending: 0,
+                skipped: 1,
+                failed: 0,
+            },
+        ),
+        plain("stale_tasks", &StaleTasksDto { count: 1 }),
         Case {
             name: "enums",
             full: json!({

@@ -11,7 +11,9 @@ use spacewise_cleaner::plan::PlanStore;
 use spacewise_scheduler::{ComTaskScheduler, TaskScheduler};
 
 use crate::cleanup::{CleanupBackend, SystemBackend};
+use crate::cloud::{CloudSource, SystemCloud};
 use crate::data_dir::{DataDir, DataDirError, DataMode};
+use crate::ipc::cloud::FreeUpPreview;
 use crate::ipc::manual::ManualState;
 use crate::ipc::scan::ScanHub;
 use crate::logging::{self, RotatingLog};
@@ -57,23 +59,36 @@ pub struct AppState {
     pub cleanup_run: Mutex<Option<CancelToken>>,
     /// Windows Task Scheduler folder `\Spacewise\` (REQ-067); tests inject the in-memory double.
     pub scheduler: Arc<dyn TaskScheduler + Send + Sync>,
-    /// Installed `spacewise-cli.exe`; `None` when there is none next to the executable and
-    /// always in portable mode, which never touches the Task Scheduler (REQ-079).
+    /// The `spacewise-cli.exe` the tasks point at: the installed one, or the portable one when it
+    /// sits on a fixed drive (REQ-100); `None` when there is none, and then the scheduling
+    /// commands answer `UnsupportedInPortable`.
     pub cli_path: Option<PathBuf>,
     /// Opens the compiled releases page and the `ms-settings:` page of a rule (`shell_open.rs`).
     pub shell: Arc<dyn ShellOpener>,
     /// Expert mode and the last duplicate search (REQ-090, REQ-095): memory only, so every
     /// start of the app begins with expert mode off.
     pub manual: ManualState,
+    /// Sync roots and the Google Drive cache (REQ-087, REQ-088); tests inject a double.
+    pub cloud: Arc<dyn CloudSource>,
+    /// The «Liberar espacio» list of the live scan: the only source of paths for a free-up.
+    pub free_up: Mutex<Option<FreeUpPreview>>,
 }
 
-/// The installed CLI, except in portable mode: a copy with a `portable` file never registers,
-/// corrects or lists tasks, even if it sits in the installation folder (REQ-079).
+/// The CLI the scheduled tasks point at: the installed one, or in portable mode the portable one
+/// when it is on a fixed drive (REQ-079, REQ-100). A portable copy whose data shares
+/// `%LOCALAPPDATA%\Spacewise\` with an installed build never schedules: the tasks there belong
+/// to the installed build.
 fn portable_aware_cli(
     portable: bool,
+    shares_installed_data: bool,
     installed: impl FnOnce() -> Option<PathBuf>,
+    portable_cli: impl FnOnce() -> Option<PathBuf>,
 ) -> Option<PathBuf> {
-    if portable { None } else { installed() }
+    match (portable, shares_installed_data) {
+        (false, _) => installed(),
+        (true, true) => None,
+        (true, false) => portable_cli(),
+    }
 }
 
 impl AppState {
@@ -101,6 +116,7 @@ impl AppState {
             tracing::warn!(%reason, "ajustes rechazados, se usan los valores por defecto");
         }
         let portable = data_dir.mode() == DataMode::Portable;
+        let shares_installed_data = data_dir.keeps_scheduled();
         let backend: Arc<dyn CleanupBackend> = Arc::new(SystemBackend::new(data_dir.root()));
         Self {
             data_dir,
@@ -118,9 +134,16 @@ impl AppState {
             save: Arc::new(SystemDialogs),
             cleanup_run: Mutex::new(None),
             scheduler: Arc::new(ComTaskScheduler::new()),
-            cli_path: portable_aware_cli(portable, scheduled_ipc::installed_cli),
+            cli_path: portable_aware_cli(
+                portable,
+                shares_installed_data,
+                scheduled_ipc::installed_cli,
+                scheduled_ipc::portable_cli,
+            ),
             shell: Arc::new(SystemShell),
             manual: ManualState::default(),
+            cloud: Arc::new(SystemCloud),
+            free_up: Mutex::new(None),
         }
     }
 
@@ -131,10 +154,48 @@ impl AppState {
             .unwrap_or_else(std::sync::PoisonError::into_inner)
     }
 
+    /// The stored free-up list, recovering from a poisoned lock.
+    pub fn lock_free_up(&self) -> MutexGuard<'_, Option<FreeUpPreview>> {
+        self.free_up
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+
     /// The settings, recovering from a poisoned lock (a panic elsewhere must not block them).
     pub fn lock_settings(&self) -> MutexGuard<'_, SettingsState> {
         self.settings
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::portable_aware_cli;
+    use std::path::PathBuf;
+
+    fn some(p: &str) -> impl FnOnce() -> Option<PathBuf> {
+        let p = PathBuf::from(p);
+        move || Some(p)
+    }
+
+    /// REQ-100: the portable build schedules with its own CLI, unless its data is the installed
+    /// build's.
+    #[test]
+    fn req100_which_cli_the_tasks_use() {
+        let installed = r"C:\Users\user\AppData\Local\Programs\Spacewise\spacewise-cli.exe";
+        let portable = r"D:\Spacewise\spacewise-cli.exe";
+        assert_eq!(
+            portable_aware_cli(false, false, some(installed), some(portable)),
+            Some(PathBuf::from(installed))
+        );
+        assert_eq!(
+            portable_aware_cli(true, false, some(installed), some(portable)),
+            Some(PathBuf::from(portable))
+        );
+        assert_eq!(
+            portable_aware_cli(true, true, some(installed), some(portable)),
+            None
+        );
     }
 }

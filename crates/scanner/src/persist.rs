@@ -321,6 +321,8 @@ fn header_bytes(meta: &ScanMeta, summary: &SavedSummary, layout: &Layout) -> [u8
     w.u8(match meta.volume_class {
         VolumeClass::Fixed => 0,
         VolumeClass::Removable => 1,
+        VolumeClass::RemovableWithBin => 2,
+        VolumeClass::Network => 3,
     });
     w.u8(0);
     w.u64(meta.volume_serial);
@@ -663,6 +665,8 @@ fn parse_header(h: &[u8; HEADER_LEN], file_len: u64) -> Result<Parsed, PersistEr
     let volume_class = match f.u8() {
         0 => VolumeClass::Fixed,
         1 => VolumeClass::Removable,
+        2 => VolumeClass::RemovableWithBin,
+        3 => VolumeClass::Network,
         _ => return Err(invalid("clase de unidad no válida")),
     };
     let _reserved = f.u8();
@@ -1155,6 +1159,26 @@ mod tests {
         })
         .unwrap_err();
         assert!(matches!(err, PersistError::Invalid(_)), "{err}");
+    }
+
+    #[test]
+    fn every_volume_class_survives_the_round_trip() {
+        let dir = tempfile::tempdir().unwrap();
+        for class in [
+            VolumeClass::Fixed,
+            VolumeClass::Removable,
+            VolumeClass::RemovableWithBin,
+            VolumeClass::Network,
+        ] {
+            let path = dir.path().join(file_name(1));
+            let m = ScanMeta {
+                volume_class: class,
+                ..meta()
+            };
+            save(&path, &m, &small_tree()).unwrap();
+            let (header, _) = load(&path).unwrap();
+            assert_eq!(header.meta.volume_class, class);
+        }
     }
 
     #[test]

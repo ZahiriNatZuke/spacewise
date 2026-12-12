@@ -42,6 +42,10 @@ export const COMMANDS = [
   'open_releases_page',
   'open_in_explorer',
   'app_ready',
+  'get_cloud_storage',
+  'get_free_up',
+  'run_free_up',
+  'get_stale_tasks',
   'list_scheduled',
   'create_scheduled',
   'update_scheduled',
@@ -134,6 +138,10 @@ export function createClient(): IpcApi {
       listen<DuplicatesProgressEvent>(DUPLICATES_PROGRESS_EVENT, (e) => {
         handler(e.payload);
       }),
+    getCloudStorage: () => call('get_cloud_storage'),
+    getFreeUp: (scanId) => call('get_free_up', { scanId }),
+    runFreeUp: (scanId, groupIds) => call('run_free_up', { scanId, groupIds }),
+    getStaleTasks: () => call('get_stale_tasks'),
     onScanProgress: (handler) =>
       listen<ProgressEvent>(PROGRESS_EVENT, (e) => {
         handler(e.payload);

@@ -4,12 +4,14 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod cleanup;
+mod cloud;
 mod data_dir;
 mod ffi;
 mod ipc;
 mod logging;
 mod native_confirm;
 mod platform;
+mod portable_update;
 mod scheduled_ipc;
 mod settings;
 mod shell_open;
@@ -51,6 +53,9 @@ fn main() {
             "No se pudo proteger la carga de bibliotecas: {error}"
         ));
     }
+    // A portable update staged in `update\` replaces the executables before anything else runs
+    // (REQ-101); a failure keeps the current ones.
+    portable_update::apply_at_start();
     // Explicit AppUserModelID, the one of the Start menu shortcut, before any window exists.
     #[cfg(windows)]
     if let Err(e) = ffi::taskbar_icon::set_process_app_user_model_id() {
@@ -93,6 +98,10 @@ fn main() {
             ipc::commands::open_in_explorer,
             ipc::commands::app_ready,
             ipc::commands::splash_painted,
+            scheduled_ipc::get_stale_tasks,
+            ipc::commands::get_cloud_storage,
+            ipc::commands::get_free_up,
+            ipc::commands::run_free_up,
             scheduled_ipc::list_scheduled,
             scheduled_ipc::create_scheduled,
             scheduled_ipc::update_scheduled,
@@ -117,7 +126,12 @@ fn main() {
             });
             // REQ-070: a task that points at an old CLI is rewritten; a failure is only logged.
             // Off the main thread so a slow Task Scheduler never delays the window.
-            let (scheduler, cli) = (Arc::clone(&state.scheduler), state.cli_path.clone());
+            // Only the installed build rewrites tasks: the portable one points at its own CLI
+            // and only warns about tasks whose CLI moved (REQ-100).
+            let installed_cli = (state.data_dir.mode() != data_dir::DataMode::Portable)
+                .then(|| state.cli_path.clone())
+                .flatten();
+            let (scheduler, cli) = (Arc::clone(&state.scheduler), installed_cli);
             std::thread::spawn(move || {
                 scheduled_ipc::correct_at_startup(scheduler.as_ref(), cli.as_deref());
             });

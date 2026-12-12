@@ -26,6 +26,8 @@ const drive: DriveDto = {
   letter: 'C',
   root: 'C:\\',
   class: 'fixed',
+  recycle_bin: false,
+  scannable: true,
   total_bytes: 100 * GIB,
   free_bytes: 40 * GIB,
 };

@@ -12,9 +12,11 @@ import type {
   CategoryBytes,
   CleanItemDto,
   CleanReportDto,
+  CloudStorageDto,
   DeleteLocalDataDto,
   DisabledRuleDto,
   DriveDto,
+  DriveFsDto,
   DuplicateCopyDto,
   DuplicateGroupDto,
   DuplicatesDto,
@@ -25,6 +27,9 @@ import type {
   ExportDto,
   FinishedEvent,
   FolderDeltaDto,
+  FreeUpDto,
+  FreeUpGroupDto,
+  FreeUpReportDto,
   GrowthDto,
   HistoryPointDto,
   IpcErrorPayload,
@@ -50,6 +55,8 @@ import type {
   ScheduleDto,
   Settings,
   SettingsDto,
+  StaleTasksDto,
+  SyncRootDto,
   TaskResultDto,
   TopDto,
   UpdateInfoDto,
@@ -58,6 +65,9 @@ import type {
 import {
   ERROR_CODES,
   type Category,
+  type CloudDrive,
+  type CloudProvider,
+  type DriveMedia,
   type ErrorCode,
   type InformativeReason,
   type Method,
@@ -126,6 +136,7 @@ const FLAG = [
 ] as const satisfies readonly NodeFlag[];
 const REASON = [
   'removable_volume',
+  'network_volume',
   'requires_admin',
   'dangerous',
 ] as const satisfies readonly InformativeReason[];
@@ -305,12 +316,24 @@ const SHAPES: Record<string, Req> = {
   drive: obj<DriveDto>({
     letter: str,
     root: str,
-    class: en(['fixed', 'removable']),
+    class: en(['fixed', 'removable', 'network']),
+    recycle_bin: bool,
+    scannable: bool,
+    cloud: opt(en(['google_drive'] as const satisfies readonly CloudDrive[])),
     total_bytes: num,
     free_bytes: num,
     label: opt(str),
     filesystem: opt(str),
-    media: opt(en(['nvme', 'ssd', 'hdd', 'removable', 'unknown'])),
+    media: opt(
+      en([
+        'nvme',
+        'ssd',
+        'hdd',
+        'removable',
+        'network',
+        'unknown',
+      ] as const satisfies readonly DriveMedia[]),
+    ),
   }),
   scan_started: obj<ScanStarted>({ scan_id: num }),
   recommendations_page: obj<RecommendationsPage>({
@@ -358,6 +381,7 @@ const SHAPES: Record<string, Req> = {
     rejected: nullable(str),
     portable: bool,
     keeps_scheduled: bool,
+    scheduling: bool,
   }),
   delete_local_data: obj<DeleteLocalDataDto>({
     removed_files: num,
@@ -521,8 +545,52 @@ const SHAPES: Record<string, Req> = {
     notes: nullable(str),
     portable: bool,
     releases_url: nullable(str),
+    portable_package: bool,
     message: nullable(str),
   }),
+  cloud_storage: obj<CloudStorageDto>({
+    roots: arr(
+      obj<SyncRootDto>({
+        id: num,
+        provider: en([
+          'onedrive',
+          'google_drive',
+          'dropbox',
+          'icloud',
+          'box',
+          'other',
+        ] as const satisfies readonly CloudProvider[]),
+        name: str,
+        path: str,
+        measured: bool,
+        local_bytes: num,
+        online_only_bytes: num,
+        pinned_bytes: num,
+        files: num,
+        online_only_files: num,
+        can_free_up: bool,
+      }),
+    ),
+    drivefs: opt(
+      obj<DriveFsDto>({ drive: str, content_cache_bytes: num, total_bytes: num, accounts: num }),
+    ),
+  }),
+  free_up: obj<FreeUpDto>({
+    scan_id: num,
+    groups: arr(obj<FreeUpGroupDto>({ id: num, root: str, folder: str, bytes: num, files: num })),
+    total_bytes: num,
+    total_files: num,
+    truncated: bool,
+  }),
+  free_up_report: obj<FreeUpReportDto>({
+    requested: num,
+    requested_bytes: num,
+    freed_bytes: num,
+    pending: num,
+    skipped: num,
+    failed: num,
+  }),
+  stale_tasks: obj<StaleTasksDto>({ count: num }),
 };
 
 // ---- validator ----------------------------------------------------------------------------

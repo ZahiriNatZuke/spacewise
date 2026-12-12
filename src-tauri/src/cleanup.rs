@@ -17,7 +17,9 @@ use spacewise_cleaner::lock::CleanupLock;
 use spacewise_cleaner::oplog::OpLog;
 use spacewise_cleaner::recycle::Recycler;
 use spacewise_cleaner::recycle_bin::{RecycleBin, SystemRecycleBin};
-use spacewise_cleaner::revalidate::{Context, SystemVolumes};
+use spacewise_cleaner::revalidate::{
+    ConfirmedRemovable, Context, RemovableGrant, SystemRemovable, SystemVolumes, VolumeProbe,
+};
 use spacewise_cleaner::verify::acl::AclCheck;
 use spacewise_cleaner::verify::approvals::ApprovalStore;
 use spacewise_cleaner::verify::known::KnownTools;
@@ -77,6 +79,20 @@ pub trait CleanupBackend: Send + Sync {
         body(&ctx, &recycler);
         Ok(())
     }
+
+    /// Like [`Self::with_executor`], with the one removable drive the user confirmed by name
+    /// cleanable while it is still the drive of the preview (REQ-098). Doubles that do not model
+    /// volumes keep their own executor.
+    ///
+    /// # Errors
+    /// As [`Self::with_executor`].
+    fn with_removable_executor(
+        &self,
+        _grant: RemovableGrant,
+        body: &mut dyn FnMut(&dyn Executor),
+    ) -> Result<(), String> {
+        self.with_executor(body)
+    }
 }
 
 /// The real machine.
@@ -134,6 +150,29 @@ impl CleanupBackend for SystemBackend {
     }
 
     fn with_executor(&self, body: &mut dyn FnMut(&dyn Executor)) -> Result<(), String> {
+        self.run_executor(&SystemVolumes, body)
+    }
+
+    fn with_removable_executor(
+        &self,
+        grant: RemovableGrant,
+        body: &mut dyn FnMut(&dyn Executor),
+    ) -> Result<(), String> {
+        let volumes = ConfirmedRemovable {
+            inner: &SystemVolumes,
+            probe: &SystemRemovable,
+            grant,
+        };
+        self.run_executor(&volumes, body)
+    }
+}
+
+impl SystemBackend {
+    fn run_executor(
+        &self,
+        volumes: &dyn VolumeProbe,
+        body: &mut dyn FnMut(&dyn Executor),
+    ) -> Result<(), String> {
         // REQ-097: the user's exclusions are layered on the protected list, so the revalidation and
         // the folder walks keep excluded entries too. If they cannot be read, nothing is cleaned.
         let exclusions = spacewise_rules::exclusions::system_from_settings(&self.settings_file)
@@ -143,7 +182,7 @@ impl CleanupBackend for SystemBackend {
             protected: &protected,
             upcase: &SystemUpCase,
             short: &SystemShortNames,
-            volumes: &SystemVolumes,
+            volumes,
         };
         let recycler = Recycler::start().map_err(|e| format!("papelera: {e}"))?;
         let host = HostEnv::from_process();

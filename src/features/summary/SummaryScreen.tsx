@@ -14,7 +14,8 @@ import type {
 } from '../../ipc/types';
 import { SavedScanNotice } from '../cleanup/SavedScanNotice';
 import { defaultSelection, isExecutable } from '../cleanup/cleanup-model';
-import { DriveList, unsupportedFormat } from './DriveList';
+import { CloudPanel } from '../cloud/CloudPanel';
+import { CLOUD_DRIVE_NAME, canScan, DriveList, unsupportedFormat } from './DriveList';
 import { buildSegments, type Segment, type SegmentKey } from './model';
 import { Recommendations } from './Recommendations';
 import { ScanProgress } from './ScanProgress';
@@ -43,6 +44,7 @@ const MEDIA_LABEL: Partial<Record<NonNullable<DriveDto['media']>, MessageKey>> =
 function mediaKey(drive: DriveDto): MessageKey {
   if (drive.media === 'removable' || (drive.media === undefined && drive.class === 'removable'))
     return 'drives.removable';
+  if (drive.media === 'network' || drive.class === 'network') return 'drives.network';
   return MEDIA_LABEL[drive.media ?? 'unknown'] ?? 'summary.fixed';
 }
 
@@ -163,7 +165,7 @@ export function SummaryScreen() {
   };
   const { sizeMode } = state;
   const startScan = () => {
-    if (drive !== undefined && unsupportedFormat(drive) === null) scan.start(drive.letter);
+    if (drive !== undefined && canScan(drive)) scan.start(drive.letter);
   };
 
   // Un escaneo que acabó mientras se miraba otra unidad se recoge al abrir la suya.
@@ -367,6 +369,16 @@ export function SummaryScreen() {
           {otherScan !== null && doneId !== null && (
             <ScanElsewhere letter={otherScan} onGo={selectDrive} />
           )}
+          {drive.class === 'network' && (
+            <p role="note" className="summary-strip">
+              {t('drives.networkText')}
+            </p>
+          )}
+          {drive.class === 'removable' && drive.recycle_bin && (
+            <p role="note" className="summary-strip">
+              {t('drives.removableBinText')}
+            </p>
+          )}
           {scanState.status === 'scanning' && (
             <ScanProgress
               drive={drive}
@@ -429,7 +441,7 @@ export function SummaryScreen() {
                   >
                     {t('summary.explore')}
                   </button>
-                  {unsupportedFormat(drive) === null && (
+                  {canScan(drive) && (
                     <button type="button" disabled={otherScan !== null} onClick={startScan}>
                       <RescanIcon />
                       {t('summary.rescan')}
@@ -460,7 +472,7 @@ export function SummaryScreen() {
                   {saved.cleanedBytes > 0 &&
                     ` ${t('summary.lastScanCleaned', { size: bytes(saved.cleanedBytes) })}`}
                 </p>
-                {unsupportedFormat(drive) === null && (
+                {canScan(drive) && (
                   <div className="unscanned-action">
                     <button
                       type="button"
@@ -485,11 +497,15 @@ export function SummaryScreen() {
                   {t('summary.emptyTitle')}
                 </h2>
                 <p className="unscanned-text">{t('summary.emptyText')}</p>
-                {unsupportedFormat(drive) !== null ? (
+                {drive.cloud !== undefined ? (
+                  <p className="unscanned-text" role="note">
+                    {t('drives.cloudText', { provider: CLOUD_DRIVE_NAME[drive.cloud] })}
+                  </p>
+                ) : unsupportedFormat(drive) !== null ? (
                   <p className="unscanned-text" role="note">
                     {t('drives.unsupportedText', { fs: unsupportedFormat(drive) ?? '' })}
                   </p>
-                ) : (
+                ) : !canScan(drive) ? null : (
                   <div className="unscanned-action">
                     <button
                       type="button"
@@ -532,7 +548,7 @@ export function SummaryScreen() {
               <SavedScanNotice
                 finishedAtMs={readOnly.finishedAtMs}
                 onScanNow={startScan}
-                disabled={scanning || otherScan !== null || unsupportedFormat(drive) !== null}
+                disabled={scanning || otherScan !== null || !canScan(drive)}
               />
             </>
           )}
@@ -588,6 +604,11 @@ export function SummaryScreen() {
               </div>
             </>
           )}
+          <CloudPanel
+            letter={drive.letter}
+            scanId={doneId !== null && state.scanId === doneId ? doneId : null}
+            cloudDrive={drive.cloud !== undefined}
+          />
         </>
       )}
     </div>

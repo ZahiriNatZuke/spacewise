@@ -12,6 +12,8 @@ import { ExpertBanner } from '../features/expert/ExpertBanner';
 import { useExpertMode } from '../features/expert/expert-mode';
 import { Explorer } from '../features/explorer/Explorer';
 import { SavedScanNotice } from '../features/cleanup/SavedScanNotice';
+import { CloudPanel } from '../features/cloud/CloudPanel';
+import { StaleTasksNotice } from '../features/schedule/StaleTasksNotice';
 import { HistoryScreen } from '../features/history/HistoryScreen';
 import { buildSegments, type Segment } from '../features/summary/model';
 import { SummaryScreen } from '../features/summary/SummaryScreen';
@@ -336,6 +338,7 @@ export function Shell() {
       </nav>
       <main id="contenido" className="content" ref={mainRef} tabIndex={-1}>
         <ExpertBanner />
+        <StaleTasksNotice api={api} />
         {showHead && (
           <header className="screen-head" data-hidden={HIDDEN_TITLE.has(state.view)}>
             <h1>{t(VIEW_TITLE[state.view])}</h1>
@@ -388,7 +391,15 @@ export function Shell() {
             action={{ label: t('summary.explore'), onClick: () => exploreSaved(savedHere.letter) }}
           />
         ) : state.scanId === null ? (
-          <StateMessage title={t('view.noScan')} />
+          <>
+            <StateMessage title={t('view.noScan')} />
+            {/* REQ-087: la nube de la unidad también se ve aquí, sin análisis. */}
+            <CloudPanel
+              letter={state.drive}
+              scanId={null}
+              cloudDrive={drive?.cloud !== undefined}
+            />
+          </>
         ) : readOnly !== null ? (
           <>
             <p role="status" className="summary-strip">
@@ -410,17 +421,20 @@ export function Shell() {
             onBack={() => setDupesFor(null)}
           />
         ) : (
-          <Explorer
-            api={api}
-            scanId={state.scanId}
-            rootId={ROOT_ID}
-            sizeMode={state.sizeMode}
-            queued={state.queued}
-            onAddToCleanup={queueCandidate}
-            onGoToCleanup={() => setView('cleanup')}
-            expertMode={expertOn}
-            onFindDuplicates={() => setDupesFor(state.scanId)}
-          />
+          <>
+            <Explorer
+              api={api}
+              scanId={state.scanId}
+              rootId={ROOT_ID}
+              sizeMode={state.sizeMode}
+              queued={state.queued}
+              onAddToCleanup={queueCandidate}
+              onGoToCleanup={() => setView('cleanup')}
+              expertMode={expertOn}
+              onFindDuplicates={() => setDupesFor(state.scanId)}
+            />
+            <CloudPanel letter={state.drive} scanId={state.scanId} />
+          </>
         )}
         <UpdateGate />
       </main>

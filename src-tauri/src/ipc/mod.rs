@@ -3,6 +3,7 @@
 
 pub mod app;
 pub mod clean;
+pub mod cloud;
 pub mod commands;
 pub mod error;
 pub mod guard;

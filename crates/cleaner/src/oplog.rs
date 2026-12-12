@@ -34,6 +34,8 @@ pub enum OpAction {
     Command,
     /// Emptied the Recycle Bin (separate step, REQ-029).
     EmptyRecycleBin,
+    /// Asked the sync engine to free up a cloud file; it stays in the cloud (REQ-088).
+    Dehydrate,
     /// A note about the run itself (abandoned mutex, cancellation).
     Note,
 }
@@ -47,6 +49,7 @@ impl OpAction {
             Self::PermanentDelete => "permanent_delete",
             Self::Command => "command",
             Self::EmptyRecycleBin => "empty_recycle_bin",
+            Self::Dehydrate => "dehydrate",
             Self::Note => "note",
         }
     }

@@ -65,12 +65,15 @@ The portable version is a zip that is not installed. Unzip it into a folder of i
 
 **You can put it in any folder**: the Desktop, Downloads, `D:\Tools`, a USB stick. The portable version does not refuse to start because of the permissions of its folder or the drive it sits on. Its `data\` folder gets its own permissions whenever that is possible (on a FAT32 or exFAT drive it is not, so it stays unprotected). What does need NTFS is the drive you **scan**: FAT32 and exFAT drives are listed, marked "Unsupported format", but cannot be scanned.
 
-What the portable version does not do:
+What is different in the portable version:
 
-- **It creates no scheduled tasks** (the [Scheduled cleanup](#6-scheduled-cleanup) section only works in the
-  installed version).
-- **It does not update itself.** If there is a new version, it tells you and offers "Open the downloads page"; the
-  app downloads and installs nothing. How to update it by hand is below.
+- **Scheduled tasks only in a folder of its own on a fixed drive.** With the `portable` file, on a fixed drive (not a
+  USB stick or a network drive) and in a folder only your user can write to, the
+  [Scheduled cleanup](#6-scheduled-cleanup) section works with the `spacewise-cli.exe` of that folder. If you move the
+  folder, those tasks do nothing and Spacewise tells you the next time you open it.
+- **It updates itself only when you confirm.** If there is a new version, it tells you. When the release carries the
+  signed portable zip, "Download" fetches it, checks its signature and swaps the programs the next time you open
+  Spacewise; if the swap fails, the previous programs stay. Otherwise it offers "Open the downloads page".
 - **It does not add its folder to the DLL search path:** the program never loads libraries from there. That does not
   remove the need to put it in a folder of your profile.
 

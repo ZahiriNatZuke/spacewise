@@ -42,7 +42,14 @@ async function setup(
 
 describe('ReviewScreen: casillas por limpieza', () => {
   it('el subtítulo usa el nombre del disco como el riel: «Windows (C:)» o «D:» sin etiqueta', async () => {
-    const base = { root: 'C:\\', class: 'fixed', total_bytes: 100, free_bytes: 50 } as const;
+    const base = {
+      root: 'C:\\',
+      class: 'fixed',
+      recycle_bin: false,
+      scannable: true,
+      total_bytes: 100,
+      free_bytes: 50,
+    } as const;
     const { unmount } = await setup({ ...base, letter: 'C', label: 'Windows' });
     expect(screen.getByText('Windows (C:)')).toBeTruthy();
     unmount();

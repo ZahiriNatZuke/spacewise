@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-get-free-up"
+description = "Enables the get_free_up command without any pre-configured scope."
+commands.allow = ["get_free_up"]
+
+[[permission]]
+identifier = "deny-get-free-up"
+description = "Denies the get_free_up command without any pre-configured scope."
+commands.deny = ["get_free_up"]

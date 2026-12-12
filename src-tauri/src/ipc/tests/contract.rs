@@ -29,6 +29,7 @@ use crate::ipc::error::{ErrorCode, IpcError};
 use crate::ipc::read::{
     ActionabilityDto, CandidateDto, DisabledRuleDto, DriveDto, RecommendationsPage, ScanStarted,
 };
+use crate::ipc::saved::{LoadedScanDto, SavedScanDto, SavedScansSizeDto};
 use crate::ipc::scan::{FinishedEvent, Outcome, ProgressEvent, TopDto};
 use crate::ipc::zones::ProtectedZoneDto;
 use crate::scheduled_ipc::{ScheduleDto, ScheduledDto, ScheduledInput, WeekdayDto};
@@ -384,6 +385,7 @@ fn cases() -> Vec<Case> {
                     marker: Some("SteamLibrary".to_owned()),
                 }],
                 rules_note: Some("note".to_owned()),
+                estimated_from_ms: Some(1_764_750_000_000),
             },
             Some(&RecommendationsPage {
                 scan_id: 1,
@@ -394,7 +396,42 @@ fn cases() -> Vec<Case> {
                 protected_zones: Vec::new(),
                 disabled: Vec::new(),
                 rules_note: None,
+                estimated_from_ms: None,
             }),
+        ),
+        plain(
+            "saved_scan",
+            &SavedScanDto {
+                letter: "C".to_owned(),
+                finished_at_ms: 1_764_750_000_000,
+                elapsed_ms: 38_000,
+                entries: 10,
+                files: 8,
+                logical_bytes: 900,
+                allocated_bytes: 1000,
+                category_bytes: CategoryBytes {
+                    logical: [1, 2, 3, 4, 5, 6, 7, 8],
+                    on_disk: [8, 7, 6, 5, 4, 3, 2, 1],
+                },
+                total_bytes: 4000,
+                free_bytes: 1500,
+                file_bytes: 512,
+            },
+        ),
+        plain(
+            "loaded_scan",
+            &LoadedScanDto {
+                scan_id: 2,
+                read_only: true,
+                finished_at_ms: 1_764_750_000_000,
+            },
+        ),
+        plain(
+            "saved_scans_size",
+            &SavedScansSizeDto {
+                files: 2,
+                bytes: 4096,
+            },
         ),
         plain(
             "settings_dto",
@@ -476,6 +513,7 @@ fn cases() -> Vec<Case> {
                 files: 0,
                 elapsed_ms: 1200,
                 finished_at_ms: 1_764_750_000_000,
+                save_error: Some("disk_full"),
             },
             Some(&FinishedEvent {
                 scan_id: 1,
@@ -485,6 +523,7 @@ fn cases() -> Vec<Case> {
                 files: 8,
                 elapsed_ms: 38_000,
                 finished_at_ms: 1_764_750_038_000,
+                save_error: None,
             }),
         ),
         plain(

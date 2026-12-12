@@ -583,7 +583,7 @@ button.stow-seg {
 }
 
 .disk-scan,
-.unscanned-action .btn-primary {
+.unscanned-action > button {
   display: inline-flex;
   align-items: center;
   white-space: nowrap;

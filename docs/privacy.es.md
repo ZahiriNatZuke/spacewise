@@ -20,15 +20,22 @@ Todo se guarda en `%LOCALAPPDATA%\Spacewise\` (por ejemplo, `C:\Users\user\AppDa
 | Dato | Para qué sirve | Dónde | Cuánto dura |
 |---|---|---|---|
 | Preferencias | Recordar tus ajustes | `%LOCALAPPDATA%\Spacewise\` | Hasta que las cambies o borres los datos |
-| Último escaneo | Mostrar el resultado sin volver a escanear y explorar sus carpetas grandes | `%LOCALAPPDATA%\Spacewise\` | Hasta el siguiente escaneo o hasta borrarlo |
+| Escaneos guardados (uno por disco) | Mostrar el último escaneo de cada disco al abrir la app y explorarlo sin volver a escanear | `%LOCALAPPDATA%\Spacewise\scans\` | Hasta el siguiente escaneo completo de ese disco o hasta borrarlos |
 | Registro de operaciones | Saber qué se envió a la Papelera o se borró, y poder restaurar | `%LOCALAPPDATA%\Spacewise\` | Hasta borrarlo; rota por tamaño |
 | Diagnóstico de la app (`spacewise.log`) | Ayudar a encontrar errores | `%LOCALAPPDATA%\Spacewise\logs\` | Rota: 10 MB por fichero, 5 ficheros |
 | Diagnóstico del CLI (`spacewise-cli.log`) | Lo mismo, para la línea de comandos | `%LOCALAPPDATA%\Spacewise\logs\` | Rota: 10 MB por fichero, 5 ficheros |
 
 Notas sobre esos datos:
 
-- **El último escaneo guarda los nombres de las carpetas grandes**, con sus tamaños y categorías, para que Explorar
-  pueda enseñarlas con la app cerrada. Nunca guarda nombres de archivos. «Borrar datos locales» lo elimina.
+- **El escaneo guardado de cada disco guarda los nombres de sus carpetas y archivos**, con sus tamaños, categorías y
+  atributos de nube, para que el Resumen y Explorar enseñen el último escaneo con la app cerrada. Nunca guarda lo que
+  hay dentro de los archivos y nunca sale de tu equipo. Es un fichero comprimido por disco
+  (`<serial-del-volumen>.sws`) que se comprueba con un SHA-256 al leerlo: si está dañado o alterado, se descarta. Un
+  escaneo cancelado o fallido deja intacto el anterior.
+- **Puedes borrar los escaneos guardados** desde Ajustes, en **Escaneos guardados**, que también dice cuánto ocupan.
+  «Borrar datos locales» también los borra.
+- **La versión 0.2.1 guardaba un mapa de carpetas grandes** en el almacenamiento de la ventana de la app. La 0.3.0 lo
+  borra al arrancar.
 - **Las rutas de tus archivos aparecen en el registro de operaciones**, porque sin ellas no se puede restaurar
   nada. Ese registro nunca sale de tu equipo.
 - **Los logs de diagnóstico se sanean antes de escribirse**: se sustituyen tu nombre de usuario, el nombre del

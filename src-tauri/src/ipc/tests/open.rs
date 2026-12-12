@@ -77,7 +77,7 @@ fn a_candidate_without_a_settings_page_is_rejected_and_nothing_opens() {
 fn an_unknown_candidate_or_no_scan_is_a_typed_error() {
     let mut f = fixture();
     let shell = with_shell(&mut f, false);
-    assert_eq!(code(open::open_settings(&f.state, 0)), ErrorCode::NoScan);
+    assert_eq!(code(open::open_settings(&f.state, 0)), ErrorCode::Rejected);
     let (_, page) = scan_with_settings_rule(&f);
     assert_eq!(
         code(open::open_settings(&f.state, page.total)),

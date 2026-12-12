@@ -77,13 +77,15 @@
     "ruleSuffix": "{category} · rule “{rule}”",
     "openInExplorer": "Show in Explorer",
     "openFailed": "Windows Explorer could not be opened.",
-    "savedStrip": "Last saved scan, from {date}. This is not the current state: scan again to clean up or open folders.",
     "contentOf": "Contents of {name} · {size}",
     "keyEnter": "Enter",
     "keyBack": "Backspace",
     "hintEnter": "opens",
     "hintUp": "goes up",
-    "hintMove": "move"
+    "hintMove": "move",
+    "savedTitle": "Last scan of {date}",
+    "savedText": "Explore the drive as it was then. Only one scan is kept in memory: loading this one sets aside the one there now, which stays saved on this computer.",
+    "readOnlyStrip": "Saved scan of {date}. Sizes may have changed since then: scan again to clean."
   },
   "titlebar": {
     "minimize": "Minimize",
@@ -136,10 +138,10 @@
     },
     "data": {
       "heading": "Local data",
-      "hint": "Preferences, the last scan and the operations log are stored only on this computer.",
+      "hint": "Preferences, the saved scans of each drive and the operations log are stored only on this computer.",
       "delete": "Delete local data…",
       "confirmTitle": "Delete local data?",
-      "confirmBody": "Preferences, the last scan and the operations log are deleted. Settings go back to the defaults.",
+      "confirmBody": "Preferences, the saved scans and the operations log are deleted. Settings go back to the defaults.",
       "confirmTasks": "The Spacewise scheduled tasks in Windows are removed as well.",
       "confirmTasksKept": "The Windows scheduled tasks are left alone: this portable build does not create any.",
       "tasksKept": "Scheduled tasks were not touched.",
@@ -154,6 +156,18 @@
       "tasksRemoved": "Scheduled tasks removed: {count}",
       "tasksFailed": "{count} scheduled tasks could not be removed:",
       "close": "Close"
+    },
+    "saved": {
+      "heading": "Saved scans",
+      "hint": "The last full scan of each drive is kept on this computer so you can explore it later. It holds folder and file names and sizes, never what the files contain, and it never leaves this computer.",
+      "reading": "Measuring the saved scans…",
+      "readError": "The size of the saved scans could not be read.",
+      "none": "There are no saved scans.",
+      "size": "Saved scans: {count}, taking {size}.",
+      "delete": "Delete saved scans",
+      "working": "Deleting…",
+      "deleted": "The saved scans were deleted.",
+      "error": "The saved scans could not be deleted: {reason}"
     }
   },
   "update": {
@@ -385,7 +399,10 @@
       "cancelled": "No folder was chosen.",
       "error": "The folder could not be saved: {reason}",
       "region": "Missing folders"
-    }
+    },
+    "savedTitle": "These results are from {date} and may have changed.",
+    "savedText": "Scan again to clean.",
+    "scanNow": "Scan now"
   },
   "schedule": {
     "title": "Scheduled cleanup",
@@ -500,8 +517,6 @@
     "selectedNone": "Nothing selected. Tick what you want to clean.",
     "reviewButton": "Review cleanup",
     "emptyTitle": "This drive has not been scanned yet",
-    "discardedTitle": "Discarded when {letter}: was scanned",
-    "discarded": "Only one result is kept at a time. Scan this drive again to see its summary.",
     "emptyText": "Scanning reads folder names and sizes to show what the space is used for and what can be recovered. Nothing is changed or deleted.",
     "reading": "Reading {path}",
     "starting": "Getting the scan ready…",
@@ -585,8 +600,15 @@
     "lastScanStrip": "{when}. This is the last saved scan, not the current state.",
     "lastScanTitle": "The drive as of the last scan",
     "lastScanText": "Back then {size} could be recovered. To see today's space and clean, scan again.",
-    "lastScanDiscarded": "Its details were cleared when {letter}: was scanned, because only one scan is kept in memory at a time.",
-    "lastScanCleaned": "After that scan you cleaned {size}."
+    "lastScanCleaned": "After that scan you cleaned {size}.",
+    "savedTitle": "Last scan of {date}",
+    "savedText": "You can explore it as it was then. The space may have changed since: scan again to see today's state and clean.",
+    "explore": "Explore",
+    "savedLoadError": "The saved scan of this drive could not be read and was set aside. Scan the drive again.",
+    "savedStrip": "Last scan of {date}. This is how the drive was then, not now.",
+    "estimated": "Recommendations estimated from the scan of {date}.",
+    "saveDiskFull": "This scan could not be saved because the disk is full. The previous saved scan of this drive is kept.",
+    "saveFailed": "This scan could not be saved on this computer. The previous saved scan of this drive is kept."
   },
   "unit": {
     "B": "B",

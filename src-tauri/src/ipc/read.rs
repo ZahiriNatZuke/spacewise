@@ -19,7 +19,7 @@ use spacewise_scanner::volumes::{Volume, VolumeClass, VolumeMedia};
 use spacewise_scanner::walk::ScanConfig;
 
 use super::error::{IpcError, IpcResult};
-use super::scan::{EventSink, ScanRequest};
+use super::scan::{EventSink, ScanRequest, ScanSource};
 use super::validate;
 use super::zones::ProtectedZoneDto;
 use crate::state::AppState;
@@ -231,6 +231,10 @@ pub struct RecommendationsPage {
     pub disabled: Vec<DisabledRuleDto>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub rules_note: Option<String>,
+    /// Only for a saved scan (REQ-083): the recommendations are estimates from the scan that
+    /// ended at this time (ms since the Unix epoch) and cannot be acted on (REQ-084).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub estimated_from_ms: Option<u64>,
 }
 
 /// Cap of `disabled` in one page.
@@ -277,13 +281,14 @@ pub fn start_scan(
         state,
         sink,
         PathBuf::from(&volume.root),
-        volume.class,
-        volume.total_bytes,
+        Some(letter),
+        &volume,
         config,
     )
 }
 
-/// Starts a scan of `root`. Not a command: the UI never reaches it; `start_scan` and the tests do.
+/// Starts a scan of `root` on `volume`. Not a command: the UI never reaches it; `start_scan` and
+/// the tests do. With a `letter` the completed scan is saved in the data folder (REQ-082).
 ///
 /// # Errors
 /// `Busy` or `Failed`, see [`super::scan::ScanHub::start`].
@@ -291,8 +296,8 @@ pub fn start_scan_at(
     state: &AppState,
     sink: Arc<dyn EventSink>,
     root: PathBuf,
-    volume: VolumeClass,
-    capacity: u64,
+    letter: Option<char>,
+    volume: &Volume,
     config: ScanConfig,
 ) -> IpcResult<ScanStarted> {
     let settings = state.lock_settings().settings.clone();
@@ -301,8 +306,12 @@ pub fn start_scan_at(
         sink,
         ScanRequest {
             root,
-            volume,
-            capacity,
+            letter,
+            volume: volume.class,
+            capacity: volume.total_bytes,
+            free_bytes: volume.free_bytes,
+            volume_serial: letter.and_then(|_| state.platform.volume_serial(volume)),
+            scans_dir: Some(state.data_dir.scans_dir()),
             config,
             settings,
         },
@@ -395,5 +404,6 @@ pub fn get_recommendations(
             })
             .collect(),
         rules_note: loaded.rules_note.clone(),
+        estimated_from_ms: (loaded.source == ScanSource::Saved).then_some(loaded.finished_at_ms),
     })
 }

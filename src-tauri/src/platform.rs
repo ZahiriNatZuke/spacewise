@@ -32,6 +32,11 @@ pub trait Platform: Send + Sync {
     fn validation_context(&self) -> ValidationContext;
     /// Environment of the rules. Built inside the scan thread, so it needs no `Send`.
     fn rule_env(&self) -> RuleEnv;
+    /// Serial of a mounted volume, as a scan of its root records it (names its saved scan,
+    /// REQ-082); `None` when it cannot be read.
+    fn volume_serial(&self, volume: &Volume) -> Option<u64> {
+        volumes::volume_serial(std::path::Path::new(&volume.root))
+    }
 }
 
 /// The real machine.

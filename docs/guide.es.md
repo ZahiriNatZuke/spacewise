@@ -93,7 +93,8 @@ secciones **Resumen**, **Explorar**, **Limpieza** y **Ajustes**.
 
 1. Elige un disco. Si no hay ninguno elegido, la app dice «Elige un disco para empezar».
 2. Pulsa **Escanear este disco**. Verás cuánto se ha leído hasta ahora y «Lo más grande por ahora». Puedes pulsar
-   **Cancelar** en cualquier momento; si cancelas no se guarda ningún resultado.
+   **Cancelar** en cualquier momento; si cancelas no se guarda nada y se conserva el escaneo guardado anterior del
+   disco.
 3. Al terminar, el Resumen muestra:
    - **En qué se usa el disco:** una barra por categorías (Juegos, Aplicaciones, Sistema, Desarrollo, Otros,
      Temporales y cachés, Archivos personales, Nube, Libre y «Sistema y no contabilizado»). Con **Ver como tabla**
@@ -104,19 +105,31 @@ secciones **Resumen**, **Explorar**, **Limpieza** y **Ajustes**.
 El escaneo solo lee nombres y tamaños: no abre tus archivos. Los archivos de la nube (por ejemplo OneDrive) que no
 están descargados cuentan como 0 bytes en tu disco y no se descargan.
 
+### Escaneos guardados
+
+Al terminar un escaneo, Spacewise lo guarda en tu equipo, uno por disco. La próxima vez que abras la app, o tras
+escanear otro disco, el Resumen de ese disco dice **Último escaneo del** con su fecha, su barra por categorías y un
+botón **Explorar**. En memoria se guarda un solo escaneo a la vez: **Explorar** carga ese escaneo guardado en lugar del
+que hay en memoria, que también sigue guardado.
+
+Un escaneo guardado es para mirar, no para limpiar: sus recomendaciones salen como «estimadas a partir del análisis
+del» día en que se hizo, y **Limpieza** dice «Estos datos son del … y pueden haber cambiado. Vuelve a analizar para
+limpiar» con un botón **Analizar ahora**.
+
 ## 4. Explorar
 
 **Explorar** te deja ver carpeta por carpeta qué ocupa más. Necesitas haber escaneado el disco antes (si no, dice
-«Escanea un disco en Resumen para explorarlo»). Al cerrar la app, o tras escanear otro disco, Explorar enseña las
-carpetas grandes del último escaneo del disco, con su fecha; los archivos no se guardan, y para abrir una carpeta en el
-Explorador de Windows hay que volver a escanear.
+«Escanea un disco en Resumen para explorarlo»). Al cerrar la app, o tras escanear otro disco, Explorar ofrece el
+escaneo guardado del disco, con su fecha: pulsa **Explorar** para cargarlo. Puedes bajar a cualquier profundidad, y
+**Mostrar en el Explorador** sigue funcionando con las carpetas que todavía existen.
 
 - Puedes cambiar el **Tipo de gráfico** entre **Anillos** y **Mosaico**.
 - Pulsa un bloque para entrar en esa carpeta; arriba, la **Ruta** te permite volver atrás.
 - Las cosas pequeñas se agrupan en «Otros (N elementos)» y no se pueden abrir.
 - Las zonas del sistema salen como «Zona protegida: solo se mide, sin acciones».
 
-Aquí solo se mira: desde Explorar no se borra nada.
+Aquí solo se mira: desde Explorar no se borra nada. Sobre un escaneo guardado, Explorar no ofrece añadir nada a la
+limpieza.
 
 ## 5. Limpieza
 
@@ -233,7 +246,9 @@ app aparece el aviso «Última ejecución programada:», que puedes quitar con *
   (Steam, o las de desarrollo) no se encuentra, **Limpieza** lo avisa en su pantalla con el botón **Elegir carpeta**;
   si la herramienta no está instalada, sus reglas simplemente no aparecen.
 - **Actualizaciones:** ver [Actualizaciones](#8-actualizaciones).
-- **Datos locales → Borrar datos locales…:** borra las preferencias, el último escaneo y el registro de
+- **Escaneos guardados:** cuántos escaneos guardados hay y cuánto ocupan, con **Borrar escaneos guardados**. Borrarlos
+  no toca nada de tus discos; el siguiente escaneo de cada disco lo vuelve a guardar.
+- **Datos locales → Borrar datos locales…:** borra las preferencias, los escaneos guardados y el registro de
   operaciones, y los ajustes vuelven a los de fábrica. En la versión instalada también quita las tareas programadas
   de Spacewise en Windows; en la portable no se toca ninguna tarea (no crea ninguna). **No borra** lo que ya enviaste
   a la Papelera ni desinstala el programa. Al terminar, te dice cuántos archivos y carpetas quitó.

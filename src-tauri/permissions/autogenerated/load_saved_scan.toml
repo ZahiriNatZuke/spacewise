@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-load-saved-scan"
+description = "Enables the load_saved_scan command without any pre-configured scope."
+commands.allow = ["load_saved_scan"]
+
+[[permission]]
+identifier = "deny-load-saved-scan"
+description = "Denies the load_saved_scan command without any pre-configured scope."
+commands.deny = ["load_saved_scan"]

@@ -26,6 +26,10 @@ use crate::ipc::clean::{
     PreviewDto, PreviewItemDto, ReasonDto,
 };
 use crate::ipc::error::{ErrorCode, IpcError};
+use crate::ipc::manual::{
+    DuplicateCopyDto, DuplicateGroupDto, DuplicatesDto, DuplicatesProgressEvent,
+    DuplicatesSkippedDto, ManualItemDto, ManualReportDto,
+};
 use crate::ipc::read::{
     ActionabilityDto, CandidateDto, DisabledRuleDto, DriveDto, RecommendationsPage, ScanStarted,
 };
@@ -96,6 +100,8 @@ fn node(id: u32, name: &str, kind: &'static str) -> NodeView {
         others: None,
         more: false,
         protected: false,
+        tier: None,
+        contains_system: false,
     }
 }
 
@@ -206,6 +212,8 @@ fn cases() -> Vec<Case> {
     });
     parent.more = true;
     parent.protected = true;
+    parent.tier = Some("system");
+    parent.contains_system = true;
     parent.children = vec![node(1, "Users", "dir"), node(2, "pagefile.sys", "file")];
     let minimal_node = node(0, r"C:\", "dir");
 
@@ -442,6 +450,116 @@ fn cases() -> Vec<Case> {
                 freed_bytes: 0,
                 moved_to_recycle_bin_bytes: 0,
             }),
+        ),
+        case(
+            "manual_report",
+            &ManualReportDto {
+                items: vec![ManualItemDto {
+                    node_id: 7,
+                    path: format!(r"{HOME}\Downloads\old"),
+                    size_on_disk: 4096,
+                    result: "contents_moved_to_recycle_bin".to_owned(),
+                    contents_recycled: Some(3),
+                    contents_kept: Some(1),
+                    contents_failed: Some(0),
+                }],
+                cancelled: false,
+                lock_was_abandoned: false,
+                log_errors: 0,
+                moved_to_recycle_bin_bytes: 4096,
+            },
+            Some(&ManualReportDto {
+                items: vec![ManualItemDto {
+                    node_id: 7,
+                    path: format!(r"{HOME}\Downloads\old"),
+                    size_on_disk: 4096,
+                    result: "skipped:changed".to_owned(),
+                    contents_recycled: None,
+                    contents_kept: None,
+                    contents_failed: None,
+                }],
+                cancelled: true,
+                lock_was_abandoned: true,
+                log_errors: 1,
+                moved_to_recycle_bin_bytes: 0,
+            }),
+        ),
+        case(
+            "duplicates",
+            &DuplicatesDto {
+                search_id: 2,
+                scan_id: 1,
+                min_size: 1_048_576,
+                groups: vec![DuplicateGroupDto {
+                    size: 2_000_000,
+                    recoverable: 2_002_944,
+                    copies: vec![
+                        DuplicateCopyDto {
+                            node_id: 10,
+                            path: format!(r"{HOME}\Documents\a.jpg"),
+                            on_disk: 2_002_944,
+                            modified_ms: 1_765_000_000_000,
+                            tier: Some("user_data"),
+                        },
+                        DuplicateCopyDto {
+                            node_id: 11,
+                            path: format!(r"{HOME}\Pictures\a.jpg"),
+                            on_disk: 2_002_944,
+                            modified_ms: 1_765_000_100_000,
+                            tier: Some("user_data"),
+                        },
+                    ],
+                }],
+                groups_dropped: 0,
+                recoverable: 2_002_944,
+                skipped: DuplicatesSkippedDto {
+                    cloud: 1,
+                    system: 2,
+                    hardlinks: 3,
+                    reparse: 4,
+                    excluded: 5,
+                    unreadable: 6,
+                },
+                cancelled: false,
+            },
+            Some(&DuplicatesDto {
+                search_id: 2,
+                scan_id: 1,
+                min_size: 65_536,
+                groups: vec![DuplicateGroupDto {
+                    size: 70_000,
+                    recoverable: 73_728,
+                    copies: vec![DuplicateCopyDto {
+                        node_id: 10,
+                        path: r"D:\a.bin".to_owned(),
+                        on_disk: 73_728,
+                        modified_ms: 0,
+                        tier: None,
+                    }],
+                }],
+                groups_dropped: 3,
+                recoverable: 73_728,
+                skipped: DuplicatesSkippedDto {
+                    cloud: 0,
+                    system: 0,
+                    hardlinks: 0,
+                    reparse: 0,
+                    excluded: 0,
+                    unreadable: 0,
+                },
+                cancelled: true,
+            }),
+        ),
+        plain(
+            "duplicates_progress_event",
+            &DuplicatesProgressEvent {
+                scan_id: 1,
+                phase: "partial",
+                files_done: 3,
+                files_total: 10,
+                bytes_done: 196_608,
+                bytes_total: 655_360,
+            },
         ),
         plain(
             "emptied_bin",

@@ -174,6 +174,8 @@ const nodeShape: Shape<NodeView> = {
   others: opt(obj<OthersView>({ count: num, logical: num, on_disk: num })),
   more: opt(bool),
   protected: bool,
+  tier: opt(en(['system', 'user_data'])),
+  contains_system: opt(bool),
 };
 
 const candidate = obj<CandidateDto>({

@@ -12,6 +12,7 @@ use spacewise_scheduler::{ComTaskScheduler, TaskScheduler};
 
 use crate::cleanup::{CleanupBackend, SystemBackend};
 use crate::data_dir::{DataDir, DataDirError, DataMode};
+use crate::ipc::manual::ManualState;
 use crate::ipc::scan::ScanHub;
 use crate::logging::{self, RotatingLog};
 use crate::native_confirm::{NativeDialog, SaveDialog, SystemDialogs};
@@ -61,6 +62,9 @@ pub struct AppState {
     pub cli_path: Option<PathBuf>,
     /// Opens the compiled releases page and the `ms-settings:` page of a rule (`shell_open.rs`).
     pub shell: Arc<dyn ShellOpener>,
+    /// Expert mode and the last duplicate search (REQ-090, REQ-095): memory only, so every
+    /// start of the app begins with expert mode off.
+    pub manual: ManualState,
 }
 
 /// The installed CLI, except in portable mode: a copy with a `portable` file never registers,
@@ -116,6 +120,7 @@ impl AppState {
             scheduler: Arc::new(ComTaskScheduler::new()),
             cli_path: portable_aware_cli(portable, scheduled_ipc::installed_cli),
             shell: Arc::new(SystemShell),
+            manual: ManualState::default(),
         }
     }
 

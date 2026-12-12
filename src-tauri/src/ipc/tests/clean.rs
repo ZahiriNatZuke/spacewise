@@ -47,6 +47,8 @@ use crate::state::AppState;
 
 const SHA: &str = "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08";
 
+mod manual;
+
 // ---- doubles ----------------------------------------------------------------------------------
 
 struct FixedVolumes;
@@ -97,6 +99,9 @@ struct FakeBackend {
     command_calls: AtomicU32,
     preview: Mutex<Option<Preview>>,
     hook: Mutex<Option<Hook>>,
+    /// Manual orders (expert mode, duplicates) that reached the engine: never run here, so the
+    /// real Recycle Bin is not touched (the engine has its own sandbox tests).
+    manual_calls: AtomicU32,
 }
 
 fn unique_lock_name() -> String {
@@ -124,6 +129,7 @@ impl FakeBackend {
             command_calls: AtomicU32::new(0),
             preview: Mutex::new(None),
             hook: Mutex::new(None),
+            manual_calls: AtomicU32::new(0),
         })
     }
 
@@ -198,6 +204,15 @@ impl CleanupBackend for FakeBackend {
             };
         }
         Ok(preview)
+    }
+
+    fn with_manual(
+        &self,
+        _protected: &ProtectedSet,
+        _body: &mut dyn FnMut(&Context<'_>, &Recycler),
+    ) -> Result<(), String> {
+        self.manual_calls.fetch_add(1, Ordering::SeqCst);
+        Err("fake backend: manual orders do not run".to_owned())
     }
 
     fn with_executor(&self, body: &mut dyn FnMut(&dyn Executor)) -> Result<(), String> {

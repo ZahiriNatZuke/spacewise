@@ -66,6 +66,25 @@ pub struct NodeView {
     /// Protected zone (REQ-018, REQ-030): shown with a lock and no actions. Set by the caller
     /// that owns the protected list; [`explorer`] leaves it `false`.
     pub protected: bool,
+    /// Tier of the protected zone (REQ-089): `system` or `user_data`. Absent when the node is
+    /// not protected. Only a hint for the UI: the backend checks again on every order.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub tier: Option<&'static str>,
+    /// A protected root of the System tier lies below this node (REQ-091): the UI offers no
+    /// expert action on it. Only a hint: the backend walks the subtree on every order.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub contains_system: bool,
+}
+
+/// What the owner of the protected list says about one node (REQ-018, REQ-089).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct NodeMark {
+    /// See [`NodeView::protected`].
+    pub protected: bool,
+    /// See [`NodeView::tier`].
+    pub tier: Option<&'static str>,
+    /// See [`NodeView::contains_system`].
+    pub contains_system: bool,
 }
 
 /// Bytes of the files of the whole scan per category, in the order of the first eight
@@ -129,7 +148,8 @@ fn flag_names(f: NodeFlags) -> Vec<&'static str> {
     .collect()
 }
 
-fn node_view(tree: &Tree, p: &Pruned, is_protected: &dyn Fn(NodeId) -> bool) -> NodeView {
+fn node_view(tree: &Tree, p: &Pruned, mark: &dyn Fn(NodeId) -> NodeMark) -> NodeView {
+    let m = mark(p.id);
     NodeView {
         id: p.id,
         name: tree.name_lossy(p.id),
@@ -141,11 +161,13 @@ fn node_view(tree: &Tree, p: &Pruned, is_protected: &dyn Fn(NodeId) -> bool) -> 
         children: p
             .children
             .iter()
-            .map(|c| node_view(tree, c, is_protected))
+            .map(|c| node_view(tree, c, mark))
             .collect(),
         others: p.others.map(OthersView::from),
         more: p.more,
-        protected: is_protected(p.id),
+        protected: m.protected,
+        tier: m.tier,
+        contains_system: m.contains_system,
     }
 }
 
@@ -164,6 +186,20 @@ pub fn explorer_with(
     cfg: &PruneConfig,
     is_protected: &dyn Fn(NodeId) -> bool,
 ) -> Option<ExplorerView> {
+    explorer_marked(tree, root, cfg, &|id| NodeMark {
+        protected: is_protected(id),
+        ..NodeMark::default()
+    })
+}
+
+/// Like [`explorer`], with everything `mark` says about each node (REQ-018, REQ-089).
+#[must_use]
+pub fn explorer_marked(
+    tree: &Tree,
+    root: NodeId,
+    cfg: &PruneConfig,
+    mark: &dyn Fn(NodeId) -> NodeMark,
+) -> Option<ExplorerView> {
     let pruned = prune::prune(tree, root, cfg)?;
     let category_bytes = (root == ROOT).then(|| CategoryBytes {
         logical: tree.category_totals_logical(),
@@ -171,7 +207,7 @@ pub fn explorer_with(
     });
     Some(ExplorerView {
         version: VIEW_VERSION,
-        root: node_view(tree, &pruned, is_protected),
+        root: node_view(tree, &pruned, mark),
         category_bytes,
     })
 }

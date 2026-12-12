@@ -33,6 +33,12 @@ const COMMANDS: &[&str] = &[
     "mark_scheduled_result_seen",
     "check_for_update",
     "install_update",
+    "get_expert_mode",
+    "set_expert_mode",
+    "expert_recycle",
+    "find_duplicates",
+    "cancel_duplicates",
+    "recycle_duplicates",
 ];
 
 fn main() {

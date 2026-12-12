@@ -107,7 +107,14 @@ export interface NodeView {
   more?: boolean;
   /** Protected zone (REQ-018, REQ-030): drawn with a lock, no actions. Always sent. */
   protected: boolean;
+  /** Tier of the protected zone (REQ-089). Omitted when the node is not protected. */
+  tier?: ProtectedTier;
+  /** A System root lies below (REQ-091): no expert action. Omitted by the backend when false. */
+  contains_system?: boolean;
 }
+
+/** Tier of a protected zone (REQ-089): `system` never has actions, `user_data` only in expert mode. */
+export type ProtectedTier = 'system' | 'user_data';
 
 /**
  * Bytes of the files of the whole scan per category, in the order of the first eight bar

@@ -1,0 +1,10 @@
+{
+  "full": {
+    "bytes_done": 196608,
+    "bytes_total": 655360,
+    "files_done": 3,
+    "files_total": 10,
+    "phase": "partial",
+    "scan_id": 1
+  }
+}

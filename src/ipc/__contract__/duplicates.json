@@ -1,0 +1,70 @@
+{
+  "full": {
+    "cancelled": false,
+    "groups": [
+      {
+        "copies": [
+          {
+            "modified_ms": 1765000000000,
+            "node_id": 10,
+            "on_disk": 2002944,
+            "path": "C:\\Users\\user\\Documents\\a.jpg",
+            "tier": "user_data"
+          },
+          {
+            "modified_ms": 1765000100000,
+            "node_id": 11,
+            "on_disk": 2002944,
+            "path": "C:\\Users\\user\\Pictures\\a.jpg",
+            "tier": "user_data"
+          }
+        ],
+        "recoverable": 2002944,
+        "size": 2000000
+      }
+    ],
+    "groups_dropped": 0,
+    "min_size": 1048576,
+    "recoverable": 2002944,
+    "scan_id": 1,
+    "search_id": 2,
+    "skipped": {
+      "cloud": 1,
+      "excluded": 5,
+      "hardlinks": 3,
+      "reparse": 4,
+      "system": 2,
+      "unreadable": 6
+    }
+  },
+  "minimal": {
+    "cancelled": true,
+    "groups": [
+      {
+        "copies": [
+          {
+            "modified_ms": 0,
+            "node_id": 10,
+            "on_disk": 73728,
+            "path": "D:\\a.bin"
+          }
+        ],
+        "recoverable": 73728,
+        "size": 70000
+      }
+    ],
+    "groups_dropped": 3,
+    "min_size": 65536,
+    "recoverable": 73728,
+    "scan_id": 1,
+    "search_id": 2,
+    "skipped": {
+      "cloud": 0,
+      "excluded": 0,
+      "hardlinks": 0,
+      "reparse": 0,
+      "system": 0,
+      "unreadable": 0
+    }
+  }
+}

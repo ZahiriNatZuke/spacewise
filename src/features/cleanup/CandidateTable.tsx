@@ -25,6 +25,8 @@ interface CandidateTableProps {
   onRowActive?: (candidate: CandidateDto | null) => void;
   /** Filas que se ven atenuadas (el resto está señalado en la barra o la leyenda). */
   isDimmed?: (candidate: CandidateDto) => boolean;
+  /** Zonas protegidas que se ven atenuadas, con la misma regla que `isDimmed`. */
+  isZoneDimmed?: (zone: ProtectedZoneDto) => boolean;
   /** Contenido de la cabecera de la columna de casillas («elegir todo»). */
   selectAll?: ReactNode;
   /**
@@ -84,6 +86,7 @@ export function CandidateTable({
   zones = [],
   onRowActive,
   isDimmed,
+  isZoneDimmed,
   selectAll,
   sortable = false,
 }: CandidateTableProps) {
@@ -291,6 +294,7 @@ export function CandidateTable({
             className="cand-row cand-zone"
             data-protected="true"
             data-zone-id={z.node_id}
+            data-dim={isZoneDimmed?.(z) === true ? 'true' : undefined}
           >
             {renderSelect !== undefined && <td className="cand-cb" />}
             <td className="cand-what-cell">

@@ -146,6 +146,8 @@ export function Recommendations({
               ? undefined
               : (c) => segmentKeyOf(c.category) !== active
           }
+          // Las zonas protegidas no tienen categoría: con una categoría señalada se atenúan siempre.
+          isZoneDimmed={active === null || filter !== null ? undefined : () => true}
         />
       )}
     </section>

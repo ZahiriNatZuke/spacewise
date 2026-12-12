@@ -321,3 +321,36 @@ describe('barra fijada al desplazarse (REQ-102)', () => {
     expect(onActive).toHaveBeenLastCalledWith('games');
   });
 });
+
+describe('zonas protegidas al final de la tabla', () => {
+  const zone = {
+    node_id: 900,
+    name: 'Windows',
+    path: 'C:\\Windows',
+    name_es: 'Carpeta de Windows',
+    name_en: 'Windows folder',
+    on_disk: 30 * GIB,
+    logical: 30 * GIB,
+    is_dir: true,
+  };
+  const view = (active: SegmentKey | null) => (
+    <I18nProvider initial="es">
+      <Recommendations items={ITEMS} zones={[zone]} active={active} />
+    </I18nProvider>
+  );
+  const zoneRow = () => document.querySelector<HTMLElement>('tr.cand-zone') as HTMLElement;
+
+  it('siguen el señalado de la barra: sin categoría, se atenúan con cualquier categoría señalada', () => {
+    const { rerender } = render(view(null));
+    expect(zoneRow().dataset.dim).toBeUndefined();
+    rerender(view('apps'));
+    expect(zoneRow().dataset.dim).toBe('true');
+    expect(
+      document.querySelector<HTMLElement>('tr.cand-row[data-cand-id="5"]')!.dataset.dim,
+    ).toBeUndefined();
+    rerender(view('system'));
+    expect(zoneRow().dataset.dim).toBe('true');
+    rerender(view(null));
+    expect(zoneRow().dataset.dim).toBeUndefined();
+  });
+});

@@ -2,6 +2,7 @@ import type { MessageKey } from '../../i18n';
 import type {
   CandidateDto,
   CleanItemDto,
+  CleanReportDto,
   OplogRecord,
   PreviewCommandDto,
   PreviewItemDto,
@@ -13,6 +14,42 @@ export type CleanupResultItem = CleanItemDto;
 
 export function isExecutable(candidate: CandidateDto): boolean {
   return candidate.actionability.kind === 'executable';
+}
+
+/**
+ * Reglas de cachés de shaders: se regeneran solas, pero la primera vez que se abre cada juego tiene
+ * que recompilarlos y puede tardar minutos en cargar. La revisión lo avisa antes de limpiar.
+ */
+export const SHADER_CACHE_RULES: ReadonlySet<string> = new Set([
+  'd3d-shader-cache',
+  'nvidia-dxcache',
+  'steam-shadercache',
+]);
+
+const CLEANED_KINDS: ReadonlySet<ResultKind> = new Set([
+  'recycled',
+  'contentsRecycled',
+  'freed',
+  'partiallyFreed',
+  'commandRan',
+]);
+
+/**
+ * Candidatos que una limpieza real dejó hechos: alguno de sus elementos acabó en la Papelera, se
+ * liberó o pasó por la propia herramienta. Se casan por regla y ruta, no por id, para no depender de
+ * qué id lleva cada línea del informe. Un simulacro no limpia nada.
+ */
+export function cleanedCandidateIds(
+  candidates: readonly CandidateDto[],
+  report: CleanReportDto,
+): number[] {
+  if (report.dry_run) return [];
+  const done = new Set(
+    report.items
+      .filter((item) => CLEANED_KINDS.has(resultKind(item.result)))
+      .map((item) => `${item.rule_id}\u0000${item.path}`),
+  );
+  return candidates.filter((c) => done.has(`${c.rule_id}\u0000${c.path}`)).map((c) => c.id);
 }
 
 /** REQ-023: solo se preseleccionan los `seguro` que se pueden ejecutar. */

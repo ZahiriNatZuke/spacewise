@@ -73,6 +73,8 @@ export function SummaryScreen() {
   const drives = state.drives.status === 'ready' ? state.drives.drives : [];
   const drive: DriveDto | undefined = drives.find((d) => d.letter === state.drive);
   const [active, setActive] = useState<SegmentKey | null>(null);
+  // Categoría elegida con un clic: vale solo para el análisis en el que se eligió.
+  const [filterBy, setFilterBy] = useState<{ scanId: number; key: SegmentKey } | null>(null);
   const [result, setResult] = useState<{ scanId: number; data: Result } | 'error' | null>(null);
   // El escaneo vive en el estado de la app: aquí solo se ve el de esta unidad. Si otra se está
   // escaneando, esta no puede empezar (el backend hace uno a la vez).
@@ -133,7 +135,17 @@ export function SummaryScreen() {
 
   const resultData =
     result !== null && result !== 'error' && result.scanId === doneId ? result.data : null;
-  const items = resultData?.items;
+  // Lo que ya se limpió sobre este análisis deja de ofrecerse hasta el próximo.
+  const cleaned = state.cleaned !== null && state.cleaned.scanId === doneId ? state.cleaned : null;
+  const items = useMemo(() => {
+    if (resultData === null) return undefined;
+    if (cleaned === null) return resultData.items;
+    const gone = new Set(cleaned.ids);
+    return resultData.items.filter((c) => !gone.has(c.id));
+  }, [resultData, cleaned]);
+  const filter = filterBy !== null && filterBy.scanId === doneId ? filterBy.key : null;
+  const setFilter = (key: SegmentKey | null) =>
+    setFilterBy(key === null || doneId === null ? null : { scanId: doneId, key });
   const selected = useMemo(() => {
     const executable = new Set((items ?? []).filter(isExecutable).map((c) => c.id));
     const base = state.picked ?? [...defaultSelection(items ?? [])];
@@ -144,6 +156,14 @@ export function SummaryScreen() {
   const toggle = (id: number) => {
     const next = new Set(selected);
     if (!next.delete(id)) next.add(id);
+    setPicked([...next]);
+  };
+  const toggleMany = (ids: readonly number[], on: boolean) => {
+    const next = new Set(selected);
+    for (const id of ids) {
+      if (on) next.add(id);
+      else next.delete(id);
+    }
     setPicked([...next]);
   };
 
@@ -303,20 +323,30 @@ export function SummaryScreen() {
           )}
           {resultData !== null && (
             <>
+              {cleaned !== null && cleaned.bytes > 0 && (
+                <p role="status" className="summary-strip">
+                  {t('summary.cleanedSince', { size: bytes(cleaned.bytes) })}
+                </p>
+              )}
               <StowBar
                 segments={resultData.segments}
                 capacity={drive.total_bytes}
-                active={active}
+                active={active ?? filter}
                 onActive={setActive}
                 animate={scanState.status === 'done'}
+                filter={filter}
+                onFilter={setFilter}
               />
               <Recommendations
-                items={resultData.items}
+                items={items ?? []}
                 zones={resultData.zones}
                 selected={selected}
                 onToggle={toggle}
+                onToggleMany={toggleMany}
                 active={active}
                 onActive={setActive}
+                filter={filter}
+                onClearFilter={() => setFilter(null)}
               />
               <div className="summary-dock">
                 <p className="summary-dock-sum">

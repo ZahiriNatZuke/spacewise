@@ -21,6 +21,8 @@ const cases = [
   ['check-workflows.mjs', 'workflows/bad-uses', 1],
   ['check-workflows.mjs', 'workflows/bad-no-permissions', 1],
   ['check-workflows.mjs', 'workflows/bad-write', 1],
+  ['check-workflows.mjs', 'workflows/good-known-tools', 0],
+  ['check-workflows.mjs', 'workflows/bad-known-tools', 1],
   ['check-signing-key.mjs', 'signing-key/good', 0],
   ['check-signing-key.mjs', 'signing-key/bad-job-env', 1],
   ['check-signing-key.mjs', 'signing-key/bad-workflow-env', 1],

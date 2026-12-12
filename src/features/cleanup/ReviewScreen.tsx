@@ -15,7 +15,13 @@ import type {
 import { UntrustedText } from '../../lib/UntrustedText';
 import { untrustedLabel } from '../../lib/untrusted-text';
 import { ruleLoses, ruleName } from '../rule-name';
-import { copyText, isBlocked, needsApproval, permanentOffered } from './cleanup-model';
+import {
+  copyText,
+  isBlocked,
+  needsApproval,
+  permanentOffered,
+  SHADER_CACHE_RULES,
+} from './cleanup-model';
 import { ModalDialog } from '../../components/ModalDialog';
 import './review.css';
 
@@ -155,6 +161,7 @@ export function ReviewScreen({
   const runnable = (plan?.items ?? []).filter(
     (item) => !isBlocked(item.command) && !excluded.has(item.rule_id),
   );
+  const shaders = runnable.some((item) => SHADER_CACHE_RULES.has(item.rule_id));
   const pending = runnable.filter((item) => needsApproval(item.command) && !approved.has(item.id));
   const permanentItems = runnable.filter((item) => permanent.has(item.id));
   const canConfirm =
@@ -591,6 +598,11 @@ export function ReviewScreen({
               {pending.length > 0 && <p>{t('cleanup.preview.needApproval')}</p>}
               {runnable.length === 0 && <p>{t('cleanup.preview.nothingRunnable')}</p>}
               {message !== null && <p role="alert">{message}</p>}
+              {shaders && (
+                <p className="review-warn" role="note">
+                  {t('cleanup.review.shaderWarning')}
+                </p>
+              )}
               <button
                 type="button"
                 className="btn-primary"

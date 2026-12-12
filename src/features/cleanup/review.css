@@ -446,6 +446,16 @@
   color: var(--color-ink-2);
 }
 
+/* Aviso antes de limpiar: cachés de shaders (la próxima carga de cada juego será lenta). */
+.review-warn {
+  margin: 0;
+  padding: var(--space-2) var(--space-3);
+  border-inline-start: var(--stroke-gap) solid var(--color-warn);
+  background: var(--color-surface-2);
+  font-size: var(--font-size-xs);
+  color: var(--color-ink);
+}
+
 @media (max-width: 900px) {
   .review-body {
     grid-template-columns: minmax(0, 1fr);

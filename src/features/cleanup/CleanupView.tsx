@@ -13,7 +13,13 @@ import { StateMessage } from '../../components/StateMessage';
 import { UntrustedText } from '../../lib/UntrustedText';
 import { untrustedLabel } from '../../lib/untrusted-text';
 import { CandidateTable } from './CandidateTable';
-import { copyText, defaultSelection, isExecutable, type CleanupCandidate } from './cleanup-model';
+import {
+  cleanedCandidateIds,
+  copyText,
+  defaultSelection,
+  isExecutable,
+  type CleanupCandidate,
+} from './cleanup-model';
 import { MissingFolders } from './MissingFolders';
 import { ResultsPanel } from './ResultsPanel';
 import { ReviewScreen } from './ReviewScreen';
@@ -41,6 +47,12 @@ interface CleanupViewProps {
   onReviewHandled?: () => void;
   /** Vuelve al Resumen cuando la revisión se abrió desde allí. */
   onBackToSummary?: () => void;
+  /** Candidatos ya limpiados sobre este análisis: no se vuelven a ofrecer. */
+  hiddenIds?: readonly number[];
+  /** Una limpieza real terminó: estos candidatos quedaron hechos y se liberó tanto espacio. */
+  onCleaned?: (ids: readonly number[], bytes: number) => void;
+  /** El espacio libre del disco cambió (por ejemplo, al vaciar la Papelera). */
+  onSpaceChanged?: () => void;
 }
 
 function CopyButton({ text }: { text: string }) {
@@ -97,9 +109,18 @@ export function CleanupView({
   reviewIds = null,
   onBackToSummary,
   onReviewHandled,
+  hiddenIds,
+  onCleaned,
+  onSpaceChanged,
 }: CleanupViewProps) {
   const { t, bytes } = useI18n();
-  const [items, setItems] = useState<CleanupCandidate[] | null>(null);
+  const [loaded, setLoaded] = useState<CleanupCandidate[] | null>(null);
+  // Lo ya limpiado sobre este análisis no se vuelve a ofrecer (seguiría en la lista hasta reanalizar).
+  const items = useMemo(() => {
+    if (loaded === null || hiddenIds === undefined || hiddenIds.length === 0) return loaded;
+    const hidden = new Set(hiddenIds);
+    return loaded.filter((c) => !hidden.has(c.id));
+  }, [loaded, hiddenIds]);
   const [failed, setFailed] = useState(false);
   const [disabled, setDisabled] = useState<readonly DisabledRuleDto[]>([]);
   const [zones, setZones] = useState<readonly ProtectedZoneDto[]>([]);
@@ -149,14 +170,16 @@ export function CleanupView({
     load().then(
       ({ all, off, protectedZones }) => {
         if (!alive) return;
+        const hidden = new Set(hiddenIds ?? []);
+        const visible = all.filter((c) => !hidden.has(c.id));
         setZones(protectedZones);
-        setItems(all);
+        setLoaded(all);
         setDisabled(off);
-        const start = defaultSelection(all);
-        for (const c of all) if (queued.includes(c.id) && isExecutable(c)) start.add(c.id);
+        const start = defaultSelection(visible);
+        for (const c of visible) if (queued.includes(c.id) && isExecutable(c)) start.add(c.id);
         if (reviewIds !== null) {
           // Viene del Resumen: lo que se marcó allí es la selección, y se abre la revisión sin más pasos.
-          const ids = all
+          const ids = visible
             .filter((c) => reviewIds.includes(c.id) && isExecutable(c))
             .map((c) => c.id);
           setSelected(new Set(ids));
@@ -230,6 +253,16 @@ export function CleanupView({
           setReport(null);
           setReloadKey((n) => n + 1);
         }}
+        onSummary={
+          onBackToSummary === undefined
+            ? undefined
+            : () => {
+                setReport(null);
+                setReloadKey((n) => n + 1);
+                onBackToSummary();
+              }
+        }
+        onSpaceChanged={onSpaceChanged}
       />
     );
   }
@@ -255,6 +288,8 @@ export function CleanupView({
         onDone={(done) => {
           setPreview(null);
           setReport(done);
+          const ids = cleanedCandidateIds(loaded ?? [], done);
+          if (!done.dry_run) onCleaned?.(ids, done.freed_bytes + done.moved_to_recycle_bin_bytes);
         }}
       />
     );
@@ -321,7 +356,7 @@ export function CleanupView({
             label: t('state.retry'),
             onClick: () => {
               setFailed(false);
-              setItems(null);
+              setLoaded(null);
               setReloadKey((n) => n + 1);
             },
           }}

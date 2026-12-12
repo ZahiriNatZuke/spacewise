@@ -24,6 +24,8 @@ interface CandidateTableProps {
   onRowActive?: (candidate: CandidateDto | null) => void;
   /** Filas que se ven atenuadas (el resto está señalado en la barra o la leyenda). */
   isDimmed?: (candidate: CandidateDto) => boolean;
+  /** Contenido de la cabecera de la columna de casillas («elegir todo»). */
+  selectAll?: ReactNode;
 }
 
 /** Ruta acortada por el medio: la unidad, «…» y las dos últimas carpetas. */
@@ -64,6 +66,7 @@ export function CandidateTable({
   zones = [],
   onRowActive,
   isDimmed,
+  selectAll,
 }: CandidateTableProps) {
   const { t, lang, bytes } = useI18n();
   const [open, setOpen] = useState<ReadonlySet<number>>(() => new Set(initialOpen));
@@ -103,7 +106,7 @@ export function CandidateTable({
     <table className="cand-table" aria-labelledby={labelledBy}>
       <thead>
         <tr>
-          {renderSelect !== undefined && <td className="cand-cb" />}
+          {renderSelect !== undefined && <td className="cand-cb">{selectAll}</td>}
           <th scope="col">{t('cleanup.col.what')}</th>
           <th scope="col" className="cand-r">
             {t('cleanup.col.frees')}

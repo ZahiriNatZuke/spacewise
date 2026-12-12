@@ -319,7 +319,8 @@
       "used": "{used} used of {total}",
       "clean": "Clean {size}",
       "simulate": "Simulate without deleting",
-      "note": "What goes to the Recycle Bin can be recovered. Every cleanup is kept in the log."
+      "note": "What goes to the Recycle Bin can be recovered. Every cleanup is kept in the log.",
+      "shaderWarning": "This includes shader caches: they come back on their own, but the next time you open each game it may take several minutes to load while they are rebuilt."
     },
     "permanent": {
       "title": "Permanent delete",
@@ -351,7 +352,8 @@
       "back": "Back to the list",
       "failedBin": "It could not be completed: {message}",
       "cancelledNothing": "The confirmation was cancelled. Nothing was done.",
-      "busy": "Another cleanup is running."
+      "busy": "Another cleanup is running.",
+      "backSummary": "Back to Summary"
     },
     "result": {
       "partial": "Partial: some items were not cleaned",
@@ -572,7 +574,13 @@
       "oldDownloads": "You lose files you downloaded a while ago; they go to the Recycle Bin.",
       "hibernation": "You lose hibernation and fast startup until you turn it back on.",
       "dockerPrune": "You lose stopped containers and unused images; they must be downloaded again."
-    }
+    },
+    "selectAll": "Select all",
+    "filterHint": "Click to list only this category",
+    "filterOn": "Only “{category}”: {shown} of {total} cleanups.",
+    "filterClear": "Show all",
+    "filterEmpty": "Nothing to recover in “{category}”.",
+    "cleanedSince": "You already cleaned {size} since this scan. The bar shows the space as it was before: scan again to bring it up to date."
   },
   "unit": {
     "B": "B",

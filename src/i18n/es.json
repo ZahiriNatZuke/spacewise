@@ -319,7 +319,8 @@
       "used": "{used} usados de {total}",
       "clean": "Limpiar {size}",
       "simulate": "Simular sin borrar",
-      "note": "Lo que va a la Papelera se puede recuperar. Cada limpieza queda en el registro."
+      "note": "Lo que va a la Papelera se puede recuperar. Cada limpieza queda en el registro.",
+      "shaderWarning": "Incluye cachés de shaders: se vuelven a crear solas, pero la próxima vez que abras cada juego la carga puede tardar varios minutos mientras los recompila."
     },
     "permanent": {
       "title": "Borrado definitivo",
@@ -351,7 +352,8 @@
       "back": "Volver a la lista",
       "failedBin": "No se pudo completar: {message}",
       "cancelledNothing": "Se canceló la confirmación. No se hizo nada.",
-      "busy": "Hay otra limpieza en curso."
+      "busy": "Hay otra limpieza en curso.",
+      "backSummary": "Volver al resumen"
     },
     "result": {
       "partial": "Parcial: algunos elementos no se limpiaron",
@@ -572,7 +574,13 @@
       "oldDownloads": "Se pierden los ficheros que bajaste hace tiempo; van a la Papelera.",
       "hibernation": "Se pierde la hibernación y el inicio rápido hasta que la reactives.",
       "dockerPrune": "Se pierden imágenes y contenedores parados; hay que volver a bajarlos."
-    }
+    },
+    "selectAll": "Elegir todas",
+    "filterHint": "Clic para ver solo esta categoría en la lista",
+    "filterOn": "Solo «{category}»: {shown} de {total} limpiezas.",
+    "filterClear": "Ver todas",
+    "filterEmpty": "No hay nada que recuperar en «{category}».",
+    "cleanedSince": "Ya limpiaste {size} desde este análisis. La barra muestra el reparto de antes de limpiar: vuelve a analizar para verlo al día."
   },
   "unit": {
     "B": "B",

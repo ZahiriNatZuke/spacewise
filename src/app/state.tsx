@@ -60,6 +60,18 @@ export interface AppState {
   picked: readonly number[] | null;
   /** Selección del Resumen que Limpieza debe abrir directamente en la revisión; `null` si ninguna. */
   reviewIds: readonly number[] | null;
+  /**
+   * Lo que ya se limpió sobre el último análisis de la unidad elegida: esos candidatos dejan de
+   * ofrecerse y el Resumen avisa de que el reparto es de antes de limpiar. `null` si nada.
+   */
+  cleaned: CleanedSinceScan | null;
+}
+
+/** Candidatos limpiados (ids de `get_recommendations`) y espacio liberado desde un análisis. */
+export interface CleanedSinceScan {
+  scanId: number;
+  ids: readonly number[];
+  bytes: number;
 }
 
 type Action =
@@ -74,7 +86,8 @@ type Action =
   | { type: 'focus-handled' }
   | { type: 'pick'; ids: readonly number[] }
   | { type: 'review-selection'; ids: readonly number[] }
-  | { type: 'review-handled' };
+  | { type: 'review-handled' }
+  | { type: 'cleaned'; scanId: number; ids: readonly number[]; bytes: number };
 
 export function reducer(state: AppState, action: Action): AppState {
   switch (action.type) {
@@ -96,6 +109,7 @@ export function reducer(state: AppState, action: Action): AppState {
             picked: null,
             reviewIds: null,
             scanStats: state.results[action.letter] ?? null,
+            cleaned: null,
           };
     case 'drives-loaded': {
       const keep = action.drives.some((d) => d.letter === state.drive);
@@ -110,6 +124,7 @@ export function reducer(state: AppState, action: Action): AppState {
         picked: keep ? state.picked : null,
         reviewIds: keep ? state.reviewIds : null,
         scanStats: keep ? state.scanStats : null,
+        cleaned: keep ? state.cleaned : null,
       };
     }
     case 'drives-failed':
@@ -141,6 +156,7 @@ export function reducer(state: AppState, action: Action): AppState {
               focusCandidate: null,
               picked: null,
               reviewIds: null,
+              cleaned: null,
             };
       }
       return action.scanId === state.scanId
@@ -153,7 +169,20 @@ export function reducer(state: AppState, action: Action): AppState {
             focusCandidate: null,
             picked: null,
             reviewIds: null,
+            cleaned: null,
           };
+    }
+    case 'cleaned': {
+      if (action.scanId !== state.scanId || action.ids.length === 0) return state;
+      const prev = state.cleaned?.scanId === action.scanId ? state.cleaned : null;
+      const ids = [...new Set([...(prev?.ids ?? []), ...action.ids])];
+      return {
+        ...state,
+        cleaned: { scanId: action.scanId, ids, bytes: (prev?.bytes ?? 0) + action.bytes },
+        // Lo limpiado sale de la selección del Resumen.
+        picked: state.picked === null ? null : state.picked.filter((id) => !ids.includes(id)),
+        queued: state.queued.filter((id) => !ids.includes(id)),
+      };
     }
     case 'pick':
       return { ...state, picked: action.ids };
@@ -191,6 +220,7 @@ export const INITIAL_STATE: AppState = {
   focusCandidate: null,
   picked: null,
   reviewIds: null,
+  cleaned: null,
 };
 
 function withSavedSizeMode(initial: AppState): AppState {
@@ -227,6 +257,10 @@ interface AppContextValue {
   reviewSelection: (ids: readonly number[]) => void;
   /** Limpieza ya abrió la revisión pedida. */
   reviewHandled: () => void;
+  /** Una limpieza real terminó: se apartan los candidatos limpiados y se relee el espacio libre. */
+  markCleaned: (scanId: number, ids: readonly number[], bytes: number) => void;
+  /** Vuelve a pedir la lista de discos (espacio libre al día) sin perder la unidad elegida. */
+  refreshDrives: () => void;
 }
 
 const AppContext = createContext<AppContextValue | null>(null);
@@ -299,6 +333,21 @@ export function AppProvider({ api, children }: { api: IpcApi; children: ReactNod
     };
   }, [api]);
 
+  // Releer los discos no tapa la lista que ya se ve si falla: el espacio libre se queda como estaba.
+  const refreshDrives = useCallback(() => {
+    api.listDrives().then(
+      (drives) => dispatch({ type: 'drives-loaded', drives }),
+      () => undefined,
+    );
+  }, [api]);
+
+  // El espacio libre cambia también fuera de la app: al volver a la ventana se relee.
+  useEffect(() => {
+    const onFocus = () => refreshDrives();
+    window.addEventListener('focus', onFocus);
+    return () => window.removeEventListener('focus', onFocus);
+  }, [refreshDrives]);
+
   // El tema vive en los ajustes del backend: se lee al arrancar y se aplica sin esperar a Ajustes.
   useEffect(() => {
     let cancelled = false;
@@ -331,6 +380,13 @@ export function AppProvider({ api, children }: { api: IpcApi; children: ReactNod
     [],
   );
   const reviewHandled = useCallback(() => dispatch({ type: 'review-handled' }), []);
+  const markCleaned = useCallback(
+    (scanId: number, ids: readonly number[], bytes: number) => {
+      dispatch({ type: 'cleaned', scanId, ids, bytes });
+      refreshDrives();
+    },
+    [refreshDrives],
+  );
   const queueCandidate = useCallback((id: number) => dispatch({ type: 'queue-candidate', id }), []);
   const focusHandled = useCallback(() => dispatch({ type: 'focus-handled' }), []);
   const setSizeMode = useCallback((mode: SizeMode) => {
@@ -357,6 +413,8 @@ export function AppProvider({ api, children }: { api: IpcApi; children: ReactNod
       setPicked,
       reviewSelection,
       reviewHandled,
+      markCleaned,
+      refreshDrives,
     }),
     [
       api,
@@ -373,6 +431,8 @@ export function AppProvider({ api, children }: { api: IpcApi; children: ReactNod
       setPicked,
       reviewSelection,
       reviewHandled,
+      markCleaned,
+      refreshDrives,
     ],
   );
   return <AppContext.Provider value={value}>{children}</AppContext.Provider>;

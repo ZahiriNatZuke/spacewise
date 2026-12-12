@@ -5,6 +5,9 @@ name: known-tools
 #   falla si no es idéntica a la versionada. Solo lectura.
 # - `open-pr` (semanal o a mano): propone versiones nuevas (solo con >= 7 días de publicadas),
 #   regenera la tabla y abre un PR. NUNCA activa auto-merge: lo revisa y fusiona una persona.
+#   Si el repositorio no deja que Actions cree PR (ajuste «Allow GitHub Actions to create and
+#   approve pull requests»), la rama queda subida y se avisa con un issue que enlaza la comparación,
+#   en vez de fallar cada semana.
 
 on:
   schedule:
@@ -52,6 +55,7 @@ jobs:
     permissions:
       contents: write
       pull-requests: write
+      issues: write
     steps:
       - name: Clonar el repositorio
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -98,6 +102,26 @@ jobs:
           - **No se fusiona solo.** Revisa el diff de la lista y de la tabla.
           - Un PR abierto con `GITHUB_TOKEN` no dispara CI: antes de fusionar, lanza `ci.yml` a mano con `workflow_dispatch` sobre esta rama.
           BODY
-          gh pr create --repo "$REPO" --base "$BASE" --head "$branch" \
-            --title "chore(known-tools): actualizar la lista fijada y la tabla de hashes" \
-            --body-file "$RUNNER_TEMP/pr-body.md"
+          title="chore(known-tools): actualizar la lista fijada y la tabla de hashes"
+          if gh pr create --repo "$REPO" --base "$BASE" --head "$branch" \
+            --title "$title" --body-file "$RUNNER_TEMP/pr-body.md"; then
+            exit 0
+          fi
+          # Sin permiso para crear PR: la rama ya está subida. Se avisa con un issue (uno solo
+          # abierto a la vez; las semanas siguientes comentan en él) para abrir el PR a mano.
+          compare="https://github.com/${REPO}/compare/${BASE}...${branch}?expand=1"
+          {
+            echo "No se pudo abrir el PR automático: el repositorio no deja que GitHub Actions cree pull requests."
+            echo
+            echo "La rama \`${branch}\` tiene la propuesta. Para revisarla y abrir el PR a mano: ${compare}"
+            echo
+            cat "$RUNNER_TEMP/pr-body.md"
+          } > "$RUNNER_TEMP/issue-body.md"
+          issue_title="known-tools: hay versiones nuevas para revisar"
+          existing="$(gh issue list --repo "$REPO" --state open --search "in:title \"${issue_title}\"" --json number --jq '.[0].number // empty')"
+          if [ -n "$existing" ]; then
+            gh issue comment "$existing" --repo "$REPO" --body-file "$RUNNER_TEMP/issue-body.md"
+          else
+            gh issue create --repo "$REPO" --title "$issue_title" --body-file "$RUNNER_TEMP/issue-body.md"
+          fi
+          echo "::warning::PR no creado (Actions no puede crear PR en este repositorio); aviso en un issue con la rama ${branch}."

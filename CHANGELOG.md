@@ -4,6 +4,16 @@ All notable changes to Spacewise are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Added
+
+- **Clean what needs administrator rights:** Windows' temporary files, installed update downloads, error reports, the
+  previous Windows installation and other rules that were only shown can now be cleaned. Nothing runs until you confirm
+  and accept the Windows prompt, and a separate program does the work and closes when it ends.
+- **Scan with administrator permissions:** an optional, faster scan that reads the drive's file index and includes the
+  folders your user cannot read.
+
 ## [0.2.1] - 2026-12-12
 
 ### Added

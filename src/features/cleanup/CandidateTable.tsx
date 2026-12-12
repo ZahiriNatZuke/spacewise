@@ -80,9 +80,11 @@ export function CandidateTable({
     });
 
   const how = (c: CandidateDto) =>
-    c.actionability.kind === 'informative'
-      ? t(`cleanup.informative.${c.actionability.reason ?? 'dangerous'}`)
-      : t(`cleanup.method.${c.method}`);
+    c.actionability.kind === 'elevated'
+      ? t('cleanup.elevated.how')
+      : c.actionability.kind === 'informative'
+        ? t(`cleanup.informative.${c.actionability.reason ?? 'dangerous'}`)
+        : t(`cleanup.method.${c.method}`);
 
   // Varias filas con el mismo nombre (una por biblioteca o carpeta) se distinguen por la ruta; cada
   // fila sigue siendo un candidato del plan, así que no se agrupan.

@@ -9,7 +9,7 @@ fn sources(dir: &Path, out: &mut Vec<PathBuf>) {
         let p = e.unwrap().path();
         if p.is_dir() {
             sources(&p, out);
-        } else if p.extension().is_some_and(|x| x == "rs") {
+        } else if p.extension().is_some_and(|x| x == "rs") && !p.ends_with("tests.rs") {
             out.push(p);
         }
     }
@@ -36,6 +36,23 @@ fn no_data_access_rights_are_requested() {
     for p in crate_sources() {
         let code = production(&p);
         for banned in ["GENERIC_READ", "FILE_READ_DATA", "GENERIC_ALL", "ReadFile"] {
+            // The journal and the MFT are read from the volume handle, which only opens elevated
+            // and only as `\\.\X:` or as the disk that volume is on (REQ-094): one definition of
+            // the right and its three uses.
+            if p.ends_with(r"ffi\volume.rs") {
+                let volume = r#"open(&format!(r"\\.\{}:", checked(letter)?), GENERIC_READ,"#;
+                let disk = r#"open(&format!(r"\\.\PhysicalDrive{disk}"), GENERIC_READ,"#;
+                let (count, uses) = match banned {
+                    "GENERIC_READ" => {
+                        (4, code.matches(volume).count() + code.matches(disk).count())
+                    }
+                    "ReadFile" => (2, 3),
+                    _ => (0, 3),
+                };
+                assert_eq!(code.matches(banned).count(), count, "{banned}");
+                assert_eq!(uses, 3);
+                continue;
+            }
             assert!(!code.contains(banned), "{banned} in {}", p.display());
         }
     }

@@ -60,8 +60,9 @@ disabled through the app's configuration.
 
 ## Permissions
 
-Spacewise does not need administrator rights. Some areas of the system can only be read with administrator rights;
-in that case the app shows them as information and does not try to get around the permission.
+Spacewise works without administrator rights. Only when you ask for a cleanup or a scan that needs them, Windows asks you
+and, if you accept, a separate program (`spacewise-helper.exe`) does the work and closes when it ends. It sends nothing
+either: it only talks to the app, inside your computer.
 
 ## How to delete your data
 

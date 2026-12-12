@@ -4,6 +4,7 @@
 pub mod app;
 pub mod clean;
 pub mod commands;
+pub mod elevated;
 pub mod error;
 pub mod guard;
 pub mod open;

@@ -9,6 +9,7 @@ import {
   type CandidateDto,
   type CleanItemDto,
   type CleanReportDto,
+  type ElevatedReportDto,
   type ErrorCode,
   type ExplorerView,
   type DriveDto,
@@ -59,6 +60,8 @@ export interface MockControls {
   setDialogAnswer(answer: DialogAnswer): void;
   /** The folder the next `pickMarkerFolder` returns (`null`: the user cancels). */
   setPickedFolder(folder: string | null): void;
+  /** Whether `elevationAvailable` answers true. */
+  setElevationAvailable(available: boolean): void;
   /** Emits `scan://progress` for the current scan. */
   emitProgress(partial?: Partial<ProgressEvent>): void;
   /** Emits `scan://finished` and, when completed, makes the scan readable. */
@@ -78,6 +81,10 @@ export interface MockOptions {
   autoFinishScan?: boolean;
   /** Add a candidate that admits permanent delete, to see its option and dialog (default false). */
   permanentDeleteCandidate?: boolean;
+  /** Add two `elevated` candidates (the same rule twice plus another), default false. */
+  elevatedCandidates?: boolean;
+  /** The administrator helper exists (default true). */
+  elevationAvailable?: boolean;
 }
 
 export interface MockIpc {
@@ -357,6 +364,51 @@ const PERMANENT_CANDIDATE: CandidateDto =
     permanent_delete_allowed: true,
   });
 
+/** Offered only with `elevatedCandidates`: two candidates of one rule plus one of another. */
+const ELEVATED_CANDIDATES: readonly CandidateDto[] = [
+  candidate(7, {
+    rule_id: 'windows-update-cache',
+    category: 'system',
+    name_es: 'Descargas de Windows Update',
+    name_en: 'Windows Update downloads',
+    desc_es: 'Archivos que Windows descargó para actualizarse',
+    desc_en: 'Files Windows downloaded to update itself',
+    loss_es: 'Windows los vuelve a descargar si los necesita.',
+    loss_en: 'Windows downloads them again if it needs them.',
+    path: 'C:\\Windows\\SoftwareDistribution\\Download',
+    risk: 'revisar',
+    method: 'delete',
+    freeable_bytes: 900 * MIB,
+    actionability: { kind: 'elevated' },
+  }),
+  candidate(8, {
+    rule_id: 'windows-update-cache',
+    category: 'system',
+    name_es: 'Descargas de Windows Update',
+    name_en: 'Windows Update downloads',
+    loss_es: 'Windows los vuelve a descargar si los necesita.',
+    loss_en: 'Windows downloads them again if it needs them.',
+    path: 'C:\\Windows\\SoftwareDistribution\\DeliveryOptimization',
+    risk: 'revisar',
+    method: 'delete',
+    freeable_bytes: 300 * MIB,
+    actionability: { kind: 'elevated' },
+  }),
+  candidate(9, {
+    rule_id: 'windows-old',
+    category: 'system',
+    name_es: 'Instalación anterior de Windows',
+    name_en: 'Previous Windows installation',
+    loss_es: 'Ya no podrás volver a la versión anterior de Windows.',
+    loss_en: 'You will no longer be able to go back to the previous Windows version.',
+    path: 'C:\\Windows.old',
+    risk: 'peligroso',
+    method: 'delete',
+    freeable_bytes: 12 * GIB,
+    actionability: { kind: 'elevated' },
+  }),
+];
+
 const UNKNOWN_TOOL_ID = 2;
 
 const WEEKDAY_INDEX: Record<Weekday, number> = {
@@ -400,9 +452,12 @@ interface Plan {
 
 export function createMockIpc(options: MockOptions = {}): MockIpc {
   const autoFinish = options.autoFinishScan ?? true;
-  const CANDIDATES: readonly CandidateDto[] = options.permanentDeleteCandidate
-    ? [...BASE_CANDIDATES, PERMANENT_CANDIDATE]
-    : BASE_CANDIDATES;
+  const CANDIDATES: readonly CandidateDto[] = [
+    ...BASE_CANDIDATES,
+    ...(options.permanentDeleteCandidate ? [PERMANENT_CANDIDATE] : []),
+    ...(options.elevatedCandidates ? ELEVATED_CANDIDATES : []),
+  ];
+  let elevationOn = options.elevationAvailable ?? true;
   const { byId } = buildTree();
   const fileCount = [...byId.values()].filter((n) => n.kind === 'file').length;
   const protectedZones = (): ProtectedZoneDto[] =>
@@ -608,6 +663,46 @@ export function createMockIpc(options: MockOptions = {}): MockIpc {
           finishScan('completed');
         });
       return Promise.resolve({ scan_id: currentScan });
+    },
+    startScanElevated(letter) {
+      enter('start_scan_elevated', { letter });
+      if (dialog === 'cancel') throw new IpcError('Cancelled', 'cancelado por el usuario');
+      return raw.startScan(letter);
+    },
+    elevationAvailable() {
+      enter('elevation_available');
+      return Promise.resolve(elevationOn);
+    },
+    runElevatedRules(scanId, candidateIds) {
+      enter('run_elevated_rules', { scanId, candidateIds });
+      if (candidateIds.length === 0 || new Set(candidateIds).size !== candidateIds.length) {
+        throw new IpcError('InvalidArgument', 'ids vacíos o repetidos');
+      }
+      requireScan(scanId);
+      const rules = new Map<string, number>();
+      for (const cid of candidateIds) {
+        const c = CANDIDATES.find((x) => x.id === cid);
+        if (!c) throw new IpcError('NotFound', 'candidato desconocido');
+        if (c.actionability.kind !== 'elevated') {
+          throw new IpcError('Rejected', 'este candidato no necesita permisos de administrador');
+        }
+        rules.set(c.rule_id, (rules.get(c.rule_id) ?? 0) + c.freeable_bytes);
+      }
+      guardBusy();
+      guardDialog();
+      const items = [...rules].map(([rule_id, bytes]) => ({
+        rule_id,
+        result: 'done' as const,
+        freed_bytes: bytes,
+        deleted: 10,
+        kept: 0,
+        failed: 0,
+      }));
+      const report: ElevatedReportDto = {
+        items,
+        freed_bytes: items.reduce((sum, i) => sum + i.freed_bytes, 0),
+      };
+      return Promise.resolve(report);
     },
     cancelScan(scanId) {
       enter('cancel_scan', { scanId });
@@ -1007,6 +1102,9 @@ export function createMockIpc(options: MockOptions = {}): MockIpc {
     },
     setBusy(value) {
       busy = value;
+    },
+    setElevationAvailable(available) {
+      elevationOn = available;
     },
     setDialogAnswer(answer) {
       dialog = answer;

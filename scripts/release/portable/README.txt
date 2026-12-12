@@ -1,7 +1,7 @@
 Spacewise - portable version (no scheduled tasks)
 =================================================
 
-This folder holds Spacewise.exe (the application), spacewise-cli.exe (the command line), LICENSE
+This folder holds Spacewise.exe (the application), spacewise-cli.exe (the command line), spacewise-helper.exe (the helper that asks for administrator rights only when needed), LICENSE
 and this text. They are the same programs the installer ships.
 
 HOW TO USE IT

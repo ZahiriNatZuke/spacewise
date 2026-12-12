@@ -20,6 +20,8 @@ pub const TAG_SYMLINK: u32 = 0xA000_000C;
 pub const TAG_APPEXECLINK: u32 = 0x8000_001B;
 /// `IO_REPARSE_TAG_CLOUD` (the `CLOUD_1`..`CLOUD_F` variants differ in bits 12-15).
 pub const TAG_CLOUD: u32 = 0x9000_001A;
+/// `IO_REPARSE_TAG_WOF`: a file Windows compressed as a whole. Windows hides it in listings.
+pub const TAG_WOF: u32 = 0x8000_0017;
 const TAG_CLOUD_MASK: u32 = 0xFFFF_0FFF;
 
 /// Bit 29 of the tag: `IsReparseTagNameSurrogate`.

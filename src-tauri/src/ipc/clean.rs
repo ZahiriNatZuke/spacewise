@@ -328,12 +328,12 @@ fn is_busy(state: &AppState) -> IpcResult<bool> {
 }
 
 /// Marks a cleanup as running in this process until dropped.
-struct RunSlot<'a> {
+pub(super) struct RunSlot<'a> {
     state: &'a AppState,
 }
 
 impl<'a> RunSlot<'a> {
-    fn take(state: &'a AppState, token: &CancelToken) -> IpcResult<Self> {
+    pub(super) fn take(state: &'a AppState, token: &CancelToken) -> IpcResult<Self> {
         let mut slot = state.lock_cleanup_run();
         if slot.is_some() {
             return Err(IpcError::busy("hay otra limpieza en curso"));

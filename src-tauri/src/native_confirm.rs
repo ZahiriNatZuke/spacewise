@@ -269,6 +269,86 @@ The approval is only valid for this SHA-256."
     answer.primary
 }
 
+/// One rule of the confirmation of [`confirm_elevated`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ElevatedItem {
+    pub name_es: String,
+    pub name_en: String,
+    /// What is lost, in Spanish and English, when the rule is a dangerous one.
+    pub warning: Option<(String, String)>,
+    /// Size the scan found.
+    pub bytes: u64,
+}
+
+/// Running rules with admin (REQ-093): nothing goes to the Recycle Bin. A dangerous rule, done
+/// with its official tool, also needs the box ticked.
+#[must_use]
+pub fn confirm_elevated(
+    dialog: &dyn NativeDialog,
+    language: Language,
+    items: &[ElevatedItem],
+) -> bool {
+    let list = items
+        .iter()
+        .map(|i| {
+            let name = tr(language, &i.name_es, &i.name_en);
+            tr(
+                language,
+                &format!("• {name} (hasta {})", format_bytes(i.bytes)),
+                &format!("• {name} (up to {})", format_bytes(i.bytes)),
+            )
+        })
+        .collect::<Vec<_>>()
+        .join("\n");
+    let warnings: Vec<String> = items
+        .iter()
+        .filter_map(|i| i.warning.as_ref().map(|w| (i, w)))
+        .map(|(i, (es, en))| {
+            tr(
+                language,
+                &format!("{}: {es}", i.name_es),
+                &format!("{}: {en}", i.name_en),
+            )
+        })
+        .collect();
+    let mut content = tr(
+        language,
+        &format!(
+            "Se hará con permisos de administrador y no pasa por la Papelera: no se podrá \
+             deshacer.\n\n{list}"
+        ),
+        &format!(
+            "This runs with administrator permissions and skips the Recycle Bin: it cannot be \
+             undone.\n\n{list}"
+        ),
+    );
+    for warning in &warnings {
+        content.push_str("\n\n");
+        content.push_str(warning);
+    }
+    let needs_box = !warnings.is_empty();
+    let answer = dialog.show(&DialogSpec {
+        title: TITLE.to_owned(),
+        instruction: tr(
+            language,
+            "Limpiar con permisos de administrador",
+            "Clean with administrator permissions",
+        ),
+        content,
+        details: None,
+        checkbox: needs_box.then(|| {
+            tr(
+                language,
+                "Entiendo lo que se pierde y quiero continuar",
+                "I understand what is lost and want to continue",
+            )
+        }),
+        primary: tr(language, "Continuar", "Continue"),
+        cancel: cancel(language),
+    });
+    answer.primary && (answer.checked || !needs_box)
+}
+
 /// Emptying the Recycle Bin has its own confirmation (REQ-029). The figures are `None` when the
 /// bin could not be queried.
 #[must_use]

@@ -129,8 +129,26 @@ export type Risk = 'seguro' | 'revisar' | 'peligroso';
 export type Method = 'command' | 'delete' | 'recycle';
 export type InformativeReason = 'removable_volume' | 'requires_admin' | 'dangerous';
 
+export type ElevatedResultKind = 'done' | 'partial' | 'nothing' | 'in_use' | 'failed' | 'cancelled';
+
+/** Outcome of one rule run with administrator permissions (the unit is the rule). */
+export interface ElevatedRuleResultDto {
+  rule_id: string;
+  result: ElevatedResultKind;
+  freed_bytes: number;
+  deleted: number;
+  kept: number;
+  failed: number;
+  error_code?: number;
+}
+
+export interface ElevatedReportDto {
+  items: ElevatedRuleResultDto[];
+  freed_bytes: number;
+}
+
 export interface ActionabilityDto {
-  kind: 'executable' | 'guide' | 'informative';
+  kind: 'executable' | 'guide' | 'informative' | 'elevated';
   /** Only for `informative`. */
   reason?: InformativeReason;
 }
@@ -455,6 +473,12 @@ export type Unlisten = () => void;
 export interface IpcApi {
   listDrives(): Promise<DriveDto[]>;
   startScan(letter: string): Promise<ScanStarted>;
+  /** Same as `startScan`, with administrator permissions (Windows asks for them). */
+  startScanElevated(letter: string): Promise<ScanStarted>;
+  /** The helper that runs administrator actions exists next to the app. */
+  elevationAvailable(): Promise<boolean>;
+  /** Runs the rules of these `elevated` candidates; Windows asks for permission first. */
+  runElevatedRules(scanId: number, candidateIds: number[]): Promise<ElevatedReportDto>;
   cancelScan(scanId: number): Promise<void>;
   getNode(scanId: number, nodeId: NodeId, depth?: number): Promise<ExplorerView>;
   getRecommendations(scanId: number, offset: number, limit: number): Promise<RecommendationsPage>;

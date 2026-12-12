@@ -391,6 +391,10 @@ Section Install
   ; makensis fails here, at packaging time, if it was not built first (`cargo build -p spacewise-cli --release`).
   File /a "/oname=spacewise-cli.exe" "${MAINBINARYSRCPATH}\..\spacewise-cli.exe"
 
+  ; The elevated helper (UAC on demand; not a service, no shortcut) goes the same way and for the same
+  ; reason: next to the app, signed beforehand (`cargo build -p spacewise-helper --release`).
+  File /a "/oname=spacewise-helper.exe" "${MAINBINARYSRCPATH}\..\spacewise-helper.exe"
+
   ; Copy resources
   {{#each resources_dirs}}
     CreateDirectory "$INSTDIR\\{{this}}"
@@ -546,6 +550,7 @@ Section Uninstall
   ; Copy main executable
   Delete "$INSTDIR\${MAINBINARYNAME}.exe"
   Delete "$INSTDIR\spacewise-cli.exe"
+  Delete "$INSTDIR\spacewise-helper.exe"
 
   ; Delete resources
   {{#each resources}}

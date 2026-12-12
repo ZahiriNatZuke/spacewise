@@ -75,25 +75,31 @@ impl NodeFlags {
     pub const fn bits(self) -> u8 {
         self.0
     }
+
+    /// Marks from raw bits (every bit is a defined mark).
+    #[must_use]
+    pub const fn from_bits(bits: u8) -> Self {
+        Self(bits)
+    }
 }
 
 /// One node: 40 bytes. `logical` and `on_disk` are subtree totals (for a file,
 /// its own size, 0 when it is a hardlink duplicate or cloud-only).
 #[derive(Debug, Clone, Copy)]
 pub struct Node {
-    parent: NodeId,
-    first_child: u32,
-    next_sibling: u32,
-    name_off: u32,
-    logical: u64,
-    on_disk: u64,
-    name_len: u16,
-    flags: NodeFlags,
-    category: Category,
+    pub(crate) parent: NodeId,
+    pub(crate) first_child: u32,
+    pub(crate) next_sibling: u32,
+    pub(crate) name_off: u32,
+    pub(crate) logical: u64,
+    pub(crate) on_disk: u64,
+    pub(crate) name_len: u16,
+    pub(crate) flags: NodeFlags,
+    pub(crate) category: Category,
 }
 
 impl Node {
-    const EMPTY: Self = Self {
+    pub(crate) const EMPTY: Self = Self {
         parent: NO_NODE,
         first_child: 0,
         next_sibling: 0,
@@ -116,6 +122,14 @@ pub struct NodeInfo {
     /// Own bytes on disk (0 for directories).
     pub on_disk: u64,
 }
+
+/// Nodes, names, hardlink map and group sizes of a tree, borrowed (`persist`).
+pub(crate) type RawParts<'a> = (
+    &'a [Node],
+    &'a NameArena,
+    Option<&'a [(NodeId, u32)]>,
+    &'a [u32],
+);
 
 /// The compact tree.
 #[derive(Debug, Clone, Default)]
@@ -404,6 +418,34 @@ impl Tree {
                     *slot = slot.saturating_add(n.on_disk);
                 }
             }
+        }
+    }
+
+    /// The raw parts, for the saved scan (`persist`).
+    pub(crate) fn raw_parts(&self) -> RawParts<'_> {
+        (
+            &self.nodes,
+            &self.names,
+            self.linked.as_deref(),
+            &self.group_len,
+        )
+    }
+
+    /// A tree from parts that `persist` has already validated: totals and categories are taken as
+    /// they are, nothing is recomputed.
+    pub(crate) fn from_parts(
+        mut nodes: Vec<Node>,
+        mut names: NameArena,
+        linked: Option<Vec<(NodeId, u32)>>,
+        group_len: Vec<u32>,
+    ) -> Self {
+        nodes.shrink_to_fit();
+        names.shrink_to_fit();
+        Self {
+            nodes,
+            names,
+            linked,
+            group_len,
         }
     }
 

@@ -69,6 +69,15 @@ pub struct Volume {
     pub media: VolumeMedia,
 }
 
+/// Serial of the volume that holds `root` (`FILE_ID_INFO.VolumeSerialNumber`): the value a scan
+/// of that root records, which names its saved scan (REQ-082). `None` when the root cannot be
+/// opened or the file system does not report it.
+#[must_use]
+pub fn volume_serial(root: &std::path::Path) -> Option<u64> {
+    let path = crate::walk::to_extended(root);
+    crate::ffi::dir::open_dir(&path).ok()?.volume_serial()
+}
+
 /// Classifies a drive from `GetDriveTypeW` and the bus type (when known).
 /// Returns `None` for drives that must not be listed (network, CD, RAM, ...).
 pub fn classify(drive_type: u32, bus_type: Option<u32>) -> Option<VolumeClass> {

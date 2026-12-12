@@ -15,6 +15,7 @@ use super::error::IpcResult;
 use super::guard;
 use super::open;
 use super::read::{self, DriveDto, RecommendationsPage, ScanStarted};
+use super::saved::{self, LoadedScanDto, SavedScanDto, SavedScansSizeDto};
 use super::scan::{EventSink, FINISHED_EVENT, FinishedEvent, PROGRESS_EVENT, ProgressEvent};
 use crate::settings::Settings;
 use crate::state::AppState;
@@ -73,6 +74,27 @@ pub fn get_recommendations(
     limit: u32,
 ) -> IpcResult<RecommendationsPage> {
     guard::run(|| read::get_recommendations(&state, scan_id, offset, limit))
+}
+
+#[tauri::command]
+pub fn list_saved_scans(state: State<'_, AppState>) -> IpcResult<Vec<SavedScanDto>> {
+    guard::run(|| Ok(saved::list_saved_scans(&state)))
+}
+
+/// Reads a saved scan into memory (seconds on a large drive: async pool).
+#[tauri::command(async)]
+pub fn load_saved_scan(state: State<'_, AppState>, letter: String) -> IpcResult<LoadedScanDto> {
+    guard::run(|| saved::load_saved_scan(&state, &letter))
+}
+
+#[tauri::command]
+pub fn get_saved_scans_size(state: State<'_, AppState>) -> IpcResult<SavedScansSizeDto> {
+    guard::run(|| Ok(saved::get_saved_scans_size(&state)))
+}
+
+#[tauri::command(async)]
+pub fn delete_saved_scans(state: State<'_, AppState>) -> IpcResult<SavedScansSizeDto> {
+    guard::run(|| saved::delete_saved_scans(&state))
 }
 
 #[tauri::command]
@@ -195,6 +217,10 @@ pub const COMMAND_NAMES: &[&str] = &[
     "cancel_scan",
     "get_node",
     "get_recommendations",
+    "list_saved_scans",
+    "load_saved_scan",
+    "get_saved_scans_size",
+    "delete_saved_scans",
     "get_settings",
     "set_settings",
     "pick_marker_folder",

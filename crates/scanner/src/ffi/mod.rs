@@ -5,3 +5,4 @@
 pub mod dir;
 pub mod r#enum;
 pub mod size;
+pub mod volume;

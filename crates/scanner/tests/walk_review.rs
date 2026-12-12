@@ -36,6 +36,17 @@ fn no_data_access_rights_are_requested() {
     for p in crate_sources() {
         let code = production(&p);
         for banned in ["GENERIC_READ", "FILE_READ_DATA", "GENERIC_ALL", "ReadFile"] {
+            // The journal and the MFT index are read from the volume handle, which only opens
+            // elevated and only as `\\.\X:` (REQ-094): one definition and one use.
+            if banned == "GENERIC_READ" && p.ends_with(r"ffi\volume.rs") {
+                assert_eq!(code.matches(banned).count(), 2, "{}", p.display());
+                assert!(
+                    code.contains(
+                        r#"open(&format!(r"\\.\{}:", checked(letter)?), GENERIC_READ, 0)"#
+                    )
+                );
+                continue;
+            }
             assert!(!code.contains(banned), "{banned} in {}", p.display());
         }
     }

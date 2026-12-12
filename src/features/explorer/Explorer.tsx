@@ -65,12 +65,16 @@ export interface ExplorerProps {
 /** Marcas por las que el backend no envía un nodo: nube o carpeta que no se leyó entera. */
 const NOT_SENDABLE: readonly string[] = ['cloud_only', 'unreadable', 'not_entered', 'truncated'];
 
-/** Lo que el modo experto puede enviar a la Papelera: solo una pista, el backend vuelve a mirar. */
+/**
+ * Lo que el modo experto puede enviar a la Papelera: solo una pista, el backend vuelve a mirar.
+ * Una ruta excluida en Ajustes nunca se envía (REQ-097).
+ */
 function sendable(node: NodeView, scanRoot: NodeId): boolean {
   return (
     node.id !== scanRoot &&
     node.tier !== 'system' &&
     node.contains_system !== true &&
+    node.excluded !== true &&
     !(node.flags ?? []).some((flag) => NOT_SENDABLE.includes(flag))
   );
 }
@@ -535,7 +539,8 @@ function ExplorerView({
     const canSend = expertNode !== null && sendable(expertNode, rootId) && !sent.has(expertNode.id);
     const recycleHere = recycle !== null && recycle.nodeId === expertNode?.id ? recycle : null;
     let expertNote: MessageKey | null = null;
-    if (expertNode !== null) {
+    // Una ruta excluida ya lleva su propia nota (REQ-097).
+    if (expertNode !== null && expertNode.excluded !== true) {
       if (expertNode.tier === 'system') expertNote = 'expert.systemLocked';
       else if (expertNode.contains_system === true) expertNote = 'expert.containsSystem';
       else if (expertNode.tier === 'user_data') expertNote = 'expert.userData';

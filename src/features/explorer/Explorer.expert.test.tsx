@@ -34,6 +34,7 @@ const ROOT = dir(1, 'Disco', 100 * GIB, {
     dir(3, 'Windows', 30 * GIB, { category: 'system', protected: true, tier: 'system' }),
     dir(4, 'Users', 20 * GIB, { contains_system: true }),
     dir(5, 'Juegos', 8 * GIB),
+    dir(6, 'Fotos', 6 * GIB, { excluded: true }),
   ],
 });
 
@@ -101,6 +102,13 @@ describe('Explorer: modo experto (REQ-091)', () => {
     await point(user, /Users/);
     expect(sendButton()).toBeNull();
     expect(detail().textContent).toContain('Contiene datos protegidos del sistema');
+  });
+
+  it('nunca en una ruta excluida en Ajustes (REQ-097)', async () => {
+    const { user } = setup({ expertMode: true });
+    await point(user, /Fotos/);
+    expect(sendButton()).toBeNull();
+    expect(detail().textContent).toContain('Excluida en Ajustes');
   });
 
   it('manda solo el id del nodo y, enviado, deja de ofrecerlo', async () => {

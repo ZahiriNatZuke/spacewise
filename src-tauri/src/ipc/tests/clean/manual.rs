@@ -426,3 +426,96 @@ fn req084_duplicates_are_never_searched_or_recycled_on_a_saved_scan() {
     assert_eq!(cx.dialog.count(), 0);
     assert_eq!(manual_calls(&cx), 0);
 }
+
+// ---- REQ-097: excluded paths are never items of expert mode or duplicates ------------------------
+
+/// The absolute path of `rel` in the synthetic tree, as an exclusion pattern.
+fn exclusion(cx: &Cx, rel: &str) -> String {
+    cx.tree.root().join(rel).to_string_lossy().into_owned()
+}
+
+fn manual_exclusions(cx: &Cx) -> usize {
+    cx.backend.manual_exclusions.load(Ordering::SeqCst)
+}
+
+#[test]
+fn req097_expert_mode_refuses_an_excluded_node_and_keeps_excluded_entries_inside_a_folder() {
+    let cx = cx(vec![YES, YES]);
+    expert_on(&cx);
+    let scan_id = scan(&cx, "C");
+    let docs = node_at(&cx, scan_id, &["Users", "usuario", "Documents"]);
+    // Excluded after the scan: refused before any dialog.
+    cx.state.lock_settings().settings.exclusions = vec![exclusion(&cx, r"Users\usuario\Documents")];
+    assert_eq!(
+        code(manual::expert_recycle(&cx.state, scan_id, &[docs.id])),
+        ErrorCode::Rejected
+    );
+    assert_eq!(
+        cx.dialog.count(),
+        1,
+        "only the dialog that turned the mode on"
+    );
+    assert_eq!(manual_calls(&cx), 0);
+    // An excluded file inside the folder: the folder may go, and the revalidation gets the
+    // exclusion so that the file stays where it is.
+    cx.state.lock_settings().settings.exclusions =
+        vec![exclusion(&cx, r"Users\usuario\Documents\nota.txt")];
+    assert_eq!(
+        code(manual::expert_recycle(&cx.state, scan_id, &[docs.id])),
+        ErrorCode::Failed,
+        "the fake backend stops at the engine"
+    );
+    assert_eq!(manual_calls(&cx), 1);
+    assert_eq!(manual_exclusions(&cx), 1);
+}
+
+#[test]
+fn req097_duplicates_skip_excluded_files_and_refuse_copies_excluded_after_the_search() {
+    let cx = cx(vec![YES]);
+    with_duplicates(&cx);
+    let scan_id = scan(&cx, "C");
+    // Excluded before the search: never compared nor offered.
+    cx.state.lock_settings().settings.exclusions = vec![exclusion(&cx, r"otros\b.bin")];
+    let found = manual::find_duplicates(&cx.state, &NoSink, scan_id, 64 * 1024).expect("search");
+    assert_eq!(found.skipped.excluded, 1);
+    assert_eq!(found.groups.len(), 1);
+    let group = &found.groups[0];
+    assert!(
+        group.copies.iter().all(|c| !c.path.ends_with("b.bin")),
+        "{group:?}"
+    );
+    let a = index_of(group, "a.bin");
+    let order = vec![DuplicateSelection {
+        group: 0,
+        copies: vec![a],
+    }];
+    // Excluded after the search: refused before the dialog.
+    cx.state.lock_settings().settings.exclusions = vec![
+        exclusion(&cx, r"otros\b.bin"),
+        exclusion(&cx, r"otros\a.bin"),
+    ];
+    assert_eq!(
+        code(manual::recycle_duplicates(
+            &cx.state,
+            scan_id,
+            found.search_id,
+            &order
+        )),
+        ErrorCode::Rejected
+    );
+    assert_eq!(cx.dialog.count(), 0);
+    assert_eq!(manual_calls(&cx), 0);
+    // Without that exclusion the order reaches the engine with the exclusions layered on.
+    cx.state.lock_settings().settings.exclusions = vec![exclusion(&cx, r"otros\b.bin")];
+    assert_eq!(
+        code(manual::recycle_duplicates(
+            &cx.state,
+            scan_id,
+            found.search_id,
+            &order
+        )),
+        ErrorCode::Failed
+    );
+    assert_eq!(manual_calls(&cx), 1);
+    assert_eq!(manual_exclusions(&cx), 1);
+}

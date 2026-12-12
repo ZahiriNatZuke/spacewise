@@ -24,7 +24,7 @@ use spacewise_scanner::tree::NodeId;
 
 use super::clean::{RunSlot, is_busy};
 use super::error::{IpcError, IpcResult};
-use super::scan::require_live_scan;
+use super::scan::{ExclusionMatcher, Loaded, require_live_scan};
 use super::validate;
 use crate::native_confirm;
 use crate::state::AppState;
@@ -187,6 +187,30 @@ pub trait DuplicatesSink: Send + Sync {
 }
 
 // ---- helpers ----------------------------------------------------------------------------------
+
+/// The user's exclusions as saved now (REQ-097), compiled with the environment of the scan.
+fn current_exclusions(state: &AppState, loaded: &Loaded) -> ExclusionMatcher {
+    let patterns = state.lock_settings().settings.exclusions.clone();
+    loaded.exclusion_env.matcher(&patterns)
+}
+
+/// REQ-097: an excluded path is never an item of an expert or duplicates order. Checked before
+/// the dialog; the revalidation also gets the exclusions, so an excluded entry inside a folder of
+/// the order stays where it is.
+fn refuse_excluded<'a>(
+    excluded: &ExclusionMatcher,
+    paths: impl IntoIterator<Item = &'a str>,
+) -> IpcResult<()> {
+    if excluded.is_empty() {
+        return Ok(());
+    }
+    match paths.into_iter().find(|p| excluded.is_excluded(p)) {
+        Some(path) => Err(IpcError::rejected(format!(
+            "«{path}» está en una ruta excluida en Ajustes; no se toca"
+        ))),
+        None => Ok(()),
+    }
+}
 
 fn tier_token(tier: Option<Tier>) -> Option<&'static str> {
     tier.map(Tier::token)
@@ -379,9 +403,11 @@ pub fn expert_recycle(
     if state.lock_cleanup_run().is_some() {
         return Err(IpcError::busy("hay otra limpieza en curso"));
     }
+    let excluded = current_exclusions(state, &loaded);
     let protected = state.platform.rule_env().protected;
     let items =
         manual::resolve_expert_order(&loaded.tree, ids, &protected, mode).map_err(order_error)?;
+    refuse_excluded(&excluded, items.iter().map(|i| i.path.as_str()))?;
     let mut ready = Vec::with_capacity(items.len());
     for item in items {
         let identity = manual::identify(&item).map_err(|_| {
@@ -410,7 +436,9 @@ pub fn expert_recycle(
     if !state.manual.expert().is_on() {
         return Err(order_error(OrderRejected::ExpertModeOff));
     }
-    let ctx_set = protected.system_tier_only();
+    let ctx_set = protected
+        .system_tier_only()
+        .with_exclusions(excluded.set().clone());
     run_order(state, &ctx_set, &ready, ManualKind::Expert)
 }
 
@@ -519,14 +547,14 @@ pub fn find_duplicates(
             bytes_total: p.bytes_total,
         });
     };
-    // REQ-097 (T7): the user exclusions are not on main yet. When `ExclusionSet` lands, this is
-    // the one place to pass it: `&|path| exclusions.is_excluded(path)`.
-    let not_excluded = |_: &str| false;
+    // REQ-097: files under an exclusion saved now are never compared nor offered.
+    let excluded = current_exclusions(state, &loaded);
+    let is_excluded = |path: &str| !excluded.is_empty() && excluded.is_excluded(path);
     let report = dupes::find(
         &loaded.tree,
         &protected,
         FindConfig { min_size },
-        &not_excluded,
+        &is_excluded,
         &cancel,
         &mut progress,
     );
@@ -579,7 +607,7 @@ pub fn recycle_duplicates(
     for s in selections {
         validate::id_list("copies", &s.copies, manual::MAX_ITEMS)?;
     }
-    require_live_scan(state, scan_id)?;
+    let loaded = require_live_scan(state, scan_id)?;
     let search = {
         let slot = state.manual.search_lock();
         if slot.running.is_some() {
@@ -605,6 +633,9 @@ pub fn recycle_duplicates(
         .collect();
     let ready =
         dupes::prepare_removal(&search.report, &chosen, &protected, mode).map_err(removal_error)?;
+    // An exclusion saved after the search also counts (REQ-097).
+    let excluded = current_exclusions(state, &loaded);
+    refuse_excluded(&excluded, ready.iter().map(|r| r.item.path.as_str()))?;
     ensure_idle(state)?;
     let paths: Vec<String> = ready.iter().map(|r| r.item.path.clone()).collect();
     let bytes = ready.iter().map(|r| r.item.size_on_disk).sum();
@@ -633,7 +664,8 @@ pub fn recycle_duplicates(
         protected.system_tier_only()
     } else {
         protected
-    };
+    }
+    .with_exclusions(excluded.set().clone());
     run_order(state, &ctx_set, &ready, ManualKind::Duplicates { expert })
 }
 

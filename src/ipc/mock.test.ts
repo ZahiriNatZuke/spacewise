@@ -462,3 +462,17 @@ describe('mock: un escaneo guardado es de solo lectura (REQ-084)', () => {
     expect(await codeOf(mock.api.runFreeUp(scan_id, [0]))).toBe('Rejected');
   });
 });
+
+describe('mock: el modo experto no envía rutas excluidas (REQ-097)', () => {
+  it('rechaza un nodo excluido en Ajustes', async () => {
+    const { api, scanId } = await scanned();
+    await api.setExpertMode(true);
+    const root = (await api.getNode(scanId, 0)).root;
+    const child = root.children?.find((c) => c.kind === 'dir' && !c.protected);
+    expect(child).toBeDefined();
+    const current = (await api.getSettings()).settings;
+    await api.setSettings({ ...current, exclusions: [`C:\\${child!.name}`] });
+    expect((await api.getNode(scanId, child!.id)).root.excluded).toBe(true);
+    expect(await codeOf(api.expertRecycle(scanId, [child!.id]))).toBe('Rejected');
+  });
+});

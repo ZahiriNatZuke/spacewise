@@ -1339,6 +1339,10 @@ export function createMockIpc(options: MockOptions = {}): MockIpc {
         if (node.protected) {
           throw new IpcError('Rejected', `el nodo ${id} es una zona protegida del sistema`);
         }
+        // REQ-097: una ruta excluida en Ajustes nunca se envía.
+        if (mockIsExcluded(node.path, settings.exclusions)) {
+          throw new IpcError('Rejected', `«${node.path}» está en una ruta excluida en Ajustes`);
+        }
         return { node_id: id, path: pathOf(id), size: node.size };
       });
       guardBusy();

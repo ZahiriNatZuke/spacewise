@@ -7,7 +7,7 @@
 
 use std::io;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicUsize, Ordering};
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::sync::{Arc, Mutex};
 use std::thread;
@@ -102,6 +102,8 @@ struct FakeBackend {
     /// Manual orders (expert mode, duplicates) that reached the engine: never run here, so the
     /// real Recycle Bin is not touched (the engine has its own sandbox tests).
     manual_calls: AtomicU32,
+    /// Exclusions layered on the protected list of the last manual order (REQ-097).
+    manual_exclusions: AtomicUsize,
 }
 
 fn unique_lock_name() -> String {
@@ -130,6 +132,7 @@ impl FakeBackend {
             preview: Mutex::new(None),
             hook: Mutex::new(None),
             manual_calls: AtomicU32::new(0),
+            manual_exclusions: AtomicUsize::new(0),
         })
     }
 
@@ -208,10 +211,12 @@ impl CleanupBackend for FakeBackend {
 
     fn with_manual(
         &self,
-        _protected: &ProtectedSet,
+        protected: &ProtectedSet,
         _body: &mut dyn FnMut(&Context<'_>, &Recycler),
     ) -> Result<(), String> {
         self.manual_calls.fetch_add(1, Ordering::SeqCst);
+        self.manual_exclusions
+            .store(protected.exclusions().len(), Ordering::SeqCst);
         Err("fake backend: manual orders do not run".to_owned())
     }
 

@@ -244,6 +244,13 @@ impl ExclusionMatcher {
     pub fn is_empty(&self) -> bool {
         self.set.is_empty()
     }
+
+    /// The compiled list, to layer on a protected list with `ProtectedSet::with_exclusions`
+    /// so that the revalidation keeps excluded entries too.
+    #[must_use]
+    pub fn set(&self) -> &ExclusionSet {
+        &self.set
+    }
 }
 
 struct Running {

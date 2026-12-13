@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react';
+import { useLayoutEffect, useRef } from 'react';
 
 import { useI18n } from '../../i18n';
 import type { CandidateDto, ProtectedZoneDto } from '../../ipc/types';
@@ -40,7 +40,8 @@ function SelectAll({
   const count = ids.filter((id) => selected.has(id)).length;
   const all = ids.length > 0 && count === ids.length;
   const some = count > 0 && !all;
-  useEffect(() => {
+  // Antes de pintar: con `useEffect` la casilla se veía un instante sin marcar.
+  useLayoutEffect(() => {
     if (ref.current !== null) ref.current.indeterminate = some;
   }, [some]);
   if (ids.length === 0) return null;

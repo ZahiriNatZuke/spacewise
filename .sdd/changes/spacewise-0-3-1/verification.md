@@ -20,7 +20,7 @@
 | REQ-010 | Prueba de la lista; app real | pass | La lista muestra solo C: y D: |
 | REQ-011 | Capturas de la app real | pass | Anillos, anillo interior y foco, a 1100 x 720 |
 | REQ-012 | Pruebas de `pnpm_store` y `verify.rs`; pnpm 10.33 y 11.17 reales sobre almacenes de prueba (`the_real_pnpm_prunes_a_held_store`) | pass | Borra lo no enlazado, conserva lo enlazado. La app real elige pnpm 10 para `v10`. Falta la limpieza del almacén del usuario: pide su aprobación |
-| REQ-009 | Se comprueba tras publicar | skip | No puede comprobarse antes de la release |
+| REQ-009 | Descarga sin cuenta de los 7 ficheros, sumas, firmas e instalación | pass | SHA256SUMS y minisign bien, alterado rechazado, `latest.json` con la misma firma; instalador y portable sin Authenticode los dos; app 0.3.1 instalada sin errores |
 
 ## Commands
 

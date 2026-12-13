@@ -238,7 +238,7 @@ Every attacker has at least one threat with a mitigation, REQ and task:
 | AT2 Local process without admin | F1-9, F3-1, F3-2, F4-1, F4-5, F6-5, F6-6, F8-1, F8-3, F8-4 |
 | AT3 Compromised release or dependency | F1-3, F2-3, F3-3, F5-21, F7-1 to F7-8 |
 | AT4 Network | F2-1, F2-2, F2-4, F2-5, F2-6, F2-7 |
-| AT5 Tampered or spoofed external tool | F5-1 to F5-24 |
+| AT5 Tampered or spoofed external tool | F5-1 to F5-26 |
 
 And every boundary F1 to F8 has threats in §6 with their mitigation, REQ and task.
 
@@ -351,7 +351,7 @@ find a command whose Rust validation cannot be complete. Task T20 applies this d
 
 ## 12. Changes in 0.3.0 (`.sdd/changes/spacewise-0.3/`)
 
-This section extends boundaries F4, F6 and F8 and adds F9. Everything above still holds unless stated here.
+This section extends boundaries F4, F5, F6 and F8 and adds F9. Everything above still holds unless stated here.
 
 ### F4 — File system (extended)
 
@@ -371,6 +371,12 @@ This section extends boundaries F4, F6 and F8 and adds F9. Everything above stil
 | F8-6 The saved scan exposes the user's file names | Information disclosure | File under `%LOCALAPPDATA%\Spacewise\scans\`, no file contents, never leaves the machine; deletable from Settings and with "Delete local data"; privacy policy updated (REQ-085) |
 | F8-7 A tampered `.sws` crashes or misleads the engine | Tampering / DoS | Strict validation on load (version, sizes, SHA-256, ranges, cycles); a saved scan is read-only and cannot start a cleanup (REQ-084, REQ-085) |
 | F8-8 The portable update installs a foreign zip | Tampering | Signature checked with the embedded updater public key before anything changes; atomic `.exe` swap at startup (REQ-101) |
+
+### F5 — Child process (extended)
+
+| Threat | STRIDE | Mitigation |
+|---|---|---|
+| F5-26 Finding `pip` outside `PATH` launches a program (`py.exe`, `pip.exe`, a Microsoft Store alias) or a `python.exe` that the registry or a per-user folder points to | Spoofing / Elevation | Only files are looked at; nothing is run to search. Order: `pip.exe`/`pip3.exe` in an absolute `PATH` directory (the `python.exe` of its install is used, `<inst>\Scripts\pip.exe` → `<inst>\python.exe`); when the `py` launcher is installed (`%WINDIR%\py.exe` or `%LOCALAPPDATA%\Programs\Python\Launcher\py.exe`), the interpreters it would pick from PEP 514 (`HKCU`, then `HKLM`, newest first), without launching `py.exe`; `python.exe`/`python3.exe` on `PATH`, skipping the aliases in `%LOCALAPPDATA%\Microsoft\WindowsApps` and any empty executable; `%LOCALAPPDATA%\Programs\Python\Python3*`; and PEP 514 when not looked at before. For each interpreter, its `Lib\site-packages` and then the user `site-packages` of its version (`%APPDATA%\Python\Python3XY`). Absolute paths only, never the current or the app's directory. What launches is still `python.exe -I -S -B -X pycache_prefix=… -c <fixed>` with the verified `pip` package (F5-3, F5-12 to F5-14): signature, folder permissions (F5-18; a per-user install stays "unknown version") and the package file by file. A tool that is not found skips only its rule, with a reason, in the preview, the cleanup and the scheduled task (REQ-024, REQ-074, REQ-077) |
 
 ### F6 — Task Scheduler and unattended CLI (extended)
 

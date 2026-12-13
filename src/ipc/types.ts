@@ -383,10 +383,22 @@ export interface PreviewItemDto {
   command?: PreviewCommandDto;
 }
 
+/** A chosen candidate left out of the plan: its tool was not found on this computer. */
+export interface PreviewSkippedDto {
+  candidate_id: number;
+  rule_id: string;
+  reason: 'tool_not_found';
+  /** Name of the rule's tool (`pip`, `npm`...). */
+  tool: string;
+}
+
 export interface PreviewDto {
+  /** Empty when every chosen candidate was skipped: there is no plan to confirm. */
   plan_id: string;
   items: PreviewItemDto[];
   total_bytes: number;
+  /** Chosen candidates left out of the plan, with why. Absent when there are none. */
+  skipped?: PreviewSkippedDto[];
 }
 
 /**

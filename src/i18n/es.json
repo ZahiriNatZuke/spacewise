@@ -217,6 +217,7 @@
     "total": "Se podrían liberar hasta {size}.",
     "selected": "{count} elegidos, {size}",
     "previewButton": "Revisar limpieza",
+    "previewFailed": "No se pudo abrir la revisión: {error}",
     "risk": {
       "seguro": "Seguro",
       "revisar": "Revisar",
@@ -367,7 +368,8 @@
       "clean": "Limpiar {size}",
       "simulate": "Simular sin borrar",
       "note": "Lo que va a la Papelera se puede recuperar. Cada limpieza queda en el registro.",
-      "shaderWarning": "Incluye cachés de shaders: se vuelven a crear solas, pero la próxima vez que abras cada juego la carga puede tardar varios minutos mientras los recompila."
+      "shaderWarning": "Incluye cachés de shaders: se vuelven a crear solas, pero la próxima vez que abras cada juego la carga puede tardar varios minutos mientras los recompila.",
+      "skipped": "Se saltó «{name}»: no se encontró {tool} en este equipo. El resto se revisa igual."
     },
     "permanent": {
       "title": "Borrado definitivo",

@@ -98,12 +98,28 @@ pub struct PreviewItemDto {
     pub command: Option<PreviewCommandDto>,
 }
 
+/// A chosen candidate that stays out of the plan, with why. The rest of the plan is built and
+/// the review opens anyway: one missing tool never blocks the others.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct PreviewSkippedDto {
+    /// Id of the candidate in `get_recommendations`.
+    pub candidate_id: u32,
+    pub rule_id: String,
+    /// Stable reason: `tool_not_found`.
+    pub reason: &'static str,
+    /// Name of the tool of the rule (`pip`, `npm`...), for the sentence the screen shows.
+    pub tool: &'static str,
+}
+
 /// Answer of `build_preview`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct PreviewDto {
     pub plan_id: String,
     pub items: Vec<PreviewItemDto>,
     pub total_bytes: u64,
+    /// Chosen candidates left out of the plan (their tool was not found).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub skipped: Vec<PreviewSkippedDto>,
 }
 
 /// What happened to one item of a cleanup.
@@ -397,7 +413,8 @@ fn plan_error(error: &PlanError) -> IpcError {
 ///
 /// # Errors
 /// `InvalidArgument` (empty, repeated or too many ids), `Rejected` (not the live scan, REQ-084),
-/// `NotFound` (unknown candidate), `Rejected` (not executable, tool missing), `Failed`.
+/// `NotFound` (unknown candidate), `Rejected` (not executable), `Failed`. A candidate whose tool
+/// is missing is not an error: it is left out and listed in `skipped`.
 pub fn build_preview(
     state: &AppState,
     scan_id: u64,
@@ -437,6 +454,9 @@ pub fn build_preview(
         load_embedded().map_err(|e| IpcError::failed(format!("reglas no disponibles: {}", e.0)))?;
 
     let mut builder = PlanBuilder::new();
+    // Candidate id of each item the builder takes, in order: a skipped candidate adds none.
+    let mut planned: Vec<u32> = Vec::with_capacity(ids.len());
+    let mut skipped: Vec<PreviewSkippedDto> = Vec::new();
     let outcome = with_rule_resolver(
         state.platform.as_ref(),
         &loaded.settings,
@@ -465,10 +485,17 @@ pub fn build_preview(
                         Preview::Ready(launch) => builder
                             .add_command(candidate, &launch)
                             .map_err(|e| plan_error(&e))?,
-                        Preview::Guide(_) => {
-                            return Err(IpcError::rejected(
-                                "la herramienta de esa regla no está instalada",
-                            ));
+                        // The tool is not on this computer: this rule is left out, with its reason,
+                        // and the rest of the review still opens.
+                        Preview::Guide(reason) => {
+                            tracing::info!(rule = %rule.id, reason = %reason.0, "regla saltada en la vista previa");
+                            skipped.push(PreviewSkippedDto {
+                                candidate_id: id,
+                                rule_id: rule.id.clone(),
+                                reason: "tool_not_found",
+                                tool: tool_name(tool),
+                            });
+                            continue;
                         }
                     };
                 } else {
@@ -480,6 +507,7 @@ pub fn build_preview(
                         .add_file_probing(candidate, &root)
                         .map_err(|e| plan_error(&e))?;
                 }
+                planned.push(id);
             }
             Ok(())
         },
@@ -489,7 +517,7 @@ pub fn build_preview(
     let items = builder.build();
     let dto_items: Vec<PreviewItemDto> = items
         .iter()
-        .zip(ids)
+        .zip(&planned)
         .map(|(item, &candidate_id)| PreviewItemDto {
             id: item.id,
             candidate_id,
@@ -511,11 +539,18 @@ pub fn build_preview(
         })
         .collect();
     let total_bytes = dto_items.iter().map(|i| i.size_on_disk).sum();
-    let plan_id = state.plans.insert(items);
+    // Every chosen candidate was skipped: the review still opens to say why, but there is no
+    // plan to store and nothing can be confirmed (an empty id names no plan).
+    let plan_id = if items.is_empty() {
+        String::new()
+    } else {
+        state.plans.insert(items).to_string()
+    };
     Ok(PreviewDto {
-        plan_id: plan_id.to_string(),
+        plan_id,
         items: dto_items,
         total_bytes,
+        skipped,
     })
 }
 

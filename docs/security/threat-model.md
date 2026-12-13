@@ -245,7 +245,7 @@ Cada atacante tiene al menos una amenaza con mitigación, REQ y tarea:
 | AT2 Proceso local sin admin | F1-9, F3-1, F3-2, F4-1, F4-5, F6-5, F6-6, F8-1, F8-3, F8-4 |
 | AT3 Release o dependencia comprometida | F1-3, F2-3, F3-3, F5-21, F7-1 a F7-8 |
 | AT4 Red | F2-1, F2-2, F2-4, F2-5, F2-6, F2-7 |
-| AT5 Herramienta externa manipulada o suplantada | F5-1 a F5-24 |
+| AT5 Herramienta externa manipulada o suplantada | F5-1 a F5-26 |
 
 Y cada frontera F1 a F8 tiene amenazas en §6 con su mitigación, REQ y tarea.
 
@@ -362,7 +362,7 @@ T23/T38 encuentran un comando cuya validación en Rust no puede ser completa. La
 
 ## 12. Cambios de la 0.3.0 (`.sdd/changes/spacewise-0.3/`)
 
-Esta sección amplía las fronteras F4, F6 y F8 y añade F9. Lo anterior sigue vigente salvo donde se dice.
+Esta sección amplía las fronteras F4, F5, F6 y F8 y añade F9. Lo anterior sigue vigente salvo donde se dice.
 
 ### F4 — Sistema de archivos (ampliado)
 
@@ -382,6 +382,12 @@ Esta sección amplía las fronteras F4, F6 y F8 y añade F9. Lo anterior sigue v
 | F8-6 El escaneo guardado expone nombres de archivos del usuario | Information disclosure | Fichero en `%LOCALAPPDATA%\Spacewise\scans\`, sin contenido de archivos, nunca sale del equipo; borrable desde Ajustes y con «Borrar datos locales»; política de privacidad actualizada (REQ-085) |
 | F8-7 Un `.sws` manipulado hace fallar o engaña al motor | Tampering / DoS | Validación estricta al cargar (versión, tamaños, SHA-256, rangos, ciclos); un guardado es de solo lectura y no puede originar limpiezas (REQ-084, REQ-085) |
 | F8-8 La actualización portable instala un zip ajeno | Tampering | Firma verificada con la clave pública incrustada del updater antes de tocar nada; cambio de `.exe` atómico en el arranque (REQ-101) |
+
+### F5 — Proceso hijo (ampliado)
+
+| Amenaza | STRIDE | Mitigación |
+|---|---|---|
+| F5-26 Para encontrar `pip` fuera del `PATH` se lanza un programa (`py.exe`, `pip.exe`, un alias de la Microsoft Store) o un `python.exe` que señala el registro o una carpeta por usuario | Spoofing / Elevation | Solo se miran ficheros, nunca se ejecuta nada para buscar. Orden: `pip.exe`/`pip3.exe` en un directorio absoluto del `PATH` (se usa el `python.exe` de su instalación, `<inst>\Scripts\pip.exe` → `<inst>\python.exe`); si está el lanzador `py` (`%WINDIR%\py.exe` o `%LOCALAPPDATA%\Programs\Python\Launcher\py.exe`), los intérpretes que elegiría según PEP 514 (`HKCU`, luego `HKLM`, el más nuevo primero), sin lanzar `py.exe`; `python.exe`/`python3.exe` del `PATH` saltando los alias de `%LOCALAPPDATA%\Microsoft\WindowsApps` y cualquier ejecutable vacío; `%LOCALAPPDATA%\Programs\Python\Python3*`; y PEP 514 si no se miró antes. Para cada intérprete, su `Lib\site-packages` y luego el `site-packages` de usuario de su versión (`%APPDATA%\Python\Python3XY`). Solo rutas absolutas, nunca el directorio actual ni el de la app. Lo que se lanza sigue siendo `python.exe -I -S -B -X pycache_prefix=… -c <fijo>` con el paquete `pip` verificado (F5-3, F5-12 a F5-14): firma, permisos de carpeta (F5-18; una instalación por usuario queda en «versión desconocida») y paquete fichero a fichero. Una herramienta que no aparece salta solo su regla, con motivo, en la vista previa, la limpieza y la tarea programada (REQ-024, REQ-074, REQ-077) |
 
 ### F6 — Programador de tareas y CLI desatendido (ampliado)
 

@@ -447,6 +447,12 @@
 }
 
 /* Aviso antes de limpiar: cachés de shaders (la próxima carga de cada juego será lenta). */
+/* Reglas que quedaron fuera de la revisión (su herramienta no está), bajo la cabecera. */
+.review-skipped {
+  display: grid;
+  gap: var(--space-2);
+}
+
 .review-warn {
   margin: 0;
   padding: var(--space-2) var(--space-3);

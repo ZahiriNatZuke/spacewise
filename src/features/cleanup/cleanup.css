@@ -179,6 +179,13 @@
   color: var(--color-ink-2);
 }
 
+/* Por qué no se abrió la revisión, al lado del botón «Revisar limpieza». */
+.cleanup-dock-error {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
 .cleanup-dock-actions {
   display: flex;
   flex: none;

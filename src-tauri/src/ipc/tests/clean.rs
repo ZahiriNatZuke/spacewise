@@ -874,19 +874,76 @@ fn req076_the_preview_shows_the_verification_state_of_a_command() {
     assert!(command.command_line.contains("cache prune"));
 }
 
-#[test]
-fn req076_a_tool_that_is_not_installed_cannot_enter_a_plan() {
-    let cx = cx(vec![]);
+fn tool_missing(cx: &Cx) {
     *cx.backend.preview.lock().unwrap() = Some(Preview::Guide(
         spacewise_cleaner::command::GuideReason("uv no está instalado".to_owned()),
     ));
+}
+
+#[test]
+fn req076_a_tool_that_is_not_installed_never_enters_a_plan() {
+    let cx = cx(vec![]);
+    tool_missing(&cx);
     let scan_id = scan(&cx, "C");
     let uv = candidate(&cx, scan_id, "uv-cache");
+    // The review still opens to say why, but with nothing in it and no stored plan.
+    let p = clean::build_preview(&cx.state, scan_id, &[uv]).expect("preview");
+    assert!(p.items.is_empty());
+    assert_eq!(p.total_bytes, 0);
+    assert_eq!(p.plan_id, "");
+    assert_eq!(p.skipped.len(), 1);
+    assert_eq!(p.skipped[0].candidate_id, uv);
+    assert_eq!(p.skipped[0].reason, "tool_not_found");
+    assert!(cx.state.plans.is_empty());
     assert_eq!(
-        code(clean::build_preview(&cx.state, scan_id, &[uv])),
+        code(clean::dry_run(&cx.state, &p.plan_id)),
         ErrorCode::Rejected
     );
-    assert!(cx.state.plans.is_empty());
+}
+
+#[test]
+fn a_missing_tool_skips_its_rule_and_the_preview_keeps_the_others() {
+    // Bug of 0.1 to 0.3: `pip` not found made the whole review fail and it never opened.
+    let cx = cx(vec![]);
+    tool_missing(&cx);
+    let scan_id = scan(&cx, "C");
+    let crash = candidate(&cx, scan_id, "crashdumps");
+    let uv = candidate(&cx, scan_id, "uv-cache");
+    let d3d = candidate(&cx, scan_id, "d3d-shader-cache");
+    let p = clean::build_preview(&cx.state, scan_id, &[crash, uv, d3d]).expect("preview");
+    let rules: Vec<&str> = p.items.iter().map(|i| i.rule_id.as_str()).collect();
+    assert_eq!(rules, ["crashdumps", "d3d-shader-cache"]);
+    // Each item keeps the candidate it came from, even after the skipped one.
+    assert_eq!(p.items[0].candidate_id, crash);
+    assert_eq!(p.items[1].candidate_id, d3d);
+    assert_eq!(
+        p.total_bytes,
+        p.items.iter().map(|i| i.size_on_disk).sum::<u64>()
+    );
+    assert_eq!(p.skipped.len(), 1);
+    let skipped = &p.skipped[0];
+    assert_eq!(skipped.candidate_id, uv);
+    assert_eq!(skipped.rule_id, "uv-cache");
+    assert_eq!(skipped.reason, "tool_not_found");
+    assert_eq!(skipped.tool, "uv");
+    let json = serde_json::to_value(&p).expect("json");
+    assert_eq!(json["skipped"][0]["tool"], "uv");
+
+    // The plan holds only the others: the dry run and the run go through without the tool.
+    let dry = clean::dry_run(&cx.state, &p.plan_id).expect("dry run");
+    assert_eq!(dry.items.len(), 2);
+    assert!(dry.items.iter().all(|i| i.rule_id != "uv-cache"));
+    let report = clean::run_cleanup(&cx.state, &p.plan_id, &all_ids(&p), &[]).expect("run");
+    assert_eq!(report.items.len(), 2);
+    assert_eq!(cx.backend.command_calls.load(Ordering::SeqCst), 0);
+}
+
+#[test]
+fn a_preview_with_every_tool_found_lists_nothing_as_skipped() {
+    let (_cx, p) = command_cx(vec![], "x");
+    assert!(p.skipped.is_empty());
+    let json = serde_json::to_value(&p).expect("json");
+    assert!(json.get("skipped").is_none());
 }
 
 #[test]

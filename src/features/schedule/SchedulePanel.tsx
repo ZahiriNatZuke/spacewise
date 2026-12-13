@@ -296,6 +296,11 @@ export function SchedulePanel({ api, drive, scanId }: SchedulePanelProps) {
       let input = built.input;
       if (input.mode === 'clean' && scanId !== null) {
         const preview = await api.buildPreview(scanId, approve);
+        if (preview.items.length === 0) {
+          // Todas las reglas elegidas se saltaron (su herramienta no está): no hay nada que aprobar.
+          setFailure(t('schedule.error.nothingToApprove'));
+          return;
+        }
         const approved: Record<string, number> = {};
         for (const item of preview.items) {
           approved[item.rule_id] = (approved[item.rule_id] ?? 0) + item.size_on_disk;

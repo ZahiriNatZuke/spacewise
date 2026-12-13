@@ -51,6 +51,14 @@ unsafe_code = "deny"
 unwrap_used = "deny"
 expect_used = "deny"
 
+# Compilaciones ligeras (dev y, por herencia, test): los .pdb completos eran un tercio de target/. Las trazas
+# conservan fichero y línea en el código propio. Para depurar con variables: CARGO_PROFILE_DEV_DEBUG=full.
+[profile.dev]
+debug = "line-tables-only"
+
+[profile.dev.package."*"]
+debug = false
+
 [profile.release]
 lto = "thin"
 codegen-units = 1

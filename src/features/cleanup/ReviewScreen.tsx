@@ -41,7 +41,7 @@ interface ReviewScreenProps {
 
 type Destination = 'recycle' | 'tool' | 'permanent';
 
-/** Rutas que se ven de entrada en cada tarjeta; el resto, en «Ver la lista completa». */
+/** Rutas que se ven de entrada en cada tarjeta; el resto, en «Ver todas las carpetas». */
 const VISIBLE_ROWS = 3;
 
 interface RuleGroup {
@@ -111,7 +111,7 @@ function BinIcon() {
 
 /**
  * Pantalla «Revisar limpieza» (maqueta limpieza.html): una tarjeta por regla y el panel «Se
- * liberarán». Aquí no se borra nada por sí solo: `run_cleanup` solo se llama desde el botón
+ * limpiarán». Aquí no se borra nada por sí solo: `run_cleanup` solo se llama desde el botón
  * principal, la Papelera es el destino por defecto y el borrado definitivo pasa por un primer
  * diálogo con la lista y después por el diálogo nativo del backend (REQ-050).
  */
@@ -312,8 +312,6 @@ export function ReviewScreen({
       .map((item) => item.candidate_id);
     const groupPermanent = offered.length > 0 && offered.every((id) => permanent.has(id));
     const shown = paths.slice(0, VISIBLE_ROWS);
-    // «y N archivos más»: los archivos de la regla que no salen en las rutas visibles.
-    const more = files > shown.length ? files - shown.length : paths.length - shown.length;
     const off = excluded.has(group.ruleId);
     const headId = `review-rule-${group.ruleId}`;
 
@@ -462,22 +460,20 @@ export function ReviewScreen({
                 );
               })}
             </ul>
-            {(more > 0 || paths.length > VISIBLE_ROWS) && (
+            {(files > 0 || paths.length > VISIBLE_ROWS) && (
               <p className="review-more">
-                {more > 0 && (
-                  <>
-                    {t('cleanup.review.more', { count: number(more) })}
-                    {' · '}
-                  </>
+                {files > 0 && filesText(files)}
+                {files > 0 && paths.length > VISIBLE_ROWS && ' · '}
+                {paths.length > VISIBLE_ROWS && (
+                  <button
+                    type="button"
+                    className="review-link"
+                    aria-haspopup="dialog"
+                    onClick={() => setListOf(group.ruleId)}
+                  >
+                    {t('cleanup.review.showAll', { count: number(paths.length) })}
+                  </button>
                 )}
-                <button
-                  type="button"
-                  className="review-link"
-                  aria-haspopup="dialog"
-                  onClick={() => setListOf(group.ruleId)}
-                >
-                  {t('cleanup.review.showAll')}
-                </button>
               </p>
             )}
           </div>

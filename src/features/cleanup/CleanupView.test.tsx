@@ -198,7 +198,7 @@ describe('revisar limpieza y confirmación', () => {
     expect(within(page).getAllByText('A la Papelera').length).toBeGreaterThan(0);
   });
 
-  it('el panel «Se liberarán» reparte por destino y dice cuánto quedará libre en el disco', async () => {
+  it('el panel «Se limpiarán» reparte por destino y dice cuánto quedará libre en el disco', async () => {
     const mock = createMockIpc();
     const { scan_id } = await mock.api.startScan('C');
     await Promise.resolve();
@@ -222,7 +222,7 @@ describe('revisar limpieza y confirmación', () => {
     );
     await user.click(await screen.findByRole('button', { name: 'Revisar limpieza' }));
     const page = await review();
-    const panel = within(page).getByRole('complementary', { name: 'Se liberarán' });
+    const panel = within(page).getByRole('complementary', { name: 'Se limpiarán' });
     expect(within(panel).getByText('en 2 limpiezas')).toBeTruthy();
     const legend = (label: string) =>
       within(panel).getByText(label).closest('.review-legend-row')!.querySelector('dd')!
@@ -338,8 +338,8 @@ describe('herramientas de versión desconocida (REQ-076)', () => {
   });
 });
 
-describe('revisión: casillas, lista completa y guía', () => {
-  it('«y N archivos más · Ver la lista completa» abre la lista de rutas', async () => {
+describe('revisión: casillas, lista de carpetas y guía', () => {
+  it('dice cuántos archivos son y «Ver todas las carpetas» abre la lista de rutas', async () => {
     const items = [0, 1, 2, 3, 4].map((id) => ({
       id,
       candidate_id: 0,
@@ -356,9 +356,9 @@ describe('revisión: casillas, lista completa y guía', () => {
     });
     await user.click(screen.getByRole('button', { name: 'Revisar limpieza' }));
     const page = await review();
-    expect(within(page).getByText(/y 4.?806 archivos más/)).toBeTruthy();
+    expect(within(page).getByText(/4.?809 archivos/)).toBeTruthy();
     expect(within(page).queryByText(/ruta-4/)).toBeNull();
-    await user.click(within(page).getByRole('button', { name: 'Ver la lista completa' }));
+    await user.click(within(page).getByRole('button', { name: 'Ver todas las carpetas (5)' }));
     const dialog = await screen.findByRole('dialog');
     expect(within(dialog).getByText(/ruta-4/)).toBeTruthy();
     expect(within(dialog).getByText(/ruta-0/)).toBeTruthy();

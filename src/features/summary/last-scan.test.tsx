@@ -94,7 +94,7 @@ describe('al abrir la app', () => {
 
     const dock = document.querySelector('.summary-dock') as HTMLElement;
     await userEvent.click(within(dock).getByRole('button', { name: /Revisar limpieza/ }));
-    const panel = await screen.findByRole('complementary', { name: 'Se liberarán' });
+    const panel = await screen.findByRole('complementary', { name: 'Se limpiarán' });
     await userEvent.click(within(panel).getByRole('button', { name: /^Limpiar/ }));
     await screen.findByText('Resultado');
     await userEvent.click(screen.getByRole('button', { name: 'Volver al resumen' }));

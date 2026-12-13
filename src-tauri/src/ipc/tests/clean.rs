@@ -265,7 +265,7 @@ struct Cx {
 
 const CRASH: &str = r"Users\usuario\AppData\Local\CrashDumps";
 const D3D: &str = r"Users\usuario\AppData\Local\D3DSCache";
-const PNPM: &str = r"Users\usuario\AppData\Local\pnpm\store";
+const PNPM: &str = r"Users\usuario\AppData\Local\pnpm\store\v11";
 const UV: &str = r"Users\usuario\AppData\Local\uv\cache";
 
 fn cx(answers: Vec<DialogAnswer>) -> Cx {
@@ -1533,6 +1533,10 @@ fn a_blocked_tool_is_shown_in_the_preview_with_its_reason() {
     assert_eq!(command.verification, "blocked");
     assert_eq!(command.reasons[0].code, "config_file");
     assert!(command.reasons[0].params["path"].ends_with(".yarnrc.yml"));
+    // It would not run, so the simulation does not say it would.
+    let dry = clean::dry_run(&cx.state, &p.plan_id).unwrap();
+    assert_eq!(dry.items.len(), 1);
+    assert_eq!(dry.items[0].rule_id, "crashdumps");
 }
 
 /// Writes log lines as the engine does, with the time given.
@@ -1629,7 +1633,21 @@ fn what_was_cleaned_since_a_scan_comes_from_the_log_for_live_and_saved_scans() {
             false,
             0,
         ),
-        // The elevated helper logs the first path of the rule it ran.
+        // 0.3.0 logged a tool that failed like one that worked.
+        (
+            "command_ran",
+            "x | exit_code=Some(1) timed_out=false",
+            false,
+            0,
+        ),
+        ("command_ran", "x | exit_code=None timed_out=true", false, 0),
+        (
+            "command_ran",
+            "x | exit_code=Some(0) timed_out=false",
+            true,
+            0,
+        ),
+        // The elevated helper logs the first path of the rule it ran, and what it freed.
         ("done", "", true, 100),
     ] {
         let mut l = line(&after, "crashdumps", &crash_path, result, false);
@@ -1641,6 +1659,44 @@ fn what_was_cleaned_since_a_scan_comes_from_the_log_for_live_and_saved_scans() {
         let got = cleaned::get_cleaned_since(&cx.state, scan_id).unwrap();
         assert_eq!(got.ids.contains(&crash), hidden, "{result} {detail}");
         assert_eq!(got.bytes, bytes, "{result} {detail}");
-        assert_eq!(got.freed_by_category, [0; 8], "{result} {detail}");
+        let freed: u64 = got.freed_by_category.iter().sum();
+        let most = if result == "done" {
+            crash_size.min(100)
+        } else {
+            0
+        };
+        assert!(
+            freed <= most && freed + 8 >= most,
+            "{result} {detail}: {freed}"
+        );
     }
+
+    // Sent to the Recycle Bin from Explore: the folder itself, or one that holds it.
+    let parent = crash_path.rsplit_once('\\').unwrap().0.to_owned();
+    for path in [crash_path.as_str(), parent.as_str()] {
+        log_lines(
+            &cx,
+            &[
+                line(&after, "expert-mode", path, "moved_to_recycle_bin", false),
+                line(&after, "crashdumps", &crash_path, "partially_freed", false),
+            ],
+        );
+        let got = cleaned::get_cleaned_since(&cx.state, scan_id).unwrap();
+        assert!(got.ids.contains(&crash), "{path}");
+        assert_eq!(got.bytes, 100);
+    }
+    // A neighbour whose name starts the same holds nothing of it.
+    let near = format!("{parent}-2");
+    log_lines(
+        &cx,
+        &[line(
+            &after,
+            "expert-mode",
+            &near,
+            "moved_to_recycle_bin",
+            false,
+        )],
+    );
+    let got = cleaned::get_cleaned_since(&cx.state, scan_id).unwrap();
+    assert!(got.ids.is_empty());
 }

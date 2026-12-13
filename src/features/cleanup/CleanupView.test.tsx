@@ -588,11 +588,11 @@ describe('resultados', () => {
         <ResultsPanel api={createMockIpc().api} report={stopped} onBack={() => undefined} />
       </I18nProvider>,
     );
-    const heading = screen.getByRole('heading', { name: /^No se limpió \(2, 4/ });
+    const heading = screen.getByRole('heading', { name: /^No se limpió \(3, 5/ });
     const list = heading.nextElementSibling as HTMLElement;
-    expect(within(list).getAllByRole('listitem')).toHaveLength(2);
+    expect(within(list).getAllByRole('listitem')).toHaveLength(3);
     expect(list.textContent).toContain(
-      'El archivo de configuración C:\\u\\.yarnrc.yml podría cambiar qué programa se ejecuta',
+      'El archivo de configuración C:\\u\\.yarnrc.yml puede cambiar lo que hace la herramienta. Muévelo o cámbiale el nombre para poder limpiar',
     );
     expect(list.textContent).toContain('la herramienta cambió desde la revisión');
     expect(screen.getByText(/Falló.*la herramienta terminó con un error/)).toBeTruthy();
@@ -640,7 +640,7 @@ describe('resultados', () => {
       await screen.findByText(/^1 de las limpiezas elegidas no se puede hacer ahora \(2/),
     ).toBeTruthy();
     expect(screen.getByText('Ahora mismo no se puede limpiar')).toBeTruthy();
-    expect(screen.getByText(/podría cambiar qué programa se ejecuta/)).toBeTruthy();
+    expect(screen.getByText(/puede cambiar lo que hace la herramienta/)).toBeTruthy();
     const clean = within(await review()).getByRole('button', { name: /^Limpiar 1/ });
     expect((clean as HTMLButtonElement).disabled).toBe(false);
   });
@@ -879,7 +879,8 @@ describe('lista de limpieza fiel a la maqueta', () => {
           path: 'C:\\Users\\user\\en-uso',
           size_on_disk: GIB,
           action: 'recycle',
-          result: 'skipped:in_use',
+          result: 'skipped',
+          detail: 'InUse',
         },
       ],
     };
@@ -905,7 +906,7 @@ describe('lista de limpieza fiel a la maqueta', () => {
     });
     await user.click(screen.getByRole('button', { name: 'Revisar limpieza' }));
     await user.click(within(await review()).getByRole('button', { name: /^Limpiar/ }));
-    await screen.findByRole('heading', { name: /Elementos omitidos \(1\)/ });
+    await screen.findByRole('heading', { name: /^No se limpió \(1/ });
     expect(screen.getByText('Omitido (otro programa lo estaba usando)')).toBeTruthy();
     expect(screen.queryByText(/cambió o está en uso/)).toBeNull();
   });

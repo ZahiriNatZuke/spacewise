@@ -649,6 +649,7 @@ export function createMockIpc(options: MockOptions = {}): MockIpc {
       free_bytes: drive?.free_bytes ?? 0,
       file_bytes: 3 * MIB,
       cleaned_bytes: 0,
+      cleaned_items: 0,
     };
   };
   for (const letter of options.savedScans ?? []) {

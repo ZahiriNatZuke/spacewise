@@ -171,8 +171,8 @@ This boundary collects the injection paths of finding 2 in `plan-review-2.md`. E
 | F5-12 | E | AT5 | `PYTHONPATH`, `PYTHONSTARTUP` or another `PYTHON*` load code into `python`. | No `PYTHON*`; `python.exe -I -S -B`. | REQ-077 | T16, T19 |
 | F5-13 | E | AT5 | The working directory enters `sys.path` with `-m pip` and a fake `pip.py` is loaded. | `-I` and a fixed compiled `-c` with `runpy.run_module("pip")`; own empty working directory. | REQ-077 | T16 |
 | F5-14 | E | AT5 | `.pth` or `sitecustomize.py` in `site-packages`, or `.pyc` from `__pycache__`. | `-S`, `-B` and `-X pycache_prefix=<empty folder>`; `site-packages` added with `sys.path.append` (at the end, without shadowing the standard library); the path goes in `SPACEWISE_PIP_SITE`, never in the `-c` text. | REQ-077 | T16 |
-| F5-15 | E | AT5 | `.yarnrc`/`.yarnrc.yml` with `yarn-path` launches another JS. | Neutral working directory; `YARN_IGNORE_PATH=1`; for `yarn`, a `.yarnrc`/`.yarnrc.yml` in an ancestor blocks the launch and the review names the file. Exception: the `.yarnrc` in `%USERPROFILE%` when it fits in 64 KiB and, outside comments, has no `yarn-path`, `cache-folder`, `--` options or `\u` escapes (residual risk §8). | REQ-077 | T16 |
-| F5-16 | E | AT5 | `packageManager` in a `package.json` with corepack, or pnpm's `manage-package-manager-versions`, switches version. | Corepack is never launched; `npm_config_manage_package_manager_versions=false`; `package.json` with `packageManager` (for `npm`, `pnpm` and `yarn`) or `pnpm-workspace.yaml` (for `pnpm`) in an ancestor blocks the launch. | REQ-074, REQ-077 | T16, T40 |
+| F5-15 | E | AT5 | `.yarnrc`/`.yarnrc.yml` with `yarn-path` launches another JS. | Neutral working directory; `YARN_IGNORE_PATH=1`; for `yarn`, a `.yarnrc`/`.yarnrc.yml` in an ancestor blocks the launch and the review names the file. Exception: the `.yarnrc` in `%USERPROFILE%` when it fits in 64 KiB and only has empty lines, comments and `lastUpdateCheck <number>`, which `yarn` writes by itself. It is a closed list because `yarn` reads the file again as YAML when its own grammar fails. | REQ-077 | T16 |
+| F5-16 | E | AT5 | `packageManager` in a `package.json` with corepack, or pnpm's `manage-package-manager-versions`, switches version. | Corepack is never launched; `npm_config_manage_package_manager_versions=false`; `package.json` with `packageManager` (for `npm`, `pnpm` and `yarn`) or `pnpm-workspace.yaml`, `.pnpmfile.cjs` or `.pnpmfile.mjs` (for `pnpm`, which runs the last two) in an ancestor blocks the launch. | REQ-074, REQ-077 | T16, T40 |
 | F5-17 | E | AT5 | Project `.npmrc` in an ancestor of the working directory. | For `npm`, `pnpm` and `yarn`, ancestor check up to the drive root: if one is found, the tool is not launched. Each tool only checks the files it reads. Explicit exception: `%USERPROFILE%\.npmrc` (residual risk §8). | REQ-077 | T16 |
 | F5-18 | E | AT2, AT5 | Python or .NET installed in a user-writable folder load `Lib`/`encodings` or `sdk` DLLs without verification. | Launched only if neither the final folder nor `Lib`/`sdk` are writable by the current user (`AccessCheck` with inheritance); otherwise "unknown version". | REQ-074, REQ-077 | T16, T40 |
 | F5-19 | I, E | AT5 | The child inherits app handles (files, registry, pipes) or opens a console. | No inherited handles (`PROC_THREAD_ATTRIBUTE_HANDLE_LIST`, null `stdin`), `CREATE_NO_WINDOW`, no shell. | REQ-024 | T16 |
@@ -181,9 +181,8 @@ This boundary collects the injection paths of finding 2 in `plan-review-2.md`. E
 | F5-22 | S | AT5 | Certificate revocation cannot be checked offline. | Stays "unknown version" with a reason; skipped when unattended. | REQ-073, REQ-076 | T40 |
 | F5-23 | E | AT5 | An "untrusted" or "unknown version" tool runs with nobody watching. | "Untrusted" never runs; "unknown version" asks for confirmation in manual mode, only for that hash, and is skipped unattended. | REQ-076, REQ-068 | T40, T18, T31 |
 | F5-24 | R | AT5 | No record of which binary was launched. | State, reason and SHA-256 in the operations log; the preview shows the absolute path and the exact command line. | REQ-024, REQ-076 | T16, T40, T31 |
-| F5-25 | T | AT5 | Windows strips trailing dots and spaces from each name (and treats `CON`, `NUL`, `COM1`... as devices) when the path has no `\\?\` prefix: the signature of `...22.
-ode.exe` is verified and `CreateProcessW` launches `...22
-ode.exe`; or `x.` is checked by handle and the shell sends `x` to the Recycle Bin. | Shared `win_names::is_altered_by_windows`: a final path with a component ending in `.` or a space, or with a reserved name, is `Untrusted` in tool verification and `UnsupportedPath` for the Recycle Bin, touching nothing. | REQ-073, REQ-028 | T40, T15 |
+| F5-25 | T | AT5 | Windows strips trailing dots and spaces from each name (and treats `CON`, `NUL`, `COM1`... as devices) when the path has no `\\?\` prefix: the signature of `...\v22.\node.exe` is verified and `CreateProcessW` launches `...\v22\node.exe`; or `x.` is checked by handle and the shell sends `x` to the Recycle Bin. | Shared `win_names::is_altered_by_windows`: a final path with a component ending in `.` or a space, or with a reserved name, is `Untrusted` in tool verification and `UnsupportedPath` for the Recycle Bin, touching nothing. | REQ-073, REQ-028 | T40, T15 |
+| F5-27 | T | AT5 | A pnpm store (`X:\.pnpm-store\vN`) prepared by another account so that pnpm deletes outside it, with a junction or with a name pnpm does not recognise. | The path only goes in `--store-dir` when it is exactly `v3`, `v10` or `v11` where pnpm keeps its stores, and only to the pnpm that reads that format. The store and its `files`, `index` and `links` are opened without following links, their final path is compared and they are held, with a file inside, until pnpm ends. Residual risk in §8. | REQ-012 (0.3.1) | T10 |
 
 ### F6 — Task Scheduler and unattended CLI
 
@@ -250,11 +249,14 @@ What remains even if everything above holds. Accepted for the MVP and reviewed i
    are honoured. They can move the cache the tool cleans. The most serious case is `NuGet.Config` with
    `globalPackagesFolder` pointing to another folder: `dotnet nuget locals all --clear` would empty that folder.
    Only someone already writing to the user's profile (out of scope) or the user by mistake can change them.
-   A `uv.toml` or `NuGet.Config` in a folder above the working directory is not checked either: it has the same
+   A `uv.toml`, `pyproject.toml` or `NuGet.Config` in a folder above the working directory is not checked either: it has the same
    effect and the same limit, because that folder hangs from the profile.
 2. **Inheritable `%USERPROFILE%\.npmrc` and `.yarnrc`** (REQ-055, REQ-077): they are the two exceptions to the
-   ancestor check. The `.npmrc` can change `npm`'s `cache`, `prefix` or registry. The `.yarnrc` is only accepted
-   when it cannot move the cache or launch another program; it can change the rest of `yarn`'s options.
+   ancestor check. The `.npmrc` can change `npm`'s `cache`, `prefix` or registry, `yarn`'s cache folder
+   (`cache-folder`) and, with `global-pnpmfile`, make `pnpm` run a file. The `.yarnrc` is only accepted without any
+   option. `yarn` 1 also reads `.yarn\config` and `.config\yarn\config` from the profile, and `etc\yarnrc` and
+   `etc\npmrc` next to `node.exe`, which are not checked. Only the same account can write those of the profile; a
+   `node.exe` folder the user can write leaves the tool as "unknown version".
 3. **Python standard library and .NET SDK DLLs not verified** (REQ-055, REQ-077): `Lib`, `encodings` and
    `sdk<version>` are loaded without a hash. Limited by launching `python.exe` and `dotnet.exe` only if those
    folders are not writable by the user; per-user Python and .NET installs end up as "unknown version".
@@ -289,6 +291,10 @@ What remains even if everything above holds. Accepted for the MVP and reviewed i
     warns about it (T33). Tasks are removed **before** the data is emptied, with the mutex held and the hub idle, so
     none can start mid-deletion; if removing them fails the data deletion goes on and the failure comes back in
     `tasks_failed`. A compromised JS calling the command also loses the user's own scheduled tasks.
+14. **A pnpm store changed while it is pruned** (F5-27): another account that can write to the root of the drive can
+    add or move subfolders of the store while pnpm walks it and, with exact timing, put a junction in their place: pnpm
+    would delete the user's files in its target. It only happens in a cleanup started by hand: the rule never runs
+    unattended. It is the same race as running `pnpm store prune` by hand; it cannot be closed from outside pnpm.
 
 ## 9. Threats without complete mitigation (raised to the main session before T20)
 

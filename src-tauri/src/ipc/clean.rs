@@ -20,6 +20,7 @@ use spacewise_cleaner::engine::{
 use spacewise_cleaner::lock::{CleanupGuard, TryAcquire};
 use spacewise_cleaner::oplog::{MAX_FILES, OpRecord};
 use spacewise_cleaner::plan::{CleanupPlan, PlanBuilder, PlanError, PlanId, PlannedAction};
+use spacewise_cleaner::pnpm_store::{argv_for, missing};
 use spacewise_cleaner::revalidate::RemovableGrant;
 use spacewise_cleaner::verify::hash::parse_hex;
 use spacewise_rules::load::load_embedded;
@@ -109,7 +110,7 @@ pub struct PreviewSkippedDto {
     /// Stable reason: `tool_not_found`.
     pub reason: &'static str,
     /// Name of the tool of the rule (`pip`, `npm`...), for the sentence the screen shows.
-    pub tool: &'static str,
+    pub tool: String,
 }
 
 /// Answer of `build_preview`.
@@ -153,6 +154,9 @@ pub struct CleanItemDto {
     /// Why a command did not run, as codes for the screen to translate.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub reasons: Vec<ReasonDto>,
+    /// Why an item was skipped, refused or failed, as the log writes it (`InUse`, `win32=5`).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub detail: Option<String>,
 }
 
 /// Report of `dry_run` and `run_cleanup`.
@@ -253,6 +257,13 @@ fn clean_report_dto(report: &CleanReport) -> CleanReportDto {
             contents_kept: contents.map(|c| c.1),
             contents_failed: left,
             reasons: not_run_reasons(&i.result),
+            detail: match &i.result {
+                ItemResult::Skipped(_)
+                | ItemResult::Rejected(_)
+                | ItemResult::Failed(_)
+                | ItemResult::NotRecycled(_) => i.result.detail(),
+                _ => None,
+            },
         }
     };
     CleanReportDto {
@@ -499,7 +510,7 @@ pub fn build_preview(
                     .find(|r| r.id == candidate.rule_id)
                     .ok_or_else(|| IpcError::rejected("la regla del candidato no está activa"))?;
                 if let Some(tool) = rule.program {
-                    let argv = rule.argv.clone().unwrap_or_default();
+                    let argv = argv_for(rule, &candidate.path);
                     let preview = state
                         .backend
                         .preview_command(tool_name(tool), &argv)
@@ -521,7 +532,8 @@ pub fn build_preview(
                                 candidate_id: id,
                                 rule_id: rule.id.clone(),
                                 reason: "tool_not_found",
-                                tool: tool_name(tool),
+                                tool: missing(tool, &argv)
+                                    .unwrap_or_else(|| tool_name(tool).to_owned()),
                             });
                             continue;
                         }
@@ -587,15 +599,20 @@ pub fn build_preview(
 
 // ---- dry_run, run_cleanup, cancel -------------------------------------------------------------
 
-/// `dry_run(plan_id)`: the same report as a real run over every item of the plan, touching and
-/// launching nothing; the plan stays stored for the real run (REQ-027).
+/// `dry_run(plan_id)`: the same report as a real run over every item of the plan that can run,
+/// touching and launching nothing; the plan stays stored for the real run (REQ-027).
 ///
 /// # Errors
 /// `Rejected` (unknown plan), `Busy`, `Failed`.
 pub fn dry_run(state: &AppState, plan_id: &str) -> IpcResult<CleanReportDto> {
     let id = plan_id_arg(plan_id)?;
     let plan = stored_plan(state, &id)?;
-    let all: Vec<u32> = plan.items.iter().map(|i| i.id).collect();
+    let all: Vec<u32> = plan
+        .items
+        .iter()
+        .filter(|i| i.command.as_ref().is_none_or(|c| !c.blocked))
+        .map(|i| i.id)
+        .collect();
     let cancel = CancelToken::new();
     let report = with_cleaner(state, |cleaner| {
         cleaner.confirm(

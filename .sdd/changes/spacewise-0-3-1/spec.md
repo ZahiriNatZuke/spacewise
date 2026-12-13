@@ -12,8 +12,8 @@ Lo que el usuario marca se limpia, o la app dice por qué no antes de empezar y 
   lista única de REQ-077 de `spacewise-mvp`.
   - Request: "arreglar el bloqueo por .yarnrc sin perder la protección"
   - Verify: test `crates/cleaner/tests/child_env.rs`
-- **REQ-002** — El `.yarnrc` de `%USERPROFILE%` no bloquea a yarn salvo que, en una línea que no empiece por `#`, contenga `yarn-path`,
-  `cache-folder`, `--` o un escape Unicode, mida más de 64 KiB o no se pueda leer. En cualquier otra carpeta sigue bloqueando.
+- **REQ-002** — El `.yarnrc` de `%USERPROFILE%` no bloquea a yarn si cabe en 64 KiB, se puede leer y solo tiene
+  líneas vacías, comentarios y `lastUpdateCheck <número>` (lista cerrada tras la revisión de seguridad). En cualquier otra carpeta sigue bloqueando.
   - Request: "arreglar el bloqueo por .yarnrc sin perder la protección"
   - Verify: test `crates/cleaner/tests/child_env.rs`
 - **REQ-003** — La revisión muestra como no ejecutable, con su motivo traducido, una limpieza que se bloquearía al
@@ -42,6 +42,19 @@ Lo que el usuario marca se limpia, o la app dice por qué no antes de empezar y 
   preseleccionan y dicen que el proyecto no funciona hasta reinstalar.
   - Request: "sacar los proyectos de «Seguro»"
   - Verify: test `crates/rules`
+- **REQ-010** — La unidad virtual de Google Drive no sale entre los discos. Sustituye esa parte de REQ-087 de
+  `spacewise-0.3`; la caché de `DriveFS` de 1 GiB o más sigue saliendo en la unidad que la guarda.
+  - Request: "pero entonces esa mierda no aporta ninguna informacion, para que carajo esta entonces?" (2026-12-13)
+  - Verify: test `src/features/summary/feedback.test.tsx`
+- **REQ-011** — Los anillos de Explorar se dibujan a su tamaño real, sin ampliar bordes ni letras; las líneas entre
+  piezas miden 1 px en las dos vistas y el foco sigue la forma de la pieza. El rediseño queda para la 0.4.
+  - Request: "es que todos los bordes o elementos similares son excesivamente gruesos" (2026-12-13)
+  - Verify: manual, capturas de la app real
+- **REQ-012** — Al limpiar un almacén de pnpm se limpia ese almacén: con `--store-dir` y con el pnpm que lee su formato
+  (el activo u otro que tenga corepack). Si no hay ninguno, la revisión dice cuál falta. No se lanza si el almacén, o una
+  carpeta suya que pnpm vacía, es un enlace.
+  - Request: "caché de pnpm igual tras limpiar D:" (punto 2 del mensaje inicial; visto al probar la app real)
+  - Verify: test `pnpm_store`, `each_pnpm_store_is_pruned_by_the_pnpm_that_reads_it`; manual, limpieza real de D:
 - **REQ-009** — La versión 0.3.1 queda publicada y sus sumas y firmas comprobadas tras la descarga anónima.
   - Request: "Sacar la 0.3.1"
   - Verify: cmd comprobación de la release

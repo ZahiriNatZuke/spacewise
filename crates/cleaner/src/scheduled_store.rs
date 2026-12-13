@@ -285,6 +285,14 @@ pub fn validate_task(task: &ScheduledTask) -> Result<(), StoreError> {
     Ok(())
 }
 
+/// Rules a task could hold when they were `seguro` and that are not any more. A saved task keeps
+/// working without them; refusing it would refuse the whole file, and with it every other task.
+const RETIRED_RULES: [&str; 1] = ["node-modules-projects"];
+
+fn is_retired(rule: &str) -> bool {
+    RETIRED_RULES.contains(&rule)
+}
+
 /// Checks an approved set against its task: ids, limits and rules (REQ-062: untrusted input).
 fn check_approved(task: &ScheduledTask, set: &ApprovedSet) -> Result<(), StoreError> {
     let bad = |reason: String| StoreError::Invalid {
@@ -303,7 +311,7 @@ fn check_approved(task: &ScheduledTask, set: &ApprovedSet) -> Result<(), StoreEr
         )));
     }
     for item in &set.items {
-        if !task.rules.contains(&item.rule_id) {
+        if !task.rules.contains(&item.rule_id) && !is_retired(&item.rule_id) {
             return Err(bad(format!(
                 "the approved set holds rule `{}`, which the task does not list",
                 item.rule_id.chars().take(MAX_ID_LEN).collect::<String>()
@@ -549,12 +557,13 @@ impl ScheduledStore {
         let Some(text) = read_limited_to(&path, MAX_APPROVED_BYTES)? else {
             return Err(bad("the approved set of the task is missing"));
         };
-        let set: ApprovedSet =
+        let mut set: ApprovedSet =
             serde_json::from_str(&text).map_err(|e| StoreError::Malformed(e.to_string()))?;
         check_approved(task, &set)?;
         if set.approval() != *approval {
             return Err(bad("the approved set does not match the task"));
         }
+        set.items.retain(|i| !is_retired(&i.rule_id));
         Ok(Some(set))
     }
 
@@ -573,7 +582,16 @@ impl ScheduledStore {
         for entry in read.filter_map(Result::ok) {
             let name = entry.file_name().to_string_lossy().into_owned();
             if name.ends_with(".json") && !keep.contains(&name) {
-                let _ = fs::remove_file(entry.path());
+                // An antivirus can hold a new file for a moment. One that stays is never used, and
+                // the next call tries again.
+                for _ in 0..5 {
+                    match fs::remove_file(entry.path()) {
+                        Err(e) if e.kind() != io::ErrorKind::NotFound => {
+                            std::thread::sleep(std::time::Duration::from_millis(40));
+                        }
+                        _ => break,
+                    }
+                }
             }
         }
     }
@@ -586,8 +604,12 @@ impl ScheduledStore {
         let Some(text) = read_limited(&self.tasks_path())? else {
             return Ok(Vec::new());
         };
-        let file: TasksFile =
+        let mut file: TasksFile =
             serde_json::from_str(&text).map_err(|e| StoreError::Malformed(e.to_string()))?;
+        for task in &mut file.tasks {
+            task.rules.retain(|r| !is_retired(r));
+            task.preview_bytes.retain(|r, _| !is_retired(r));
+        }
         if file.tasks.len() > MAX_TASKS {
             return Err(StoreError::Invalid {
                 task: String::new(),
@@ -832,6 +854,52 @@ mod tests {
         .unwrap();
         let err = s.load_tasks().unwrap_err();
         assert!(err.to_string().contains("not `seguro`"), "{err}");
+    }
+
+    /// 0.3.1: project folders stopped being `seguro`; a task saved by 0.3.0 with them loads
+    /// without that rule, and the other tasks of the file keep working.
+    #[test]
+    fn a_task_saved_with_a_rule_that_is_no_longer_safe_loses_only_that_rule() {
+        let (_d, s) = store();
+        fs::create_dir_all(s.approved_dir()).unwrap();
+        let item = |rule: &str, bytes| ApprovedItem {
+            rule_id: rule.into(),
+            path: format!(r"C:\x\{rule}"),
+            bytes,
+        };
+        let set = ApprovedSet {
+            task_id: "old".into(),
+            approval_id: "ab12".into(),
+            items: vec![item("node-modules-projects", 50), item("crashdumps", 7)],
+        };
+        fs::write(
+            s.approved_dir().join("old.ab12.json"),
+            serde_json::to_vec(&set).unwrap(),
+        )
+        .unwrap();
+        fs::write(
+            s.tasks_path(),
+            r#"{"tasks":[
+                {"id":"old","mode":"clean","rules":["node-modules-projects","crashdumps"],
+                 "preview_bytes":{"node-modules-projects":50,"crashdumps":7},
+                 "approval":{"id":"ab12","items":2,"bytes":57}},
+                {"id":"only","rules":["node-modules-projects"]},
+                {"id":"other","rules":["crashdumps"]}]}"#,
+        )
+        .unwrap();
+        let tasks = s.load_tasks().unwrap();
+        assert_eq!(tasks.len(), 3);
+        assert_eq!(tasks[0].rules, ["crashdumps"]);
+        assert_eq!(tasks[0].preview_bytes.len(), 1);
+        assert!(tasks[1].rules.is_empty());
+        // Saved again with the rest of the list, it still matches its approved set.
+        s.save_tasks(&tasks).unwrap();
+        let task = s.load_task("old").unwrap();
+        let approved = s.load_approved(&task).unwrap().unwrap();
+        assert_eq!(approved.items, [item("crashdumps", 7)]);
+        // A new task cannot hold it.
+        let new = ScheduledTask::new("n", &["node-modules-projects"]);
+        assert!(validate_task(&new).is_err());
     }
 
     /// REQ-062: unknown rule, bad id, unknown field, oversized and malformed files.

@@ -318,9 +318,10 @@
         "lkg_no_version": "lastKnownGood.json de corepack no tiene versión para {tool}",
         "lkg_invalid_version": "lastKnownGood.json de corepack tiene una versión no válida",
         "not_in_corepack_cache": "{tool} {version} no está en la caché de corepack",
-        "config_file": "El archivo de configuración {path} podría cambiar qué programa se ejecuta",
+        "config_file": "El archivo de configuración {path} puede cambiar lo que hace la herramienta. Muévelo o cámbiale el nombre para poder limpiar",
         "config_global_json": "El archivo {path} podría elegir otra versión de .NET",
         "config_package_manager": "El archivo {path} pide una versión concreta de la herramienta",
+        "store_moved": "La carpeta {path} es un enlace a otro sitio o no se puede abrir: no se limpia para no borrar donde no toca",
         "config_unreadable": "No se pudo leer el archivo de configuración {path}"
       },
       "reason": "Motivo",
@@ -397,7 +398,6 @@
       "freedTotal": "Liberado",
       "freedTotalNote": "Sin contar lo que fue a la Papelera.",
       "byDestination": "Por destino",
-      "skippedHeading": "Elementos omitidos ({count})",
       "skippedNoReason": "no se pudo limpiar",
       "binHint": "Lo movido a la Papelera todavía ocupa espacio hasta que la vacíes.",
       "cancelled": "La limpieza se canceló antes de terminar.",
@@ -436,6 +436,7 @@
       "commandRan": "Comando ejecutado",
       "other": "Otro resultado",
       "notRun": "No se limpió",
+      "nothing": "No había nada que limpiar",
       "notStarted": "No se empezó"
     },
     "bin": {
@@ -705,6 +706,8 @@
     "estimated": "Recomendaciones estimadas a partir del análisis del {date}.",
     "saveDiskFull": "Este análisis no se pudo guardar porque el disco está lleno. Se conserva el escaneo guardado anterior de este disco.",
     "saveFailed": "Este análisis no se pudo guardar en este equipo. Se conserva el escaneo guardado anterior de este disco.",
+    "cleanedSinceUnknown": "Desde este análisis ya limpiaste cosas que no vuelven a salir en la lista. No se sabe cuánto liberaron.",
+    "savedCleanedUnknown": "Después de ese análisis limpiaste cosas, pero no se sabe cuánto liberaron.",
     "savedCleaned": "Después de ese análisis limpiaste {size}. La barra muestra cómo estaba el disco entonces.",
     "exploring": "Abriendo el último análisis…",
     "exploringText": "En un disco grande puede tardar unos segundos."
@@ -761,6 +764,11 @@
       "changed": "cambió desde la revisión",
       "otherVolume": "está en otro volumen",
       "rootUnavailable": "no se pudo abrir la carpeta de la regla",
+      "accessDenied": "Windows no dio permiso",
+      "protected": "es una zona protegida",
+      "notAllowed": "ahí la app no puede limpiar",
+      "windowsError": "Windows devolvió un error",
+      "keptCopy": "la copia que se iba a quedar ya no está",
       "toolError": "la herramienta terminó con un error"
     },
     "export": "Exportar registro…",

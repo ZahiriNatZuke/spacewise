@@ -289,6 +289,7 @@ const cleanItem = obj<CleanItemDto>({
   contents_kept: opt(num),
   contents_failed: opt(num),
   reasons: opt(arr(obj<ReasonDto>({ code: str, params: any }))),
+  detail: opt(str),
 });
 
 const previewItem = obj<PreviewItemDto>({
@@ -400,6 +401,7 @@ const SHAPES: Record<string, Req> = {
     free_bytes: num,
     file_bytes: num,
     cleaned_bytes: num,
+    cleaned_items: num,
   }),
   loaded_scan: obj<LoadedScanDto>({ scan_id: num, read_only: bool, finished_at_ms: num }),
   cleaned_since: obj<CleanedSinceDto>({

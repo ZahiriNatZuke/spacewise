@@ -647,6 +647,42 @@ describe('escaneos guardados (REQ-083, REQ-084)', () => {
     }
   });
 
+  it('la carga del guardado se sigue viendo al cambiar de vista y no mueve de disco', async () => {
+    const mock = createMockIpc({ savedScans: ['C'] });
+    let open: () => void = () => undefined;
+    const wait = new Promise<void>((resolve) => {
+      open = resolve;
+    });
+    const loadSavedScan = vi.fn((letter: string) =>
+      wait.then(() => mock.api.loadSavedScan(letter)),
+    );
+    render(<App api={{ ...mock.api, loadSavedScan }} language="es" />);
+    await userEvent.click(
+      within(await findSavedSection()).getByRole('button', { name: 'Explorar' }),
+    );
+    await userEvent.keyboard('{Alt>}2{/Alt}');
+    expect(await screen.findByText('Abriendo el último análisis…')).toBeTruthy();
+    expect(within(screen.getByRole('main')).queryByRole('button', { name: 'Explorar' })).toBeNull();
+    // En otro disco no se ve la carga ni se salta a Explorar cuando termina.
+    await userEvent.click(screen.getByRole('button', { name: /^D:|\(D:\)/ }));
+    expect(screen.queryByText('Abriendo el último análisis…')).toBeNull();
+    open();
+    await waitFor(() => expect(loadSavedScan).toHaveBeenCalledTimes(1));
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(screen.queryByText(/^Escaneo guardado del /)).toBeNull();
+    expect(screen.getByRole('heading', { name: /D:/ })).toBeTruthy();
+  });
+
+  it('si solo limpió una herramienta, el guardado lo dice aunque no se sepa cuánto liberó', async () => {
+    const mock = createMockIpc({ savedScans: ['C'] });
+    const listSavedScans = () =>
+      mock.api
+        .listSavedScans()
+        .then((scans) => scans.map((scan) => ({ ...scan, cleaned_items: 1 })));
+    render(<App api={{ ...mock.api, listSavedScans }} language="es" />);
+    expect(within(await findSavedSection()).getByText(/no se sabe cuánto liberaron/)).toBeTruthy();
+  });
+
   it('un guardado que no se puede leer se aparta con un aviso', async () => {
     const mock = createMockIpc({ savedScans: ['C'] });
     mock.controls.failNext('load_saved_scan', 'NotFound');

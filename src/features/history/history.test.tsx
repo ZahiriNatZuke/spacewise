@@ -5,7 +5,7 @@ import { describe, expect, it } from 'vitest';
 import { I18nProvider, type Language } from '../../i18n';
 import { createMockIpc } from '../../ipc/mock';
 import type { IpcApi, OplogRecord } from '../../ipc/types';
-import { groupHistory } from './history-model';
+import { groupByDay, groupHistory, reasonOf } from './history-model';
 import { HistoryScreen } from './HistoryScreen';
 
 const GIB = 1024 ** 3;
@@ -64,7 +64,55 @@ describe('groupHistory', () => {
       0,
     );
     expect(entry?.movedBytes).toBe(GIB);
+    const admin = (result: string) => groupHistory([record({ result })], 0)[0]?.kind;
+    expect(['done', 'partial', 'nothing', 'emptied'].map(admin)).toEqual([
+      'freed',
+      'partiallyFreed',
+      'nothing',
+      'freed',
+    ]);
     expect(entry?.kind).toBe('partial');
+  });
+});
+
+describe('groupByDay', () => {
+  it('vaciar la Papelera no cuenta dos veces lo que ya se envió a ella', () => {
+    const bin = { rule: 'note', action: 'empty_recycle_bin', result: 'emptied', path: '' };
+    const entries = groupHistory([record({ ...bin, time: '2026-12-02T11:00:00Z' }), record({})], 0);
+    expect(entries).toHaveLength(2);
+    expect(groupByDay(entries)[0]?.freedBytes).toBe(GIB);
+  });
+});
+
+describe('reasonOf', () => {
+  // Los nombres son los que escribe el motor: `SkipReason`, `RejectReason`, `CommandNotRun`.
+  it.each([
+    ['skipped', 'Vanished InUse Cloud ReparseComponent ReparseItem IdentityChanged'],
+    ['skipped', 'OtherVolume PathChanged RootUnavailable ContentChanged KeptCopyMissing'],
+    ['skipped', 'OpenFailed(5) OpenFailed(1231)'],
+    ['rejected', 'Protected InvalidPath OutsideRoot RemovableVolume UnknownVolume NetworkVolume'],
+    ['rejected', 'VolumeChanged UnknownRule NotFileRule NotExecutable PermanentNotAllowed'],
+    ['rejected', 'PermanentNotConfirmed'],
+    ['failed', 'win32=5 win32=32 win32=1117'],
+  ])('%s: %s tiene motivo', (result, details) => {
+    for (const detail of details.split(' ')) {
+      expect(reasonOf(result, detail), detail).not.toBeNull();
+    }
+  });
+
+  it('una herramienta que no se lanzó siempre dice por qué', () => {
+    for (const why of [
+      'hash_changed',
+      'not_verified',
+      'manual_approval_not_allowed',
+      'guide',
+      'blocked',
+      'error',
+      'no_runner',
+    ]) {
+      expect(reasonOf(`command_not_run:${why}`, null), why).not.toBeNull();
+    }
+    expect(reasonOf('failed', 'win32=32')).toBe('history.reason.inUse');
   });
 });
 

@@ -10,20 +10,30 @@ All notable changes to Spacewise are recorded here. The format follows
 
 - **Tools that were never cleaned:** a harmless `.yarnrc` in your user folder, which yarn creates by itself, kept
   Spacewise from running npm, pnpm, yarn, pip, uv and .NET, so their caches stayed on the disk. Each tool now only
-  looks at the configuration files it reads, and a `.yarnrc` that cannot move the cache or start another program no
-  longer stops yarn.
+  looks at the configuration files it reads, and the `.yarnrc` that yarn writes no longer stops it.
+- **pnpm stores that stayed the same:** cleaning the pnpm store of another drive, or one left by an older pnpm, ran on
+  the store of the system drive and freed nothing. Each store is now cleaned itself, by the pnpm version that reads its
+  format; if you do not have that version, the review says which one is missing.
 - **What was not cleaned, and why:** the results list first what could not be cleaned, with its size and the reason in
   plain words. A tool that will not be able to run is announced in the review, before you confirm, with the file that
   stops it.
 - **Old sizes after cleaning:** Spacewise remembers what it cleaned since each scan. Scanning another drive and coming
   back, or opening a saved scan, no longer offers again what is already gone, and the bar by category discounts it.
-- **Opening a saved scan:** Explore shows that it is loading while a large saved scan opens.
+  Folders sent to the Recycle Bin from Explore count too.
+- **Tools that end with an error** are shown as failed instead of cleaned.
+- **Opening a saved scan:** Summary and Explore show that it is loading while a large saved scan opens, also when you
+  change view meanwhile.
+- **Thinner Explore charts:** the rings were drawn small and enlarged, with their borders and texts. They are now drawn
+  at their real size, and both views use thinner lines.
+- **Explore with the keyboard:** the selected piece is outlined along its shape, without a black rectangle around it.
 
 ### Changed
 
+- **The Google Drive drive is no longer listed as a disk:** it is a view of the cloud that cannot be scanned. When
+  its cache takes 1 GB or more on this computer, the drive that holds it says so.
 - **Project folders to review:** `node_modules`, `.venv` and build folders inside your projects are now marked "Review"
   instead of "Safe", because rebuilding them takes time. They go to the Recycle Bin, can no longer be deleted for good
-  and are left out of scheduled cleanups.
+  and are left out of scheduled cleanups. A scheduled cleanup that had them keeps working without them.
 
 ## [0.3.0] - 2026-12-12
 

@@ -70,7 +70,14 @@ impl Done {
             "contents_moved_to_recycle_bin" => {
                 (count("recycled") > count("failed")).then_some(Self::Recycled)
             }
-            "command_ran" => Some(Self::Tool),
+            // 0.3.0 wrote this result also when the tool ended with an error.
+            "command_ran" => {
+                let status = detail.rsplit(" | ").next().unwrap_or_default();
+                let failed = status.contains("timed_out=true")
+                    || (status.contains("exit_code=Some(")
+                        && !status.contains("exit_code=Some(0)"));
+                (!failed).then_some(Self::Tool)
+            }
             "done" | "partial" | "nothing" => Some(Self::Rule),
             _ => None,
         }
@@ -87,10 +94,22 @@ fn session_start_ms() -> u64 {
     })
 }
 
+/// From when the log can be trusted for a drive: its letter only names the same drive for sure
+/// when it is fixed, or while the app is open.
+fn trusted_since(since_ms: u64, fixed: bool, session_ms: u64) -> u64 {
+    if fixed {
+        since_ms
+    } else {
+        since_ms.max(session_ms)
+    }
+}
+
 /// One item cleaned, the newest line of its rule and path.
 struct Item {
     bytes: u64,
     done: Done,
+    /// The whole path left its place, and with it everything that was inside.
+    whole: bool,
 }
 
 type Key = (String, String);
@@ -107,11 +126,7 @@ fn items_since(state: &AppState, letter: char, since_ms: u64) -> BTreeMap<Key, I
         .volumes()
         .iter()
         .any(|v| v.letter == letter && v.class == VolumeClass::Fixed);
-    let since_ms = if fixed {
-        since_ms
-    } else {
-        since_ms.max(session)
-    };
+    let since_ms = trusted_since(since_ms, fixed, session);
     // The log has whole seconds in fixed-width UTC, so its times compare as text.
     let since = format_utc(since_ms / 1000);
     let log = state.backend.oplog();
@@ -153,6 +168,7 @@ fn items_since(state: &AppState, letter: char, since_ms: u64) -> BTreeMap<Key, I
                         .and_then(serde_json::Value::as_u64)
                         .unwrap_or(0),
                     done,
+                    whole: matches!(result, "freed" | "moved_to_recycle_bin"),
                 });
             }
         }
@@ -160,16 +176,37 @@ fn items_since(state: &AppState, letter: char, since_ms: u64) -> BTreeMap<Key, I
     out
 }
 
-fn total(items: &BTreeMap<Key, Item>) -> u64 {
+/// Paths that left their place whole, whatever the rule: what the user sent to the Recycle Bin
+/// from Explore also takes with it the candidates it holds.
+fn whole_paths(items: &BTreeMap<Key, Item>) -> HashSet<&str> {
     items
-        .values()
-        .filter(|i| matches!(i.done, Done::Freed | Done::Recycled | Done::Rule))
-        .fold(0, |sum, i| sum.saturating_add(i.bytes))
+        .iter()
+        .filter(|(_, i)| i.whole)
+        .map(|((_, path), _)| path.trim_end_matches('\\'))
+        .collect()
 }
 
-/// Bytes cleaned on a drive after `since_ms`, for a saved scan that is not in memory.
-pub(super) fn bytes_since(state: &AppState, letter: char, since_ms: u64) -> u64 {
-    total(&items_since(state, letter, since_ms))
+/// Whether a folder above `path` (lower case) is in `whole`.
+fn inside(whole: &HashSet<&str>, path: &str) -> bool {
+    path.trim_end_matches('\\')
+        .match_indices('\\')
+        .any(|(at, _)| whole.contains(&path[..at]))
+}
+
+fn total(items: &BTreeMap<Key, Item>) -> u64 {
+    let whole = whole_paths(items);
+    items
+        .iter()
+        .filter(|((_, path), i)| {
+            matches!(i.done, Done::Freed | Done::Recycled | Done::Rule) && !inside(&whole, path)
+        })
+        .fold(0, |sum, (_, i)| sum.saturating_add(i.bytes))
+}
+
+/// Items and bytes cleaned on a drive after `since_ms`, for a saved scan that is not in memory.
+pub(super) fn since(state: &AppState, letter: char, since_ms: u64) -> (u64, u64) {
+    let items = items_since(state, letter, since_ms);
+    (items.len() as u64, total(&items))
 }
 
 /// Adds the files under `root` to `out`, each one once.
@@ -208,20 +245,56 @@ pub fn get_cleaned_since(state: &AppState, scan_id: u64) -> IpcResult<CleanedSin
         return Ok(dto);
     }
     let report = loaded.report();
+    let whole = whole_paths(&items);
     let mut seen = HashSet::new();
+    let mut by_rule: BTreeMap<&str, (u64, [u64; 8])> = BTreeMap::new();
     for (i, c) in report.candidates.iter().enumerate() {
-        let Some(item) = items
-            .get(&key(&c.rule_id, &c.path))
-            .or_else(|| items.get(&key(&c.rule_id, "")))
-        else {
+        let own = key(&c.rule_id, &c.path);
+        let item = items.get(&own).or_else(|| items.get(&key(&c.rule_id, "")));
+        let path = own.1.as_str();
+        if item.is_none() && !whole.contains(path) && !inside(&whole, path) {
             continue;
-        };
+        }
         if let Ok(id) = u32::try_from(i) {
             dto.ids.push(id);
         }
-        if item.done == Done::Freed {
-            add_files(&loaded.tree, c.node, &mut seen, &mut dto.freed_by_category);
+        match item {
+            Some(item) if item.done == Done::Freed => {
+                add_files(&loaded.tree, c.node, &mut seen, &mut dto.freed_by_category);
+            }
+            Some(item) if item.done == Done::Rule && item.bytes > 0 => {
+                let (_, sums) = by_rule
+                    .entry(c.rule_id.as_str())
+                    .or_insert((item.bytes, [0; 8]));
+                add_files(&loaded.tree, c.node, &mut seen, sums);
+            }
+            _ => {}
+        }
+    }
+    // The helper says how much a rule freed, not which files: never more than that is taken off.
+    for (freed, sums) in by_rule.into_values() {
+        let found = sums.iter().fold(0_u64, |a, b| a.saturating_add(*b));
+        for (slot, sum) in dto.freed_by_category.iter_mut().zip(sums) {
+            let part = if found <= freed {
+                sum
+            } else {
+                u64::try_from(u128::from(sum) * u128::from(freed) / u128::from(found))
+                    .unwrap_or(sum)
+            };
+            *slot = slot.saturating_add(part);
         }
     }
     Ok(dto)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::trusted_since;
+
+    #[test]
+    fn a_removable_drive_only_counts_what_was_cleaned_in_this_session() {
+        assert_eq!(trusted_since(10, true, 50), 10);
+        assert_eq!(trusted_since(10, false, 50), 50);
+        assert_eq!(trusted_since(70, false, 50), 70);
+    }
 }

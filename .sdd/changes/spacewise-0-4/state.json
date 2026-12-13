@@ -1,0 +1,51 @@
+{
+  "schemaVersion": 1,
+  "slug": "spacewise-0-4",
+  "title": "Spacewise 0.4: revisión de UX de toda la app",
+  "mode": "standard",
+  "traceability": "strict",
+  "status": "understanding",
+  "createdAt": "2026-12-13T16:52:39.834Z",
+  "updatedAt": "2026-12-13T16:52:39.834Z",
+  "gates": {
+    "spec": {
+      "status": "pending",
+      "updatedAt": null,
+      "evidence": null,
+      "actor": null
+    },
+    "plan": {
+      "status": "pending",
+      "updatedAt": null,
+      "evidence": null,
+      "actor": null
+    },
+    "quality": {
+      "status": "pending",
+      "updatedAt": null,
+      "evidence": null,
+      "actor": null
+    },
+    "conformance": {
+      "status": "pending",
+      "updatedAt": null,
+      "evidence": null,
+      "actor": null
+    },
+    "memory": {
+      "status": "pending",
+      "updatedAt": null,
+      "evidence": null,
+      "actor": null
+    }
+  },
+  "history": [
+    {
+      "type": "transition",
+      "from": null,
+      "to": "understanding",
+      "at": "2026-12-13T16:52:39.834Z",
+      "reason": "SDD change created"
+    }
+  ]
+}

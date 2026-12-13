@@ -209,14 +209,11 @@ export function Shell() {
   const readOnly =
     state.readOnly !== null && state.readOnly.scanId === scanId ? state.readOnly : null;
   const savedHere = state.drive === null ? undefined : state.saved[state.drive];
-  const [exploreError, setExploreError] = useState<string | null>(null);
-  const [exploring, setExploring] = useState(false);
-  const exploreSaved = (letter: string) => {
-    setExploreError(null);
-    setExploring(true);
-    loadSaved(letter)
-      .catch(() => setExploreError(letter))
-      .finally(() => setExploring(false));
+  const exploring = state.loadingSaved !== null && state.loadingSaved === state.drive;
+  const exploreFailed = state.savedError !== null && state.savedError === state.drive;
+  // Lo enviado a la Papelera desde Explorar tampoco se vuelve a ofrecer en Limpieza.
+  const moved = () => {
+    if (state.scanId !== null) markCleaned(state.scanId, [], 0);
   };
   const scanNow = () => {
     if (drive === null) return;
@@ -402,14 +399,12 @@ export function Shell() {
             </div>
           ) : state.scanId === null && savedHere !== undefined ? (
             <StateMessage
-              kind={exploreError === state.drive ? 'error' : 'empty'}
+              kind={exploreFailed ? 'error' : 'empty'}
               title={t('explorer.savedTitle', { date: date(savedHere.finished_at_ms) })}
-              text={
-                exploreError === state.drive ? t('summary.savedLoadError') : t('explorer.savedText')
-              }
+              text={exploreFailed ? t('summary.savedLoadError') : t('explorer.savedText')}
               action={{
                 label: t('summary.explore'),
-                onClick: () => exploreSaved(savedHere.letter),
+                onClick: () => loadSaved(savedHere.letter),
               }}
             />
           ) : state.scanId === null ? (
@@ -443,6 +438,7 @@ export function Shell() {
               scanId={state.scanId}
               expertOn={expertOn}
               onBack={() => setDupesFor(null)}
+              onMoved={moved}
             />
           ) : (
             <>
@@ -455,6 +451,7 @@ export function Shell() {
                 onAddToCleanup={queueCandidate}
                 onGoToCleanup={() => setView('cleanup')}
                 expertMode={expertOn}
+                onMoved={moved}
                 onFindDuplicates={() => setDupesFor(state.scanId)}
               />
               <CloudPanel letter={state.drive} scanId={state.scanId} />

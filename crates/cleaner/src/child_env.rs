@@ -304,6 +304,8 @@ pub enum BlockKind {
     UnknownVersion,
     /// `global.json` could select another .NET SDK: the rule is skipped.
     GlobalJson,
+    /// The pnpm store is a link, or cannot be opened: it is not pruned.
+    Store,
 }
 
 /// An ancestor folder holds configuration the child would pick up.
@@ -339,7 +341,12 @@ fn exists(p: &Path) -> bool {
 const fn config_files(tool: ToolId) -> &'static [&'static str] {
     match tool {
         ToolId::Npm => &[".npmrc"],
-        ToolId::Pnpm => &[".npmrc", "pnpm-workspace.yaml"],
+        ToolId::Pnpm => &[
+            ".npmrc",
+            "pnpm-workspace.yaml",
+            ".pnpmfile.cjs",
+            ".pnpmfile.mjs",
+        ],
         ToolId::Yarn => &[".npmrc", ".yarnrc", ".yarnrc.yml"],
         _ => &[],
     }
@@ -349,9 +356,10 @@ const fn config_files(tool: ToolId) -> &'static [&'static str] {
 const MAX_YARNRC_BYTES: u64 = 64 * 1024;
 
 /// Whether the `.yarnrc` of `%USERPROFILE%` is harmless. Yarn 1 writes that file by itself (only
-/// `lastUpdateCheck`), so its mere presence says nothing. What could launch another program
-/// (`yarn-path`), clean a folder the preview did not show (`cache-folder`) or add arguments
-/// (`--command.flag`) still blocks, and so does an escape that could hide one of them.
+/// `lastUpdateCheck`), so its mere presence says nothing. Any other option blocks: it could launch
+/// another program (`yarn-path`) or clean a folder the preview did not show (`cache-folder`). It is
+/// a closed list of lines because Yarn reads the file again as YAML when its own grammar fails, and
+/// YAML has more ways to hide a key (escapes, strings of several lines) than a filter can name.
 fn profile_yarnrc_is_harmless(path: &Path) -> io::Result<bool> {
     use std::io::Read as _;
     let mut bytes = Vec::new();
@@ -364,18 +372,13 @@ fn profile_yarnrc_is_harmless(path: &Path) -> io::Result<bool> {
     let Ok(text) = String::from_utf8(bytes) else {
         return Ok(false);
     };
-    let text = text.to_ascii_lowercase();
-    Ok(text
-        .split(['\n', '\r'])
-        .map(|line| line.trim_start_matches('\u{feff}').trim_start())
-        // An escaped backslash, as in a Windows path, hides nothing; `\uXXXX` could.
-        .map(|line| line.replace(r"\\", "/"))
-        .filter(|line| !line.starts_with('#'))
-        .all(|line| {
-            !["yarn-path", "cache-folder", "--", r"\u"]
-                .iter()
-                .any(|bad| line.contains(bad))
-        }))
+    Ok(text.split(['\n', '\r']).map(str::trim).all(|line| {
+        line.is_empty()
+            || line.starts_with('#')
+            || line
+                .strip_prefix("lastUpdateCheck ")
+                .is_some_and(|value| !value.is_empty() && value.bytes().all(|b| b.is_ascii_digit()))
+    }))
 }
 
 fn blocked(kind: BlockKind, code: &str, file: &str, path: PathBuf) -> Blocked {

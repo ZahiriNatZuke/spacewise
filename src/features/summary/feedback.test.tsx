@@ -179,8 +179,23 @@ describe('después de limpiar', () => {
     });
     expect(known.picked).toEqual([1, 5]);
     expect(reducer(known, { type: 'cleaned-known', since: { ...since, scan_id: 9 } })).toBe(known);
+    // Con el registro vacío (no se pudo escribir) vale lo que se vio limpiar.
     const none = { ...since, ids: [], bytes: 0 };
-    expect(reducer(known, { type: 'cleaned-known', since: none }).cleaned).toBeNull();
+    expect(reducer(known, { type: 'cleaned-known', since: none })).toBe(known);
+  });
+
+  it('un análisis nuevo quita el aviso del guardado que no se pudo abrir', () => {
+    const failed = reducer({ ...INITIAL_STATE, drive: 'D' }, { type: 'saved-failed', letter: 'D' });
+    expect(failed.savedError).toBe('D');
+    expect(reducer(failed, { type: 'scan-done', letter: 'C', scanId: 1 }).savedError).toBe('D');
+    expect(reducer(failed, { type: 'scan-done', letter: 'D', scanId: 1 }).savedError).toBeNull();
+  });
+
+  it('la unidad virtual de la nube no sale entre los discos', async () => {
+    const [disk] = await createMockIpc().api.listDrives();
+    const drives = [disk!, { ...disk!, letter: 'G', cloud: 'google_drive' as const }];
+    const next = reducer(INITIAL_STATE, { type: 'drives-loaded', drives });
+    expect(next.drives).toEqual({ status: 'ready', drives: [disk] });
   });
 
   it('una simulación no aparta nada', () => {
@@ -213,7 +228,7 @@ describe('después de limpiar', () => {
     };
     expect(cleanedCandidateIds([c], done)).toEqual([7]);
     // Lo omitido (en uso) sigue ofreciéndose.
-    const skipped = { ...done, items: [{ ...done.items[0]!, result: 'skipped:in_use' }] };
+    const skipped = { ...done, items: [{ ...done.items[0]!, result: 'skipped', detail: 'InUse' }] };
     expect(cleanedCandidateIds([c], skipped)).toEqual([]);
   });
 

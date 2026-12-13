@@ -318,9 +318,10 @@
         "lkg_no_version": "corepack lastKnownGood.json has no version for {tool}",
         "lkg_invalid_version": "corepack lastKnownGood.json has an invalid version",
         "not_in_corepack_cache": "{tool} {version} is not in the corepack cache",
-        "config_file": "The configuration file {path} could change which program runs",
+        "config_file": "The configuration file {path} can change what the tool does. Move it or rename it to be able to clean",
         "config_global_json": "The file {path} could select another .NET version",
         "config_package_manager": "The file {path} asks for a specific version of the tool",
+        "store_moved": "The folder {path} is a link to another place or cannot be opened: it is not cleaned, so nothing is deleted where it should not be",
         "config_unreadable": "The configuration file {path} could not be read"
       },
       "reason": "Reason",
@@ -397,7 +398,6 @@
       "freedTotal": "Freed",
       "freedTotalNote": "Not counting what went to the Recycle Bin.",
       "byDestination": "By destination",
-      "skippedHeading": "Skipped items ({count})",
       "skippedNoReason": "could not be cleaned",
       "binHint": "What went to the Recycle Bin still uses space until you empty it.",
       "cancelled": "The cleanup was cancelled before it finished.",
@@ -436,6 +436,7 @@
       "commandRan": "Command ran",
       "other": "Other result",
       "notRun": "Not cleaned",
+      "nothing": "There was nothing to clean",
       "notStarted": "Not started"
     },
     "bin": {
@@ -705,6 +706,8 @@
     "estimated": "Recommendations estimated from the scan of {date}.",
     "saveDiskFull": "This scan could not be saved because the disk is full. The previous saved scan of this drive is kept.",
     "saveFailed": "This scan could not be saved on this computer. The previous saved scan of this drive is kept.",
+    "cleanedSinceUnknown": "Since this scan you already cleaned things that are no longer listed. How much they freed is not known.",
+    "savedCleanedUnknown": "After that scan you cleaned things, but how much they freed is not known.",
     "savedCleaned": "You cleaned {size} after that scan. The bar shows the drive as it was then.",
     "exploring": "Opening the last scan…",
     "exploringText": "On a large drive it can take a few seconds."
@@ -761,6 +764,11 @@
       "changed": "it changed since the review",
       "otherVolume": "it is on another volume",
       "rootUnavailable": "the rule folder could not be opened",
+      "accessDenied": "Windows did not allow it",
+      "protected": "it is a protected area",
+      "notAllowed": "the app cannot clean there",
+      "windowsError": "Windows returned an error",
+      "keptCopy": "the copy that was to stay is no longer there",
       "toolError": "the tool ended with an error"
     },
     "export": "Export log…",

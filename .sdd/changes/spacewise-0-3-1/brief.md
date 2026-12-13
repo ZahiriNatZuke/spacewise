@@ -39,3 +39,6 @@ stopped and what remains. -->
 - L1 2026-12-13 Original request, verbatim:
 
   > Sacar la 0.3.1 con los fixes: arreglar el bloqueo por .yarnrc sin perder la protección, avisar de los bloqueos antes de limpiar y dar siempre el motivo, recordar lo limpiado por disco, añadir el indicador de carga y sacar los proyectos de «Seguro». Después, la 0.4 con la revisión de UX.
+- 2026-12-13: durante la revisión el usuario añade: «pero entonces esa mierda no aporta ninguna informacion, para que
+  carajo esta entonces?» (la unidad de Google Drive, REQ-010) y «es que todos los bordes o elementos similares son
+  excesivamente gruesos, eso no tiene ningun puto sentido» (gráficos de Explorar, REQ-011).

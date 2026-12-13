@@ -16,6 +16,7 @@ use clap::Args;
 use serde::{Deserialize, Serialize};
 use spacewise_cleaner::command::{Preview, Runner, tool_name};
 use spacewise_cleaner::plan::{MAX_STORED_PLANS, PlanBuilder, PlanStore, PlannedItem};
+use spacewise_cleaner::pnpm_store::argv_for;
 use spacewise_cleaner::revalidate::FileIdentity;
 use spacewise_cleaner::scheduled_store::write_atomic;
 use spacewise_rules::candidates::{Candidate, CandidateInputs, build_candidates};
@@ -259,7 +260,7 @@ pub fn build_items(
                 continue;
             };
             let Some(tool) = rule.program else { continue };
-            let argv = rule.argv.clone().unwrap_or_default();
+            let argv = argv_for(rule, &c.path);
             match runner.preview(tool_name(tool), &argv) {
                 Ok(Preview::Ready(launch)) => {
                     if let Some(b) = &launch.blocked {
@@ -496,7 +497,7 @@ pub fn load_plan(
                 warnings.push(format!("rule `{}`: no command runner", item.rule_id));
                 continue;
             };
-            let argv = rule.argv.clone().unwrap_or_default();
+            let argv = argv_for(rule, &candidate.path);
             match runner.preview(tool_name(tool), &argv) {
                 Ok(Preview::Ready(launch)) if launch.sha256 == item.command_sha256 => {
                     if let Err(e) = builder.add_command(&candidate, &launch) {

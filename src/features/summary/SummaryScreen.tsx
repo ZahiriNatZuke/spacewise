@@ -144,25 +144,13 @@ export function SummaryScreen() {
       : null;
   const savedScan: SavedScanDto | undefined =
     state.drive === null ? undefined : state.saved[state.drive];
-  const [loadError, setLoadError] = useState<string | null>(null);
-  const [loading, setLoading] = useState(false);
+  const loading = state.loadingSaved !== null && state.loadingSaved === state.drive;
   const explore = (letter: string) => {
     if (readOnly !== null) {
       setView('explorer');
       return;
     }
-    setLoadError(null);
-    setLoading(true);
-    loadSaved(letter).then(
-      () => {
-        setLoading(false);
-        setView('explorer');
-      },
-      () => {
-        setLoading(false);
-        setLoadError(letter);
-      },
-    );
+    loadSaved(letter);
   };
   const { sizeMode } = state;
   const startScan = () => {
@@ -423,7 +411,7 @@ export function SummaryScreen() {
               {saveError === 'disk_full' ? t('summary.saveDiskFull') : t('summary.saveFailed')}
             </p>
           )}
-          {loadError === drive.letter && (
+          {state.savedError === drive.letter && (
             <p role="alert" className="summary-strip" data-tone="error">
               {t('summary.savedLoadError')}
             </p>
@@ -450,9 +438,11 @@ export function SummaryScreen() {
                   {t('summary.savedTitle', { date: date(savedScan.finished_at_ms) })}
                 </h2>
                 <p className="unscanned-text">{t('summary.savedText')}</p>
-                {savedScan.cleaned_bytes > 0 && (
+                {savedScan.cleaned_items > 0 && (
                   <p className="unscanned-text">
-                    {t('summary.savedCleaned', { size: bytes(savedScan.cleaned_bytes) })}
+                    {savedScan.cleaned_bytes > 0
+                      ? t('summary.savedCleaned', { size: bytes(savedScan.cleaned_bytes) })
+                      : t('summary.savedCleanedUnknown')}
                   </p>
                 )}
                 <div className="unscanned-action">
@@ -566,9 +556,11 @@ export function SummaryScreen() {
               <p role="status" className="summary-strip">
                 {t('summary.savedStrip', { date: date(readOnly.finishedAtMs) })}
               </p>
-              {cleaned !== null && cleaned.bytes > 0 && (
+              {cleaned !== null && (
                 <p className="summary-strip">
-                  {t('summary.savedCleaned', { size: bytes(cleaned.bytes) })}
+                  {cleaned.bytes > 0
+                    ? t('summary.savedCleaned', { size: bytes(cleaned.bytes) })
+                    : t('summary.savedCleanedUnknown')}
                 </p>
               )}
               <StowBar
@@ -600,9 +592,11 @@ export function SummaryScreen() {
           )}
           {resultData !== null && readOnly === null && (
             <>
-              {cleaned !== null && cleaned.bytes > 0 && (
+              {cleaned !== null && (
                 <p role="status" className="summary-strip">
-                  {t('summary.cleanedSince', { size: bytes(cleaned.bytes) })}
+                  {cleaned.bytes > 0
+                    ? t('summary.cleanedSince', { size: bytes(cleaned.bytes) })
+                    : t('summary.cleanedSinceUnknown')}
                 </p>
               )}
               <StowBar

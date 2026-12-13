@@ -16,6 +16,7 @@
 
 use std::any::Any;
 use std::ffi::{OsStr, OsString};
+use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
@@ -24,6 +25,7 @@ use spacewise_rules::model::ToolId;
 use crate::child_env::{
     BlockKind, Blocked, ChildEnv, ChildEnvError, HostEnv, WorkDir, check_ancestors, preview_block,
 };
+use crate::pnpm_store;
 use crate::python_lookup::{PythonHints, pip_candidates};
 
 /// Every tool of the allow-list.
@@ -351,6 +353,51 @@ impl Resolver {
 }
 
 impl Resolver {
+    /// [`Resolver::resolve`] for this very call: when `argv` names a pnpm store, the pnpm that
+    /// reads its format (REQ-012). The active one if it does, or another one that corepack has.
+    ///
+    /// # Errors
+    /// [`GuideReason`] when the tool, or a version of it that fits, is not here.
+    pub fn resolve_for(&self, tool: ToolId, argv: &[String]) -> Result<ResolvedTool, GuideReason> {
+        let found = self.resolve(tool)?;
+        let Some(wanted) = pnpm_store::missing(tool, argv) else {
+            return Ok(found);
+        };
+        let Some((_, format)) = pnpm_store::store_of(tool, argv) else {
+            return Err(GuideReason(format!(
+                "no known pnpm reads this store: {wanted}"
+            )));
+        };
+        // A pnpm of unknown version could work in another folder: it is never used here.
+        if package_major(&found).is_some_and(|major| pnpm_store::reads(major, format)) {
+            return Ok(found);
+        }
+        let script = self.corepack_home.as_ref().and_then(|home| {
+            crate::verify::corepack::locate_major(home, "pnpm", |m| pnpm_store::reads(m, format))
+        });
+        let Some(script) = script else {
+            return Err(GuideReason(format!(
+                "`{wanted}` was not found, and the active pnpm does not read this store"
+            )));
+        };
+        let node = self
+            .find_exe("node.exe")
+            .ok_or_else(|| GuideReason("`node` was not found".to_owned()))?;
+        let node = canon(&node);
+        Ok(ResolvedTool {
+            tool,
+            form: LaunchForm::NodeScript {
+                package: "pnpm",
+                entry: "pnpm.cjs",
+            },
+            tool_dir: dir_of(&node),
+            exe: node,
+            script: Some(canon(&script)),
+            pip_site: None,
+            origin: ToolOrigin::Corepack { problem: None },
+        })
+    }
+
     /// The first `python.exe` + `site-packages` pair, in the order of [`crate::python_lookup`],
     /// whose `site-packages` holds the `pip` package. Only file existence is checked here; the
     /// verifier decides whether it may run.
@@ -406,6 +453,24 @@ impl Resolver {
             origin: ToolOrigin::Corepack { problem },
         })
     }
+}
+
+/// Major version in the `package.json` of a Node tool, or next to a standalone `.exe` (the
+/// `@pnpm/exe` package). It only chooses between versions: what
+/// the package really is, the verifier says.
+fn package_major(tool: &ResolvedTool) -> Option<u32> {
+    let root = match &tool.script {
+        Some(script) => script.parent()?.parent()?,
+        None => tool.exe.parent()?,
+    };
+    let mut bytes = Vec::new();
+    std::fs::File::open(root.join("package.json"))
+        .ok()?
+        .take(1024 * 1024)
+        .read_to_end(&mut bytes)
+        .ok()?;
+    let json: serde_json::Value = serde_json::from_slice(&bytes).ok()?;
+    crate::verify::corepack::major_of(json.get("version")?.as_str()?)
 }
 
 /// State of the verification of REQ-073 to REQ-076, filled by the verifier (T40).
@@ -733,7 +798,7 @@ impl<'a> Runner<'a> {
     pub fn preview(&self, program: &str, argv: &[String]) -> Result<Preview, CommandError> {
         let tool = parse_program(program)?;
         validate_argv(argv)?;
-        match self.resolver.resolve(tool) {
+        match self.resolver.resolve_for(tool, argv) {
             Err(g) => Ok(Preview::Guide(g)),
             Ok(resolved) => {
                 let verification = self.verifier.verify(&resolved);
@@ -746,7 +811,10 @@ impl<'a> Runner<'a> {
                     script: target.script,
                     verification: verification.status,
                     sha256: verification.sha256,
-                    blocked: preview_block(tool, self.host),
+                    blocked: preview_block(tool, self.host).or_else(|| {
+                        let (store, _) = pnpm_store::store_of(tool, argv)?;
+                        pnpm_store::check(store).err()
+                    }),
                 }))
             }
         }
@@ -785,7 +853,10 @@ impl<'a> Runner<'a> {
     ) -> Result<RunOutcome, CommandError> {
         let tool = parse_program(program)?;
         validate_argv(argv)?;
-        let resolved = self.resolver.resolve(tool).map_err(CommandError::Guide)?;
+        let resolved = self
+            .resolver
+            .resolve_for(tool, argv)
+            .map_err(CommandError::Guide)?;
         let verification = self.verifier.verify(&resolved);
         if !verification.status.allows_run() {
             return Err(CommandError::NotVerified(verification.status));
@@ -813,6 +884,10 @@ impl<'a> Runner<'a> {
         }
         let work = WorkDir::create(self.host, resolved.form == LaunchForm::PythonPip)?;
         check_ancestors(work.path(), tool, self.host).map_err(CommandError::Blocked)?;
+        let store = pnpm_store::store_of(tool, argv)
+            .map(|(store, _)| pnpm_store::hold(store))
+            .transpose()
+            .map_err(CommandError::Blocked)?;
         let env = ChildEnv::build(
             tool,
             self.host,
@@ -833,6 +908,7 @@ impl<'a> Runner<'a> {
         outcome.untrusted_after = verification.post_check.as_ref().and_then(|check| check());
         // The verifier's hold and the working folder end only after the child is gone.
         drop(verification.hold);
+        drop(store);
         drop(work);
         Ok(outcome)
     }

@@ -77,6 +77,39 @@ pub struct CachedPackage {
     pub version: String,
 }
 
+/// Major number of a version (`10.34.8` is 10).
+#[must_use]
+pub fn major_of(version: &str) -> Option<u32> {
+    version.split('.').next()?.parse().ok()
+}
+
+/// The newest cached package of `tool` whose major passes `wanted`, when the active version is
+/// not the one needed. Only names are looked at here: the verifier decides whether it may run.
+#[must_use]
+pub fn locate_major(home: &Path, tool: &str, wanted: impl Fn(u32) -> bool) -> Option<PathBuf> {
+    let numbers = |v: &str| -> Option<Vec<u32>> { v.split('.').map(|n| n.parse().ok()).collect() };
+    let dir = home.join("v1").join(tool);
+    let mut found: Vec<(Vec<u32>, PathBuf)> = std::fs::read_dir(&dir)
+        .ok()?
+        .flatten()
+        .filter_map(|e| {
+            let name = e.file_name().into_string().ok()?;
+            // A pre-release has letters and is left out.
+            let version = numbers(&name)?;
+            if !wanted(*version.first()?) {
+                return None;
+            }
+            let script = entries(tool)
+                .iter()
+                .map(|e| e.split('/').fold(dir.join(&name), |p, c| p.join(c)))
+                .find(|p| p.is_file())?;
+            Some((version, script))
+        })
+        .collect();
+    found.sort();
+    found.pop().map(|(_, script)| script)
+}
+
 /// Finds the cached package of `tool`.
 ///
 /// # Errors

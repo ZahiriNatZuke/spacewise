@@ -10,6 +10,7 @@
         "contents_failed": 0,
         "contents_kept": 1,
         "contents_recycled": 5,
+        "detail": "InUse",
         "id": 1,
         "path": "C:\\Users\\user\\AppData\\Local\\npm-cache",
         "reasons": [

@@ -32,9 +32,22 @@ const CLEANED_KINDS: ReadonlySet<ResultKind> = new Set([
   'recycled',
   'contentsRecycled',
   'freed',
-  'partiallyFreed',
   'commandRan',
 ]);
+
+/**
+ * Lo quitado a medias solo cuenta si salió más de lo que quedó. De un borrado parcial el informe no
+ * dice cuánto salió: lo decide el registro de operaciones (`get_cleaned_since`).
+ */
+function isCleaned(item: CleanItemDto): boolean {
+  const kind = resultKind(item.result);
+  return (
+    CLEANED_KINDS.has(kind) &&
+    (kind !== 'contentsRecycled' ||
+      item.contents_recycled === undefined ||
+      item.contents_recycled > (item.contents_failed ?? 0))
+  );
+}
 
 /**
  * Candidatos que una limpieza real dejó hechos: alguno de sus elementos acabó en la Papelera, se
@@ -47,9 +60,7 @@ export function cleanedCandidateIds(
 ): number[] {
   if (report.dry_run) return [];
   const done = new Set(
-    report.items
-      .filter((item) => CLEANED_KINDS.has(resultKind(item.result)))
-      .map((item) => `${item.rule_id}\u0000${item.path}`),
+    report.items.filter(isCleaned).map((item) => `${item.rule_id}\u0000${item.path}`),
   );
   return candidates.filter((c) => done.has(`${c.rule_id}\u0000${c.path}`)).map((c) => c.id);
 }
@@ -105,6 +116,7 @@ export type ResultKind =
   | 'commandRan'
   | 'notRun'
   | 'notStarted'
+  | 'nothing'
   | 'other';
 
 /** Cada token que escribe el motor (`ItemResult::token`); el compilador exige cubrirlos todos. */
@@ -128,6 +140,11 @@ const RESULT_KINDS: Record<string, ResultKind> = {
   ...ITEM_RESULT_KINDS,
   // «Liberar espacio» de la nube (REQ-088): el cliente de sincronización recibió el archivo.
   requested: 'freed',
+  // Lo que hizo el ayudante de administrador y el vaciado de la Papelera.
+  done: 'freed',
+  partial: 'partiallyFreed',
+  nothing: 'nothing',
+  emptied: 'freed',
 };
 
 /** El token estable puede llevar un motivo tras `:` (`skipped:in_use`). */
@@ -158,6 +175,7 @@ export const RESULT_LABEL: Record<ResultKind, MessageKey> = {
   commandRan: 'cleanup.result.commandRan',
   notRun: 'cleanup.result.notRun',
   notStarted: 'cleanup.result.notStarted',
+  nothing: 'cleanup.result.nothing',
   other: 'cleanup.result.other',
 };
 

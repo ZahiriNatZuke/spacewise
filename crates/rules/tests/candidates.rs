@@ -217,7 +217,7 @@ fn c_tree() -> Tree {
     b.file(&format!(r"{LOCAL}\CrashDumps\a.dmp"), 50 * MIB);
     b.file(&format!(r"{LOCAL}\D3DSCache\a.bin"), 30 * MIB);
     b.file(&format!(r"{LOCAL}\NVIDIA\DXCache\a.bin"), 10 * MIB);
-    b.file(&format!(r"{LOCAL}\pnpm\store\a.bin"), 20 * MIB);
+    b.file(&format!(r"{LOCAL}\pnpm\store\v11\a.bin"), 20 * MIB);
     b.file(&format!(r"{LOCAL}\ms-playwright\chromium\a.bin"), 5 * MIB);
     b.file(&format!(r"{LOCAL}\Microsoft\Windows\WER\a.wer"), 7 * MIB);
     b.finish()

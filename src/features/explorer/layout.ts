@@ -89,6 +89,7 @@ function toHierarchy(root: Datum): HierarchyNode<Datum> {
 
 export const CENTER_RADIUS = 56;
 export const RING = 28;
+/** Lado del dibujo con escala 1. */
 export const SUNBURST_SIZE = 2 * (CENTER_RADIUS + VISIBLE_DEPTH * RING) + 8;
 const FULL = Math.PI * 2;
 
@@ -96,7 +97,7 @@ export interface Arc {
   item: HierarchyNode<Datum>;
   key: string;
   path: string;
-  /** Longitud del arco en el radio medio, en unidades del viewBox. */
+  /** Longitud del arco en el radio medio, en píxeles. */
   length: number;
   /** Centro del arco, para dibujar el candado. */
   cx: number;
@@ -120,8 +121,14 @@ export function arcPath(a0: number, a1: number, inner: number, outer: number): s
   );
 }
 
-/** Anillos: un arco por nodo bajo la raíz, sin la raíz (que va al centro). */
-export function sunburstLayout(root: Datum): { root: HierarchyNode<Datum>; arcs: Arc[] } {
+/**
+ * Anillos: un arco por nodo bajo la raíz, sin la raíz (que va al centro). `scale` agranda los radios
+ * hasta el tamaño real del escenario: si se ampliara el dibujo, crecerían también bordes y letras.
+ */
+export function sunburstLayout(
+  root: Datum,
+  scale = 1,
+): { root: HierarchyNode<Datum>; arcs: Arc[] } {
   const tree = toHierarchy(root);
   partition<Datum>().size([FULL, 1])(tree);
   const arcs: Arc[] = [];
@@ -129,8 +136,8 @@ export function sunburstLayout(root: Datum): { root: HierarchyNode<Datum>; arcs:
     if (item.depth === 0 || item.depth > VISIBLE_DEPTH) continue;
     const { x0, x1 } = item as unknown as { x0: number; x1: number };
     if (x1 - x0 <= 0) continue;
-    const inner = CENTER_RADIUS + (item.depth - 1) * RING;
-    const outer = inner + RING;
+    const inner = (CENTER_RADIUS + (item.depth - 1) * RING) * scale;
+    const outer = inner + RING * scale;
     const mid = (inner + outer) / 2;
     const [cx, cy] = point(mid, (x0 + x1) / 2);
     arcs.push({

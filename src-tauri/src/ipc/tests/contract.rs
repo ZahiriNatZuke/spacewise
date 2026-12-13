@@ -181,6 +181,7 @@ fn item(full: bool) -> CleanItemDto {
         contents_kept: full.then_some(1),
         contents_failed: full.then_some(0),
         reasons: if full { vec![reason_dto()] } else { Vec::new() },
+        detail: full.then(|| "InUse".to_owned()),
     }
 }
 
@@ -604,6 +605,7 @@ fn cases() -> Vec<Case> {
                 free_bytes: 1500,
                 file_bytes: 512,
                 cleaned_bytes: 64,
+                cleaned_items: 2,
             },
         ),
         plain(
@@ -652,7 +654,7 @@ fn cases() -> Vec<Case> {
                     candidate_id: 4,
                     rule_id: "pip-cache".to_owned(),
                     reason: "tool_not_found",
-                    tool: "pip",
+                    tool: "pip".to_owned(),
                 }],
             },
             Some(&PreviewDto {

@@ -438,6 +438,8 @@ export interface CleanItemDto {
   contents_failed?: number;
   /** Why a command did not run, as codes to translate. Absent when there are none. */
   reasons?: ReasonDto[];
+  /** Why it was skipped, refused or failed, as the log writes it (`InUse`, `win32=5`). */
+  detail?: string;
 }
 
 export interface CleanReportDto {
@@ -572,6 +574,8 @@ export interface SavedScanDto {
   file_bytes: number;
   /** Bytes deleted or sent to the Recycle Bin on this drive after the scan. */
   cleaned_bytes: number;
+  /** How many cleanups that was: a tool does not say how many bytes it freed. */
+  cleaned_items: number;
 }
 
 /** What was cleaned after the scan in memory ended (`CleanedSinceDto` in ipc/cleaned.rs). */

@@ -2,24 +2,27 @@
 
 ## Current state
 
-- SDD status:
-- Last completed gate:
-- Current revision:
+- SDD status: listo para publicar
+- Last completed gate: conformance
+- Current revision: PR 17, rama `fix/0.3.1-cleanup-honesty`
 
 ## What changed
 
-- Summarize completed work without reproducing the full Git history.
+- Las herramientas se limpian o dicen por qué no; lo limpiado no se vuelve a ofrecer; cada almacén de pnpm lo limpia
+  su pnpm; gráficos de Explorar a tamaño real; la unidad de Google Drive no sale en la lista.
 
 ## Decisions
 
-- Record decisions that a future session cannot reliably derive from code alone.
+- Cada herramienta solo mira los ficheros que lee; el `.yarnrc` del perfil, con lista cerrada.
+- `--store-dir` solo con `v3`, `v10` o `v11` y el pnpm que lee ese formato; nunca un pnpm de versión desconocida.
+- Las carpetas de proyectos son «Revisar» y no entran en limpiezas programadas.
+- La app de prueba se abre con `e2e/installed/launch-hidden.ps1`, nunca delante del usuario.
 
 ## Next action
 
-- State the single best next step and any prerequisite context.
+- Publicar la 0.3.1, comprobar lo publicado y seguir con `spacewise-0-4`.
 
 ## Memory
 
-- Canonical note:
-- Indexes updated:
-
+- Canonical note: `projects/spacewise/overview.md`
+- Indexes updated: `MEMORY.md` del proyecto

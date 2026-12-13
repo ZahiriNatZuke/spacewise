@@ -178,8 +178,8 @@ Esta frontera recoge las vías de inyección del hallazgo 2 de `plan-review-2.md
 | F5-12 | E | AT5 | `PYTHONPATH`, `PYTHONSTARTUP` u otra `PYTHON*` cargan código en `python`. | Ninguna `PYTHON*`; `python.exe -I -S -B`. | REQ-077 | T16, T19 |
 | F5-13 | E | AT5 | La carpeta de trabajo entra en `sys.path` con `-m pip` y un `pip.py` falso se carga. | `-I` y `-c` fijo compilado con `runpy.run_module("pip")`; carpeta de trabajo vacía propia. | REQ-077 | T16 |
 | F5-14 | E | AT5 | `.pth` o `sitecustomize.py` en `site-packages`, o `.pyc` de `__pycache__`. | `-S`, `-B` y `-X pycache_prefix=<carpeta vacía>`; `site-packages` añadido con `sys.path.append` (al final, sin tapar la biblioteca estándar); la ruta va en `SPACEWISE_PIP_SITE`, nunca en el texto del `-c`. | REQ-077 | T16 |
-| F5-15 | E | AT5 | `.yarnrc`/`.yarnrc.yml` con `yarn-path` lanza otro JS. | Carpeta de trabajo neutra; `YARN_IGNORE_PATH=1`; para `yarn`, un `.yarnrc`/`.yarnrc.yml` en una antecesora bloquea el lanzamiento y la revisión dice cuál es. Excepción: el `.yarnrc` de `%USERPROFILE%` si cabe en 64 KiB y fuera de los comentarios no tiene `yarn-path`, `cache-folder`, opciones `--` ni escapes `\u` (riesgo residual §8). | REQ-077 | T16 |
-| F5-16 | E | AT5 | `packageManager` en un `package.json` con corepack, o `manage-package-manager-versions` de pnpm, cambia de versión. | Corepack nunca se lanza; `npm_config_manage_package_manager_versions=false`; `package.json` con `packageManager` (para `npm`, `pnpm` y `yarn`) o `pnpm-workspace.yaml` (para `pnpm`) en una antecesora bloquea el lanzamiento. | REQ-074, REQ-077 | T16, T40 |
+| F5-15 | E | AT5 | `.yarnrc`/`.yarnrc.yml` con `yarn-path` lanza otro JS. | Carpeta de trabajo neutra; `YARN_IGNORE_PATH=1`; para `yarn`, un `.yarnrc`/`.yarnrc.yml` en una antecesora bloquea el lanzamiento y la revisión dice cuál es. Excepción: el `.yarnrc` de `%USERPROFILE%` si cabe en 64 KiB y solo tiene líneas vacías, comentarios y `lastUpdateCheck <número>`, lo que `yarn` escribe por su cuenta. Es una lista cerrada porque `yarn` relee el fichero como YAML si su gramática falla. | REQ-077 | T16 |
+| F5-16 | E | AT5 | `packageManager` en un `package.json` con corepack, o `manage-package-manager-versions` de pnpm, cambia de versión. | Corepack nunca se lanza; `npm_config_manage_package_manager_versions=false`; `package.json` con `packageManager` (para `npm`, `pnpm` y `yarn`) o `pnpm-workspace.yaml`, `.pnpmfile.cjs` o `.pnpmfile.mjs` (para `pnpm`, que ejecuta los dos últimos) en una antecesora bloquea el lanzamiento. | REQ-074, REQ-077 | T16, T40 |
 | F5-17 | E | AT5 | `.npmrc` de proyecto en una antecesora de la carpeta de trabajo. | Para `npm`, `pnpm` y `yarn`, comprobación de antecesoras hasta la raíz de la unidad: si aparece uno, la herramienta no se lanza. Cada herramienta mira solo los ficheros que ella lee. Excepción explícita: `%USERPROFILE%\.npmrc` (riesgo residual §8). | REQ-077 | T16 |
 | F5-18 | E | AT2, AT5 | Python o .NET instalados en una carpeta escribible por el usuario cargan `Lib`/`encodings` o DLL de `sdk` sin verificar. | Solo se lanzan si ni la carpeta final ni `Lib`/`sdk` admiten escritura del usuario actual (`AccessCheck` con herencia); si no, «versión desconocida». | REQ-074, REQ-077 | T16, T40 |
 | F5-19 | I, E | AT5 | El hijo hereda handles de la app (ficheros, registro, tuberías) o abre una consola. | Sin handles heredados (`PROC_THREAD_ATTRIBUTE_HANDLE_LIST`, `stdin` nulo), `CREATE_NO_WINDOW`, sin shell. | REQ-024 | T16 |
@@ -188,9 +188,8 @@ Esta frontera recoge las vías de inyección del hallazgo 2 de `plan-review-2.md
 | F5-22 | S | AT5 | Revocación del certificado no comprobable sin red. | Queda en «versión desconocida» con motivo; en desatendido se salta. | REQ-073, REQ-076 | T40 |
 | F5-23 | E | AT5 | Una herramienta en «no confiable» o «versión desconocida» se ejecuta sin nadie delante. | «No confiable» nunca se ejecuta; «versión desconocida» pide confirmación en manual, solo para ese hash, y se salta en desatendido. | REQ-076, REQ-068 | T40, T18, T31 |
 | F5-24 | R | AT5 | No queda constancia de qué binario se lanzó. | Estado, motivo y SHA-256 en el registro de operaciones; la vista previa muestra ruta absoluta y línea exacta. | REQ-024, REQ-076 | T16, T40, T31 |
-| F5-25 | T | AT5 | Windows quita puntos y espacios finales de cada nombre (y trata `CON`, `NUL`, `COM1`... como dispositivos) cuando la ruta no lleva `\\?\`: se verifica la firma de `...22.
-ode.exe` y `CreateProcessW` lanza `...22
-ode.exe`; o se comprueba `x.` por handle y el shell manda a la Papelera `x`. | Función común `win_names::is_altered_by_windows`: una ruta final con un componente que acaba en `.` o espacio, o con nombre reservado, da `Untrusted` en la verificación de herramientas y `UnsupportedPath` en la Papelera, sin tocar nada. | REQ-073, REQ-028 | T40, T15 |
+| F5-25 | T | AT5 | Windows quita puntos y espacios finales de cada nombre (y trata `CON`, `NUL`, `COM1`... como dispositivos) cuando la ruta no lleva `\\?\`: se verifica la firma de `...\v22.\node.exe` y `CreateProcessW` lanza `...\v22\node.exe`; o se comprueba `x.` por handle y el shell manda a la Papelera `x`. | Función común `win_names::is_altered_by_windows`: una ruta final con un componente que acaba en `.` o espacio, o con nombre reservado, da `Untrusted` en la verificación de herramientas y `UnsupportedPath` en la Papelera, sin tocar nada. | REQ-073, REQ-028 | T40, T15 |
+| F5-27 | T | AT5 | Almacén de pnpm (`X:\.pnpm-store\vN`) preparado por otra cuenta para que pnpm borre fuera de él, con una unión o con un nombre que pnpm no reconoce. | La ruta solo se pasa en `--store-dir` si es `v3`, `v10` o `v11` exactos donde pnpm guarda sus almacenes, y solo al pnpm que lee ese formato. El almacén y `files`, `index` y `links` se abren sin seguir enlaces, se compara su ruta final y se retienen con un fichero dentro hasta que pnpm termina. Riesgo residual en §8. | REQ-012 (0.3.1) | T10 |
 
 ### F6 — Programador de tareas y CLI desatendido
 
@@ -257,11 +256,14 @@ Lo que queda aunque todo lo anterior se cumpla. Se aceptan para el MVP y se revi
    `NuGet.Config` y `uv.toml` se respetan. Pueden mover la caché que la herramienta limpia. El caso más serio es
    `NuGet.Config` con `globalPackagesFolder` apuntando a otra carpeta: `dotnet nuget locals all --clear` vaciaría
    esa carpeta. Solo puede cambiarlos quien ya escribe en el perfil del usuario (fuera de alcance) o el propio
-   usuario por error. Un `uv.toml` o un `NuGet.Config` en una carpeta superior a la de trabajo tampoco se comprueba:
+   usuario por error. Un `uv.toml`, un `pyproject.toml` o un `NuGet.Config` en una carpeta superior a la de trabajo tampoco se comprueba:
    tiene el mismo efecto y el mismo límite, porque esa carpeta cuelga del perfil.
 2. **`%USERPROFILE%\.npmrc` y `.yarnrc` heredables** (REQ-055, REQ-077): son las dos excepciones de la comprobación
-   de antecesoras. El `.npmrc` puede cambiar `cache`, `prefix` o el registro de `npm`. El `.yarnrc` solo se acepta si
-   no puede mover la caché ni lanzar otro programa; puede cambiar el resto de opciones de `yarn`.
+   de antecesoras. El `.npmrc` puede cambiar `cache`, `prefix` o el registro de `npm`, la carpeta de caché de `yarn`
+   (`cache-folder`) y, con `global-pnpmfile`, hacer que `pnpm` ejecute un fichero. El `.yarnrc` solo se acepta sin
+   ninguna opción. `yarn` 1 también lee `.yarn\config` y `.config\yarn\config` del perfil y `etc\yarnrc` y `etc\npmrc`
+   junto a `node.exe`, que no se comprueban. Los del perfil solo puede escribirlos la misma cuenta; una carpeta de
+   `node.exe` que el usuario puede escribir deja la herramienta en «versión desconocida».
 3. **Biblioteca estándar de Python y DLL del SDK de .NET sin verificar** (REQ-055, REQ-077): `Lib`, `encodings` y
    `sdk<versión>` se cargan sin hash. Se limita lanzando `python.exe` y `dotnet.exe` solo si esas carpetas no
    admiten escritura del usuario; las instalaciones por usuario de Python y .NET quedan en «versión
@@ -298,6 +300,10 @@ Lo que queda aunque todo lo anterior se cumpla. Se aceptan para el MVP y se revi
     confirmación de la UI lo avisa (T33). Las tareas se quitan **antes** de vaciar los datos, con el mutex y el hub en
     reposo, para que ninguna arranque a medio borrado; si quitarlas falla, el borrado de datos sigue y el fallo vuelve
     en `tasks_failed`. Un JS comprometido que llame al comando pierde, además, las tareas programadas propias.
+14. **Almacén de pnpm cambiado durante su limpieza** (F5-27): otra cuenta con escritura en la raíz de la unidad puede
+    añadir o apartar subcarpetas del almacén mientras pnpm lo recorre y, si acierta el instante, poner una unión en su
+    lugar: pnpm borraría los ficheros del usuario que haya en el destino. Solo pasa al lanzar la limpieza a mano: la
+    regla nunca corre desatendida. Es la misma carrera que tiene `pnpm store prune` lanzado a mano; no se puede cerrar desde fuera de pnpm.
 
 ## 9. Amenazas sin mitigación completa (se suben a la sesión principal antes de T20)
 

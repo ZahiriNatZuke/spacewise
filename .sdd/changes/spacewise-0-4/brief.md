@@ -41,3 +41,6 @@ stopped and what remains. -->
   virtual sale en la lista como un disco más y no se entiende que no se analiza. Propuesto: apartarla como «Nube», decir
   ahí cuánto ocupa en este equipo, enlazar al almacenamiento del proveedor y estudiar un mapa solo con nombres y
   tamaños, sin abrir ficheros (no debe provocar descargas).
+- 2026-12-13: el usuario aplaza la 0.4 («dejamos la 0.4.0 para mas tarde»). Hecho: `ux-critica.md` (20 hallazgos; el
+  primero ya corregido en el PR 18) y `referencias-graficos.md`. Falta: maquetas del flujo de limpieza y de los anillos,
+  que el usuario las apruebe, y después spec y plan. No se ha programado nada de la 0.4.

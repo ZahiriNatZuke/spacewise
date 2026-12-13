@@ -266,7 +266,8 @@
         "verified": "Verified tool",
         "unknown": "Unknown version: needs your confirmation",
         "untrusted": "Untrusted: it will not run",
-        "not_verified": "Not verified: it will not run"
+        "not_verified": "Not verified: it will not run",
+        "blocked": "Cannot be cleaned right now"
       },
       "reasons": {
         "revocation_unchecked": "The signature revocation could not be checked",
@@ -316,7 +317,12 @@
         "lkg_too_large": "corepack lastKnownGood.json is larger than {max} bytes",
         "lkg_no_version": "corepack lastKnownGood.json has no version for {tool}",
         "lkg_invalid_version": "corepack lastKnownGood.json has an invalid version",
-        "not_in_corepack_cache": "{tool} {version} is not in the corepack cache"
+        "not_in_corepack_cache": "{tool} {version} is not in the corepack cache",
+        "config_file": "The configuration file {path} can change what the tool does. Move it or rename it to be able to clean",
+        "config_global_json": "The file {path} could select another .NET version",
+        "config_package_manager": "The file {path} asks for a specific version of the tool",
+        "store_moved": "The folder {path} is a link to another place or cannot be opened: it is not cleaned, so nothing is deleted where it should not be",
+        "config_unreadable": "The configuration file {path} could not be read"
       },
       "reason": "Reason",
       "sha": "SHA-256",
@@ -369,7 +375,9 @@
       "simulate": "Simulate without deleting",
       "note": "What goes to the Recycle Bin can be recovered. Every cleanup is kept in the log.",
       "shaderWarning": "This includes shader caches: they come back on their own, but the next time you open each game it may take several minutes to load while they are rebuilt.",
-      "skipped": "Skipped “{name}”: {tool} was not found on this computer. The rest is reviewed as usual."
+      "skipped": "Skipped “{name}”: {tool} was not found on this computer. The rest is reviewed as usual.",
+      "blockedOne": "1 of the chosen cleanups cannot be done now ({size}). Its card says why.",
+      "blockedMany": "{count} of the chosen cleanups cannot be done now ({size}). Each card says why."
     },
     "permanent": {
       "title": "Permanent delete",
@@ -390,7 +398,6 @@
       "freedTotal": "Freed",
       "freedTotalNote": "Not counting what went to the Recycle Bin.",
       "byDestination": "By destination",
-      "skippedHeading": "Skipped items ({count})",
       "skippedNoReason": "could not be cleaned",
       "binHint": "What went to the Recycle Bin still uses space until you empty it.",
       "cancelled": "The cleanup was cancelled before it finished.",
@@ -402,7 +409,19 @@
       "failedBin": "It could not be completed: {message}",
       "cancelledNothing": "The confirmation was cancelled. Nothing was done.",
       "busy": "Another cleanup is running.",
-      "backSummary": "Back to Summary"
+      "backSummary": "Back to Summary",
+      "notRunHeading": "Not cleaned ({count}, {size})",
+      "left": "{count} items could not be deleted; they are usually in use.",
+      "leftOne": "1 item could not be deleted; it is usually in use.",
+      "notRun": {
+        "hash_changed": "the tool changed since the review; review it again",
+        "not_verified": "the tool could not be checked as trustworthy",
+        "manual_approval_not_allowed": "the tool needs your approval, and a scheduled cleanup cannot ask for it",
+        "guide": "the tool was not found on this computer",
+        "blocked": "a configuration file could change which program runs",
+        "error": "the tool could not be started",
+        "no_runner": "this cleanup has no tool to run"
+      }
     },
     "result": {
       "partial": "Partial: some items were not cleaned",
@@ -415,7 +434,10 @@
       "skipped": "Skipped",
       "failed": "Failed",
       "commandRan": "Command ran",
-      "other": "Other result"
+      "other": "Other result",
+      "notRun": "Not cleaned",
+      "nothing": "There was nothing to clean",
+      "notStarted": "Not started"
     },
     "bin": {
       "empty": "Empty the Recycle Bin…",
@@ -505,7 +527,8 @@
       "unknown": "unknown version: skipped",
       "untrusted": "not trusted: skipped",
       "not_verified": "not verified: skipped",
-      "none": "external tool, verified at run time"
+      "none": "external tool, verified at run time",
+      "blocked": "blocked by a configuration file: skipped"
     },
     "brake": {
       "legend": "Brake",
@@ -668,7 +691,7 @@
     "filterOn": "Only “{category}”: {shown} of {total} cleanups.",
     "filterClear": "Show all",
     "filterEmpty": "Nothing to recover in “{category}”.",
-    "cleanedSince": "You already cleaned {size} since this scan. The bar shows the space as it was before: scan again to bring it up to date.",
+    "cleanedSince": "You already cleaned {size} since this scan, and it is not listed again. Scan again to see the exact breakdown.",
     "lastScanStrip": "{when}. This is the last saved scan, not the current state.",
     "lastScanTitle": "The drive as of the last scan",
     "lastScanText": "Back then {size} could be recovered. To see today's space and clean, scan again.",
@@ -682,7 +705,12 @@
     "savedStrip": "Last scan of {date}. This is how the drive was then, not now.",
     "estimated": "Recommendations estimated from the scan of {date}.",
     "saveDiskFull": "This scan could not be saved because the disk is full. The previous saved scan of this drive is kept.",
-    "saveFailed": "This scan could not be saved on this computer. The previous saved scan of this drive is kept."
+    "saveFailed": "This scan could not be saved on this computer. The previous saved scan of this drive is kept.",
+    "cleanedSinceUnknown": "Since this scan you already cleaned things that are no longer listed. How much they freed is not known.",
+    "savedCleanedUnknown": "After that scan you cleaned things, but how much they freed is not known.",
+    "savedCleaned": "You cleaned {size} after that scan. The bar shows the drive as it was then.",
+    "exploring": "Opening the last scan…",
+    "exploringText": "On a large drive it can take a few seconds."
   },
   "unit": {
     "B": "B",
@@ -735,7 +763,13 @@
       "link": "it is a link or mount point",
       "changed": "it changed since the review",
       "otherVolume": "it is on another volume",
-      "rootUnavailable": "the rule folder could not be opened"
+      "rootUnavailable": "the rule folder could not be opened",
+      "accessDenied": "Windows did not allow it",
+      "protected": "it is a protected area",
+      "notAllowed": "the app cannot clean there",
+      "windowsError": "Windows returned an error",
+      "keptCopy": "the copy that was to stay is no longer there",
+      "toolError": "the tool ended with an error"
     },
     "export": "Export log…",
     "exported": "Log exported: {lines} lines.",

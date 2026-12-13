@@ -768,3 +768,17 @@ button.stow-seg {
     transform: none;
   }
 }
+
+/* Abrir un escaneo guardado tarda segundos en un disco grande: se ve que está trabajando. */
+.unscanned-loading {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  inline-size: min(100%, 24rem);
+  margin-top: var(--space-2);
+}
+
+.unscanned-loading progress {
+  inline-size: 100%;
+  accent-color: var(--color-action);
+}

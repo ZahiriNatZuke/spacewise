@@ -36,10 +36,18 @@ pub struct SavedScanDto {
     pub free_bytes: u64,
     /// Size of the saved file.
     pub file_bytes: u64,
+    /// Bytes deleted or sent to the Recycle Bin on this drive after the scan.
+    pub cleaned_bytes: u64,
+    /// How many cleanups that was: a tool does not say how many bytes it freed.
+    pub cleaned_items: u64,
 }
 
 impl SavedScanDto {
-    fn new(header: &SavedHeader, file_bytes: u64) -> Self {
+    fn new(
+        header: &SavedHeader,
+        file_bytes: u64,
+        (cleaned_items, cleaned_bytes): (u64, u64),
+    ) -> Self {
         let s = &header.summary;
         Self {
             letter: header.meta.letter.to_string(),
@@ -56,6 +64,8 @@ impl SavedScanDto {
             total_bytes: header.meta.capacity,
             free_bytes: header.meta.free_bytes,
             file_bytes,
+            cleaned_bytes,
+            cleaned_items,
         }
     }
 }
@@ -136,7 +146,8 @@ pub fn list_saved_scans(state: &AppState) -> Vec<SavedScanDto> {
             let path = dir.join(persist::file_name(serial));
             let header = header_for(volume, serial, &path)?;
             let bytes = fs::metadata(&path).map(|m| m.len()).unwrap_or(0);
-            Some(SavedScanDto::new(&header, bytes))
+            let cleaned = super::cleaned::since(state, volume.letter, header.meta.finished_at_ms);
+            Some(SavedScanDto::new(&header, bytes, cleaned))
         })
         .collect()
 }

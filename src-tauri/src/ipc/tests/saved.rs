@@ -65,9 +65,28 @@ fn a_finished_scan_is_saved_and_listed_per_drive() {
     assert_eq!(c.category_bytes.logical.iter().sum::<u64>(), total);
     assert!(c.file_bytes > 0);
 
+    assert_eq!((c.cleaned_items, c.cleaned_bytes), (0, 0));
+
     let size = saved::get_saved_scans_size(&f.state);
     assert_eq!(size.files, 1);
     assert_eq!(size.bytes, c.file_bytes);
+
+    // What was cleaned afterwards, in bytes when it is known and always in number.
+    let log = f.state.backend.oplog().file_path(0);
+    std::fs::create_dir_all(log.parent().unwrap()).unwrap();
+    let time = spacewise_cleaner::oplog::format_utc(c.finished_at_ms / 1000 + 5);
+    let line = |path: &str, result: &str| {
+        serde_json::json!({"time": time, "rule": "r", "path": path, "size": 7,
+            "action": "recycle", "result": result, "dry_run": false})
+        .to_string()
+    };
+    let text = [
+        line(r"C:\a", "moved_to_recycle_bin"),
+        line(r"C:\b", "command_ran"),
+    ];
+    std::fs::write(log, text.join("\n")).unwrap();
+    let c = &saved::list_saved_scans(&f.state)[0];
+    assert_eq!((c.cleaned_items, c.cleaned_bytes), (2, 7));
 }
 
 #[test]

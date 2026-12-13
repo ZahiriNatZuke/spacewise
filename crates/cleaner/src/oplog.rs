@@ -219,8 +219,9 @@ pub fn utc_now() -> String {
     format_utc(secs)
 }
 
-/// Civil date from days since 1970-01-01 (Howard Hinnant's algorithm).
-fn format_utc(secs: u64) -> String {
+/// `YYYY-MM-DDTHH:MM:SSZ` (UTC) of `secs` since 1970-01-01: the time of a log line (Howard Hinnant's algorithm).
+#[must_use]
+pub fn format_utc(secs: u64) -> String {
     let days = i64::try_from(secs / 86_400).unwrap_or(0);
     let rem = secs % 86_400;
     let z = days + 719_468;

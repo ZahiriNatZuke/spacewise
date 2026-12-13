@@ -71,6 +71,20 @@ fn real_seed_bilingual_names_and_risk_mapping() {
     assert_eq!(by_id("cargo-registry").program, Some(ToolId::CargoCache));
 }
 
+/// 0.3.1: rebuilding a project takes time, so its folders are for the user to review: never
+/// preselected, never deleted for good, with what is lost said.
+#[test]
+fn project_folders_are_for_review() {
+    let set = embedded();
+    let rule = set
+        .active()
+        .find(|r| r.id == "node-modules-projects")
+        .unwrap();
+    assert_eq!(rule.risk, Risk::Review);
+    assert!(rule.loss_es.contains("reinstales"), "{}", rule.loss_es);
+    assert!(rule.loss_en.contains("reinstall"), "{}", rule.loss_en);
+}
+
 #[test]
 fn winsxs_and_registry_rules_are_informational_only() {
     let set = embedded();

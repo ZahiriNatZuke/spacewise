@@ -618,6 +618,10 @@ export function createMockIpc(options: MockOptions = {}): MockIpc {
   let scanCounter = 0;
   let currentScan = 0;
   let readableScan = 0;
+  /** Lo limpiado sobre `cleanedScan`, como lo deduce el backend del registro de operaciones. */
+  let cleanedScan = 0;
+  let cleanedBytes = 0;
+  const cleanedIds = new Set<number>();
   /** Drive of the scan in progress, and of the live tree in memory. */
   let currentLetter = '';
   let readableLetter = '';
@@ -644,6 +648,8 @@ export function createMockIpc(options: MockOptions = {}): MockIpc {
       total_bytes: drive?.total_bytes ?? 0,
       free_bytes: drive?.free_bytes ?? 0,
       file_bytes: 3 * MIB,
+      cleaned_bytes: 0,
+      cleaned_items: 0,
     };
   };
   for (const letter of options.savedScans ?? []) {
@@ -1287,6 +1293,11 @@ export function createMockIpc(options: MockOptions = {}): MockIpc {
           result: action === 'recycle' ? 'moved_to_recycle_bin' : 'freed',
         };
       });
+      for (const i of stored.items) cleanedIds.add(i.candidate_id);
+      cleanedBytes += items
+        .filter((i) => i.action !== 'command')
+        .reduce((sum, i) => sum + i.size_on_disk, 0);
+      cleanedScan = readableScan;
       return Promise.resolve(report(planId, items, false, permanent));
     },
     cancelCleanup() {
@@ -1471,6 +1482,17 @@ export function createMockIpc(options: MockOptions = {}): MockIpc {
       if (dialog === 'cancel') throw new IpcError('Cancelled', 'actualización cancelada');
       availableUpdate = null;
       return Promise.resolve();
+    },
+    getCleanedSince(scanId) {
+      enter('get_cleaned_since', { scanId });
+      requireScan(scanId);
+      const here = cleanedScan === scanId;
+      return Promise.resolve({
+        scan_id: scanId,
+        ids: here ? [...cleanedIds].sort((a, b) => a - b) : [],
+        bytes: here ? cleanedBytes : 0,
+        freed_by_category: [0, 0, 0, 0, 0, 0, 0, 0],
+      });
     },
     listSavedScans() {
       enter('list_saved_scans');

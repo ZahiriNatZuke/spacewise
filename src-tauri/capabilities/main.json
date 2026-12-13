@@ -9,6 +9,7 @@
     "allow-cancel-scan",
     "allow-get-node",
     "allow-get-recommendations",
+    "allow-get-cleaned-since",
     "allow-list-saved-scans",
     "allow-load-saved-scan",
     "allow-get-saved-scans-size",

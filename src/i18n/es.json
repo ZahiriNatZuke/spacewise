@@ -266,7 +266,8 @@
         "verified": "Herramienta verificada",
         "unknown": "Versión desconocida: pide tu confirmación",
         "untrusted": "No confiable: no se ejecuta",
-        "not_verified": "Sin verificar: no se ejecuta"
+        "not_verified": "Sin verificar: no se ejecuta",
+        "blocked": "Ahora mismo no se puede limpiar"
       },
       "reasons": {
         "revocation_unchecked": "No se pudo comprobar la revocación de la firma",
@@ -316,7 +317,12 @@
         "lkg_too_large": "lastKnownGood.json de corepack pesa más de {max} bytes",
         "lkg_no_version": "lastKnownGood.json de corepack no tiene versión para {tool}",
         "lkg_invalid_version": "lastKnownGood.json de corepack tiene una versión no válida",
-        "not_in_corepack_cache": "{tool} {version} no está en la caché de corepack"
+        "not_in_corepack_cache": "{tool} {version} no está en la caché de corepack",
+        "config_file": "El archivo de configuración {path} puede cambiar lo que hace la herramienta. Muévelo o cámbiale el nombre para poder limpiar",
+        "config_global_json": "El archivo {path} podría elegir otra versión de .NET",
+        "config_package_manager": "El archivo {path} pide una versión concreta de la herramienta",
+        "store_moved": "La carpeta {path} es un enlace a otro sitio o no se puede abrir: no se limpia para no borrar donde no toca",
+        "config_unreadable": "No se pudo leer el archivo de configuración {path}"
       },
       "reason": "Motivo",
       "sha": "SHA-256",
@@ -369,7 +375,9 @@
       "simulate": "Simular sin borrar",
       "note": "Lo que va a la Papelera se puede recuperar. Cada limpieza queda en el registro.",
       "shaderWarning": "Incluye cachés de shaders: se vuelven a crear solas, pero la próxima vez que abras cada juego la carga puede tardar varios minutos mientras los recompila.",
-      "skipped": "Se saltó «{name}»: no se encontró {tool} en este equipo. El resto se revisa igual."
+      "skipped": "Se saltó «{name}»: no se encontró {tool} en este equipo. El resto se revisa igual.",
+      "blockedOne": "1 de las limpiezas elegidas no se puede hacer ahora ({size}). El motivo está en su tarjeta.",
+      "blockedMany": "{count} de las limpiezas elegidas no se pueden hacer ahora ({size}). El motivo está en cada tarjeta."
     },
     "permanent": {
       "title": "Borrado definitivo",
@@ -390,7 +398,6 @@
       "freedTotal": "Liberado",
       "freedTotalNote": "Sin contar lo que fue a la Papelera.",
       "byDestination": "Por destino",
-      "skippedHeading": "Elementos omitidos ({count})",
       "skippedNoReason": "no se pudo limpiar",
       "binHint": "Lo movido a la Papelera todavía ocupa espacio hasta que la vacíes.",
       "cancelled": "La limpieza se canceló antes de terminar.",
@@ -402,7 +409,19 @@
       "failedBin": "No se pudo completar: {message}",
       "cancelledNothing": "Se canceló la confirmación. No se hizo nada.",
       "busy": "Hay otra limpieza en curso.",
-      "backSummary": "Volver al resumen"
+      "backSummary": "Volver al resumen",
+      "notRunHeading": "No se limpió ({count}, {size})",
+      "left": "{count} elementos no se pudieron borrar; suelen estar en uso.",
+      "leftOne": "1 elemento no se pudo borrar; suele estar en uso.",
+      "notRun": {
+        "hash_changed": "la herramienta cambió desde la revisión; revísala otra vez",
+        "not_verified": "no se pudo comprobar que la herramienta es de fiar",
+        "manual_approval_not_allowed": "la herramienta necesita tu aprobación y una limpieza programada no puede pedirla",
+        "guide": "no se encontró la herramienta en este equipo",
+        "blocked": "un archivo de configuración podría cambiar qué programa se ejecuta",
+        "error": "la herramienta no se pudo iniciar",
+        "no_runner": "esta limpieza no tiene una herramienta que ejecutar"
+      }
     },
     "result": {
       "partial": "Parcial: algunos elementos no se limpiaron",
@@ -415,7 +434,10 @@
       "skipped": "Omitido",
       "failed": "Falló",
       "commandRan": "Comando ejecutado",
-      "other": "Otro resultado"
+      "other": "Otro resultado",
+      "notRun": "No se limpió",
+      "nothing": "No había nada que limpiar",
+      "notStarted": "No se empezó"
     },
     "bin": {
       "empty": "Vaciar la Papelera…",
@@ -505,7 +527,8 @@
       "unknown": "versión desconocida: se salta",
       "untrusted": "no confiable: se salta",
       "not_verified": "sin verificar: se salta",
-      "none": "herramienta externa, se verifica al ejecutar"
+      "none": "herramienta externa, se verifica al ejecutar",
+      "blocked": "un archivo de configuración la bloquea: se salta"
     },
     "brake": {
       "legend": "Freno",
@@ -668,7 +691,7 @@
     "filterOn": "Solo «{category}»: {shown} de {total} limpiezas.",
     "filterClear": "Ver todas",
     "filterEmpty": "No hay nada que recuperar en «{category}».",
-    "cleanedSince": "Ya limpiaste {size} desde este análisis. La barra muestra el reparto de antes de limpiar: vuelve a analizar para verlo al día.",
+    "cleanedSince": "Ya limpiaste {size} desde este análisis y no vuelve a salir en la lista. Vuelve a analizar para ver el reparto exacto.",
     "lastScanStrip": "{when}. Es el último análisis guardado, no el estado de ahora.",
     "lastScanTitle": "Así estaba el disco en el último análisis",
     "lastScanText": "Entonces se podían recuperar {size}. Para ver el espacio de hoy y limpiar, vuelve a analizar.",
@@ -682,7 +705,12 @@
     "savedStrip": "Último escaneo del {date}. Así estaba el disco entonces, no ahora.",
     "estimated": "Recomendaciones estimadas a partir del análisis del {date}.",
     "saveDiskFull": "Este análisis no se pudo guardar porque el disco está lleno. Se conserva el escaneo guardado anterior de este disco.",
-    "saveFailed": "Este análisis no se pudo guardar en este equipo. Se conserva el escaneo guardado anterior de este disco."
+    "saveFailed": "Este análisis no se pudo guardar en este equipo. Se conserva el escaneo guardado anterior de este disco.",
+    "cleanedSinceUnknown": "Desde este análisis ya limpiaste cosas que no vuelven a salir en la lista. No se sabe cuánto liberaron.",
+    "savedCleanedUnknown": "Después de ese análisis limpiaste cosas, pero no se sabe cuánto liberaron.",
+    "savedCleaned": "Después de ese análisis limpiaste {size}. La barra muestra cómo estaba el disco entonces.",
+    "exploring": "Abriendo el último análisis…",
+    "exploringText": "En un disco grande puede tardar unos segundos."
   },
   "unit": {
     "B": "B",
@@ -735,7 +763,13 @@
       "link": "es un enlace o punto de montaje",
       "changed": "cambió desde la revisión",
       "otherVolume": "está en otro volumen",
-      "rootUnavailable": "no se pudo abrir la carpeta de la regla"
+      "rootUnavailable": "no se pudo abrir la carpeta de la regla",
+      "accessDenied": "Windows no dio permiso",
+      "protected": "es una zona protegida",
+      "notAllowed": "ahí la app no puede limpiar",
+      "windowsError": "Windows devolvió un error",
+      "keptCopy": "la copia que se iba a quedar ya no está",
+      "toolError": "la herramienta terminó con un error"
     },
     "export": "Exportar registro…",
     "exported": "Registro exportado: {lines} líneas.",

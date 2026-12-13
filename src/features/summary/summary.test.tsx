@@ -92,6 +92,24 @@ describe('umbral relativo de «Otros»', () => {
     expect(logical.apps).toBe(7.5 * GIB);
   });
 
+  it('descuenta lo borrado de su categoría y la barra nunca pasa de la capacidad', () => {
+    const disk = { ...drive, total_bytes: 1000, free_bytes: 400 };
+    const root = node('C:\\', 'other', 0);
+    const zero = [0, 0, 0, 0, 0, 0, 0, 0];
+    // 600 usados y 800 escaneados: se borraron 200 después del análisis.
+    const scan = { on_disk: [500, 0, 0, 100, 0, 200, 0, 0], logical: zero };
+    const sum = (segments: ReturnType<typeof buildSegments>) =>
+      segments.reduce((total, seg) => total + seg.fraction, 0);
+    const known = buildSegments(root, disk, 'disk', scan, [0, 0, 0, 0, 0, 200, 0, 0]);
+    expect(known.find((seg) => seg.key === 'cache')?.bytes).toBe(0);
+    expect(sum(known)).toBeCloseTo(1);
+    // Si no se sabe de qué categoría salió (Papelera vaciada, una herramienta), tampoco se pasa.
+    const unknown = buildSegments(root, disk, 'disk', scan);
+    expect(unknown.find((seg) => seg.key === 'games')?.bytes).toBe(500);
+    expect(unknown.find((seg) => seg.key === 'free')?.fraction).toBeCloseTo(0.4);
+    expect(sum(unknown)).toBeCloseTo(1);
+  });
+
   it('con un disco chico el mínimo de 64 MiB manda sobre el 1 %', () => {
     const small: DriveDto = { ...drive, total_bytes: 2 * GIB, free_bytes: 1 * GIB };
     const root: NodeView = {
@@ -596,6 +614,73 @@ describe('escaneos guardados (REQ-083, REQ-084)', () => {
     expect(await screen.findByText('OneDrive - Personal')).toBeTruthy();
     const freeUp = screen.getByRole('button', { name: 'Liberar espacio (sigue en la nube)' });
     expect((freeUp as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it('mientras se abre el guardado se ve que está cargando, también desde Explorar', async () => {
+    for (const from of ['summary', 'explorer'] as const) {
+      const mock = createMockIpc({ savedScans: ['C'] });
+      let open: () => void = () => undefined;
+      const wait = new Promise<void>((resolve) => {
+        open = resolve;
+      });
+      const api = {
+        ...mock.api,
+        loadSavedScan: (letter: string) => wait.then(() => mock.api.loadSavedScan(letter)),
+      };
+      const { unmount } = render(<App api={api} language="es" />);
+      const section = await findSavedSection();
+      if (from === 'explorer') await userEvent.keyboard('{Alt>}2{/Alt}');
+      await userEvent.click(
+        from === 'summary'
+          ? within(section).getByRole('button', { name: 'Explorar' })
+          : within(screen.getByRole('main')).getByRole('button', { name: 'Explorar' }),
+      );
+      const status = (await screen.findByText(/puede tardar unos segundos/)).closest(
+        '[role="status"]',
+      );
+      expect(status).not.toBeNull();
+      expect(screen.getAllByText('Abriendo el último análisis…').length).toBeGreaterThan(0);
+      open();
+      expect(await screen.findByText(/^Escaneo guardado del /)).toBeTruthy();
+      expect(screen.queryByText(/puede tardar unos segundos/)).toBeNull();
+      unmount();
+    }
+  });
+
+  it('la carga del guardado se sigue viendo al cambiar de vista y no mueve de disco', async () => {
+    const mock = createMockIpc({ savedScans: ['C'] });
+    let open: () => void = () => undefined;
+    const wait = new Promise<void>((resolve) => {
+      open = resolve;
+    });
+    const loadSavedScan = vi.fn((letter: string) =>
+      wait.then(() => mock.api.loadSavedScan(letter)),
+    );
+    render(<App api={{ ...mock.api, loadSavedScan }} language="es" />);
+    await userEvent.click(
+      within(await findSavedSection()).getByRole('button', { name: 'Explorar' }),
+    );
+    await userEvent.keyboard('{Alt>}2{/Alt}');
+    expect(await screen.findByText('Abriendo el último análisis…')).toBeTruthy();
+    expect(within(screen.getByRole('main')).queryByRole('button', { name: 'Explorar' })).toBeNull();
+    // En otro disco no se ve la carga ni se salta a Explorar cuando termina.
+    await userEvent.click(screen.getByRole('button', { name: /^D:|\(D:\)/ }));
+    expect(screen.queryByText('Abriendo el último análisis…')).toBeNull();
+    open();
+    await waitFor(() => expect(loadSavedScan).toHaveBeenCalledTimes(1));
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(screen.queryByText(/^Escaneo guardado del /)).toBeNull();
+    expect(screen.getByRole('heading', { name: /D:/ })).toBeTruthy();
+  });
+
+  it('si solo limpió una herramienta, el guardado lo dice aunque no se sepa cuánto liberó', async () => {
+    const mock = createMockIpc({ savedScans: ['C'] });
+    const listSavedScans = () =>
+      mock.api
+        .listSavedScans()
+        .then((scans) => scans.map((scan) => ({ ...scan, cleaned_items: 1 })));
+    render(<App api={{ ...mock.api, listSavedScans }} language="es" />);
+    expect(within(await findSavedSection()).getByText(/no se sabe cuánto liberaron/)).toBeTruthy();
   });
 
   it('un guardado que no se puede leer se aparta con un aviso', async () => {

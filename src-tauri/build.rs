@@ -7,6 +7,7 @@ const COMMANDS: &[&str] = &[
     "cancel_scan",
     "get_node",
     "get_recommendations",
+    "get_cleaned_since",
     "list_saved_scans",
     "load_saved_scan",
     "get_saved_scans_size",

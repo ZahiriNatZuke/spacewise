@@ -200,6 +200,11 @@ impl ItemResult {
             Self::Skipped(_) => "skipped".to_owned(),
             Self::Rejected(_) => "rejected".to_owned(),
             Self::Failed(_) => "failed".to_owned(),
+            Self::CommandRan {
+                exit_code,
+                timed_out,
+                ..
+            } if *timed_out || exit_code.is_some_and(|c| c != 0) => "command_ran:error".to_owned(),
             Self::CommandRan { .. } => "command_ran".to_owned(),
             Self::CommandNotRun { reason, .. } => format!("command_not_run:{}", reason.token()),
             Self::NotStarted => "not_started".to_owned(),

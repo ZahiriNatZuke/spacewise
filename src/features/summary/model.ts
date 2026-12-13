@@ -52,12 +52,17 @@ function isColorCategory(category: Category): category is (typeof COLOR_CATEGORI
  * antiguo) reparte los hijos de la raíz por categoría y manda a «Otros» lo que queda bajo el umbral
  * relativo. En los dos casos cierra la cuenta con «Sistema y no contabilizado» y «Libre» para que
  * todo sume la capacidad.
+ *
+ * `freed` son los bytes borrados después del análisis, por categoría: se descuentan de la suya. Si
+ * aun así lo escaneado no cabe en lo usado (se vació la Papelera, limpió una herramienta), las
+ * franjas se estrechan por igual para que la barra nunca pase de la capacidad.
  */
 export function buildSegments(
   root: NodeView,
   drive: DriveDto,
   mode: SizeMode,
   categoryBytes?: CategoryBytes,
+  freed?: readonly number[],
 ): Segment[] {
   const threshold = othersThreshold(drive.total_bytes);
   const totals = new Map<SegmentKey, number>();
@@ -66,7 +71,7 @@ export function buildSegments(
   const perCategory = categoryBytes === undefined ? undefined : categoryBytes[sizeKey(mode)];
   if (perCategory !== undefined && perCategory.length === COLOR_CATEGORIES.length) {
     COLOR_CATEGORIES.forEach((key, i) => {
-      const bytes = Math.max(0, perCategory[i] ?? 0);
+      const bytes = Math.max(0, (perCategory[i] ?? 0) - (freed?.[i] ?? 0));
       scanned += bytes;
       add(key, bytes);
     });
@@ -88,7 +93,8 @@ export function buildSegments(
   const capacity = Math.max(drive.total_bytes, 1);
   return SEGMENT_ORDER.map((key) => {
     const bytes = totals.get(key) ?? 0;
-    return { key, bytes, fraction: bytes / capacity };
+    const fit = key !== 'free' && scanned > used ? used / scanned : 1;
+    return { key, bytes, fraction: (bytes * fit) / capacity };
   });
 }
 

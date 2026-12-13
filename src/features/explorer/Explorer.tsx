@@ -60,6 +60,8 @@ export interface ExplorerProps {
   expertMode?: boolean;
   /** «Buscar duplicados» sobre el análisis vivo (REQ-095); sin ella no se ofrece. */
   onFindDuplicates?: () => void;
+  /** Algo se fue a la Papelera desde aquí. */
+  onMoved?: () => void;
 }
 
 /** Marcas por las que el backend no envía un nodo: nube o carpeta que no se leyó entera. */
@@ -215,6 +217,7 @@ function ExplorerView({
   canOpen = true,
   expertMode = false,
   onFindDuplicates,
+  onMoved,
 }: ExplorerProps) {
   const { t, bytes, number, lang } = useI18n();
   const patternId = useId();
@@ -306,8 +309,11 @@ function ExplorerView({
     };
   }, [ready]);
   const sunburst = useMemo(
-    () => (datum !== null && mode === 'sunburst' ? sunburstLayout(datum) : null),
-    [datum, mode],
+    () =>
+      datum !== null && mode === 'sunburst'
+        ? sunburstLayout(datum, Math.min(stage.width, stage.height) / SUNBURST_SIZE)
+        : null,
+    [datum, mode, stage],
   );
   const tiles = useMemo(
     () =>
@@ -500,6 +506,7 @@ function ExplorerView({
           setRecycle({ status: 'done', nodeId, report });
           if (report.moved_to_recycle_bin_bytes > 0 || report.items.some(movedToBin)) {
             setSent((prev) => new Set(prev).add(nodeId));
+            onMoved?.();
           }
         },
         (e: unknown) => {
@@ -806,7 +813,7 @@ function ExplorerView({
                 aria-label={t('explorer.chartLabel', { size: bytes(rootBytes) })}
                 viewBox={
                   mode === 'sunburst'
-                    ? `${-SUNBURST_SIZE / 2} ${-SUNBURST_SIZE / 2} ${SUNBURST_SIZE} ${SUNBURST_SIZE}`
+                    ? `${-stage.width / 2} ${-stage.height / 2} ${stage.width} ${stage.height}`
                     : `0 0 ${stage.width} ${stage.height}`
                 }
               >
@@ -949,13 +956,13 @@ function ExplorerView({
                     <text y="-4" textAnchor="middle" className="explorer-center-size">
                       {bytes(rootBytes)}
                     </text>
-                    <text y="12" textAnchor="middle" className="explorer-center-name">
+                    <text y="16" textAnchor="middle" className="explorer-center-name">
                       {untrustedLabel(
                         crumbName(
                           trail[trail.length - 1] ?? { id: rootId, name: null },
                           trail.length - 1,
                         ),
-                      ).slice(0, 14)}
+                      ).slice(0, 20)}
                     </text>
                   </g>
                 )}

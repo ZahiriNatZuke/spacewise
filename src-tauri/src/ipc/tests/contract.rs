@@ -29,6 +29,7 @@ use crate::ipc::clean::{
     CleanItemDto, CleanReportDto, EmptiedBinDto, ExportDto, OplogPage, PreviewCommandDto,
     PreviewDto, PreviewItemDto, PreviewSkippedDto, ReasonDto,
 };
+use crate::ipc::cleaned::CleanedSinceDto;
 use crate::ipc::cloud::{
     CloudStorageDto, DriveFsDto, FreeUpDto, FreeUpGroupDto, FreeUpReportDto, SyncRootDto,
 };
@@ -179,6 +180,15 @@ fn item(full: bool) -> CleanItemDto {
         contents_recycled: full.then_some(5),
         contents_kept: full.then_some(1),
         contents_failed: full.then_some(0),
+        reasons: if full { vec![reason_dto()] } else { Vec::new() },
+        detail: full.then(|| "InUse".to_owned()),
+    }
+}
+
+fn reason_dto() -> ReasonDto {
+    ReasonDto {
+        code: "config_file",
+        params: [("path", format!(r"{HOME}\.yarnrc"))].into_iter().collect(),
     }
 }
 
@@ -594,6 +604,17 @@ fn cases() -> Vec<Case> {
                 total_bytes: 4000,
                 free_bytes: 1500,
                 file_bytes: 512,
+                cleaned_bytes: 64,
+                cleaned_items: 2,
+            },
+        ),
+        plain(
+            "cleaned_since",
+            &CleanedSinceDto {
+                scan_id: 2,
+                ids: vec![0, 3],
+                bytes: 96,
+                freed_by_category: [0, 0, 0, 64, 0, 0, 0, 0],
             },
         ),
         plain(
@@ -633,7 +654,7 @@ fn cases() -> Vec<Case> {
                     candidate_id: 4,
                     rule_id: "pip-cache".to_owned(),
                     reason: "tool_not_found",
-                    tool: "pip",
+                    tool: "pip".to_owned(),
                 }],
             },
             Some(&PreviewDto {

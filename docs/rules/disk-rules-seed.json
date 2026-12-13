@@ -112,13 +112,13 @@
     "id": "pnpm-store-prune",
     "name_es": "Almacén de pnpm (paquetes sin usar)",
     "name_en": "pnpm store (unreferenced packages)",
-    "loss_es": "Se quitan los paquetes del almacén que ningún proyecto usa; si hacen falta después, pnpm los descarga de nuevo.",
-    "loss_en": "Packages in the store that no project uses are removed; if they are needed later, pnpm downloads them again.",
+    "loss_es": "Se quitan los paquetes del almacén que ningún proyecto usa; si hacen falta después, pnpm los descarga de nuevo. El tamaño es el de todo el almacén: solo se libera la parte que no se usa.",
+    "loss_en": "Packages in the store that no project uses are removed; if they are needed later, pnpm downloads them again. The size is the whole store: only the unused part is freed.",
     "desc_es": "Paquetes de pnpm que ningún proyecto usa ya",
     "desc_en": "pnpm packages no project uses any more",
     "category": "dev-cache",
     "path_patterns": [
-      "%LOCALAPPDATA%\\pnpm\\store",
+      "%LOCALAPPDATA%\\pnpm\\store\\v*",
       "%LOCALAPPDATA%\\pnpm-cache",
       "{Drive}\\.pnpm-store\\v*"
     ],
@@ -132,7 +132,7 @@
     ],
     "requires_admin": false,
     "regenerates": true,
-    "notes": "NO borrar a mano: los node_modules enlazan por hardlink al almacén. D:\\.pnpm-store\\v10 (5,0 GB, fecha más vieja 2025-10-17) es de una versión antigua de pnpm: revisar si algo aún la usa. pnpm-cache (metadatos) sí es seguro de vaciar."
+    "notes": "NO borrar a mano: los node_modules enlazan por hardlink al almacén. Cada formato (v3, v10, v11) lo limpia el pnpm que lo lee, con --store-dir. pnpm-cache (metadatos) sí es seguro de vaciar."
   },
   {
     "id": "yarn-cache",
@@ -960,8 +960,8 @@
     "id": "node-modules-projects",
     "name_es": "node_modules, .venv, dist de proyectos",
     "name_en": "Project dependency folders",
-    "loss_es": "Hay que reinstalar las dependencias y volver a compilar (pnpm install, uv sync, cargo build) la próxima vez que se trabaje en ese proyecto.",
-    "loss_en": "Dependencies have to be reinstalled and the project rebuilt (pnpm install, uv sync, cargo build) the next time you work on it.",
+    "loss_es": "El proyecto deja de funcionar hasta que reinstales sus dependencias y lo compiles otra vez (pnpm install, uv sync, cargo build).",
+    "loss_en": "The project stops working until you reinstall its dependencies and build it again (pnpm install, uv sync, cargo build).",
     "desc_es": "Dependencias y carpetas generadas dentro de tus proyectos",
     "desc_en": "Dependencies and generated folders inside your projects",
     "category": "dev-project",
@@ -972,7 +972,7 @@
       "{Projects}\\*\\target",
       "{Projects}\\*\\.next"
     ],
-    "risk": "seguro",
+    "risk": "revisar",
     "method": "delete",
     "command": null,
     "requires_admin": false,

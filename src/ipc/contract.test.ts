@@ -52,6 +52,7 @@ import type {
   RecommendationsChangedEvent,
   RecommendationsPage,
   SavedEvent,
+  CleanedSinceDto,
   SavedScanDto,
   SavedScansSizeDto,
   ScanHistoryDto,
@@ -154,6 +155,7 @@ const VERIFICATION = [
   'unknown',
   'untrusted',
   'not_verified',
+  'blocked',
 ] as const satisfies readonly Verification[];
 const OUTCOME = ['completed', 'cancelled', 'failed'] as const satisfies readonly ScanOutcome[];
 const MODE = ['scan_only', 'clean'] as const satisfies readonly TaskMode[];
@@ -286,6 +288,8 @@ const cleanItem = obj<CleanItemDto>({
   contents_recycled: opt(num),
   contents_kept: opt(num),
   contents_failed: opt(num),
+  reasons: opt(arr(obj<ReasonDto>({ code: str, params: any }))),
+  detail: opt(str),
 });
 
 const previewItem = obj<PreviewItemDto>({
@@ -396,8 +400,16 @@ const SHAPES: Record<string, Req> = {
     total_bytes: num,
     free_bytes: num,
     file_bytes: num,
+    cleaned_bytes: num,
+    cleaned_items: num,
   }),
   loaded_scan: obj<LoadedScanDto>({ scan_id: num, read_only: bool, finished_at_ms: num }),
+  cleaned_since: obj<CleanedSinceDto>({
+    scan_id: num,
+    ids: arr(num),
+    bytes: num,
+    freed_by_category: arr(num),
+  }),
   saved_scans_size: obj<SavedScansSizeDto>({ files: num, bytes: num }),
   settings_dto: obj<SettingsDto>({
     settings,

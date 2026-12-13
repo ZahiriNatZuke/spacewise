@@ -18,6 +18,7 @@ use spacewise_rules::load::{self, RuleSet};
 use spacewise_rules::model::Method;
 
 use crate::command::{LaunchPlan, VerificationStatus, tool_name};
+use crate::pnpm_store;
 use crate::revalidate::FileIdentity;
 
 /// Plans kept at once; the oldest is dropped beyond that.
@@ -73,6 +74,8 @@ pub struct PlannedCommand {
     pub verification: VerificationStatus,
     /// SHA-256 the preview showed; compared again when the command is launched.
     pub sha256: Option<String>,
+    /// A configuration file would stop it: the simulation leaves it out.
+    pub blocked: bool,
 }
 
 /// One candidate of the stored plan.
@@ -255,11 +258,12 @@ impl PlanBuilder {
             permanent_allowed: false,
             command: Some(PlannedCommand {
                 program: tool_name(launch.tool).to_owned(),
-                argv: rule.argv.clone().unwrap_or_default(),
+                argv: pnpm_store::argv_for(rule, &candidate.path),
                 exe: launch.exe.to_string_lossy().into_owned(),
                 command_line: launch.command_line.clone(),
                 verification: launch.verification.clone(),
                 sha256: launch.sha256.clone(),
+                blocked: launch.blocked.is_some(),
             }),
         });
         Ok(id)

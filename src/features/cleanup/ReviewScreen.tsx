@@ -1,7 +1,7 @@
 import { driveDisplayName } from '../../lib/drive-label';
 import { useEffect, useRef, useState } from 'react';
 
-import { useI18n, type MessageKey } from '../../i18n';
+import { useI18n } from '../../i18n';
 import { IpcError } from '../../ipc/types';
 import type {
   CandidateDto,
@@ -10,7 +10,6 @@ import type {
   IpcApi,
   PreviewDto,
   PreviewItemDto,
-  ReasonDto,
 } from '../../ipc/types';
 import { UntrustedText } from '../../lib/UntrustedText';
 import { untrustedLabel } from '../../lib/untrusted-text';
@@ -20,6 +19,7 @@ import {
   isBlocked,
   needsApproval,
   permanentOffered,
+  reasonText,
   SHADER_CACHE_RULES,
 } from './cleanup-model';
 import { ModalDialog } from '../../components/ModalDialog';
@@ -159,6 +159,9 @@ export function ReviewScreen({
 
   const groups = groupByRule(base.items, candidates);
   const skipped = base.skipped ?? [];
+  // Lo que no se va a limpiar se dice al entrar, no al terminar (0.3.1, REQ-003).
+  const stopped = base.items.filter((item) => isBlocked(item.command));
+  const stoppedBytes = stopped.reduce((sum, item) => sum + item.size_on_disk, 0);
   const runnable = (plan?.items ?? []).filter(
     (item) => !isBlocked(item.command) && !excluded.has(item.rule_id),
   );
@@ -280,12 +283,6 @@ export function ReviewScreen({
           : 'cleanup.review.destRecycle',
     );
 
-  const reasonText = (r: ReasonDto): string => {
-    // `other` lleva el texto crudo; el resto de códigos existen en es.json y en.json (lo vigila un test de Rust).
-    return r.code === 'other'
-      ? (r.params.text ?? r.code)
-      : t(`cleanup.preview.reasons.${r.code}` as MessageKey, r.params);
-  };
   const filesText = (count: number) =>
     count === 1
       ? t('cleanup.review.filesOne')
@@ -410,7 +407,7 @@ export function ReviewScreen({
                   <UntrustedText
                     value={
                       command.reasons !== undefined && command.reasons.length > 0
-                        ? command.reasons.map((r) => reasonText(r)).join('; ')
+                        ? command.reasons.map((r) => reasonText(t, r)).join('; ')
                         : command.reason
                     }
                   />
@@ -530,6 +527,16 @@ export function ReviewScreen({
             );
           })}
         </div>
+      )}
+      {stopped.length > 0 && (
+        <p role="status" className="summary-strip" data-tone="warn">
+          {stopped.length === 1
+            ? t('cleanup.review.blockedOne', { size: bytes(stoppedBytes) })
+            : t('cleanup.review.blockedMany', {
+                count: number(stopped.length),
+                size: bytes(stoppedBytes),
+              })}
+        </p>
       )}
       <div className="review-body">
         <div className="review-main">

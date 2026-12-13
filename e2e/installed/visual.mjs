@@ -115,11 +115,10 @@ async function connect() {
       throw new Error(
         'Spacewise is already running (another process may be using it); close it first',
       );
-    spawn('powershell.exe', [
-      '-NoProfile',
-      '-Command',
-      `$env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS='--remote-debugging-port=${PORT}'; Start-Process '${APP}'`,
-    ]);
+    spawn('pwsh', ['-NoProfile', '-File', 'e2e/installed/launch-hidden.ps1', APP, String(PORT)], {
+      stdio: 'ignore',
+      windowsHide: true,
+    }).unref();
     const until = Date.now() + 30_000;
     while (Date.now() < until && page === null) {
       try {

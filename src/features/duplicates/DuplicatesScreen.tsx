@@ -57,9 +57,17 @@ export interface DuplicatesScreenProps {
   /** Con el modo experto, también las copias de Datos del usuario (REQ-096). */
   expertOn: boolean;
   onBack: () => void;
+  /** Alguna copia se fue a la Papelera. */
+  onMoved?: () => void;
 }
 
-export function DuplicatesScreen({ api, scanId, expertOn, onBack }: DuplicatesScreenProps) {
+export function DuplicatesScreen({
+  api,
+  scanId,
+  expertOn,
+  onBack,
+  onMoved,
+}: DuplicatesScreenProps) {
   const { t, bytes, number, date } = useI18n();
   const [minSize, setMinSize] = useState(DEFAULT_MIN_SIZE);
   const [search, setSearch] = useState<Search>({ status: 'idle' });
@@ -117,6 +125,7 @@ export function DuplicatesScreen({ api, scanId, expertOn, onBack }: DuplicatesSc
         }
       }
       const gone = report.items.filter(moved);
+      if (gone.length > 0) onMoved?.();
       setRemoved((prev) => {
         const next = new Set(prev);
         for (const item of gone) {

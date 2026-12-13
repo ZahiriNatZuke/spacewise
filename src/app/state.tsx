@@ -5,13 +5,21 @@ import {
   useEffect,
   useMemo,
   useReducer,
+  useRef,
   useState,
 } from 'react';
 import type { ReactNode } from 'react';
 
 import { scanLiveOf, type ScanLive } from '../features/summary/scan-model';
 import { isScanActive, useScan, type ScanControls } from '../features/summary/useScan';
-import type { DriveDto, IpcApi, LoadedScanDto, SavedScanDto, Settings } from '../ipc/types';
+import type {
+  CleanedSinceDto,
+  DriveDto,
+  IpcApi,
+  LoadedScanDto,
+  SavedScanDto,
+  Settings,
+} from '../ipc/types';
 import { removeFolderMaps } from './migrations';
 
 export type View = 'summary' | 'explorer' | 'cleanup' | 'history' | 'settings';
@@ -64,6 +72,10 @@ export interface AppState {
   saved: Readonly<Record<string, SavedScanDto>>;
   /** Escaneo guardado cargado en memoria, o `null` si el árbol en memoria es uno vivo (o ninguno). */
   readOnly: ReadOnlyScan | null;
+  /** Unidad cuyo escaneo guardado se está abriendo; todas las vistas lo enseñan. */
+  loadingSaved: string | null;
+  /** Unidad cuyo escaneo guardado no se pudo abrir en el último intento. */
+  savedError: string | null;
   /** Archivos, duración y hora del último análisis, para la cabecera del Resumen. */
   scanStats: ScanStats | null;
   /** Candidatos que el usuario añadió a la limpieza desde Explorar (se suman a la selección). */
@@ -91,6 +103,8 @@ export interface CleanedSinceScan {
   scanId: number;
   ids: readonly number[];
   bytes: number;
+  /** Bytes borrados por categoría, en el orden de la barra; falta hasta que responde el backend. */
+  freed?: readonly number[];
 }
 
 type Action =
@@ -107,7 +121,10 @@ type Action =
   | { type: 'review-selection'; ids: readonly number[] }
   | { type: 'review-handled' }
   | { type: 'cleaned'; scanId: number; ids: readonly number[]; bytes: number }
+  | { type: 'cleaned-known'; since: CleanedSinceDto }
   | { type: 'saved-listed'; scans: readonly SavedScanDto[] }
+  | { type: 'saved-loading'; letter: string }
+  | { type: 'saved-failed'; letter: string }
   | { type: 'saved-loaded'; letter: string; loaded: LoadedScanDto }
   | { type: 'saved-forgotten' }
   | { type: 'recommendations-changed'; scanId: number; ids: readonly (number | null)[] };
@@ -139,7 +156,21 @@ export function memoryScanId(state: AppState): number | null {
   return state.readOnly?.scanId ?? Object.values(state.results)[0]?.scanId ?? null;
 }
 
+/**
+ * Un escaneo guardado terminó de abrirse. Quien lo pidió quería explorarlo: si sigue en el Resumen de
+ * esa unidad pasa a Explorar; si se fue a otra unidad o a otra vista, se queda donde está.
+ */
 export function reducer(state: AppState, action: Action): AppState {
+  if (action.type !== 'saved-loaded') return reduce(state, action);
+  const next = reduce(state, action);
+  return {
+    ...next,
+    view: next.drive === action.letter && next.view === 'summary' ? 'explorer' : next.view,
+    loadingSaved: next.loadingSaved === action.letter ? null : next.loadingSaved,
+  };
+}
+
+function reduce(state: AppState, action: Action): AppState {
   switch (action.type) {
     case 'view':
       return { ...state, view: action.view };
@@ -164,11 +195,14 @@ export function reducer(state: AppState, action: Action): AppState {
             cleaned: null,
           };
     case 'drives-loaded': {
-      const keep = action.drives.some((d) => d.letter === state.drive);
-      const first = action.drives[0]?.letter ?? null;
+      // La unidad virtual de la nube no es un disco: no se analiza ni se limpia, y su caché local ya
+      // sale en la unidad que la guarda.
+      const drives = action.drives.filter((d) => d.cloud === undefined);
+      const keep = drives.some((d) => d.letter === state.drive);
+      const first = drives[0]?.letter ?? null;
       return {
         ...state,
-        drives: { status: 'ready', drives: action.drives },
+        drives: { status: 'ready', drives },
         drive: keep ? state.drive : first,
         scanId: keep ? state.scanId : null,
         queued: keep ? state.queued : [],
@@ -192,7 +226,13 @@ export function reducer(state: AppState, action: Action): AppState {
           finishedAtMs: 0,
         },
       };
-      const base = { ...state, results, readOnly: null };
+      const base = {
+        ...state,
+        results,
+        readOnly: null,
+        // El análisis nuevo deja atrás el guardado que no se pudo abrir.
+        savedError: state.savedError === action.letter ? null : state.savedError,
+      };
       if (action.letter !== state.drive) {
         return state.scanId === null
           ? base
@@ -226,16 +266,49 @@ export function reducer(state: AppState, action: Action): AppState {
       const ids = [...new Set([...(prev?.ids ?? []), ...action.ids])];
       return {
         ...state,
-        cleaned: { scanId: action.scanId, ids, bytes: (prev?.bytes ?? 0) + action.bytes },
+        cleaned: {
+          scanId: action.scanId,
+          ids,
+          bytes: (prev?.bytes ?? 0) + action.bytes,
+          ...(prev?.freed === undefined ? {} : { freed: prev.freed }),
+        },
         // Lo limpiado sale de la selección del Resumen.
         picked: state.picked === null ? null : state.picked.filter((id) => !ids.includes(id)),
         queued: state.queued.filter((id) => !ids.includes(id)),
+      };
+    }
+    case 'cleaned-known': {
+      // El registro de operaciones manda: también sabe lo que se limpió antes de cambiar de disco,
+      // en otra sesión o en una tarea programada.
+      const { since } = action;
+      if (since.scan_id !== state.scanId) return state;
+      // Sin nada apuntado vale lo que se limpió en esta vista: el registro pudo no escribirse.
+      if (since.ids.length === 0 && since.bytes === 0) return state;
+      const gone = new Set(since.ids);
+      return {
+        ...state,
+        cleaned: {
+          scanId: since.scan_id,
+          ids: since.ids,
+          bytes: since.bytes,
+          freed: since.freed_by_category,
+        },
+        picked: state.picked === null ? null : state.picked.filter((id) => !gone.has(id)),
+        queued: state.queued.filter((id) => !gone.has(id)),
       };
     }
     case 'saved-listed':
       return {
         ...state,
         saved: Object.fromEntries(action.scans.map((scan) => [scan.letter, scan])),
+      };
+    case 'saved-loading':
+      return { ...state, loadingSaved: action.letter, savedError: null };
+    case 'saved-failed':
+      return {
+        ...state,
+        loadingSaved: state.loadingSaved === action.letter ? null : state.loadingSaved,
+        savedError: action.letter,
       };
     case 'saved-loaded': {
       const { letter, loaded } = action;
@@ -328,6 +401,8 @@ export const INITIAL_STATE: AppState = {
   results: {},
   saved: {},
   readOnly: null,
+  loadingSaved: null,
+  savedError: null,
   scanStats: null,
   queued: [],
   focusCandidate: null,
@@ -378,10 +453,11 @@ interface AppContextValue {
   /** Vuelve a leer los escaneos guardados de cada unidad. */
   refreshSaved: () => void;
   /**
-   * Carga el escaneo guardado de una unidad en memoria (REQ-083) y lo deja elegido. Rechaza con el
-   * error del backend (p. ej. `NotFound` si el fichero no pasó la validación y se descartó).
+   * Abre el escaneo guardado de una unidad (REQ-083) para explorarlo. Mientras tanto
+   * `state.loadingSaved` dice cuál, y `state.savedError` si no se pudo (p. ej. el fichero no pasó la
+   * validación y se descartó).
    */
-  loadSaved: (letter: string) => Promise<void>;
+  loadSaved: (letter: string) => void;
   /** Los escaneos guardados se borraron (Ajustes): un guardado en memoria se fue con ellos. */
   forgetSaved: () => void;
 }
@@ -464,6 +540,27 @@ export function AppProvider({ api, children }: { api: IpcApi; children: ReactNod
       unlisten.forEach((fn) => fn());
     };
   }, [api]);
+  // Lo ya limpiado desde el análisis que se mira: se pregunta al elegirlo, al terminar una limpieza
+  // y cuando cambian los ids de las recomendaciones.
+  const [cleanups, setCleanups] = useState(0);
+  const { scanId: shownScan, recommendationsRevision } = state;
+  useEffect(() => {
+    if (shownScan === null) return undefined;
+    let alive = true;
+    try {
+      api.getCleanedSince(shownScan).then(
+        (since) => {
+          if (alive) dispatch({ type: 'cleaned-known', since });
+        },
+        () => undefined,
+      );
+    } catch {
+      // Sin respuesta vale lo que se limpió en esta vista.
+    }
+    return () => {
+      alive = false;
+    };
+  }, [api, shownScan, recommendationsRevision, cleanups]);
   const active = isScanActive(scan.state);
   // Reloj propio del frontend: avanza cada segundo aunque el backend no mande progreso.
   const [now, setNow] = useState(() => Date.now());
@@ -570,20 +667,27 @@ export function AppProvider({ api, children }: { api: IpcApi; children: ReactNod
   const markCleaned = useCallback(
     (scanId: number, ids: readonly number[], bytes: number) => {
       dispatch({ type: 'cleaned', scanId, ids, bytes });
+      setCleanups((n) => n + 1);
       refreshDrives();
+      refreshSaved();
     },
-    [refreshDrives],
+    [refreshDrives, refreshSaved],
   );
+  const openingSaved = useRef<Promise<void>>(Promise.resolve());
   const loadSaved = useCallback(
-    async (letter: string) => {
-      try {
-        const loaded = await api.loadSavedScan(letter);
-        dispatch({ type: 'saved-loaded', letter, loaded });
-      } catch (error) {
-        // Un fichero que no pasó la validación ya no está: la lista se pone al día.
-        refreshSaved();
-        throw error;
-      }
+    (letter: string) => {
+      dispatch({ type: 'saved-loading', letter });
+      // El motor abre uno a la vez: el de otra unidad espera su turno.
+      openingSaved.current = openingSaved.current.then(async () => {
+        try {
+          const loaded = await api.loadSavedScan(letter);
+          dispatch({ type: 'saved-loaded', letter, loaded });
+        } catch {
+          // Un fichero que no pasó la validación ya no está: la lista se pone al día.
+          dispatch({ type: 'saved-failed', letter });
+          refreshSaved();
+        }
+      });
     },
     [api, refreshSaved],
   );

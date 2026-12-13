@@ -18,6 +18,36 @@ type Row = (&'static str, &'static str, &'static str, &'static str);
 
 pub const REASONS: &[Row] = &[
     (
+        "config_file",
+        "`{file}` in an ancestor folder can change the tool ({path})",
+        "El archivo de configuración {path} puede cambiar lo que hace la herramienta. Muévelo o cámbiale el nombre para poder limpiar",
+        "The configuration file {path} can change what the tool does. Move it or rename it to be able to clean",
+    ),
+    (
+        "config_global_json",
+        "global.json in an ancestor folder could select another .NET SDK ({path})",
+        "El archivo {path} podría elegir otra versión de .NET",
+        "The file {path} could select another .NET version",
+    ),
+    (
+        "config_package_manager",
+        "`package.json` with `packageManager` in an ancestor folder ({path})",
+        "El archivo {path} pide una versión concreta de la herramienta",
+        "The file {path} asks for a specific version of the tool",
+    ),
+    (
+        "store_moved",
+        "the store folder {path} is a link or cannot be opened",
+        "La carpeta {path} es un enlace a otro sitio o no se puede abrir: no se limpia para no borrar donde no toca",
+        "The folder {path} is a link to another place or cannot be opened: it is not cleaned, so nothing is deleted where it should not be",
+    ),
+    (
+        "config_unreadable",
+        "`{file}` in an ancestor folder cannot be read ({path})",
+        "No se pudo leer el archivo de configuración {path}",
+        "The configuration file {path} could not be read",
+    ),
+    (
         "revocation_unchecked",
         "revocation not checkable (revocación no comprobable)",
         "No se pudo comprobar la revocación de la firma",
@@ -519,6 +549,8 @@ mod tests {
             include_str!("package.rs"),
             include_str!("corepack.rs"),
             include_str!("../command.rs"),
+            include_str!("../child_env.rs"),
+            include_str!("../pnpm_store.rs"),
         ];
         let mut used = std::collections::BTreeSet::new();
         for src in sources {

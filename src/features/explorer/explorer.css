@@ -86,22 +86,24 @@
 }
 .explorer-block {
   stroke: var(--color-surface);
-  stroke-width: var(--stroke-gap);
+  stroke-width: var(--stroke-rule);
   cursor: pointer;
 }
 .explorer-block[data-active='true'] {
   stroke: var(--color-ink);
-  stroke-width: 2;
+  stroke-width: var(--stroke-icon);
 }
 .explorer-block[aria-disabled='true'] {
   cursor: default;
 }
-.explorer-block:focus-visible {
-  outline: var(--stroke-focus) solid var(--color-focus);
-  outline-offset: var(--stroke-focus-offset);
+/* El contorno del navegador es un rectángulo alrededor de la pieza, también de una curva: el foco
+   se marca en el borde de la propia pieza. */
+.explorer-block:focus {
+  outline: none;
 }
-.explorer-svg:has(.explorer-block:focus-visible) .explorer-block:not(:focus-visible) {
-  opacity: 0.35;
+.explorer-block:focus-visible {
+  stroke: var(--color-focus);
+  stroke-width: var(--stroke-focus);
 }
 .explorer-svg .explorer-block[data-others='true'] {
   fill: var(--color-ink-3);
@@ -147,7 +149,7 @@
 }
 .explorer-center-size {
   fill: var(--color-ink);
-  font-size: var(--font-size-md);
+  font-size: var(--font-size-lg);
   font-weight: var(--font-weight-semibold);
 }
 .explorer-center-name {

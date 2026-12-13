@@ -63,6 +63,27 @@ const REASONS: Record<string, MessageKey> = {
   pathchanged: 'history.reason.changed',
   othervolume: 'history.reason.otherVolume',
   rootunavailable: 'history.reason.rootUnavailable',
+  contentchanged: 'history.reason.changed',
+  keptcopymissing: 'history.reason.keptCopy',
+  volumechanged: 'history.reason.otherVolume',
+  protected: 'history.reason.protected',
+  invalidpath: 'history.reason.notAllowed',
+  outsideroot: 'history.reason.notAllowed',
+  removablevolume: 'history.reason.notAllowed',
+  unknownvolume: 'history.reason.notAllowed',
+  networkvolume: 'history.reason.notAllowed',
+  unknownrule: 'history.reason.notAllowed',
+  notfilerule: 'history.reason.notAllowed',
+  notexecutable: 'history.reason.notAllowed',
+  permanentnotallowed: 'history.reason.notAllowed',
+  permanentnotconfirmed: 'history.reason.notAllowed',
+  // `command_not_run:<motivo>` y `command_ran:error`.
+  hash_changed: 'cleanup.results.notRun.hash_changed',
+  not_verified: 'cleanup.results.notRun.not_verified',
+  manual_approval_not_allowed: 'cleanup.results.notRun.manual_approval_not_allowed',
+  guide: 'cleanup.results.notRun.guide',
+  blocked: 'cleanup.results.notRun.blocked',
+  no_runner: 'cleanup.results.notRun.no_runner',
 };
 
 const MOVED: ReadonlySet<ResultKind> = new Set([
@@ -72,8 +93,18 @@ const MOVED: ReadonlySet<ResultKind> = new Set([
   'partiallyFreed',
 ]);
 
+/** Errores de Windows con un motivo propio: 5 (acceso denegado), 32 y 33 (en uso). */
+function windowsReason(code: string): MessageKey {
+  if (code === '5') return 'history.reason.accessDenied';
+  return code === '32' || code === '33' ? 'history.reason.inUse' : 'history.reason.windowsError';
+}
+
 export function reasonOf(result: string, detail: string | null): MessageKey | null {
   const fromToken = result.split(':')[1];
+  if (result === 'command_ran:error') return 'history.reason.toolError';
+  if (result === 'command_not_run:error') return 'cleanup.results.notRun.error';
+  const windows = detail?.match(/^(?:win32=|OpenFailed\()(-?\d+)/)?.[1];
+  if (windows !== undefined) return windowsReason(windows);
   const raw = fromToken ?? detail?.match(/^[A-Za-z]+/)?.[0] ?? '';
   return REASONS[raw.toLowerCase()] ?? null;
 }
@@ -100,7 +131,10 @@ function itemOf(record: OplogRecord): HistoryItem {
     path: recordText(record, 'path'),
     size: typeof size === 'number' && size > 0 ? size : 0,
     kind,
-    reason: kind === 'skipped' || kind === 'failed' ? reasonOf(result, detail) : null,
+    reason:
+      kind === 'skipped' || kind === 'failed' || kind === 'notRun'
+        ? reasonOf(result, detail)
+        : null,
     untrustedAfter: untrustedAfterOf(detail),
     dryRun: record['dry_run'] === true,
   };
@@ -187,7 +221,8 @@ export function groupByDay(entries: readonly HistoryEntry[]): HistoryDay[] {
       days.push(day);
     }
     day.entries.push(entry);
-    if (!entry.dryRun) day.freedBytes += entry.movedBytes;
+    // Vaciar la Papelera libera lo que ya se contó al enviarlo a ella.
+    if (!entry.dryRun && entry.destination !== 'bin') day.freedBytes += entry.movedBytes;
   }
   return days;
 }

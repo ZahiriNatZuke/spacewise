@@ -81,6 +81,14 @@ fn open_shared_read(path: &Path, _flags: u32) -> io::Result<File> {
     OpenOptions::new().read(true).open(path)
 }
 
+/// Final path of an open handle, without the `\\?\` prefix.
+///
+/// # Errors
+/// The path cannot be read.
+pub fn path_of(file: &File) -> io::Result<PathBuf> {
+    final_of(file)
+}
+
 #[cfg(windows)]
 fn final_of(file: &File) -> io::Result<PathBuf> {
     crate::ffi::final_path::final_path(file).map(|p| strip_verbatim(&p))

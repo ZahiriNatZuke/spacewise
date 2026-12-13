@@ -7,6 +7,7 @@ import type {
   OplogRecord,
   PreviewCommandDto,
   PreviewItemDto,
+  ReasonDto,
 } from '../../ipc/types';
 
 /** El contrato ya trae `guide_text`, `official_action` y `untrusted_after`. */
@@ -31,9 +32,22 @@ const CLEANED_KINDS: ReadonlySet<ResultKind> = new Set([
   'recycled',
   'contentsRecycled',
   'freed',
-  'partiallyFreed',
   'commandRan',
 ]);
+
+/**
+ * Lo quitado a medias solo cuenta si salió más de lo que quedó. De un borrado parcial el informe no
+ * dice cuánto salió: lo decide el registro de operaciones (`get_cleaned_since`).
+ */
+function isCleaned(item: CleanItemDto): boolean {
+  const kind = resultKind(item.result);
+  return (
+    CLEANED_KINDS.has(kind) &&
+    (kind !== 'contentsRecycled' ||
+      item.contents_recycled === undefined ||
+      item.contents_recycled > (item.contents_failed ?? 0))
+  );
+}
 
 /**
  * Candidatos que una limpieza real dejó hechos: alguno de sus elementos acabó en la Papelera, se
@@ -46,9 +60,7 @@ export function cleanedCandidateIds(
 ): number[] {
   if (report.dry_run) return [];
   const done = new Set(
-    report.items
-      .filter((item) => CLEANED_KINDS.has(resultKind(item.result)))
-      .map((item) => `${item.rule_id}\u0000${item.path}`),
+    report.items.filter(isCleaned).map((item) => `${item.rule_id}\u0000${item.path}`),
   );
   return candidates.filter((c) => done.has(`${c.rule_id}\u0000${c.path}`)).map((c) => c.id);
 }
@@ -76,9 +88,16 @@ export function permanentOffered(
   );
 }
 
-/** REQ-076: `untrusted` y `not_verified` nunca se ejecutan. */
+/**
+ * REQ-076: `untrusted` y `not_verified` nunca se ejecutan. `blocked` tampoco: un archivo de
+ * configuración pararía la herramienta al lanzarla (0.3.1, REQ-003).
+ */
 export function isBlocked(command: PreviewCommandDto | undefined): boolean {
-  return command?.verification === 'untrusted' || command?.verification === 'not_verified';
+  return (
+    command?.verification === 'untrusted' ||
+    command?.verification === 'not_verified' ||
+    command?.verification === 'blocked'
+  );
 }
 
 export function needsApproval(command: PreviewCommandDto | undefined): boolean {
@@ -95,6 +114,9 @@ export type ResultKind =
   | 'skipped'
   | 'failed'
   | 'commandRan'
+  | 'notRun'
+  | 'notStarted'
+  | 'nothing'
   | 'other';
 
 /** Cada token que escribe el motor (`ItemResult::token`); el compilador exige cubrirlos todos. */
@@ -110,18 +132,25 @@ const ITEM_RESULT_KINDS: Record<ItemResultRoot, ResultKind> = {
   rejected: 'failed',
   failed: 'failed',
   command_ran: 'commandRan',
-  command_not_run: 'other',
-  not_started: 'other',
+  command_not_run: 'notRun',
+  not_started: 'notStarted',
 };
 
 const RESULT_KINDS: Record<string, ResultKind> = {
   ...ITEM_RESULT_KINDS,
   // «Liberar espacio» de la nube (REQ-088): el cliente de sincronización recibió el archivo.
   requested: 'freed',
+  // Lo que hizo el ayudante de administrador y el vaciado de la Papelera.
+  done: 'freed',
+  partial: 'partiallyFreed',
+  nothing: 'nothing',
+  emptied: 'freed',
 };
 
 /** El token estable puede llevar un motivo tras `:` (`skipped:in_use`). */
 export function resultKind(token: string): ResultKind {
+  // La herramienta se lanzó, pero terminó con error o agotó su tiempo: no se da por limpiado.
+  if (token === 'command_ran:error') return 'failed';
   return RESULT_KINDS[token.split(':')[0] ?? ''] ?? 'other';
 }
 
@@ -144,8 +173,21 @@ export const RESULT_LABEL: Record<ResultKind, MessageKey> = {
   skipped: 'cleanup.result.skipped',
   failed: 'cleanup.result.failed',
   commandRan: 'cleanup.result.commandRan',
+  notRun: 'cleanup.result.notRun',
+  notStarted: 'cleanup.result.notStarted',
+  nothing: 'cleanup.result.nothing',
   other: 'cleanup.result.other',
 };
+
+type Translate = (key: MessageKey, params?: Record<string, string | number>) => string;
+
+/** Motivo de un código del backend, traducido. `other` lleva el texto crudo. */
+export function reasonText(t: Translate, r: ReasonDto): string {
+  // El resto de códigos existen en es.json y en.json (lo vigila un test de Rust).
+  return r.code === 'other'
+    ? (r.params.text ?? r.code)
+    : t(`cleanup.preview.reasons.${r.code}` as MessageKey, r.params);
+}
 
 const MARKER = 'untrusted_after=';
 

@@ -19,6 +19,8 @@ export const LABEL: Record<SegmentKey, MessageKey> = {
 const GIB = 1024 ** 3;
 /** Un segmento lleva su nombre dentro si mide al menos esto, en píxeles (DESIGN.md: 96 px). */
 const LABEL_MIN_PX = 96;
+/** Las fracciones suman 1 salvo redondeo: con un factor grande la barra se llena entera. */
+const GROW = 1000;
 /** Una costilla cada 10 GiB (token `--size-rib-step-gb`); con menos de esto de separación, no hay. */
 const RIB_STEP = 10 * GIB;
 const RIB_MIN_PERCENT = 0.4;
@@ -178,7 +180,7 @@ export function StowBar({
                   data-category={s.key}
                   data-dim={dim(s.key)}
                   data-filter={filter === s.key ? 'true' : undefined}
-                  style={{ flexGrow: s.bytes }}
+                  style={{ flexGrow: s.fraction * GROW }}
                   title={`${t(LABEL[s.key])}: ${bytes(s.bytes)}`}
                   onMouseEnter={() => setActive(s.key)}
                 />
@@ -211,7 +213,7 @@ export function StowBar({
               className: 'stow-seg',
               'data-category': s.key,
               'data-dim': dim(s.key),
-              style: { flexGrow: s.bytes, '--i': i } as CSSProperties,
+              style: { flexGrow: s.fraction * GROW, '--i': i } as CSSProperties,
               title: `${t(LABEL[s.key])}: ${bytes(s.bytes)}`,
               onMouseEnter: () => setActive(s.key),
             };

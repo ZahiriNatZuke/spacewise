@@ -355,7 +355,7 @@ export interface DeleteLocalDataDto {
   tasks_failed: string[];
 }
 
-export type Verification = 'verified' | 'unknown' | 'untrusted' | 'not_verified';
+export type Verification = 'verified' | 'unknown' | 'untrusted' | 'not_verified' | 'blocked';
 
 export interface PreviewCommandDto {
   command_line: string;
@@ -434,7 +434,12 @@ export interface CleanItemDto {
   /** Only `contents_moved_to_recycle_bin`: entries sent to the bin, left in place, not taken. */
   contents_recycled?: number;
   contents_kept?: number;
+  /** Also `partially_freed`: what could not be deleted. */
   contents_failed?: number;
+  /** Why a command did not run, as codes to translate. Absent when there are none. */
+  reasons?: ReasonDto[];
+  /** Why it was skipped, refused or failed, as the log writes it (`InUse`, `win32=5`). */
+  detail?: string;
 }
 
 export interface CleanReportDto {
@@ -567,6 +572,20 @@ export interface SavedScanDto {
   free_bytes: number;
   /** Size of the saved file. */
   file_bytes: number;
+  /** Bytes deleted or sent to the Recycle Bin on this drive after the scan. */
+  cleaned_bytes: number;
+  /** How many cleanups that was: a tool does not say how many bytes it freed. */
+  cleaned_items: number;
+}
+
+/** What was cleaned after the scan in memory ended (`CleanedSinceDto` in ipc/cleaned.rs). */
+export interface CleanedSinceDto {
+  scan_id: number;
+  /** Candidates already cleaned (ids of `get_recommendations`). */
+  ids: number[];
+  bytes: number;
+  /** Bytes deleted for good per category, in the order of the first eight segments of the bar. */
+  freed_by_category: number[];
 }
 
 /** Answer of `load_saved_scan`: the id to read the tree with. */
@@ -892,6 +911,8 @@ export interface IpcApi {
   installUpdate(): Promise<void>;
   /** The saved scan of every mounted drive that has one (REQ-083). */
   listSavedScans(): Promise<SavedScanDto[]>;
+  /** What was already cleaned since the scan in memory, read from the operations log. */
+  getCleanedSince(scanId: number): Promise<CleanedSinceDto>;
   /**
    * Loads the saved scan of a drive into the single tree slot (REQ-041): the tree in memory is
    * dropped. `NotFound` when there is none or it failed its checks (it is then discarded).

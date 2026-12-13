@@ -142,7 +142,60 @@ describe('después de limpiar', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Volver al resumen' }));
     await screen.findByRole('table', { name: 'Qué puedes recuperar' });
     expect(rows()).toHaveLength(before - marked);
-    expect(screen.getByText(/^Ya limpiaste .+ desde este análisis\./)).toBeTruthy();
+    expect(screen.getByText(/^Ya limpiaste .+ desde este análisis/)).toBeTruthy();
+  });
+
+  it('al ir a otro disco y volver, lo limpiado sigue sin ofrecerse', async () => {
+    await scanned();
+    const before = rows().length;
+    const dock = document.querySelector('.summary-dock') as HTMLElement;
+    await userEvent.click(within(dock).getByRole('button', { name: /Revisar limpieza/ }));
+    const panel = await screen.findByRole('complementary', { name: 'Se liberarán' });
+    await userEvent.click(within(panel).getByRole('button', { name: /^Limpiar/ }));
+    await screen.findByText('Resultado');
+    await userEvent.click(screen.getByRole('button', { name: 'Volver al resumen' }));
+    await screen.findByRole('table', { name: 'Qué puedes recuperar' });
+    const after = rows().length;
+    expect(after).toBeLessThan(before);
+
+    await userEvent.click(screen.getByRole('button', { name: /^D:|\(D:\)/ }));
+    await waitFor(() =>
+      expect(screen.queryByRole('table', { name: 'Qué puedes recuperar' })).toBeNull(),
+    );
+    await userEvent.click(screen.getAllByRole('button', { name: /\(C:\)/ })[0]!);
+    expect(await screen.findByText(/^Ya limpiaste .+ desde este análisis/)).toBeTruthy();
+    expect(rows()).toHaveLength(after);
+  });
+
+  it('lo que sabe el registro manda sobre lo que vio la pantalla', () => {
+    const base = { ...INITIAL_STATE, drive: 'C', scanId: 3, picked: [1, 2, 5] };
+    const since = { scan_id: 3, ids: [2], bytes: 7, freed_by_category: [0, 0, 0, 7, 0, 0, 0, 0] };
+    const known = reducer(base, { type: 'cleaned-known', since });
+    expect(known.cleaned).toEqual({
+      scanId: 3,
+      ids: [2],
+      bytes: 7,
+      freed: since.freed_by_category,
+    });
+    expect(known.picked).toEqual([1, 5]);
+    expect(reducer(known, { type: 'cleaned-known', since: { ...since, scan_id: 9 } })).toBe(known);
+    // Con el registro vacío (no se pudo escribir) vale lo que se vio limpiar.
+    const none = { ...since, ids: [], bytes: 0 };
+    expect(reducer(known, { type: 'cleaned-known', since: none })).toBe(known);
+  });
+
+  it('un análisis nuevo quita el aviso del guardado que no se pudo abrir', () => {
+    const failed = reducer({ ...INITIAL_STATE, drive: 'D' }, { type: 'saved-failed', letter: 'D' });
+    expect(failed.savedError).toBe('D');
+    expect(reducer(failed, { type: 'scan-done', letter: 'C', scanId: 1 }).savedError).toBe('D');
+    expect(reducer(failed, { type: 'scan-done', letter: 'D', scanId: 1 }).savedError).toBeNull();
+  });
+
+  it('la unidad virtual de la nube no sale entre los discos', async () => {
+    const [disk] = await createMockIpc().api.listDrives();
+    const drives = [disk!, { ...disk!, letter: 'G', cloud: 'google_drive' as const }];
+    const next = reducer(INITIAL_STATE, { type: 'drives-loaded', drives });
+    expect(next.drives).toEqual({ status: 'ready', drives: [disk] });
   });
 
   it('una simulación no aparta nada', () => {
@@ -175,7 +228,7 @@ describe('después de limpiar', () => {
     };
     expect(cleanedCandidateIds([c], done)).toEqual([7]);
     // Lo omitido (en uso) sigue ofreciéndose.
-    const skipped = { ...done, items: [{ ...done.items[0]!, result: 'skipped:in_use' }] };
+    const skipped = { ...done, items: [{ ...done.items[0]!, result: 'skipped', detail: 'InUse' }] };
     expect(cleanedCandidateIds([c], skipped)).toEqual([]);
   });
 

@@ -7,6 +7,7 @@ import { createMockIpc, type MockOptions } from '../../ipc/mock';
 import { IpcError } from '../../ipc/types';
 import type { CandidateDto, CleanReportDto, IpcApi, PreviewDto } from '../../ipc/types';
 import { CleanupView } from './CleanupView';
+import { ResultsPanel } from './ResultsPanel';
 import type { CleanupCandidate } from './cleanup-model';
 
 const GIB = 1024 ** 3;
@@ -538,6 +539,112 @@ describe('resultados', () => {
     expect(screen.getByText('cambió el paquete')).toBeTruthy();
   });
 
+  it('lo que no se limpió sale primero, aparte y con su motivo', async () => {
+    const base = report.items[1]!;
+    const { command_line } = base;
+    const stopped: CleanReportDto = {
+      ...report,
+      items: [
+        report.items[0]!,
+        {
+          id: 2,
+          rule_id: 'npm-cache',
+          path: 'C:\\npm',
+          size_on_disk: 3 * GIB,
+          action: 'command',
+          command_line: command_line!,
+          result: 'command_not_run:blocked',
+          reasons: [{ code: 'config_file', params: { path: 'C:\\u\\.yarnrc.yml' } }],
+        },
+        {
+          id: 3,
+          rule_id: 'uv-cache',
+          path: 'C:\\uv',
+          size_on_disk: GIB,
+          action: 'command',
+          result: 'command_not_run:hash_changed',
+        },
+        {
+          id: 4,
+          rule_id: 'pip-cache',
+          path: 'C:\\pip',
+          size_on_disk: GIB,
+          action: 'command',
+          result: 'command_ran:error',
+        },
+        {
+          id: 5,
+          rule_id: 'user-temp',
+          path: 'C:\\temp',
+          size_on_disk: GIB,
+          action: 'permanent_delete',
+          result: 'partially_freed',
+          contents_failed: 12,
+        },
+      ],
+    };
+    render(
+      <I18nProvider initial="es">
+        <ResultsPanel api={createMockIpc().api} report={stopped} onBack={() => undefined} />
+      </I18nProvider>,
+    );
+    const heading = screen.getByRole('heading', { name: /^No se limpió \(3, 5/ });
+    const list = heading.nextElementSibling as HTMLElement;
+    expect(within(list).getAllByRole('listitem')).toHaveLength(3);
+    expect(list.textContent).toContain(
+      'El archivo de configuración C:\\u\\.yarnrc.yml puede cambiar lo que hace la herramienta. Muévelo o cámbiale el nombre para poder limpiar',
+    );
+    expect(list.textContent).toContain('la herramienta cambió desde la revisión');
+    expect(screen.getByText(/Falló.*la herramienta terminó con un error/)).toBeTruthy();
+    expect(screen.getByText(/^12 elementos no se pudieron borrar/)).toBeTruthy();
+    expect(screen.queryByText(/Otro resultado/)).toBeNull();
+  });
+
+  it('una herramienta bloqueada se avisa en la revisión y no cuenta en el total', async () => {
+    const preview: PreviewDto = {
+      plan_id: 'p',
+      total_bytes: 3 * GIB,
+      items: [
+        {
+          id: 0,
+          candidate_id: 0,
+          rule_id: 'regla-0',
+          path: 'C:\\x',
+          size_on_disk: GIB,
+          action: 'recycle',
+          permanent_allowed: false,
+        },
+        {
+          id: 1,
+          candidate_id: 1,
+          rule_id: 'npm-cache',
+          path: 'C:\\npm',
+          size_on_disk: 2 * GIB,
+          action: 'command',
+          permanent_allowed: false,
+          command: {
+            command_line: 'npm cache clean',
+            verification: 'blocked',
+            reason: 'x',
+            reasons: [{ code: 'config_file', params: { path: 'C:\\u\\.yarnrc.yml' } }],
+          },
+        },
+      ],
+    };
+    const ctx = await setup({
+      getRecommendations: pageOf([candidate(0, {})]),
+      buildPreview: () => Promise.resolve(preview),
+    });
+    await ctx.user.click(screen.getByRole('button', { name: 'Revisar limpieza' }));
+    expect(
+      await screen.findByText(/^1 de las limpiezas elegidas no se puede hacer ahora \(2/),
+    ).toBeTruthy();
+    expect(screen.getByText('Ahora mismo no se puede limpiar')).toBeTruthy();
+    expect(screen.getByText(/puede cambiar lo que hace la herramienta/)).toBeTruthy();
+    const clean = within(await review()).getByRole('button', { name: /^Limpiar 1/ });
+    expect((clean as HTMLButtonElement).disabled).toBe(false);
+  });
+
   it('vaciar la Papelera pide su propia confirmación antes de llamar', async () => {
     const { user, controls } = await withReport();
     await user.click(screen.getByRole('button', { name: /Vaciar la Papelera/ }));
@@ -772,7 +879,8 @@ describe('lista de limpieza fiel a la maqueta', () => {
           path: 'C:\\Users\\user\\en-uso',
           size_on_disk: GIB,
           action: 'recycle',
-          result: 'skipped:in_use',
+          result: 'skipped',
+          detail: 'InUse',
         },
       ],
     };
@@ -798,7 +906,7 @@ describe('lista de limpieza fiel a la maqueta', () => {
     });
     await user.click(screen.getByRole('button', { name: 'Revisar limpieza' }));
     await user.click(within(await review()).getByRole('button', { name: /^Limpiar/ }));
-    await screen.findByRole('heading', { name: /Elementos omitidos \(1\)/ });
+    await screen.findByRole('heading', { name: /^No se limpió \(1/ });
     expect(screen.getByText('Omitido (otro programa lo estaba usando)')).toBeTruthy();
     expect(screen.queryByText(/cambió o está en uso/)).toBeNull();
   });

@@ -390,6 +390,7 @@ mod tests {
             command_line: "uv".into(),
             verification: v,
             sha256: None,
+            blocked: false,
         });
         i
     }

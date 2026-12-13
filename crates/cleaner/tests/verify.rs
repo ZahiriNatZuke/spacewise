@@ -870,6 +870,56 @@ fn f5_6_corepack_shim_runs_node_with_the_cached_pnpm_and_never_corepack() {
 }
 
 #[test]
+fn each_pnpm_store_is_pruned_by_the_pnpm_that_reads_it() {
+    // Bug of 0.3.0: pnpm 11 was launched for the `v10` store of another drive and pruned its own.
+    let c = corepack_machine(None);
+    let home = default_home(&c.m.local_app_data());
+    write(&home.join("lastKnownGood.json"), br#"{"pnpm":"11.0.0"}"#);
+    let newer = home.join("v1").join("pnpm").join("11.0.0");
+    write(
+        &newer.join("package.json"),
+        br#"{"name":"pnpm","version":"11.0.0"}"#,
+    );
+    write(&newer.join("bin").join("pnpm.cjs"), b"// pnpm 11");
+    let stores = c.m.local_app_data().canonicalize().unwrap();
+    let stores = PathBuf::from(stores.to_string_lossy().trim_start_matches(r"\\?\"))
+        .join("pnpm")
+        .join("store");
+    let prune = |v: &str| {
+        let dir = stores.join(v);
+        std::fs::create_dir_all(dir.join("files")).unwrap();
+        s(&["store", "prune", "--store-dir", &dir.to_string_lossy()])
+    };
+    let host = c.m.host(&[&c.m.bin]);
+    let r = corepack_resolver(&c.m, &host);
+    let script = |v: &str| {
+        let t = r.resolve_for(ToolId::Pnpm, &prune(v)).unwrap();
+        t.script.unwrap().to_string_lossy().into_owned()
+    };
+    assert!(script("v11").contains("11.0.0"));
+    assert!(script("v10").contains("10.34.8"));
+    let missing = r.resolve_for(ToolId::Pnpm, &prune("v3")).unwrap_err();
+    assert!(missing.0.contains("pnpm 9"), "{}", missing.0);
+    assert!(r.resolve_for(ToolId::Pnpm, &prune("v12")).is_err());
+
+    // It runs with that store and no other.
+    let v = Verifier::new(&c.table, &SIGNED_NODE, &READ_ONLY);
+    let runner = Runner::new(&host, corepack_resolver(&c.m, &host), &v, cfg());
+    let out = runner.run("pnpm", &prune("v10")).unwrap();
+    let args = Dump::parse(&out.stdout).args();
+    assert!(args[0].contains("10.34.8"));
+    assert_eq!(&args[1..], prune("v10").as_slice());
+
+    // A store that is not there any more is not launched either.
+    let gone = prune("v10");
+    std::fs::remove_dir_all(stores.join("v10")).unwrap();
+    assert!(matches!(
+        runner.run("pnpm", &gone),
+        Err(CommandError::Blocked(_))
+    ));
+}
+
+#[test]
 fn corepack_cache_problems_are_unknown_and_never_launch() {
     // Empty cache.
     let c = corepack_machine(None);
@@ -1205,4 +1255,42 @@ fn real_api_open_final_resolves_a_junction_and_blocks_writers() {
     );
     let w = OpenOptions::new().write(true).open(real.join("node.exe"));
     assert_eq!(w.err().and_then(|e| e.raw_os_error()), Some(32));
+}
+
+/// With the real pnpm of this computer, over stores made here: it frees what nobody links, keeps
+/// what is linked and leaves no trace of the hold. Run by hand (needs corepack with 10 and 11).
+#[test]
+#[ignore = "needs a real pnpm 10 and 11 in corepack"]
+fn the_real_pnpm_prunes_a_held_store() {
+    let host = spacewise_cleaner::child_env::HostEnv::from_process();
+    let runner = Runner::new(
+        &host,
+        Resolver::from_host(&host),
+        &support::Approve,
+        spacewise_cleaner::command::RunConfig::default(),
+    );
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().canonicalize().unwrap();
+    let root = PathBuf::from(root.to_string_lossy().trim_start_matches(r"\\?\"));
+    for v in ["v10", "v11"] {
+        let store = root.join("pnpm").join("store").join(v);
+        let files = store.join("files").join("ab");
+        write(&files.join("unused"), b"nobody links this");
+        write(&files.join("used"), b"a project links this");
+        std::fs::hard_link(files.join("used"), root.join(format!("project-{v}"))).unwrap();
+        let argv = s(&["store", "prune", "--store-dir", &store.to_string_lossy()]);
+        let out = runner.run("pnpm", &argv).unwrap();
+        assert_eq!(out.exit_code, Some(0), "{v}: {}{}", out.stdout, out.stderr);
+        assert!(!files.join("unused").exists(), "{v}: {}", out.stdout);
+        assert!(files.join("used").exists(), "{v}");
+        let left: Vec<_> = std::fs::read_dir(&store)
+            .unwrap()
+            .map(|e| e.unwrap().file_name())
+            .collect();
+        println!("{v}: {left:?}\n{}", out.stdout);
+        assert!(
+            !store.join(v).exists() && !store.join("links").exists(),
+            "{v}"
+        );
+    }
 }

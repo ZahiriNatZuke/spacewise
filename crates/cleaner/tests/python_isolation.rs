@@ -13,6 +13,7 @@ use std::time::{Duration, Instant};
 
 use spacewise_cleaner::child_env::{ChildEnv, HostEnv};
 use spacewise_cleaner::command::{LaunchForm, ResolvedTool, ToolOrigin, build_args};
+use spacewise_cleaner::python_lookup::registered_from_system;
 use spacewise_rules::model::ToolId;
 use spacewise_testkit::sandbox::SandboxRoot;
 
@@ -53,31 +54,25 @@ fn works(exe: &Path) -> bool {
     cmd.status().map(|s| s.success()).unwrap_or(false)
 }
 
-/// A real Python found on `PATH` (never the Microsoft Store stub) or through the `py` launcher.
+/// `exe` sits next to its own standard library, so it is an interpreter and not a launcher. The
+/// `py` launcher, the Store aliases and the `bin\python.exe` of the Python Install Manager have no
+/// `Lib`: run without `LOCALAPPDATA` (as `ChildEnv` does), the last one downloads a Python into
+/// the working directory and registers it for the user. None of them may ever be launched here.
+fn is_interpreter(exe: &Path) -> bool {
+    exe.is_file()
+        && exe
+            .parent()
+            .is_some_and(|dir| dir.join("Lib").join("os.py").is_file())
+}
+
+/// A real Python found on `PATH` or in the PEP 514 registrations, which are only read.
 fn find_python() -> Option<PathBuf> {
-    let mut found: Vec<PathBuf> = Vec::new();
-    if let Some(path) = std::env::var_os("PATH") {
-        for dir in std::env::split_paths(&path) {
-            let exe = dir.join("python.exe");
-            if exe.is_file() && !exe.to_string_lossy().contains("WindowsApps") {
-                found.push(exe);
-            }
-        }
-    }
-    let py = Command::new("py")
-        .args(["-3", "-c", "import sys;print(sys.executable)"])
-        .stdin(Stdio::null())
-        .stderr(Stdio::null())
-        .output();
-    if let Ok(o) = py
-        && o.status.success()
-    {
-        let p = PathBuf::from(String::from_utf8_lossy(&o.stdout).trim());
-        if p.is_file() {
-            found.push(p);
-        }
-    }
-    found.into_iter().find(|p| works(p))
+    let path = std::env::var_os("PATH").unwrap_or_default();
+    std::env::split_paths(&path)
+        .map(|dir| dir.join("python.exe"))
+        .chain(registered_from_system().into_iter().map(|r| r.exe))
+        .filter(|exe| exe.is_absolute() && is_interpreter(exe))
+        .find(|exe| works(exe))
 }
 
 fn forward(p: &Path) -> String {
@@ -85,9 +80,24 @@ fn forward(p: &Path) -> String {
 }
 
 #[test]
+fn a_launcher_is_never_taken_for_an_interpreter() {
+    let sandbox = SandboxRoot::new();
+    let bin = sandbox.path().join("bin");
+    fs::create_dir_all(&bin).unwrap();
+    let exe = bin.join("python.exe");
+    fs::write(&exe, "launcher").unwrap();
+    assert!(!is_interpreter(&exe));
+
+    // With its standard library next to it, the same file counts.
+    fs::create_dir_all(bin.join("Lib")).unwrap();
+    fs::write(bin.join("Lib").join("os.py"), "").unwrap();
+    assert!(is_interpreter(&exe));
+}
+
+#[test]
 fn isolated_python_ignores_pth_and_sitecustomize_of_site_packages() {
     let Some(base) = find_python() else {
-        eprintln!("SKIPPED python_isolation: no usable Python found (PATH or `py -3`)");
+        eprintln!("SKIPPED python_isolation: no usable Python found (PATH or registry)");
         return;
     };
     let sandbox = SandboxRoot::new();

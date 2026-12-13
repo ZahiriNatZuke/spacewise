@@ -839,7 +839,7 @@ await run(9, 'Papelera: ficheros propios en %TEMP%, simulacion', 115_000 + 3 * 6
   await page.getByRole('button', { name: /Revisar limpieza/ }).click();
   await page.getByRole('button', { name: 'Volver al resumen' }).waitFor({ timeout: 20_000 });
   await sleep(1500);
-  const list = page.getByRole('button', { name: 'Ver la lista completa' });
+  const list = page.getByRole('button', { name: /^Ver todas las carpetas/ });
   let includesOurs = 'unknown';
   let otherFiles = 'unknown';
   if (

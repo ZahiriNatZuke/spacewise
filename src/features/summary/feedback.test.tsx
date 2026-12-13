@@ -135,7 +135,7 @@ describe('después de limpiar', () => {
       (b) => b.checked && b.getAttribute('aria-label') !== 'Elegir todas',
     ).length;
     await userEvent.click(within(dock).getByRole('button', { name: /Revisar limpieza/ }));
-    const panel = await screen.findByRole('complementary', { name: 'Se liberarán' });
+    const panel = await screen.findByRole('complementary', { name: 'Se limpiarán' });
     await userEvent.click(within(panel).getByRole('button', { name: /^Limpiar/ }));
     await screen.findByText('Resultado');
     await waitFor(() => expect(listed()).toBeGreaterThan(listedBefore));
@@ -150,7 +150,7 @@ describe('después de limpiar', () => {
     const before = rows().length;
     const dock = document.querySelector('.summary-dock') as HTMLElement;
     await userEvent.click(within(dock).getByRole('button', { name: /Revisar limpieza/ }));
-    const panel = await screen.findByRole('complementary', { name: 'Se liberarán' });
+    const panel = await screen.findByRole('complementary', { name: 'Se limpiarán' });
     await userEvent.click(within(panel).getByRole('button', { name: /^Limpiar/ }));
     await screen.findByText('Resultado');
     await userEvent.click(screen.getByRole('button', { name: 'Volver al resumen' }));
@@ -281,7 +281,7 @@ describe('aviso de cachés de shaders', () => {
     await review((p) => {
       p.items[0]!.rule_id = 'nvidia-dxcache';
     });
-    const panel = screen.getByRole('complementary', { name: 'Se liberarán' });
+    const panel = screen.getByRole('complementary', { name: 'Se limpiarán' });
     expect(within(panel).getByRole('note').textContent).toMatch(/puede tardar varios minutos/);
   });
 });

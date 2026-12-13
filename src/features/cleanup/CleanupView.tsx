@@ -32,7 +32,7 @@ interface CleanupViewProps {
   api: IpcApi;
   /** Escaneo del que salen las recomendaciones; `null` si todavía no hay ninguno. */
   scanId: number | null;
-  /** Disco del escaneo, para el panel «Se liberarán»; `null` o ausente si no se conoce. */
+  /** Disco del escaneo, para el panel «Se limpiarán»; `null` o ausente si no se conoce. */
   drive?: DriveDto | null;
   /** Avisa al shell de que se entra o se sale de «Revisar limpieza» (esa pantalla trae su título). */
   onReviewChange?: (reviewing: boolean) => void;

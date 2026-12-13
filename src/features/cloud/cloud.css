@@ -1,0 +1,105 @@
+.cloud-panel {
+  display: grid;
+  gap: var(--space-3);
+  margin-top: var(--space-5);
+}
+
+.cloud-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-3);
+}
+
+.cloud-title {
+  margin: 0;
+  font-size: 1rem;
+}
+
+.cloud-roots {
+  display: grid;
+  gap: var(--space-3);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.cloud-root {
+  display: grid;
+  gap: var(--space-2);
+  padding: var(--space-3);
+  border: 1px solid var(--color-rule);
+  border-radius: var(--radius-control);
+}
+
+.cloud-root-name {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin: 0;
+  font-weight: 600;
+}
+
+.cloud-root-path,
+.cloud-note {
+  margin: 0;
+  color: var(--color-ink-2);
+  overflow-wrap: anywhere;
+}
+
+.cloud-sizes {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-4);
+  margin: 0;
+}
+
+.cloud-sizes dt {
+  color: var(--color-ink-2);
+}
+
+.cloud-sizes dd {
+  margin: 0;
+}
+
+.cloud-action {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3);
+}
+
+.cloud-drivefs h3 {
+  margin: 0 0 var(--space-2);
+  font-size: 0.95rem;
+}
+
+.cloud-drivefs p {
+  margin: 0 0 var(--space-2);
+}
+
+.free-up-list {
+  display: grid;
+  gap: var(--space-2);
+  max-height: 40vh;
+  margin: var(--space-2) 0;
+  padding: 0;
+  overflow: auto;
+  list-style: none;
+}
+
+.free-up-list label {
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.free-up-folder {
+  overflow-wrap: anywhere;
+}
+
+.free-up-size {
+  color: var(--color-ink-2);
+  white-space: nowrap;
+}

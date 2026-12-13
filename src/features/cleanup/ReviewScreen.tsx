@@ -158,6 +158,7 @@ export function ReviewScreen({
   }, [api]);
 
   const groups = groupByRule(base.items, candidates);
+  const skipped = base.skipped ?? [];
   const runnable = (plan?.items ?? []).filter(
     (item) => !isBlocked(item.command) && !excluded.has(item.rule_id),
   );
@@ -513,6 +514,23 @@ export function ReviewScreen({
           {t(backTo === 'summary' ? 'cleanup.review.backSummary' : 'cleanup.review.back')}
         </button>
       </header>
+      {skipped.length > 0 && (
+        // Arriba, donde se mira al entrar: una regla saltada nunca impide revisar el resto.
+        <div className="review-skipped" role="status">
+          {skipped.map((s) => {
+            const candidate = candidates.get(s.candidate_id);
+            const name = candidate === undefined ? s.rule_id : ruleName(candidate, lang, t);
+            return (
+              <p key={s.candidate_id} className="summary-strip" data-tone="warn">
+                {t('cleanup.review.skipped', {
+                  name: untrustedLabel(name),
+                  tool: untrustedLabel(s.tool),
+                })}
+              </p>
+            );
+          })}
+        </div>
+      )}
       <div className="review-body">
         <div className="review-main">
           <ul className="review-list" aria-label={t('cleanup.review.list')}>

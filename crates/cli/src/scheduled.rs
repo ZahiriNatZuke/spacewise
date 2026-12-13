@@ -9,23 +9,67 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use spacewise_cleaner::dry_run::ItemResult;
 use spacewise_cleaner::engine::{CancelToken, Cleaner, ConfirmError, ConfirmRequest};
+use spacewise_cleaner::language::Language;
 use spacewise_cleaner::lock::{CleanupGuard, TryAcquire};
 use spacewise_cleaner::oplog::{OpRecord, utc_now};
 use spacewise_cleaner::scheduled_store::{
     Outcome, RuleBytes, ScheduledStore, ScheduledTask, StoreError, TaskMode, TaskResult,
     is_valid_task_id,
 };
-use spacewise_cleaner::unattended::{History, select};
+use spacewise_cleaner::unattended::{
+    APPROVAL_MARGIN_MIN_BYTES, APPROVAL_MARGIN_PERCENT, History, approval_brake, select,
+    within_approved,
+};
 use spacewise_rules::load::load_embedded;
 use spacewise_rules::model::Risk;
 
 use crate::clean::done_bytes;
-use crate::notify::summary;
+use crate::notify::{human_bytes, summary};
 use crate::plan::{build_items, scan_target};
 use crate::services::Services;
 
 /// Reason recorded when the mutex is taken (REQ-078).
 pub const BUSY_REASON: &str = "saltada: otra limpieza en curso";
+
+/// Reason of a «clean» task saved before approved sets existed (0.2.x, early 0.3.0): it cleans
+/// nothing until the user saves it again from the app, which records what they approve.
+#[must_use]
+pub fn needs_approval_reason(lang: Language) -> String {
+    match lang {
+        Language::Es => "no se limpió nada: esta tarea se creó con una versión anterior y no guarda lo que aprobaste. Ábrela en Ajustes, revisa la vista previa y guárdala de nuevo.".to_owned(),
+        Language::En => "nothing was cleaned: this task was created by an earlier version and does not record what you approved. Open it in Settings, check the preview and save it again.".to_owned(),
+    }
+}
+
+fn outside_message(lang: Language, rule_id: &str, items: u64, bytes: u64) -> String {
+    match lang {
+        Language::Es => format!(
+            "Regla `{rule_id}`: {items} elemento(s) ({}) fuera de lo que aprobaste al guardar la tarea; no se tocaron.",
+            human_bytes(bytes)
+        ),
+        Language::En => format!(
+            "Rule `{rule_id}`: {items} item(s) ({}) outside what you approved when saving the task; left untouched.",
+            human_bytes(bytes).replace(',', ".")
+        ),
+    }
+}
+
+fn approval_brake_reason(lang: Language, planned: u64, approved: u64) -> String {
+    let margin = human_bytes(APPROVAL_MARGIN_MIN_BYTES);
+    match lang {
+        Language::Es => format!(
+            "frenada: iba a mover {} y aprobaste {} (margen: {APPROVAL_MARGIN_PERCENT} % o {margin}, lo mayor). No se movió nada; si es lo esperado, guarda la tarea de nuevo desde Ajustes.",
+            human_bytes(planned),
+            human_bytes(approved)
+        ),
+        Language::En => format!(
+            "braked: it was going to move {} and you approved {} (margin: {APPROVAL_MARGIN_PERCENT} % or {}, whichever is larger). Nothing was moved; if this is expected, save the task again from Settings.",
+            human_bytes(planned).replace(',', "."),
+            human_bytes(approved).replace(',', "."),
+            margin.replace(',', ".")
+        ),
+    }
+}
 
 /// Runs the task, saves its result and notifies. Always returns the result.
 #[must_use]
@@ -140,6 +184,28 @@ fn execute(
     guard: &CleanupGuard<'_>,
     result: &mut TaskResult,
 ) -> Result<(), String> {
+    // A «clean» task acts only on what the user approved; without an approved set (a task of
+    // an earlier version) it cleans nothing and says how to fix it. Checked before the scan.
+    let approved = if task.mode == TaskMode::Clean {
+        match store.load_approved(task).map_err(|e| e.to_string())? {
+            Some(set) => Some(set),
+            None => {
+                result.outcome = Outcome::Skipped;
+                result.reason = Some(needs_approval_reason(svc.language));
+                note(
+                    svc,
+                    guard,
+                    "unattended_skip",
+                    None,
+                    "the task has no approved set: nothing was cleaned",
+                );
+                return Ok(());
+            }
+        }
+    } else {
+        None
+    };
+
     let (mut history, warning) = History::load(&store.history_path(), guard);
     result.warnings.extend(warning);
 
@@ -152,7 +218,7 @@ fn execute(
     let built = build_items(&scanned, svc.rules, svc.runner, filter)?;
     result.warnings.extend(built.warnings.iter().cloned());
 
-    if task.mode == TaskMode::ScanOnly {
+    let Some(approved) = approved else {
         let mut per_rule = BTreeMap::<String, u64>::new();
         for item in &built.items {
             *per_rule.entry(item.rule_id.clone()).or_default() += item.size_on_disk;
@@ -164,6 +230,15 @@ fn execute(
             .collect();
         result.outcome = Outcome::Scanned;
         return Ok(());
+    };
+
+    // Only the items the user saw in the preview; anything new or elsewhere is reported.
+    let (inside, outside) = within_approved(&built.items, &approved);
+    for left in &outside {
+        let message = outside_message(svc.language, &left.rule_id, left.items, left.bytes);
+        note(svc, guard, "unattended_skip", Some(&left.rule_id), &message);
+        result.warnings.push(message);
+        result.items_skipped += left.items;
     }
 
     let seed = load_embedded().map_err(|e| format!("embedded rules: {e}"))?;
@@ -171,7 +246,7 @@ fn execute(
         seed.active()
             .any(|r| r.id == rule_id && r.risk == Risk::Safe)
     };
-    let selection = select(task, &built.items, &history, &is_safe);
+    let selection = select(task, &inside, &history, &is_safe);
     for skipped in &selection.skipped {
         note(
             svc,
@@ -192,8 +267,19 @@ fn execute(
             bytes: *bytes,
         })
         .collect();
+    result.items_skipped += selection.skipped.len() as u64;
+
+    // The approval brake: more than the approved total plus max(10 %, 256 MiB) stops the whole
+    // run before anything moves.
+    if let Some(brake) = approval_brake(&selection, &approved) {
+        let reason = approval_brake_reason(svc.language, brake.planned, brake.approved);
+        note(svc, guard, "unattended_skip", None, &reason);
+        result.outcome = Outcome::Skipped;
+        result.reason = Some(reason);
+        result.braked.extend(brake.rules);
+        return Ok(());
+    }
     result.outcome = Outcome::Cleaned;
-    result.items_skipped = selection.skipped.len() as u64;
     if selection.chosen.is_empty() {
         return Ok(());
     }

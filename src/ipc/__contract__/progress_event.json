@@ -18,6 +18,11 @@
     "done": false,
     "elapsed_ms": 250,
     "entries": 10,
+    "finalizing": {
+      "done": 3,
+      "step": "rules",
+      "total": 85
+    },
     "logical_bytes": 1000,
     "scan_id": 1,
     "top": [

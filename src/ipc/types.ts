@@ -50,7 +50,19 @@ export type NodeId = number;
 export interface DriveDto {
   letter: string;
   root: string;
-  class: 'fixed' | 'removable';
+  class: 'fixed' | 'removable' | 'network';
+  /**
+   * Removable drive with an active Recycle Bin: its `seguro`/`revisar` file rules can act after a
+   * native confirmation that names the drive (REQ-098). Always false otherwise.
+   */
+  recycle_bin: boolean;
+  /**
+   * It can be scanned: NTFS on fixed and removable drives, any file system on a network drive,
+   * never a cloud virtual drive (REQ-087, REQ-099).
+   */
+  scannable: boolean;
+  /** Virtual drive of a cloud client: listed as «Nube», never scanned (REQ-087). */
+  cloud?: CloudDrive;
   total_bytes: number;
   free_bytes: number;
   /** Volume label («Windows», «Datos»). Omitted when the volume has none. */
@@ -64,7 +76,9 @@ export interface DriveDto {
   media?: DriveMedia;
 }
 
-export type DriveMedia = 'nvme' | 'ssd' | 'hdd' | 'removable' | 'unknown';
+export type DriveMedia = 'nvme' | 'ssd' | 'hdd' | 'removable' | 'network' | 'unknown';
+
+export type CloudDrive = 'google_drive';
 
 export interface ScanStarted {
   scan_id: number;
@@ -107,7 +121,19 @@ export interface NodeView {
   more?: boolean;
   /** Protected zone (REQ-018, REQ-030): drawn with a lock, no actions. Always sent. */
   protected: boolean;
+  /**
+   * Matches one of the user's exclusions (REQ-097): measured, never proposed for cleaning.
+   * Omitted by the backend when false.
+   */
+  excluded?: boolean;
+  /** Tier of the protected zone (REQ-089). Omitted when the node is not protected. */
+  tier?: ProtectedTier;
+  /** A System root lies below (REQ-091): no expert action. Omitted by the backend when false. */
+  contains_system?: boolean;
 }
+
+/** Tier of a protected zone (REQ-089): `system` never has actions, `user_data` only in expert mode. */
+export type ProtectedTier = 'system' | 'user_data';
 
 /**
  * Bytes of the files of the whole scan per category, in the order of the first eight bar
@@ -127,7 +153,8 @@ export interface ExplorerView {
 
 export type Risk = 'seguro' | 'revisar' | 'peligroso';
 export type Method = 'command' | 'delete' | 'recycle';
-export type InformativeReason = 'removable_volume' | 'requires_admin' | 'dangerous';
+export type InformativeReason =
+  'removable_volume' | 'network_volume' | 'requires_admin' | 'dangerous';
 
 export type ElevatedResultKind = 'done' | 'partial' | 'nothing' | 'in_use' | 'failed' | 'cancelled';
 
@@ -231,9 +258,14 @@ export interface RecommendationsPage {
   protected_zones?: ProtectedZoneDto[];
   disabled: DisabledRuleDto[];
   rules_note?: string;
+  /**
+   * Only for a saved scan loaded from disk (REQ-083): when that scan ended. The recommendations
+   * are estimates from it and cannot be acted on (REQ-084).
+   */
+  estimated_from_ms?: number;
 }
 
-/** Settings file contents (format version 2): markers and the update switch. */
+/** Settings file contents (format version 5): markers, switches and exclusions. */
 export interface Settings {
   version: number;
   markers: Record<string, string>;
@@ -243,6 +275,53 @@ export interface Settings {
   language: 'es' | 'en';
   /** Colour scheme: follow Windows or force one (REQ-017). */
   theme: 'system' | 'light' | 'dark';
+  /**
+   * User exclusions (REQ-097): up to 100 absolute patterns with `*`, `?`, `**` and known
+   * variables such as `%LOCALAPPDATA%`. Saved in normalized form; they only add protection.
+   */
+  exclusions: string[];
+}
+
+/** One completed scan of a drive (REQ-086). */
+export interface HistoryPointDto {
+  /** When the scan ended, in milliseconds since the Unix epoch. */
+  taken_at_ms: number;
+  capacity: number;
+  used: number;
+  /** Bytes on disk per category, in the order of the first eight bar segments. */
+  categories: number[];
+}
+
+/** A folder, relative to the drive root, that changed between the two latest scans. */
+export interface FolderDeltaDto {
+  path: string;
+  before: number;
+  after: number;
+}
+
+export interface GrowthDto {
+  from_ms: number;
+  to_ms: number;
+  /** Largest growth first. */
+  grew: FolderDeltaDto[];
+  /** Largest shrink first. */
+  shrank: FolderDeltaDto[];
+}
+
+export interface VolumeHistoryDto {
+  /** Drive letter, upper case. */
+  letter: string;
+  /** Oldest first. */
+  points: HistoryPointDto[];
+  /** Omitted with fewer than two scans. */
+  growth?: GrowthDto;
+  /** The file did not pass validation; the next scan of the drive starts it again. */
+  unreadable?: boolean;
+}
+
+/** Answer of `get_scan_history`. */
+export interface ScanHistoryDto {
+  volumes: VolumeHistoryDto[];
 }
 
 /** Result of `pickMarkerFolder`: the folder picked in the native dialog was saved, or not. */
@@ -259,6 +338,11 @@ export interface SettingsDto {
   portable: boolean;
   /** «Borrar datos locales» leaves `scheduled\` alone; the dialog must say so (REQ-079). */
   keeps_scheduled: boolean;
+  /**
+   * Scheduled tasks can be created: the installed build, or the portable one with its own data
+   * folder on a fixed drive (REQ-100). Shows the scheduling section in a portable copy.
+   */
+  scheduling: boolean;
 }
 
 export interface DeleteLocalDataDto {
@@ -299,11 +383,42 @@ export interface PreviewItemDto {
   command?: PreviewCommandDto;
 }
 
+/** A chosen candidate left out of the plan: its tool was not found on this computer. */
+export interface PreviewSkippedDto {
+  candidate_id: number;
+  rule_id: string;
+  reason: 'tool_not_found';
+  /** Name of the rule's tool (`pip`, `npm`...). */
+  tool: string;
+}
+
 export interface PreviewDto {
+  /** Empty when every chosen candidate was skipped: there is no plan to confirm. */
   plan_id: string;
   items: PreviewItemDto[];
   total_bytes: number;
+  /** Chosen candidates left out of the plan, with why. Absent when there are none. */
+  skipped?: PreviewSkippedDto[];
 }
+
+/**
+ * Root of the result token of a cleanup item, as the engine writes it (`ItemResult::token` in
+ * `crates/cleaner/src/dry_run.rs`). The contract test compares this list with Rust's.
+ */
+export type ItemResultRoot =
+  | 'dry_run'
+  | 'moved_to_recycle_bin'
+  | 'contents_moved_to_recycle_bin'
+  | 'freed'
+  | 'partially_freed'
+  | 'not_recycled'
+  | 'unverified'
+  | 'skipped'
+  | 'rejected'
+  | 'failed'
+  | 'command_ran'
+  | 'command_not_run'
+  | 'not_started';
 
 export interface CleanItemDto {
   id: number;
@@ -312,7 +427,7 @@ export interface CleanItemDto {
   size_on_disk: number;
   action: 'recycle' | 'permanent_delete' | 'command';
   command_line?: string;
-  /** Stable token: `recycled`, `freed`, `dry_run`, `skipped:...`, ... */
+  /** Stable token (`ItemResultRoot`, maybe with `:reason`): `moved_to_recycle_bin`, `freed`, `dry_run`, ... */
   result: string;
   /** The package changed after the check: the run is untrusted a posteriori (REQ-074). */
   untrusted_after?: string;
@@ -380,6 +495,21 @@ export interface ProgressEvent {
    * first and the final events.
    */
   current_path?: string;
+  /**
+   * After the walk (`done`): the step of the work that remains before the result. Several events
+   * with `done` may come; the counters stay those of the walk.
+   */
+  finalizing?: FinalizingDto;
+}
+
+/** Steps after the walk: the tree, the rules, the protected entries inside, the sizes. */
+export type FinalStep = 'tree' | 'rules' | 'protected' | 'sizes';
+
+/** Where the work after the walk is; `total` is 0 when the step has no count. */
+export interface FinalizingDto {
+  step: FinalStep;
+  done: number;
+  total: number;
 }
 
 export type ScanOutcome = 'completed' | 'cancelled' | 'failed';
@@ -398,8 +528,65 @@ export interface FinishedEvent {
   finished_at_ms: number;
 }
 
+/**
+ * Payload of `scan://saved`: after `scan://finished` of a completed scan, once its saved file and
+ * its history point were written in the background (REQ-082, REQ-086).
+ */
+export interface SavedEvent {
+  scan_id: number;
+  /**
+   * Only when the scan could not be saved to disk (REQ-082): `disk_full` or `failed`. The previous
+   * saved scan of the drive is kept.
+   */
+  save_error?: 'disk_full' | 'failed';
+}
+
+/**
+ * Payload of `scan://recommendations`: the exclusions changed in Settings and the candidates of
+ * the tree in memory were computed again without a new scan (REQ-097). Candidate ids are positions
+ * in the list, so they moved: `ids[old]` is the new id of each old one, `null` when it left the
+ * list. Stored previews are gone (their `plan_id` is refused).
+ */
+export interface RecommendationsChangedEvent {
+  scan_id: number;
+  ids: (number | null)[];
+}
+
+/** The saved scan of one drive, read from its header (`SavedScanDto` in ipc/saved.rs). */
+export interface SavedScanDto {
+  letter: string;
+  finished_at_ms: number;
+  elapsed_ms: number;
+  entries: number;
+  files: number;
+  logical_bytes: number;
+  allocated_bytes: number;
+  category_bytes: CategoryBytes;
+  /** Capacity and free space of the volume when it was scanned. */
+  total_bytes: number;
+  free_bytes: number;
+  /** Size of the saved file. */
+  file_bytes: number;
+}
+
+/** Answer of `load_saved_scan`: the id to read the tree with. */
+export interface LoadedScanDto {
+  scan_id: number;
+  /** `false` when the drive's live scan of this session was already in memory. */
+  read_only: boolean;
+  finished_at_ms: number;
+}
+
+/** What the saved scans take on disk (or what was deleted). */
+export interface SavedScansSizeDto {
+  files: number;
+  bytes: number;
+}
+
 export const PROGRESS_EVENT = 'scan://progress';
 export const FINISHED_EVENT = 'scan://finished';
+export const SAVED_EVENT = 'scan://saved';
+export const RECOMMENDATIONS_EVENT = 'scan://recommendations';
 
 export type TaskMode = 'scan_only' | 'clean';
 export type TaskOutcome = 'scanned' | 'cleaned' | 'skipped' | 'invalid' | 'failed';
@@ -431,7 +618,18 @@ export interface ScheduledInput {
   brake?: BrakeDto;
   /** Bytes per rule shown by the preview: the reference of the first run. */
   preview_bytes?: Record<string, number>;
+  /**
+   * Id of the preview (`build_preview` of the live scan) the user saw for the chosen rules.
+   * Required in «clean» mode: the backend turns its items into the approved set of the task.
+   */
+  plan_id?: string;
   schedule: ScheduleDto;
+}
+
+/** What a «clean» task may clean: the items and bytes of the preview approved when saving it. */
+export interface ApprovalDto {
+  items: number;
+  bytes: number;
 }
 
 export interface ScheduledDto {
@@ -441,6 +639,11 @@ export interface ScheduledDto {
   rules: string[];
   brake: BrakeDto;
   preview_bytes: Record<string, number>;
+  /**
+   * `null` for «solo escanear» and for a «clean» task of an earlier version, which cleans nothing
+   * until it is saved again.
+   */
+  approval: ApprovalDto | null;
   /** `null` when the Windows task is missing or unreadable. */
   schedule: ScheduleDto | null;
   /** Next run from the Task Scheduler, local time `YYYY-MM-DDTHH:MM:SS`; `null` when unknown. */
@@ -467,9 +670,171 @@ export interface TaskResultDto {
   seen: boolean;
 }
 
+/** Provider of a sync root (`SyncRootDto.provider`). */
+export type CloudProvider = 'onedrive' | 'google_drive' | 'dropbox' | 'icloud' | 'box' | 'other';
+
+/** One registered sync root (REQ-087). */
+export interface SyncRootDto {
+  id: number;
+  provider: CloudProvider;
+  /** Name the provider registered («OneDrive - Personal»). */
+  name: string;
+  path: string;
+  /** The folder could be walked: the sizes are real. */
+  measured: boolean;
+  /** Bytes on the disk of the files whose content is local. */
+  local_bytes: number;
+  /** Logical bytes of the files that are only in the cloud. */
+  online_only_bytes: number;
+  /** Bytes on the disk of the files marked «Mantener siempre en este dispositivo». */
+  pinned_bytes: number;
+  files: number;
+  online_only_files: number;
+  /** The provider frees up space on request (REQ-088). */
+  can_free_up: boolean;
+}
+
+/** Content cache of Google Drive for desktop. */
+export interface DriveFsDto {
+  /** Letter of the drive the cache is on (`C`); empty when unknown. */
+  drive: string;
+  content_cache_bytes: number;
+  total_bytes: number;
+  accounts: number;
+}
+
+/** Answer of `get_cloud_storage`. */
+export interface CloudStorageDto {
+  roots: SyncRootDto[];
+  /** Omitted when Google Drive for desktop is not installed for this user. */
+  drivefs?: DriveFsDto;
+}
+
+/** One folder of the «Liberar espacio» list. */
+export interface FreeUpGroupDto {
+  id: number;
+  /** Name of the sync root it belongs to. */
+  root: string;
+  folder: string;
+  bytes: number;
+  files: number;
+}
+
+/** Answer of `get_free_up`: folders whose files can be freed up, largest first (REQ-088). */
+export interface FreeUpDto {
+  scan_id: number;
+  groups: FreeUpGroupDto[];
+  total_bytes: number;
+  total_files: number;
+  /** More folders than listed: the smallest were left out. */
+  truncated: boolean;
+}
+
+/** Answer of `run_free_up`. */
+export interface FreeUpReportDto {
+  /** Files whose local copy the sync client was asked to drop. */
+  requested: number;
+  requested_bytes: number;
+  /** Bytes the disk has actually freed so far. */
+  freed_bytes: number;
+  /** Requested files the sync client has not freed yet. */
+  pending: number;
+  /** Files left alone because they changed since the list. */
+  skipped: number;
+  failed: number;
+}
+
+/** Scheduled tasks whose CLI is gone: the portable folder was moved (REQ-100). */
+export interface StaleTasksDto {
+  count: number;
+}
+
 export type Unlisten = () => void;
 
 /** The whole surface the UI uses. The real client and the mock both implement it. */
+// ---- expert mode and duplicates (REQ-089 to REQ-091, REQ-095, REQ-096) ---------------------
+
+/** What happened to one item of `expert_recycle` or `recycle_duplicates`. */
+export interface ManualItemDto {
+  node_id: NodeId;
+  path: string;
+  size_on_disk: number;
+  /** Stable token (`ItemResultRoot`, maybe with `:reason`): `moved_to_recycle_bin`, `contents_moved_to_recycle_bin`, `skipped`, ... */
+  result: string;
+  contents_recycled?: number;
+  contents_kept?: number;
+  contents_failed?: number;
+  /** Bytes of the scan that stayed inside the folder on purpose (protected, excluded, cloud). */
+  kept_bytes: number;
+  /** Bytes of the scan that stayed because the Recycle Bin did not take them. */
+  failed_bytes: number;
+}
+
+export interface ManualReportDto {
+  items: ManualItemDto[];
+  cancelled: boolean;
+  lock_was_abandoned: boolean;
+  log_errors: number;
+  /** In the Recycle Bin, not free until it is emptied; what stayed inside a folder is not counted. */
+  moved_to_recycle_bin_bytes: number;
+  /** Bytes left in place on purpose inside the folders of the order (excluded or protected). */
+  kept_bytes: number;
+}
+
+export const DUPLICATES_PROGRESS_EVENT = 'duplicates://progress';
+
+export interface DuplicatesProgressEvent {
+  scan_id: number;
+  phase: 'sizes' | 'partial' | 'full';
+  files_done: number;
+  files_total: number;
+  bytes_done: number;
+  bytes_total: number;
+}
+
+export interface DuplicateCopyDto {
+  node_id: NodeId;
+  path: string;
+  on_disk: number;
+  /** Last write, ms since 1970 (UTC). */
+  modified_ms: number;
+  /** `user_data`: protected personal data, removable only with expert mode. */
+  tier?: ProtectedTier;
+}
+
+export interface DuplicateGroupDto {
+  size: number;
+  recoverable: number;
+  /** Oldest first. */
+  copies: DuplicateCopyDto[];
+}
+
+export interface DuplicatesSkippedDto {
+  cloud: number;
+  system: number;
+  hardlinks: number;
+  reparse: number;
+  excluded: number;
+  unreadable: number;
+}
+
+export interface DuplicatesDto {
+  search_id: number;
+  scan_id: number;
+  min_size: number;
+  groups: DuplicateGroupDto[];
+  groups_dropped: number;
+  recoverable: number;
+  skipped: DuplicatesSkippedDto;
+  cancelled: boolean;
+}
+
+/** Copies of one group to recycle, by index into the answer of `find_duplicates`. */
+export interface DuplicateSelection {
+  group: number;
+  copies: number[];
+}
+
 export interface IpcApi {
   listDrives(): Promise<DriveDto[]>;
   startScan(letter: string): Promise<ScanStarted>;
@@ -520,10 +885,58 @@ export interface IpcApi {
   markScheduledResultSeen(taskId: string): Promise<void>;
   /** Asks GitHub Releases (Rust makes the request) unless the Settings switch is off (REQ-052). */
   checkForUpdate(): Promise<UpdateInfoDto>;
-  /** Asks in a native dialog, then downloads and installs; `Cancelled` if the user says no. */
+  /**
+   * Asks in a native dialog, then downloads and installs (installed build) or downloads, verifies
+   * and stages the portable zip for the next start; `Cancelled` if the user says no.
+   */
   installUpdate(): Promise<void>;
+  /** The saved scan of every mounted drive that has one (REQ-083). */
+  listSavedScans(): Promise<SavedScanDto[]>;
+  /**
+   * Loads the saved scan of a drive into the single tree slot (REQ-041): the tree in memory is
+   * dropped. `NotFound` when there is none or it failed its checks (it is then discarded).
+   */
+  loadSavedScan(letter: string): Promise<LoadedScanDto>;
+  getSavedScansSize(): Promise<SavedScansSizeDto>;
+  /** Deletes every saved scan (REQ-085); a saved tree in memory goes too. */
+  deleteSavedScans(): Promise<SavedScansSizeDto>;
+  /** Digests kept after each completed scan, per drive (REQ-086). */
+  getScanHistory(): Promise<ScanHistoryDto>;
+  /** Expert mode as the backend holds it: off at every start of the app (REQ-090). */
+  getExpertMode(): Promise<boolean>;
+  /** Turning it on opens a native confirmation; `Cancelled` if not accepted. Off never asks. */
+  setExpertMode(on: boolean): Promise<boolean>;
+  /**
+   * Sends nodes of the live scan to the Recycle Bin (REQ-091): ids only, at most 50; the backend
+   * resolves the paths and asks in a native dialog. `Cancelled` if the user says no.
+   */
+  expertRecycle(scanId: number, nodeIds: NodeId[]): Promise<ManualReportDto>;
+  /** Searches the live scan for duplicates; resolves when it ends or is cancelled (REQ-095). */
+  findDuplicates(scanId: number, minSize: number): Promise<DuplicatesDto>;
+  cancelDuplicates(): Promise<void>;
+  /** Recycles chosen copies of the last search; one copy of each group always stays (REQ-096). */
+  recycleDuplicates(
+    scanId: number,
+    searchId: number,
+    selections: DuplicateSelection[],
+  ): Promise<ManualReportDto>;
+  onDuplicatesProgress(handler: (event: DuplicatesProgressEvent) => void): Promise<Unlisten>;
+  /** Sync roots and the Google Drive cache, measured now (REQ-087). */
+  getCloudStorage(): Promise<CloudStorageDto>;
+  /** The «Liberar espacio» list of the live scan (REQ-088). `NoScan` without a live scan. */
+  getFreeUp(scanId: number): Promise<FreeUpDto>;
+  /** Frees up the chosen folders after a native confirmation; `Cancelled` if the user says no. */
+  runFreeUp(scanId: number, groupIds: number[]): Promise<FreeUpReportDto>;
+  /** Portable only: tasks that point at a CLI that is no longer there (REQ-100). */
+  getStaleTasks(): Promise<StaleTasksDto>;
   onScanProgress(handler: (event: ProgressEvent) => void): Promise<Unlisten>;
   onScanFinished(handler: (event: FinishedEvent) => void): Promise<Unlisten>;
+  /** A completed scan finished writing its saved file and history point (after `finished`). */
+  onScanSaved(handler: (event: SavedEvent) => void): Promise<Unlisten>;
+  /** The recommendations in memory were computed again with new exclusions (REQ-097). */
+  onRecommendationsChanged(
+    handler: (event: RecommendationsChangedEvent) => void,
+  ): Promise<Unlisten>;
 }
 
 /** What `check_for_update` found (`UpdateInfoDto` in updater_ipc.rs). `failed` is not an error. */
@@ -537,5 +950,10 @@ export interface UpdateInfoDto {
   portable: boolean;
   /** Compiled link to the releases page, only for the portable build with an update. */
   releases_url: string | null;
+  /**
+   * The portable build can download and stage this update itself: the release carries a signed
+   * portable zip (REQ-101). The executables are swapped at the next start.
+   */
+  portable_package: boolean;
   message: string | null;
 }

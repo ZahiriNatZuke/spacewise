@@ -1,7 +1,7 @@
-// Último análisis de cada unidad, guardado en este equipo para enseñarlo al abrir la app.
-// El análisis completo vive solo en memoria (y uno a la vez); aquí queda únicamente el resumen:
+// Resumen del último análisis de cada unidad, para cuando no hay escaneo guardado en disco (el
+// motor guarda el árbol completo en la carpeta de datos, REQ-082). Aquí queda únicamente el resumen:
 // el reparto por categoría, cuánto se podía recuperar y la fecha. Ninguna ruta ni nombre de
-// archivo (el mapa de carpetas para Explorar va aparte, en explorer/folder-map.ts). Va en `localStorage`, dentro del perfil de WebView2 que «Borrar datos locales» elimina.
+// archivo. Va en `localStorage`, dentro del perfil de WebView2 que «Borrar datos locales» elimina.
 import type { SizeMode } from '../../app/state';
 import { SEGMENT_ORDER, type Segment } from './model';
 

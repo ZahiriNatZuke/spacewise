@@ -175,8 +175,8 @@ fn asked(calls: &Calls) -> Vec<String> {
 
 fn scan_elevated(cx: &Cx) -> (u64, FinishedEvent) {
     let (sink, rx) = recorder();
-    let started = start_scan_elevated(&cx.state, sink, "c").expect("scan");
-    (started.scan_id, rx.recv_timeout(WAIT).expect("finished"))
+    let started = start_scan_elevated(&cx.state, Arc::clone(&sink) as _, "c").expect("scan");
+    (started.scan_id, sink.wait_done(&rx))
 }
 
 fn total(cx: &Cx, scan_id: u64) -> u64 {
@@ -373,4 +373,99 @@ fn without_the_helper_installed_nothing_is_offered() {
         ErrorCode::NotFound
     );
     assert!(asked(&calls).is_empty());
+}
+
+#[test]
+fn req084_admin_rules_are_rejected_on_a_saved_scan() {
+    let (cx, calls) = with_helper(cx(vec![YES]), |_| {});
+    // `R:` is saved, then `C:` (same folder) becomes the live scan: loading `R:` reads it from disk.
+    scan(&cx, "R");
+    let live = scan(&cx, "C");
+    let id = candidate(&cx, live, "wer-reports");
+    let loaded = crate::ipc::saved::load_saved_scan(&cx.state, "R").expect("load R");
+    assert!(loaded.read_only);
+    let err = run_elevated_rules(&cx.state, loaded.scan_id, &[id]).expect_err("saved");
+    assert_eq!(err.code, ErrorCode::Rejected);
+    assert_eq!(cx.dialog.count(), 0);
+    assert!(asked(&calls).is_empty());
+    assert!(oplog_lines(&cx).is_empty());
+}
+
+#[test]
+fn req097_an_admin_rule_that_reaches_an_excluded_path_is_refused() {
+    let (cx, calls) = with_helper(cx(vec![YES]), |h| {
+        h.reports = Mutex::new(VecDeque::from([Ok(report(RuleOutcome::Done, 40_960))]));
+    });
+    let scan_id = scan(&cx, "C");
+    let id = candidate(&cx, scan_id, "wer-reports");
+    // An exclusion saved after the scan, on a file inside the folder the rule empties: the helper
+    // cannot clean around it, so the rule does not run.
+    let inside = cx.tree.root().join(WER).join("r.wer");
+    cx.state.lock_settings().settings.exclusions = vec![inside.to_string_lossy().into_owned()];
+    let err = run_elevated_rules(&cx.state, scan_id, &[id]).expect_err("excluded");
+    assert_eq!(err.code, ErrorCode::Rejected);
+    assert_eq!(cx.dialog.count(), 0);
+    assert!(asked(&calls).is_empty());
+
+    // An exclusion elsewhere leaves the rule alone.
+    let elsewhere = cx.tree.root().join(r"Users\usuario\Documents");
+    cx.state.lock_settings().settings.exclusions = vec![elsewhere.to_string_lossy().into_owned()];
+    let done = run_elevated_rules(&cx.state, scan_id, &[id]).expect("run");
+    assert_eq!(done.items[0].result, "done");
+    assert_eq!(asked(&calls), ["open wer-reports", "rule wer-reports"]);
+}
+
+#[test]
+fn req099_a_network_drive_is_never_scanned_with_admin() {
+    let (cx, calls) = with_helper(cx(vec![]), |_| {});
+    cx.backend.platform.network.store(true, Ordering::SeqCst);
+    let (sink, _rx) = recorder();
+    let err = start_scan_elevated(&cx.state, sink, "N").expect_err("network");
+    assert_eq!(err.code, ErrorCode::Rejected);
+    assert!(asked(&calls).is_empty(), "no UAC prompt");
+    assert!(!cx.state.hub.is_running());
+    // The normal scan still walks it.
+    let walked = scan(&cx, "N");
+    assert!(total(&cx, walked) > 0);
+}
+
+#[test]
+fn req094_the_saved_elevated_scan_is_the_base_of_the_next_one() {
+    use spacewise_scanner::persist;
+
+    let (cx, calls) = with_helper(cx(vec![]), |_| {});
+    let file = cx
+        .state
+        .data_dir
+        .scans_dir()
+        .join(persist::file_name(0x5EED_0000 + u64::from('C')));
+    // A walked scan misses the folders the user cannot read: it keeps no journal position.
+    scan(&cx, "C");
+    let walked = persist::read_header(&file).expect("saved");
+    assert_eq!(walked.meta.usn_journal_id, None);
+    assert_eq!(walked.meta.last_usn, None);
+
+    let (first, finished) = scan_elevated(&cx);
+    assert_eq!(finished.outcome, Outcome::Completed);
+    assert_eq!(
+        asked(&calls),
+        ["open C:", "mft C"],
+        "the walked scan is no base"
+    );
+    let before = total(&cx, first);
+    let saved = persist::read_header(&file).expect("saved");
+    assert_eq!(saved.meta.usn_journal_id, Some(START.journal_id));
+    assert_eq!(saved.meta.last_usn, Some(START.next_usn));
+
+    cx.tree.file(r"nueva\n.bin", &[1; 3_000]).expect("new");
+    let (second, finished) = scan_elevated(&cx);
+    assert_eq!(finished.outcome, Outcome::Completed);
+    assert_eq!(total(&cx, second), before + 3_000);
+    assert_eq!(
+        asked(&calls),
+        ["open C:", "mft C", "open C:", "usn C 100"],
+        "only the changes since the saved scan"
+    );
+    let saved = persist::read_header(&file).expect("saved");
+    assert_eq!(saved.meta.last_usn, Some(END.next_usn));
 }

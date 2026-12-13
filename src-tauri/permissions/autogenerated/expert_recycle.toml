@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-expert-recycle"
+description = "Enables the expert_recycle command without any pre-configured scope."
+commands.allow = ["expert_recycle"]
+
+[[permission]]
+identifier = "deny-expert-recycle"
+description = "Denies the expert_recycle command without any pre-configured scope."
+commands.deny = ["expert_recycle"]

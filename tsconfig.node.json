@@ -11,5 +11,11 @@
     "skipLibCheck": true,
     "types": []
   },
-  "include": ["vite.config.ts", "vitest.config.ts", "playwright.config.ts", "eslint.config.js"]
+  "include": [
+    "vite.config.ts",
+    "vitest.config.ts",
+    "playwright.config.ts",
+    "playwright.screenshot.config.ts",
+    "eslint.config.js"
+  ]
 }

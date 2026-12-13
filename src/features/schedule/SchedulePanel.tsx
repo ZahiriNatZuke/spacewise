@@ -57,6 +57,8 @@ interface RuleOption {
   method: CandidateDto['method'];
   verification: Verification | null;
   previewBytes: number | null;
+  /** Candidatos del análisis de esa regla: la vista previa que se aprueba al guardar en «Limpiar». */
+  candidateIds: number[];
 }
 
 type Load =
@@ -100,13 +102,18 @@ async function loadRuleOptions(api: IpcApi, scanId: number): Promise<RuleOption[
   }
   const byRule = new Map<string, RuleOption>();
   for (const candidate of safe) {
-    if (byRule.has(candidate.rule_id)) continue;
+    const known = byRule.get(candidate.rule_id);
+    if (known !== undefined) {
+      known.candidateIds.push(candidate.id);
+      continue;
+    }
     const mine = items.filter((i) => i.rule_id === candidate.rule_id);
     byRule.set(candidate.rule_id, {
       id: candidate.rule_id,
       method: candidate.method,
       verification: candidate.method === 'command' ? worst(mine) : null,
       previewBytes: mine.length === 0 ? null : mine.reduce((sum, i) => sum + i.size_on_disk, 0),
+      candidateIds: [candidate.id],
     });
   }
   return [...byRule.values()];
@@ -267,11 +274,45 @@ export function SchedulePanel({ api, drive, scanId }: SchedulePanelProps) {
       return;
     }
     setProblems([]);
+    // «Limpiar» solo ejecuta lo que el usuario aprueba ahora: la vista previa de las reglas elegidas
+    // en el análisis de esta sesión. El backend la resuelve por su id; nunca se envían rutas.
+    const approve =
+      built.input.mode === 'clean'
+        ? options.filter((o) => form.rules.includes(o.id)).flatMap((o) => o.candidateIds)
+        : [];
+    if (built.input.mode === 'clean') {
+      if (scanId === null) {
+        setFailure(t('schedule.error.needScan'));
+        return;
+      }
+      if (approve.length === 0) {
+        setFailure(t('schedule.error.nothingToApprove'));
+        return;
+      }
+    }
     setBusy(true);
     setFailure(null);
     try {
-      if (editing === 'new') await api.createScheduled(built.input);
-      else await api.updateScheduled(editing, built.input);
+      let input = built.input;
+      if (input.mode === 'clean' && scanId !== null) {
+        const preview = await api.buildPreview(scanId, approve);
+        if (preview.items.length === 0) {
+          // Todas las reglas elegidas se saltaron (su herramienta no está): no hay nada que aprobar.
+          setFailure(t('schedule.error.nothingToApprove'));
+          return;
+        }
+        const approved: Record<string, number> = {};
+        for (const item of preview.items) {
+          approved[item.rule_id] = (approved[item.rule_id] ?? 0) + item.size_on_disk;
+        }
+        input = {
+          ...input,
+          plan_id: preview.plan_id,
+          preview_bytes: { ...input.preview_bytes, ...approved },
+        };
+      }
+      if (editing === 'new') await api.createScheduled(input);
+      else await api.updateScheduled(editing, input);
       setEditing(null);
       await refresh();
     } catch (error) {
@@ -367,6 +408,17 @@ export function SchedulePanel({ api, drive, scanId }: SchedulePanelProps) {
                   ))}
                 </p>
               )}
+              {task.mode === 'clean' &&
+                (task.approval === null ? (
+                  <p className="sched-problem">{t('schedule.approval.missing')}</p>
+                ) : (
+                  <p>
+                    {t('schedule.approval.summary', {
+                      count: task.approval.items,
+                      size: bytes(task.approval.bytes),
+                    })}
+                  </p>
+                ))}
               <p>
                 {task.brake.enabled
                   ? t('schedule.brake.summary', {
@@ -517,6 +569,7 @@ export function SchedulePanel({ api, drive, scanId }: SchedulePanelProps) {
               );
             })}
             <p className="sched-note">{t('schedule.rulesHelp')}</p>
+            {form.mode === 'clean' && <p className="sched-note">{t('schedule.approval.help')}</p>}
           </fieldset>
 
           <fieldset>

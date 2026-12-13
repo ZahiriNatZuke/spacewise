@@ -7,7 +7,7 @@
 
 use std::io;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicUsize, Ordering};
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::sync::{Arc, Mutex};
 use std::thread;
@@ -38,7 +38,7 @@ use super::super::clean;
 use super::super::error::{ErrorCode, IpcError};
 use super::super::guard;
 use super::super::read;
-use super::super::scan::EventSink;
+use super::super::scan::{EventSink, RecommendationsChangedEvent};
 use super::{TestPlatform, WAIT, code, recorder, state_over};
 use crate::cleanup::CleanupBackend;
 use crate::native_confirm::testing::{BUTTON_ONLY, ScriptedDialog, ScriptedSave, YES};
@@ -48,6 +48,8 @@ use crate::state::AppState;
 mod elevated;
 
 const SHA: &str = "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08";
+
+mod manual;
 
 // ---- doubles ----------------------------------------------------------------------------------
 
@@ -99,6 +101,11 @@ struct FakeBackend {
     command_calls: AtomicU32,
     preview: Mutex<Option<Preview>>,
     hook: Mutex<Option<Hook>>,
+    /// Manual orders (expert mode, duplicates) that reached the engine: never run here, so the
+    /// real Recycle Bin is not touched (the engine has its own sandbox tests).
+    manual_calls: AtomicU32,
+    /// Exclusions layered on the protected list of the last manual order (REQ-097).
+    manual_exclusions: AtomicUsize,
 }
 
 fn unique_lock_name() -> String {
@@ -126,6 +133,8 @@ impl FakeBackend {
             command_calls: AtomicU32::new(0),
             preview: Mutex::new(None),
             hook: Mutex::new(None),
+            manual_calls: AtomicU32::new(0),
+            manual_exclusions: AtomicUsize::new(0),
         })
     }
 
@@ -200,6 +209,17 @@ impl CleanupBackend for FakeBackend {
             };
         }
         Ok(preview)
+    }
+
+    fn with_manual(
+        &self,
+        protected: &ProtectedSet,
+        _body: &mut dyn FnMut(&Context<'_>, &Recycler),
+    ) -> Result<(), String> {
+        self.manual_calls.fetch_add(1, Ordering::SeqCst);
+        self.manual_exclusions
+            .store(protected.exclusions().len(), Ordering::SeqCst);
+        Err("fake backend: manual orders do not run".to_owned())
     }
 
     fn with_executor(&self, body: &mut dyn FnMut(&dyn Executor)) -> Result<(), String> {
@@ -284,7 +304,7 @@ fn scan(cx: &Cx, letter: &str) -> u64 {
     let (sink, rx) = recorder();
     let started =
         read::start_scan(&cx.state, Arc::clone(&sink) as Arc<dyn EventSink>, letter).expect("scan");
-    rx.recv_timeout(WAIT).expect("finished");
+    sink.wait_done(&rx);
     started.scan_id
 }
 
@@ -422,7 +442,7 @@ fn req057_build_preview_checks_its_arguments_and_stores_nothing_on_error() {
     let cx = cx(vec![]);
     assert_eq!(
         code(clean::build_preview(&cx.state, 1, &[0])),
-        ErrorCode::NoScan
+        ErrorCode::Rejected
     );
     let scan_id = scan(&cx, "C");
     let crash = candidate(&cx, scan_id, "crashdumps");
@@ -443,7 +463,7 @@ fn req057_build_preview_checks_its_arguments_and_stores_nothing_on_error() {
     }
     assert_eq!(
         code(clean::build_preview(&cx.state, scan_id + 9, &[crash])),
-        ErrorCode::NotFound
+        ErrorCode::Rejected
     );
     assert!(cx.state.plans.is_empty());
     // A removable drive only informs: nothing there is executable.
@@ -854,19 +874,76 @@ fn req076_the_preview_shows_the_verification_state_of_a_command() {
     assert!(command.command_line.contains("cache prune"));
 }
 
-#[test]
-fn req076_a_tool_that_is_not_installed_cannot_enter_a_plan() {
-    let cx = cx(vec![]);
+fn tool_missing(cx: &Cx) {
     *cx.backend.preview.lock().unwrap() = Some(Preview::Guide(
         spacewise_cleaner::command::GuideReason("uv no está instalado".to_owned()),
     ));
+}
+
+#[test]
+fn req076_a_tool_that_is_not_installed_never_enters_a_plan() {
+    let cx = cx(vec![]);
+    tool_missing(&cx);
     let scan_id = scan(&cx, "C");
     let uv = candidate(&cx, scan_id, "uv-cache");
+    // The review still opens to say why, but with nothing in it and no stored plan.
+    let p = clean::build_preview(&cx.state, scan_id, &[uv]).expect("preview");
+    assert!(p.items.is_empty());
+    assert_eq!(p.total_bytes, 0);
+    assert_eq!(p.plan_id, "");
+    assert_eq!(p.skipped.len(), 1);
+    assert_eq!(p.skipped[0].candidate_id, uv);
+    assert_eq!(p.skipped[0].reason, "tool_not_found");
+    assert!(cx.state.plans.is_empty());
     assert_eq!(
-        code(clean::build_preview(&cx.state, scan_id, &[uv])),
+        code(clean::dry_run(&cx.state, &p.plan_id)),
         ErrorCode::Rejected
     );
-    assert!(cx.state.plans.is_empty());
+}
+
+#[test]
+fn a_missing_tool_skips_its_rule_and_the_preview_keeps_the_others() {
+    // Bug of 0.1 to 0.3: `pip` not found made the whole review fail and it never opened.
+    let cx = cx(vec![]);
+    tool_missing(&cx);
+    let scan_id = scan(&cx, "C");
+    let crash = candidate(&cx, scan_id, "crashdumps");
+    let uv = candidate(&cx, scan_id, "uv-cache");
+    let d3d = candidate(&cx, scan_id, "d3d-shader-cache");
+    let p = clean::build_preview(&cx.state, scan_id, &[crash, uv, d3d]).expect("preview");
+    let rules: Vec<&str> = p.items.iter().map(|i| i.rule_id.as_str()).collect();
+    assert_eq!(rules, ["crashdumps", "d3d-shader-cache"]);
+    // Each item keeps the candidate it came from, even after the skipped one.
+    assert_eq!(p.items[0].candidate_id, crash);
+    assert_eq!(p.items[1].candidate_id, d3d);
+    assert_eq!(
+        p.total_bytes,
+        p.items.iter().map(|i| i.size_on_disk).sum::<u64>()
+    );
+    assert_eq!(p.skipped.len(), 1);
+    let skipped = &p.skipped[0];
+    assert_eq!(skipped.candidate_id, uv);
+    assert_eq!(skipped.rule_id, "uv-cache");
+    assert_eq!(skipped.reason, "tool_not_found");
+    assert_eq!(skipped.tool, "uv");
+    let json = serde_json::to_value(&p).expect("json");
+    assert_eq!(json["skipped"][0]["tool"], "uv");
+
+    // The plan holds only the others: the dry run and the run go through without the tool.
+    let dry = clean::dry_run(&cx.state, &p.plan_id).expect("dry run");
+    assert_eq!(dry.items.len(), 2);
+    assert!(dry.items.iter().all(|i| i.rule_id != "uv-cache"));
+    let report = clean::run_cleanup(&cx.state, &p.plan_id, &all_ids(&p), &[]).expect("run");
+    assert_eq!(report.items.len(), 2);
+    assert_eq!(cx.backend.command_calls.load(Ordering::SeqCst), 0);
+}
+
+#[test]
+fn a_preview_with_every_tool_found_lists_nothing_as_skipped() {
+    let (_cx, p) = command_cx(vec![], "x");
+    assert!(p.skipped.is_empty());
+    let json = serde_json::to_value(&p).expect("json");
+    assert!(json.get("skipped").is_none());
 }
 
 #[test]
@@ -1212,4 +1289,219 @@ fn delete_local_data_reports_a_scheduler_folder_that_cannot_be_opened() {
     assert_eq!(report.tasks_removed, 0);
     assert_eq!(report.tasks_failed_count, 1, "{report:?}");
     assert!(report.tasks_failed[0].contains("not used"), "{report:?}");
+}
+
+// ---- REQ-097: an exclusion saved after the scan takes the path out of the preview -------------
+
+#[test]
+fn req097_an_excluded_candidate_disappears_from_the_preview() {
+    let cx = cx(vec![]);
+    let scan_id = scan(&cx, "C");
+    let crash = candidate(&cx, scan_id, "crashdumps");
+    let d3d = candidate(&cx, scan_id, "d3d-shader-cache");
+    let crash_path = cx.tree.root().join(CRASH).to_string_lossy().into_owned();
+    cx.state.lock_settings().settings.exclusions = vec![crash_path.to_lowercase()];
+
+    let p = clean::build_preview(&cx.state, scan_id, &[crash, d3d]).expect("preview");
+    assert!(!p.items.is_empty());
+    assert!(p.items.iter().all(|i| i.rule_id != "crashdumps"), "{p:?}");
+    assert!(p.items.iter().all(|i| i.candidate_id == d3d), "{p:?}");
+    assert_eq!(
+        code(clean::build_preview(&cx.state, scan_id, &[crash])),
+        ErrorCode::Rejected
+    );
+
+    // A wildcard over the whole profile takes both out.
+    cx.state.lock_settings().settings.exclusions = vec![r"%USERPROFILE%\**".to_owned()];
+    assert_eq!(
+        code(clean::build_preview(&cx.state, scan_id, &[crash, d3d])),
+        ErrorCode::Rejected
+    );
+}
+
+// ---- REQ-030 with REQ-097: the list, the preview and the report agree on what can go ----------
+
+#[test]
+fn req097_excluded_and_protected_entries_inside_a_candidate_count_once_everywhere() {
+    let cx = cx(vec![]);
+    // On top of `a.dmp` and `b.dmp` (150 000 bytes that can go): an excluded folder holding a
+    // protected `.env`, and a protected `.git` holding an excluded folder.
+    for (rel, len) in [
+        (format!(r"{CRASH}\notes\n.txt"), 20_000_usize),
+        (format!(r"{CRASH}\keep\big.bin"), 300_000),
+        (format!(r"{CRASH}\keep\.env"), 50_000),
+        (format!(r"{CRASH}\proj\.git\pack.bin"), 400_000),
+        (format!(r"{CRASH}\proj\.git\objects\o.bin"), 100_000),
+    ] {
+        cx.tree.file(&rel, &vec![7u8; len]).expect("file");
+    }
+    let crash_root = cx.tree.root().join(CRASH).to_string_lossy().to_lowercase();
+    cx.state.lock_settings().settings.exclusions = vec![
+        format!(r"{crash_root}\keep"),
+        format!(r"{crash_root}\proj\.git\objects"),
+    ];
+    let scan_id = scan(&cx, "C");
+    let page = read::get_recommendations(&cx.state, scan_id, 0, 500).expect("page");
+    let listed = page
+        .items
+        .iter()
+        .find(|c| c.rule_id == "crashdumps")
+        .expect("crashdumps candidate");
+    // Only `a.dmp`, `b.dmp` and `notes\n.txt` can go.
+    assert_eq!(listed.logical_bytes, 170_000, "{listed:?}");
+    assert_eq!(listed.files, 3, "{listed:?}");
+    // On disk each file takes whole clusters; nowhere near the 850 000 bytes left in place.
+    assert!(listed.freeable_bytes >= 170_000, "{listed:?}");
+    assert!(listed.freeable_bytes < 170_000 + 3 * 65_536, "{listed:?}");
+
+    let p = preview(&cx, scan_id, &["crashdumps"]);
+    assert_eq!(p.items.len(), 1);
+    assert_eq!(p.items[0].size_on_disk, listed.freeable_bytes, "{p:?}");
+    assert_eq!(p.total_bytes, listed.freeable_bytes);
+    let dry = clean::dry_run(&cx.state, &p.plan_id).expect("dry run");
+    assert_eq!(dry.items.len(), 1);
+    assert_eq!(dry.items[0].size_on_disk, listed.freeable_bytes, "{dry:?}");
+}
+
+// ---- REQ-097: an exclusion saved after the scan recomputes the estimates without a new scan ---
+
+/// Saves `exclusions` through the command and returns the events it sent.
+fn save_exclusions(cx: &Cx, exclusions: Vec<String>) -> Vec<RecommendationsChangedEvent> {
+    let mut settings = crate::ipc::app::get_settings(&cx.state).settings;
+    settings.exclusions = exclusions;
+    let events = Mutex::new(Vec::new());
+    crate::ipc::app::set_settings_notify(&cx.state, &settings, &|event| {
+        events.lock().unwrap().push(event.clone());
+    })
+    .expect("save");
+    events.into_inner().unwrap()
+}
+
+/// The page with the node ids blanked: two scans of the same tree may number nodes differently.
+fn comparable(page: &read::RecommendationsPage) -> (u64, Vec<read::CandidateDto>) {
+    let items = page
+        .items
+        .iter()
+        .cloned()
+        .map(|mut c| {
+            c.node_id = 0;
+            c
+        })
+        .collect();
+    (page.total_freeable_bytes, items)
+}
+
+fn crashdumps(page: &read::RecommendationsPage) -> &read::CandidateDto {
+    page.items
+        .iter()
+        .find(|c| c.rule_id == "crashdumps")
+        .expect("crashdumps candidate")
+}
+
+#[test]
+fn req097_an_exclusion_saved_after_the_scan_recomputes_the_estimates_like_a_new_scan() {
+    let cx = cx(vec![]);
+    // On top of `a.dmp` and `b.dmp` (150 000 bytes): a folder the user will exclude.
+    for (rel, len) in [
+        (format!(r"{CRASH}\keep\big.bin"), 300_000_usize),
+        (format!(r"{CRASH}\keep\more.bin"), 40_000),
+    ] {
+        cx.tree.file(&rel, &vec![7u8; len]).expect("file");
+    }
+    let scan_id = scan(&cx, "C");
+    let before = read::get_recommendations(&cx.state, scan_id, 0, 500).expect("page");
+    assert_eq!(crashdumps(&before).logical_bytes, 490_000);
+    assert_eq!(crashdumps(&before).files, 4);
+    let old = preview(&cx, scan_id, &["crashdumps", "d3d-shader-cache"]);
+    assert_eq!(
+        old.items[0].size_on_disk,
+        crashdumps(&before).freeable_bytes
+    );
+
+    let keep = format!(
+        r"{}\keep",
+        cx.tree.root().join(CRASH).to_string_lossy().to_lowercase()
+    );
+    let events = save_exclusions(&cx, vec![keep.clone()]);
+    assert_eq!(events.len(), 1, "{events:?}");
+    assert_eq!(events[0].scan_id, scan_id);
+
+    // The list follows the exclusion right away, on the same scan.
+    let after = read::get_recommendations(&cx.state, scan_id, 0, 500).expect("page");
+    let crash = crashdumps(&after);
+    assert_eq!(crash.logical_bytes, 150_000, "{crash:?}");
+    assert_eq!(crash.files, 2, "{crash:?}");
+    assert!(after.total_freeable_bytes < before.total_freeable_bytes);
+    // The event maps every old id to the id of the same candidate now.
+    assert_eq!(events[0].ids.len(), before.items.len());
+    for (old_id, new_id) in events[0].ids.iter().enumerate() {
+        let new_id = new_id.expect("every candidate stays") as usize;
+        assert_eq!(after.items[new_id].rule_id, before.items[old_id].rule_id);
+        assert_eq!(after.items[new_id].path, before.items[old_id].path);
+    }
+
+    // A preview built before can neither run, nor be dry-run, nor approved for a task.
+    assert_eq!(
+        code(clean::dry_run(&cx.state, &old.plan_id)),
+        ErrorCode::Rejected
+    );
+    assert_eq!(
+        code(clean::run_cleanup(
+            &cx.state,
+            &old.plan_id,
+            &all_ids(&old),
+            &[]
+        )),
+        ErrorCode::Rejected
+    );
+    assert!(cx.backend.file_calls.lock().unwrap().is_empty());
+    assert!(
+        cx.state
+            .plans
+            .get(&spacewise_cleaner::plan::PlanId::from_ui(&old.plan_id))
+            .is_none()
+    );
+    // A new preview shows the new figure.
+    let p = preview(&cx, scan_id, &["crashdumps"]);
+    assert_eq!(p.items[0].size_on_disk, crash.freeable_bytes, "{p:?}");
+
+    // Saving the same list again changes nothing and keeps the preview.
+    assert!(save_exclusions(&cx, vec![keep.clone()]).is_empty());
+    assert!(clean::dry_run(&cx.state, &p.plan_id).is_ok());
+
+    // Exactly what a new scan with that exclusion gives.
+    let fresh_id = scan(&cx, "C");
+    let fresh = read::get_recommendations(&cx.state, fresh_id, 0, 500).expect("page");
+    assert_eq!(comparable(&after), comparable(&fresh));
+
+    // Removing the exclusion brings the estimate back, also on a scan made with it.
+    let events = save_exclusions(&cx, Vec::new());
+    assert_eq!(events.len(), 1, "{events:?}");
+    assert_eq!(events[0].scan_id, fresh_id);
+    let back = read::get_recommendations(&cx.state, fresh_id, 0, 500).expect("page");
+    assert_eq!(comparable(&back), comparable(&before));
+    assert_eq!(crashdumps(&back).logical_bytes, 490_000);
+}
+
+#[test]
+fn req097_an_exclusion_over_a_whole_candidate_takes_it_out_and_remaps_the_others() {
+    let cx = cx(vec![]);
+    let scan_id = scan(&cx, "C");
+    let before = read::get_recommendations(&cx.state, scan_id, 0, 500).expect("page");
+    let crash_id = crashdumps(&before).id as usize;
+    let crash_path = cx.tree.root().join(CRASH).to_string_lossy().to_lowercase();
+
+    let events = save_exclusions(&cx, vec![crash_path]);
+    assert_eq!(events.len(), 1, "{events:?}");
+    let after = read::get_recommendations(&cx.state, scan_id, 0, 500).expect("page");
+    assert!(after.items.iter().all(|c| c.rule_id != "crashdumps"));
+    assert_eq!(after.items.len() + 1, before.items.len());
+    assert_eq!(events[0].ids[crash_id], None);
+    for (old_id, new_id) in events[0].ids.iter().enumerate() {
+        if old_id == crash_id {
+            continue;
+        }
+        let new_id = new_id.expect("the others stay") as usize;
+        assert_eq!(after.items[new_id].rule_id, before.items[old_id].rule_id);
+    }
 }

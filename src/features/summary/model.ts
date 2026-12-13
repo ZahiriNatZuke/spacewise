@@ -1,6 +1,6 @@
 // Lógica pura del resumen de una unidad: segmentos de la barra y umbral de «Otros» (REQ-011, REQ-014).
 import type { SizeMode } from '../../app/state';
-import type { Category, CategoryBytes, DriveDto, NodeView } from '../../ipc/types';
+import type { CandidateDto, Category, CategoryBytes, DriveDto, NodeView } from '../../ipc/types';
 
 const MIB = 1024 * 1024;
 export const OTHERS_FRACTION_PPM = 10_000; // 1 % de la capacidad
@@ -99,4 +99,13 @@ function sizeKey(mode: SizeMode): keyof CategoryBytes {
 /** Segmento de la barra que le corresponde a un candidato: su categoría, o «Otros» si no tiene color propio. */
 export function segmentKeyOf(category: Category | undefined): SegmentKey {
   return category !== undefined && isColorCategory(category) ? category : 'other';
+}
+
+/**
+ * Orden por defecto de las recomendaciones (REQ-103): por categoría, en el orden de los segmentos de
+ * la barra (`SEGMENT_ORDER`), y dentro de cada categoría de mayor a menor espacio recuperable.
+ */
+export function byBarOrder(items: readonly CandidateDto[]): CandidateDto[] {
+  const rank = (c: CandidateDto) => SEGMENT_ORDER.indexOf(segmentKeyOf(c.category));
+  return [...items].sort((a, b) => rank(a) - rank(b) || b.freeable_bytes - a.freeable_bytes);
 }

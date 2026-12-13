@@ -20,12 +20,14 @@ use spacewise_cleaner::engine::{
 use spacewise_cleaner::lock::{CleanupGuard, TryAcquire};
 use spacewise_cleaner::oplog::{MAX_FILES, OpRecord};
 use spacewise_cleaner::plan::{CleanupPlan, PlanBuilder, PlanError, PlanId, PlannedAction};
+use spacewise_cleaner::revalidate::RemovableGrant;
 use spacewise_cleaner::verify::hash::parse_hex;
 use spacewise_rules::load::load_embedded;
 use spacewise_rules::model::Rule;
 use spacewise_rules::normalize::normalize;
 use spacewise_rules::policy::Actionability;
 use spacewise_rules::resolve::Resolver;
+use spacewise_scanner::volumes::VolumeClass;
 
 use super::error::{IpcError, IpcResult};
 use super::scan::{Loaded, with_rule_resolver};
@@ -96,12 +98,28 @@ pub struct PreviewItemDto {
     pub command: Option<PreviewCommandDto>,
 }
 
+/// A chosen candidate that stays out of the plan, with why. The rest of the plan is built and
+/// the review opens anyway: one missing tool never blocks the others.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct PreviewSkippedDto {
+    /// Id of the candidate in `get_recommendations`.
+    pub candidate_id: u32,
+    pub rule_id: String,
+    /// Stable reason: `tool_not_found`.
+    pub reason: &'static str,
+    /// Name of the tool of the rule (`pip`, `npm`...), for the sentence the screen shows.
+    pub tool: &'static str,
+}
+
 /// Answer of `build_preview`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct PreviewDto {
     pub plan_id: String,
     pub items: Vec<PreviewItemDto>,
     pub total_bytes: u64,
+    /// Chosen candidates left out of the plan (their tool was not found).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub skipped: Vec<PreviewSkippedDto>,
 }
 
 /// What happened to one item of a cleanup.
@@ -198,6 +216,7 @@ fn clean_report_dto(report: &CleanReport) -> CleanReportDto {
                 recycled,
                 kept,
                 failed,
+                ..
             } => (None, Some((*recycled, *kept, *failed))),
             _ => (None, None),
         };
@@ -268,23 +287,34 @@ fn stored_plan(state: &AppState, plan_id: &PlanId) -> IpcResult<CleanupPlan> {
 
 /// Runs `body` with an engine over the backend's parts and the shared plans.
 fn with_cleaner<T>(state: &AppState, body: impl FnOnce(&Cleaner<'_>) -> T) -> IpcResult<T> {
+    with_cleaner_on(state, None, body)
+}
+
+/// [`with_cleaner`], with the removable drive the user confirmed by name, when there is one.
+fn with_cleaner_on<T>(
+    state: &AppState,
+    grant: Option<RemovableGrant>,
+    body: impl FnOnce(&Cleaner<'_>) -> T,
+) -> IpcResult<T> {
     let lock = state.backend.lock().map_err(IpcError::failed)?;
     let mut body = Some(body);
     let mut out = None;
-    state
-        .backend
-        .with_executor(&mut |executor| {
-            if let Some(body) = body.take() {
-                let cleaner = Cleaner::with_plans(
-                    lock,
-                    state.backend.oplog(),
-                    executor,
-                    Arc::clone(&state.plans),
-                );
-                out = Some(body(&cleaner));
-            }
-        })
-        .map_err(IpcError::failed)?;
+    let mut run = |executor: &dyn spacewise_cleaner::engine::Executor| {
+        if let Some(body) = body.take() {
+            let cleaner = Cleaner::with_plans(
+                lock,
+                state.backend.oplog(),
+                executor,
+                Arc::clone(&state.plans),
+            );
+            out = Some(body(&cleaner));
+        }
+    };
+    match grant {
+        Some(grant) => state.backend.with_removable_executor(grant, &mut run),
+        None => state.backend.with_executor(&mut run),
+    }
+    .map_err(IpcError::failed)?;
     out.ok_or_else(IpcError::internal)
 }
 
@@ -316,7 +346,7 @@ pub(super) fn with_mutex<T>(
 }
 
 /// Whether a cleanup is running, here or in another process (REQ-078).
-fn is_busy(state: &AppState) -> IpcResult<bool> {
+pub(super) fn is_busy(state: &AppState) -> IpcResult<bool> {
     if state.lock_cleanup_run().is_some() {
         return Ok(true);
     }
@@ -382,8 +412,9 @@ fn plan_error(error: &PlanError) -> IpcError {
 /// its id with the listing the user confirms (REQ-026). Nothing on disk changes.
 ///
 /// # Errors
-/// `InvalidArgument` (empty, repeated or too many ids), `NoScan`/`NotFound` (scan),
-/// `NotFound` (unknown candidate), `Rejected` (not executable, tool missing), `Failed`.
+/// `InvalidArgument` (empty, repeated or too many ids), `Rejected` (not the live scan, REQ-084),
+/// `NotFound` (unknown candidate), `Rejected` (not executable), `Failed`. A candidate whose tool
+/// is missing is not an error: it is left out and listed in `skipped`.
 pub fn build_preview(
     state: &AppState,
     scan_id: u64,
@@ -396,20 +427,45 @@ pub fn build_preview(
     if ids.iter().collect::<BTreeSet<_>>().len() != ids.len() {
         return Err(IpcError::invalid("hay candidatos repetidos"));
     }
-    let loaded: Arc<Loaded> = state.hub.loaded(scan_id)?;
+    // REQ-084: only the live scan of this session can originate a cleanup.
+    let loaded: Arc<Loaded> = super::scan::require_live_scan(state, scan_id)?;
+    let report = loaded.report();
+    // REQ-097: a candidate under an exclusion saved after the scan leaves the preview.
+    let patterns = state.lock_settings().settings.exclusions.clone();
+    let excluded = loaded.exclusion_env.matcher(&patterns);
+    let ids: Vec<u32> = ids
+        .iter()
+        .copied()
+        .filter(|&id| {
+            excluded.is_empty()
+                || report
+                    .candidates
+                    .get(id as usize)
+                    .is_none_or(|c| !excluded.is_excluded(&c.path))
+        })
+        .collect();
+    if ids.is_empty() {
+        return Err(IpcError::rejected(
+            "los candidatos elegidos están en rutas excluidas",
+        ));
+    }
+    let ids = ids.as_slice();
     let rules =
         load_embedded().map_err(|e| IpcError::failed(format!("reglas no disponibles: {}", e.0)))?;
 
     let mut builder = PlanBuilder::new();
+    // Candidate id of each item the builder takes, in order: a skipped candidate adds none.
+    let mut planned: Vec<u32> = Vec::with_capacity(ids.len());
+    let mut skipped: Vec<PreviewSkippedDto> = Vec::new();
     let outcome = with_rule_resolver(
         state.platform.as_ref(),
         &loaded.settings,
         |resolver, rule_env| -> IpcResult<()> {
             for &id in ids {
-                let candidate =
-                    loaded.report.candidates.get(id as usize).ok_or_else(|| {
-                        IpcError::not_found(format!("el candidato {id} no existe"))
-                    })?;
+                let candidate = report
+                    .candidates
+                    .get(id as usize)
+                    .ok_or_else(|| IpcError::not_found(format!("el candidato {id} no existe")))?;
                 if candidate.actionability != Actionability::Executable {
                     return Err(IpcError::rejected(format!(
                         "el candidato {id} no se puede limpiar desde la app"
@@ -429,10 +485,17 @@ pub fn build_preview(
                         Preview::Ready(launch) => builder
                             .add_command(candidate, &launch)
                             .map_err(|e| plan_error(&e))?,
-                        Preview::Guide(_) => {
-                            return Err(IpcError::rejected(
-                                "la herramienta de esa regla no está instalada",
-                            ));
+                        // The tool is not on this computer: this rule is left out, with its reason,
+                        // and the rest of the review still opens.
+                        Preview::Guide(reason) => {
+                            tracing::info!(rule = %rule.id, reason = %reason.0, "regla saltada en la vista previa");
+                            skipped.push(PreviewSkippedDto {
+                                candidate_id: id,
+                                rule_id: rule.id.clone(),
+                                reason: "tool_not_found",
+                                tool: tool_name(tool),
+                            });
+                            continue;
                         }
                     };
                 } else {
@@ -444,6 +507,7 @@ pub fn build_preview(
                         .add_file_probing(candidate, &root)
                         .map_err(|e| plan_error(&e))?;
                 }
+                planned.push(id);
             }
             Ok(())
         },
@@ -453,7 +517,7 @@ pub fn build_preview(
     let items = builder.build();
     let dto_items: Vec<PreviewItemDto> = items
         .iter()
-        .zip(ids)
+        .zip(&planned)
         .map(|(item, &candidate_id)| PreviewItemDto {
             id: item.id,
             candidate_id,
@@ -475,11 +539,18 @@ pub fn build_preview(
         })
         .collect();
     let total_bytes = dto_items.iter().map(|i| i.size_on_disk).sum();
-    let plan_id = state.plans.insert(items);
+    // Every chosen candidate was skipped: the review still opens to say why, but there is no
+    // plan to store and nothing can be confirmed (an empty id names no plan).
+    let plan_id = if items.is_empty() {
+        String::new()
+    } else {
+        state.plans.insert(items).to_string()
+    };
     Ok(PreviewDto {
-        plan_id: plan_id.to_string(),
+        plan_id,
         items: dto_items,
         total_bytes,
+        skipped,
     })
 }
 
@@ -558,9 +629,13 @@ pub fn run_cleanup(
         permanent_confirmed = true;
     }
 
+    // A removable drive is cleaned only after a native confirmation that names it, and only
+    // while it is still the drive of the preview (REQ-098).
+    let grant = removable_grant(state, &plan, chosen_ids)?;
+
     let cancel = CancelToken::new();
     let _slot = RunSlot::take(state, &cancel)?;
-    let report = with_cleaner(state, |cleaner| {
+    let report = with_cleaner_on(state, grant, |cleaner| {
         cleaner.confirm(
             &ConfirmRequest {
                 plan_id: id.as_str(),
@@ -575,6 +650,82 @@ pub fn run_cleanup(
     })?
     .map_err(confirm_error)?;
     Ok(clean_report_dto(&report))
+}
+
+/// The drive of the chosen file items when it is removable: asks the native confirmation that
+/// names it and returns the grant for that drive with the volume serial the preview read
+/// (REQ-098). `None` when every item is on a fixed drive. A removable drive without an active
+/// Recycle Bin, or a plan spread over several removable drives, is refused before any dialog.
+fn removable_grant(
+    state: &AppState,
+    plan: &CleanupPlan,
+    chosen_ids: &[u32],
+) -> IpcResult<Option<RemovableGrant>> {
+    let volumes = state.platform.volumes();
+    let mut grant: Option<RemovableGrant> = None;
+    let (mut count, mut bytes) = (0_u64, 0_u64);
+    for id in chosen_ids {
+        let Some(item) = plan.items.get(*id as usize) else {
+            continue;
+        };
+        let Some(identity) = item.identity else {
+            continue;
+        };
+        let Some(letter) = item.path.chars().next().map(|c| c.to_ascii_uppercase()) else {
+            continue;
+        };
+        let Some(volume) = volumes.iter().find(|v| v.letter == letter) else {
+            continue;
+        };
+        if !volume.class.is_removable() {
+            continue;
+        }
+        if volume.class != VolumeClass::RemovableWithBin {
+            return Err(IpcError::rejected(format!(
+                "la unidad {letter}: es extraíble y no tiene una Papelera activa; no se limpia"
+            )));
+        }
+        let this = RemovableGrant {
+            letter,
+            volume_serial: identity.volume_serial,
+        };
+        match grant {
+            None => grant = Some(this),
+            Some(g) if g == this => {}
+            Some(_) => {
+                return Err(IpcError::rejected(
+                    "los elementos están en más de una unidad extraíble",
+                ));
+            }
+        }
+        count += 1;
+        bytes = bytes.saturating_add(item.size_on_disk);
+    }
+    let Some(grant) = grant else {
+        return Ok(None);
+    };
+    if is_busy(state)? {
+        return Err(IpcError::busy("hay otra limpieza en curso"));
+    }
+    let label = volumes
+        .iter()
+        .find(|v| v.letter == grant.letter)
+        .map(|v| v.label.clone())
+        .unwrap_or_default();
+    if !native_confirm::confirm_removable_cleanup(
+        state.dialog.as_ref(),
+        state.lock_settings().settings.language,
+        grant.letter,
+        &label,
+        count,
+        bytes,
+    ) {
+        return Err(IpcError::cancelled(format!(
+            "se canceló la confirmación de la unidad {}:; no se limpió nada",
+            grant.letter
+        )));
+    }
+    Ok(Some(grant))
 }
 
 /// The checks of the engine, ahead of the dialog so a bad order never shows one. Returns the
@@ -869,6 +1020,8 @@ mod item_dto_tests {
                 recycled: 4,
                 kept: 2,
                 failed: 1,
+                kept_paths: Vec::new(),
+                failed_paths: Vec::new(),
             },
             ItemResult::DryRun,
         ]));

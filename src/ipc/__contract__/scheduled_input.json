@@ -8,6 +8,7 @@
     },
     "drive": "C",
     "mode": "clean",
+    "plan_id": "0123456789abcdef0123456789abcdef",
     "preview_bytes": {
       "npm-cache": 4096
     },

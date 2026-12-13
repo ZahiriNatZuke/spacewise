@@ -15,14 +15,16 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use serde::{Deserialize, Serialize};
 use spacewise_cleaner::env::CleanEnv;
+use spacewise_cleaner::plan::PlanId;
 use spacewise_cleaner::scheduled_store::{
-    Brake, MAX_ID_LEN, MAX_RULES_PER_TASK, MAX_TASKS, ScheduledStore, ScheduledTask, StoreError,
-    TaskMode, TaskResult, is_valid_task_id, validate_task,
+    ApprovedItem, ApprovedSet, Brake, MAX_APPROVED_ITEMS, MAX_ID_LEN, MAX_RULES_PER_TASK,
+    MAX_TASKS, ScheduledStore, ScheduledTask, StoreError, TaskMode, TaskResult, is_valid_task_id,
+    validate_task,
 };
 use spacewise_scheduler::security::owner_is_trusted;
 use spacewise_scheduler::{
     CLI_FILE_NAME, PathCorrection, Schedule, SchedulerError, TaskDefinition, TaskScheduler,
-    Weekday, correct_cli_paths, validate_cli_path,
+    Weekday, cli_is_missing, correct_cli_paths, validate_cli_path, validate_portable_cli_path,
 };
 
 use crate::ipc::error::{IpcError, IpcResult};
@@ -112,7 +114,19 @@ pub struct ScheduledInput {
     /// Bytes the preview showed per rule: the reference of the first run.
     #[serde(default)]
     pub preview_bytes: BTreeMap<String, u64>,
+    /// Id of the preview (`build_preview` of the live scan) the user saw for the chosen rules.
+    /// Required in «clean» mode: its items, resolved by the backend, become the approved set of
+    /// the task (the scheduled run never acts outside it). Never paths from the WebView.
+    #[serde(default)]
+    pub plan_id: Option<String>,
     pub schedule: ScheduleDto,
+}
+
+/// What a «clean» task was approved for: number of items and their bytes in the preview.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+pub struct ApprovalDto {
+    pub items: u32,
+    pub bytes: u64,
 }
 
 /// A task as the UI sees it.
@@ -124,6 +138,9 @@ pub struct ScheduledDto {
     pub rules: Vec<String>,
     pub brake: Brake,
     pub preview_bytes: BTreeMap<String, u64>,
+    /// What the task may clean; `None` for «solo escanear» and for a «clean» task of an earlier
+    /// version, which cleans nothing until it is saved again.
+    pub approval: Option<ApprovalDto>,
     /// `None` when the Windows task is missing or unreadable (the definition is still there).
     pub schedule: Option<ScheduleDto>,
     /// Next run from the Task Scheduler (`NextRunTime`), local time `YYYY-MM-DDTHH:MM:SS`.
@@ -378,6 +395,73 @@ pub fn installed_cli() -> Option<PathBuf> {
     installed_cli_with(&SystemInstall)
 }
 
+/// Path of the portable CLI next to this executable (REQ-100), decided on the safe side like
+/// [`installed_cli_with`]: the final folder of the running executable must be on a fixed drive (a
+/// USB drive or card can be swapped under the same letter), the CLI must be there, and the folder
+/// and the CLI must be closed to other accounts (T23 C1: another account must not be able to
+/// change what the tasks run). Anything else gives `None` and the commands answer
+/// `UnsupportedInPortable`.
+#[must_use]
+pub fn portable_cli_with(
+    probe: &dyn InstallProbe,
+    drive_is_fixed: &dyn Fn(char) -> bool,
+) -> Option<PathBuf> {
+    let running = probe.final_path(&probe.exe_dir()?)?;
+    let folder = without_verbatim(&running)?;
+    let cli = folder.join(CLI_FILE_NAME);
+    if let Err(error) = validate_portable_cli_path(&cli, drive_is_fixed) {
+        tracing::info!(%error, "portable fuera de una unidad fija: sin tareas programadas");
+        return None;
+    }
+    if !probe.is_file(&cli) {
+        return None;
+    }
+    if !probe.closed_to_others(&folder) || !probe.closed_to_others(&cli) {
+        tracing::warn!(
+            "la carpeta portable o el CLI admiten escritura de otras cuentas: sin tareas programadas"
+        );
+        return None;
+    }
+    Some(cli)
+}
+
+/// [`portable_cli_with`] over the real system.
+#[must_use]
+pub fn portable_cli() -> Option<PathBuf> {
+    use spacewise_cleaner::revalidate::{SystemVolumes, VolumeProbe};
+    use spacewise_scanner::volumes::VolumeClass;
+    portable_cli_with(&SystemInstall, &|letter| {
+        SystemVolumes.class(letter) == Some(VolumeClass::Fixed)
+    })
+}
+
+/// Tasks of the user's folder whose CLI is no longer where they point (REQ-100): a portable
+/// folder that was moved. Windows cannot start them, so they do nothing; the app warns.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+pub struct StaleTasksDto {
+    pub count: u32,
+}
+
+/// `get_stale_tasks`: only the portable build asks; the installed one corrects its tasks at
+/// start-up (REQ-070).
+///
+/// # Errors
+/// `Failed` when the scheduler cannot be read.
+pub fn get_stale_tasks_impl(state: &AppState) -> IpcResult<StaleTasksDto> {
+    if state.data_dir.mode() != crate::data_dir::DataMode::Portable {
+        return Ok(StaleTasksDto { count: 0 });
+    }
+    let entries = state.scheduler.list().map_err(scheduler_error)?;
+    let count = entries
+        .iter()
+        .filter_map(|e| e.definition.as_ref().ok())
+        .filter(|d| cli_is_missing(&d.command, &|p: &Path| p.is_file()))
+        .count();
+    Ok(StaleTasksDto {
+        count: u32::try_from(count).unwrap_or(u32::MAX),
+    })
+}
+
 fn cli_path(state: &AppState) -> IpcResult<&Path> {
     state
         .cli_path
@@ -448,9 +532,100 @@ fn build(id: &str, input: &ScheduledInput) -> IpcResult<(ScheduledTask, Schedule
         rules: input.rules.clone(),
         brake: input.brake.clone(),
         preview_bytes: input.preview_bytes.clone(),
+        approval: None,
     };
     validate_task(&task).map_err(store_error)?;
     Ok((task, schedule))
+}
+
+/// A new approval id: the clock in hexadecimal (each save of a task gets its own file).
+fn new_approval_id() -> String {
+    let nanos = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |d| d.as_nanos());
+    format!("{nanos:x}")
+}
+
+/// The drive letter a path starts with (`C:\...` or `\\?\C:\...`).
+fn drive_of(path: &str) -> Option<char> {
+    let text = path.strip_prefix(r"\\?\").unwrap_or(path);
+    let mut chars = text.chars();
+    match (chars.next(), chars.next()) {
+        (Some(letter), Some(':')) if letter.is_ascii_alphabetic() => {
+            Some(letter.to_ascii_uppercase())
+        }
+        _ => None,
+    }
+}
+
+/// For a «clean» task: the approved set from the preview the user saw (`input.plan_id`, a plan
+/// the backend built from the live scan), limited to the task's rules and drive. Sets the task's
+/// approval and the preview bytes of those rules from the same items. `None` for «solo
+/// escanear», which never cleans.
+fn approve(
+    state: &AppState,
+    task: &mut ScheduledTask,
+    input: &ScheduledInput,
+) -> IpcResult<Option<ApprovedSet>> {
+    if task.mode != TaskMode::Clean {
+        return Ok(None);
+    }
+    let Some(plan_id) = input.plan_id.as_deref() else {
+        return Err(IpcError::invalid(
+            "para limpiar, la tarea necesita la vista previa de un análisis de esta sesión: analiza el disco y guárdala de nuevo",
+        ));
+    };
+    let plan_id = validate::text("plan_id", plan_id, validate::MAX_PLAN_ID_CHARS)?;
+    let plan = state.plans.get(&PlanId::from_ui(plan_id)).ok_or_else(|| {
+        IpcError::rejected("la vista previa ya no existe: vuelve a abrir la tarea y guárdala")
+    })?;
+    let drive = drive_of(&task.target);
+    let items: Vec<ApprovedItem> = plan
+        .items
+        .iter()
+        .filter(|i| task.rules.contains(&i.rule_id))
+        .map(|i| ApprovedItem {
+            rule_id: i.rule_id.clone(),
+            path: i.path.clone(),
+            bytes: i.size_on_disk,
+        })
+        .collect();
+    if items.is_empty() {
+        return Err(IpcError::invalid(
+            "la vista previa no tiene nada de las reglas elegidas: no hay nada que aprobar",
+        ));
+    }
+    if items.len() > MAX_APPROVED_ITEMS {
+        return Err(IpcError::invalid(
+            "la vista previa tiene demasiados elementos para una tarea",
+        ));
+    }
+    if items.iter().any(|i| drive_of(&i.path) != drive) {
+        return Err(IpcError::rejected(
+            "la vista previa es de otra unidad que la de la tarea",
+        ));
+    }
+    let mut per_rule: BTreeMap<String, u64> = BTreeMap::new();
+    for item in &items {
+        let entry = per_rule.entry(item.rule_id.clone()).or_default();
+        *entry = entry.saturating_add(item.bytes);
+    }
+    task.preview_bytes.extend(per_rule);
+    let set = ApprovedSet {
+        task_id: task.id.clone(),
+        approval_id: new_approval_id(),
+        items,
+    };
+    task.approval = Some(set.approval());
+    Ok(Some(set))
+}
+
+/// Removes the approved sets no stored task references (best effort).
+fn prune_approved(store: &ScheduledStore) {
+    match store.load_tasks() {
+        Ok(tasks) => store.prune_approved(&tasks),
+        Err(error) => tracing::debug!(%error, "no se revisaron los conjuntos aprobados"),
+    }
 }
 
 fn dto(state: &AppState, task: ScheduledTask, schedule: Option<&Schedule>) -> ScheduledDto {
@@ -469,6 +644,10 @@ fn dto(state: &AppState, task: ScheduledTask, schedule: Option<&Schedule>) -> Sc
         rules: task.rules,
         brake: task.brake,
         preview_bytes: task.preview_bytes,
+        approval: task.approval.map(|a| ApprovalDto {
+            items: a.items,
+            bytes: a.bytes,
+        }),
         schedule: schedule.map(schedule_to_dto),
         next_run,
     }
@@ -533,11 +712,19 @@ pub fn create_scheduled_impl(state: &AppState, input: &ScheduledInput) -> IpcRes
             "no puede haber más de {MAX_TASKS} tareas programadas"
         )));
     }
-    let (task, schedule) = build(&new_task_id(&previous), input)?;
+    let (mut task, schedule) = build(&new_task_id(&previous), input)?;
+    let approved = approve(state, &mut task, input)?;
+    if let Some(set) = &approved {
+        store.save_approved(&task, set).map_err(store_error)?;
+    }
     let mut next = previous.clone();
     next.push(task.clone());
-    store.save_tasks(&next).map_err(store_error)?;
-    register(state, &store, &task, schedule, &previous)
+    let saved = store
+        .save_tasks(&next)
+        .map_err(store_error)
+        .and_then(|()| register(state, &store, &task, schedule, &previous));
+    prune_approved(&store);
+    saved
 }
 
 /// `update_scheduled(taskId, input)`: replaces the definition and the Windows task.
@@ -557,11 +744,19 @@ pub fn update_scheduled_impl(
     let Some(position) = previous.iter().position(|t| t.id == task_id) else {
         return Err(IpcError::not_found("la tarea no existe"));
     };
-    let (task, schedule) = build(task_id, input)?;
+    let (mut task, schedule) = build(task_id, input)?;
+    let approved = approve(state, &mut task, input)?;
+    if let Some(set) = &approved {
+        store.save_approved(&task, set).map_err(store_error)?;
+    }
     let mut next = previous.clone();
     next[position] = task.clone();
-    store.save_tasks(&next).map_err(store_error)?;
-    register(state, &store, &task, schedule, &previous)
+    let saved = store
+        .save_tasks(&next)
+        .map_err(store_error)
+        .and_then(|()| register(state, &store, &task, schedule, &previous));
+    prune_approved(&store);
+    saved
 }
 
 /// `delete_scheduled(taskId)`: deletes the Windows task and then the stored definition.
@@ -579,6 +774,7 @@ pub fn delete_scheduled_impl(state: &AppState, task_id: &str) -> IpcResult<()> {
     if in_store {
         let next: Vec<ScheduledTask> = previous.into_iter().filter(|t| t.id != task_id).collect();
         store.save_tasks(&next).map_err(store_error)?;
+        prune_approved(&store);
     }
     if in_scheduler || in_store {
         Ok(())
@@ -663,6 +859,11 @@ pub fn correct_at_startup(
 }
 
 // ---- Tauri wrappers -----------------------------------------------------------------------------
+
+#[tauri::command(async)]
+pub fn get_stale_tasks(state: tauri::State<'_, AppState>) -> IpcResult<StaleTasksDto> {
+    guard::run(|| self::get_stale_tasks_impl(&state))
+}
 
 #[tauri::command(async)]
 pub fn list_scheduled(state: tauri::State<'_, AppState>) -> IpcResult<Vec<ScheduledDto>> {

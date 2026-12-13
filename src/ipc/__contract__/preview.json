@@ -26,6 +26,14 @@
       }
     ],
     "plan_id": "plan1",
+    "skipped": [
+      {
+        "candidate_id": 4,
+        "reason": "tool_not_found",
+        "rule_id": "pip-cache",
+        "tool": "pip"
+      }
+    ],
     "total_bytes": 4096
   },
   "minimal": {

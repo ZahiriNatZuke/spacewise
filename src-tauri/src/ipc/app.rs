@@ -1,8 +1,10 @@
 //! Settings and local data commands (REQ-049, REQ-062).
 
 use serde::Serialize;
+use spacewise_rules::exclusions::{MAX_EXCLUSIONS, MAX_PATTERN_CHARS};
 
 use super::error::{IpcError, IpcResult};
+use super::scan::RecommendationsChangedEvent;
 use super::validate;
 use crate::data_dir::DataMode;
 use crate::settings::{self, Settings, SettingsError};
@@ -20,6 +22,9 @@ pub struct SettingsDto {
     /// "Borrar datos locales" leaves `scheduled` alone (portable build on the shared
     /// `%LOCALAPPDATA%` data): the dialog must say so (REQ-079).
     pub keeps_scheduled: bool,
+    /// Scheduled tasks can be created: there is a CLI for them (the installed one, or the
+    /// portable one on a fixed drive, REQ-100).
+    pub scheduling: bool,
 }
 
 /// Result of `pick_marker_folder`.
@@ -65,6 +70,7 @@ pub fn get_settings(state: &AppState) -> SettingsDto {
         rejected: held.rejected.clone(),
         portable: state.data_dir.mode() == DataMode::Portable,
         keeps_scheduled: state.data_dir.keeps_scheduled(),
+        scheduling: state.cli_path.is_some(),
     }
 }
 
@@ -73,6 +79,19 @@ pub fn get_settings(state: &AppState) -> SettingsDto {
 /// # Errors
 /// `InvalidArgument` (sizes, unknown or unsafe marker), `ReadOnly` or `Failed`.
 pub fn set_settings(state: &AppState, new: &Settings) -> IpcResult<SettingsDto> {
+    set_settings_notify(state, new, &|_| {})
+}
+
+/// [`set_settings`], calling `notify` when a change of the exclusions recomputed the
+/// recommendations of the tree in memory (REQ-097).
+///
+/// # Errors
+/// As [`set_settings`].
+pub fn set_settings_notify(
+    state: &AppState,
+    new: &Settings,
+    notify: &dyn Fn(&RecommendationsChangedEvent),
+) -> IpcResult<SettingsDto> {
     if new.markers.len() > validate::MAX_MARKER_ENTRIES {
         return Err(IpcError::invalid("demasiados marcadores"));
     }
@@ -84,21 +103,57 @@ pub fn set_settings(state: &AppState, new: &Settings) -> IpcResult<SettingsDto> 
             validate::MAX_MARKER_VALUE_CHARS,
         )?;
     }
+    // REQ-097: the list and each pattern are bounded before they are parsed.
+    if new.exclusions.len() > MAX_EXCLUSIONS {
+        return Err(IpcError::invalid(format!(
+            "hay {} exclusiones y el máximo es {MAX_EXCLUSIONS}",
+            new.exclusions.len()
+        )));
+    }
+    for pattern in &new.exclusions {
+        validate::text("exclusión", pattern, MAX_PATTERN_CHARS)?;
+    }
     let ctx = state.platform.validation_context();
     let mut held = state.lock_settings();
     settings::save(&state.data_dir.settings_file(), new, &ctx, held.read_only)
         .map_err(map_error)?;
-    let mut stored = new.clone();
+    let mut stored = settings::normalized(new).map_err(map_error)?;
     stored.version = settings::CURRENT_VERSION;
+    let exclusions_changed = held.settings.exclusions != stored.exclusions;
+    if exclusions_changed {
+        // Recorded under the settings lock: two saves record their lists in the order they wrote
+        // them, and the newest one is the one applied.
+        state.hub.set_exclusions(stored.exclusions.clone());
+    }
     held.settings = stored;
     held.rejected = None;
-    Ok(SettingsDto {
+    let dto = SettingsDto {
         settings: held.settings.clone(),
         read_only: held.read_only,
         rejected: None,
         portable: state.data_dir.mode() == DataMode::Portable,
         keeps_scheduled: state.data_dir.keeps_scheduled(),
-    })
+        scheduling: state.cli_path.is_some(),
+    };
+    drop(held);
+    if exclusions_changed {
+        apply_new_exclusions(state, notify);
+    }
+    Ok(dto)
+}
+
+/// REQ-097: once the exclusions changed, the recommendations of the tree in memory (live or saved)
+/// follow them without a new scan, and every stored preview goes: its sizes and its «contents
+/// only» items came from the old list, so a plan built before can no longer run nor be approved
+/// for a scheduled task. A scan that is running applies the new list itself when it ends.
+fn apply_new_exclusions(state: &AppState, notify: &dyn Fn(&RecommendationsChangedEvent)) {
+    let changed = state
+        .hub
+        .apply_exclusions_to_loaded(state.platform.as_ref());
+    state.plans.clear();
+    if let Some(event) = changed {
+        notify(&event);
+    }
 }
 
 /// `pick_marker_folder(marker)`: Rust opens the native folder picker and saves the folder the
@@ -137,12 +192,24 @@ pub fn pick_marker_folder(state: &AppState, marker: &str) -> IpcResult<PickedFol
     })
 }
 
+/// `delete_local_data` without the event, for the tests.
+#[cfg(test)]
+pub fn delete_local_data(state: &AppState) -> IpcResult<DeleteLocalDataDto> {
+    delete_local_data_notify(state, &|_| {})
+}
+
 /// `delete_local_data`: closes the log, empties the data folder without following links and
 /// recreates it. Settings go back to the defaults; the log stays closed until the next start.
+/// `notify` is called when the exclusions it removed recomputed the recommendations of the live
+/// scan in memory (REQ-097).
 ///
 /// # Errors
-/// `Busy` while a scan runs, `Failed` when the folder is not usable.
-pub fn delete_local_data(state: &AppState) -> IpcResult<DeleteLocalDataDto> {
+/// `Busy` while a scan runs or a finished scan is still being saved, `Failed` when the folder is
+/// not usable.
+pub fn delete_local_data_notify(
+    state: &AppState,
+    notify: &dyn Fn(&RecommendationsChangedEvent),
+) -> IpcResult<DeleteLocalDataDto> {
     if state.lock_cleanup_run().is_some() {
         return Err(IpcError::busy("hay una limpieza en curso"));
     }
@@ -151,8 +218,18 @@ pub fn delete_local_data(state: &AppState) -> IpcResult<DeleteLocalDataDto> {
     // the mutex and holds the hub lock for the whole deletion, so no scan can start in between
     // (T23 C3).
     let (report, tasks) = super::clean::with_mutex(state, |_guard| {
-        state.hub.while_idle(|| delete_under_locks(state))
+        state.hub.while_idle_and_saved(|| delete_under_locks(state))
     })?;
+    // The saved scans went with the folder (REQ-085): a saved tree in memory goes too.
+    state.hub.forget_saved();
+    // The exclusions went back to none: a live scan in memory shows the full estimates again.
+    if let Some(event) = state
+        .hub
+        .apply_exclusions_to_loaded(state.platform.as_ref())
+    {
+        state.plans.clear();
+        notify(&event);
+    }
     let tasks_failed_count = tasks.failed.len() as u64;
     Ok(DeleteLocalDataDto {
         tasks_removed: tasks.removed,
@@ -175,12 +252,10 @@ struct TasksOutcome {
 /// `remove_all` as `spacewise-cli tasks remove-all`. A failure never stops the deletion of the
 /// data: it is returned so the UI can report it.
 fn remove_user_tasks(state: &AppState) -> TasksOutcome {
-    // The portable build never touches the Task Scheduler (REQ-079).
+    // The portable build removes only the tasks that run its own CLI (REQ-100): the folder may
+    // also hold the tasks of an installed build.
     if state.data_dir.mode() == DataMode::Portable {
-        return TasksOutcome {
-            removed: 0,
-            failed: Vec::new(),
-        };
+        return remove_portable_tasks(state);
     }
     match spacewise_scheduler::remove_all(state.scheduler.as_ref()) {
         Ok(report) => TasksOutcome {
@@ -196,6 +271,43 @@ fn remove_user_tasks(state: &AppState) -> TasksOutcome {
             failed: vec![error.to_string()],
         },
     }
+}
+
+/// The tasks of the user's folder that point at this portable CLI, removed one by one.
+fn remove_portable_tasks(state: &AppState) -> TasksOutcome {
+    let mut outcome = TasksOutcome {
+        removed: 0,
+        failed: Vec::new(),
+    };
+    let Some(cli) = state.cli_path.as_deref() else {
+        return outcome;
+    };
+    let mine = |command: &std::path::Path| {
+        command
+            .to_string_lossy()
+            .eq_ignore_ascii_case(&cli.to_string_lossy())
+    };
+    let entries = match state.scheduler.list() {
+        Ok(entries) => entries,
+        Err(error) => {
+            outcome.failed.push(error.to_string());
+            return outcome;
+        }
+    };
+    for entry in entries {
+        let Ok(definition) = &entry.definition else {
+            continue;
+        };
+        if !mine(&definition.command) {
+            continue;
+        }
+        match state.scheduler.delete(&entry.id) {
+            Ok(true) => outcome.removed += 1,
+            Ok(false) => {}
+            Err(error) => outcome.failed.push(format!("{}: {error}", entry.id)),
+        }
+    }
+    outcome
 }
 
 /// The deletion itself, with the cleanup mutex and the idle hub held by the caller.
@@ -223,6 +335,9 @@ fn delete_under_locks(
     state.data_dir.delete_webview_profile();
     {
         let mut held = state.lock_settings();
+        if !held.settings.exclusions.is_empty() {
+            state.hub.set_exclusions(Settings::default().exclusions);
+        }
         held.settings = Settings::default();
         held.read_only = false;
         held.rejected = None;

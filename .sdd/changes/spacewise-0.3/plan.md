@@ -7,7 +7,7 @@ Un cambio SDD sobre `main` (7b662ba), con trabajo en paralelo en dos sitios:
 - **Nube (Linux)**: todo lo que se escribe y se comprueba con `cargo check`/`clippy` para
   `x86_64-pc-windows-msvc`, vitest, eslint y tsc. Cada frente es una rama y un PR contra `main`; CI de
   `windows-latest` corre los `cargo test`. Se fusiona con CI verde.
-- **PC del usuario (Windows, desktop-lrnoj3v)**: lo que necesita Windows real, admin/UAC, OneDrive, Google
+- **PC del usuario (Windows, la PC de pruebas)**: lo que necesita Windows real, admin/UAC, OneDrive, Google
   Drive, USB, red o medir rendimiento; también los `cargo test` que no corren en CI (sandbox con junctions,
   ACL) y las pruebas manuales. La sesión de la PC trabaja en ramas propias y abre sus PRs.
 
@@ -108,6 +108,31 @@ Cada tarea posee sus ficheros; si dos tareas tocan el mismo, la segunda espera a
 - [ ] T-PC6 — Prueba manual de T12 y de REQ-081 con una actualización real
   - Where: PC
 
+### Grupo H — Revisión de UI
+
+- [x] T15 — Revisión de UI del 2026-12-12: barra fijada al desplazarse, orden por la barra y cabeceras que
+  ordenan en el Resumen (REQ-102, REQ-103, REQ-104, REQ-015 ampliado)
+  - Files or modules: `src/features/summary/StowBar.tsx`, `SummaryScreen.tsx`, `Recommendations.tsx`,
+    `model.ts`, `summary.css`, `src/features/cleanup/CandidateTable.tsx`, `candidate-sort.ts` (nuevo),
+    `candidate-table.css`, `src/i18n/*.json`
+  - Verification: `table-order.test.tsx` y `summary.test.tsx` en verde; manual en la PC (desplazamiento, temas,
+    «Reducir animaciones»)
+  - Where: nube
+
+### Grupo I — Corrección de la prueba en la PC
+
+- [x] T-FIX-SCHED — La limpieza programada usa la carpeta de proyectos de Ajustes y solo limpia lo aprobado, con
+  el freno de lo aprobado (REQ-105, REQ-068 ampliado)
+  - Files or modules: `crates/rules/src/resolve.rs`, `crates/rules/src/exclusions.rs`, `crates/cli/src/plan.rs`,
+    `crates/cli/src/scheduled.rs`, `crates/cleaner/src/scheduled_store.rs`, `crates/cleaner/src/unattended.rs`,
+    `src-tauri/src/scheduled_ipc.rs`, `src-tauri/src/ipc/scan.rs`, `src/features/schedule/SchedulePanel.tsx`,
+    `src/ipc/*`, `src/i18n/*.json`
+  - Verification: tests de Rust y vitest de REQ-105 en verde en CI
+  - Where: nube
+- [ ] T-PC7 — Prueba manual de REQ-105: tarea «limpiar» guardada tras analizar con una carpeta de proyectos
+  elegida; la ejecución solo mueve lo aprobado; una tarea de la 0.2.x sale como saltada con su aviso
+  - Where: PC
+
 ### Grupo G — Cierre
 
 - [ ] T13 — Versión 0.3.0 (Cargo, package.json, tauri.conf.json, lock), CHANGELOG con la 0.2.1 dentro, guías
@@ -137,7 +162,7 @@ workspace; se añaden features). Si una tarea necesita un crate nuevo, se anota 
 - Unidad y sandbox en Rust para formato, validación, niveles, revalidación, duplicados, exclusiones, USN y
   protocolo del ayudante (CI `windows-latest`).
 - Vitest para UI y contrato.
-- Manual en la PC: T-PC1 a T-PC6.
+- Manual en la PC: T-PC1 a T-PC7.
 
 ## Riesgos
 

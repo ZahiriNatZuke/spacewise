@@ -9,18 +9,29 @@ import {
   type CandidateDto,
   type CleanItemDto,
   type CleanReportDto,
+  type CloudStorageDto,
   type ElevatedReportDto,
   type ErrorCode,
   type ExplorerView,
   type DriveDto,
+  type DuplicatesDto,
+  type DuplicatesProgressEvent,
   type FinishedEvent,
+  type FreeUpDto,
+  type FreeUpReportDto,
+  type ManualReportDto,
   type IpcApi,
   type NodeView,
   type OplogRecord,
   type PreviewDto,
   type PreviewItemDto,
+  type PreviewSkippedDto,
   type ProgressEvent,
   type ProtectedZoneDto,
+  type RecommendationsChangedEvent,
+  type SavedEvent,
+  type SavedScanDto,
+  type ScanHistoryDto,
   type ScanOutcome,
   type ScheduleDto,
   type Weekday,
@@ -68,12 +79,33 @@ export interface MockControls {
   finishScan(outcome?: ScanOutcome, message?: string): void;
   /** While true, the scheduling commands answer `UnsupportedInPortable` (REQ-079). */
   setPortable(portable: boolean): void;
+  /** A portable copy that can schedule: own data folder on a fixed drive (REQ-100). */
+  setPortableScheduling(on: boolean): void;
+  /** The release carries a signed portable zip the portable copy can stage (REQ-101). */
+  setPortablePackage(on: boolean): void;
+  /** Tasks that point at a moved portable CLI, reported only in the portable build (REQ-100). */
+  setStaleTasks(count: number): void;
+  /** Drives `listDrives` returns instead of the default ones (`null`: the defaults). */
+  setDrives(drives: DriveDto[] | null): void;
+  /** What `getCloudStorage` returns (default: no sync roots, no Google Drive). */
+  setCloudStorage(storage: CloudStorageDto): void;
+  /** The folders `getFreeUp` lists for the readable scan (default: none). */
+  setFreeUp(groups: FreeUpDto['groups']): void;
   /** Sets what `getScheduledResult` returns for a task (`null` clears it). */
   setScheduledResult(taskId: string, result: Omit<TaskResultDto, 'seen'> | null): void;
   /** The version `checkForUpdate` finds on the simulated release (`null`: up to date). */
   setAvailableUpdate(version: string | null): void;
+  /**
+   * Puts (or, with `null`, removes) a saved scan of `letter` on the simulated disk, as if a scan
+   * of that drive had finished at `finishedAtMs` in an earlier session (REQ-082).
+   */
+  setSavedScan(letter: string, finishedAtMs: number | null): void;
+  /** The next completed scan cannot be saved: its saved event carries this `save_error`. */
+  failNextSave(error: 'disk_full' | 'failed'): void;
   /** Every command call so far, in order. */
   calls(): readonly MockCall[];
+  /** Whether expert mode is on in the simulated backend. */
+  expertMode(): boolean;
 }
 
 export interface MockOptions {
@@ -81,10 +113,14 @@ export interface MockOptions {
   autoFinishScan?: boolean;
   /** Add a candidate that admits permanent delete, to see its option and dialog (default false). */
   permanentDeleteCandidate?: boolean;
+  /** Drives that start with a saved scan from an earlier session (default none). */
+  savedScans?: readonly string[];
   /** Add two `elevated` candidates (the same rule twice plus another), default false. */
   elevatedCandidates?: boolean;
   /** The administrator helper exists (default true). */
   elevationAvailable?: boolean;
+  /** Command rules whose tool is not on the computer: rule id → tool name (default none). */
+  missingTools?: Readonly<Record<string, string>>;
 }
 
 export interface MockIpc {
@@ -103,6 +139,8 @@ interface TreeNode {
   children: TreeNode[];
   /** Protected zone (REQ-018): `Windows` and everything under it. */
   protected: boolean;
+  /** Full path, `C:\Users\usuario`, to match the exclusions. */
+  path: string;
 }
 
 /** `scale` makes the categories weigh differently, so the bar and the manifest look like a disk. */
@@ -130,6 +168,7 @@ function buildTree(): { byId: Map<number, TreeNode> } {
       size,
       children: [],
       protected: false,
+      path: name,
     };
     byId.set(node.id, node);
     return node;
@@ -145,14 +184,17 @@ function buildTree(): { byId: Map<number, TreeNode> } {
           : `${isFile ? 'archivo' : 'carpeta'}-${String(i).padStart(2, '0')}`;
       const child = make(name, isFile ? 'file' : 'dir', parent.category, size);
       child.protected = parent.protected;
+      child.path = `${parent.path}\\${name}`;
       parent.children.push(child);
       if (i < withChildren) fill(child, level + 1, seed, scale);
     }
     parent.size = parent.children.reduce((sum, c) => sum + c.size, 0);
   };
   const root = make('C:\\', 'dir', 'other', 0);
+  root.path = 'C:';
   TOP_LEVEL.forEach((top, index) => {
     const node = make(top.name, 'dir', top.category, 0);
+    node.path = `C:\\${top.name}`;
     node.protected = top.name === 'Windows';
     root.children.push(node);
     fill(node, 2, index, top.scale);
@@ -161,7 +203,27 @@ function buildTree(): { byId: Map<number, TreeNode> } {
   return { byId };
 }
 
-function toView(node: TreeNode, depth: number): NodeView {
+/**
+ * Simplified matcher of the mock: a pattern (no wildcards but a final `\\**`) covers the path
+ * and everything under it, ignoring case. The real one is `ExclusionSet` in crates/rules.
+ */
+export function mockIsExcluded(path: string, exclusions: readonly string[]): boolean {
+  const target = path.toLowerCase();
+  return exclusions.some((raw) => {
+    const pattern = raw
+      .replace(/\//g, '\\')
+      .replace(/\\\*\*$/, '')
+      .replace(/\\+$/, '')
+      .toLowerCase();
+    return pattern !== '' && (target === pattern || target.startsWith(`${pattern}\\`));
+  });
+}
+
+function toView(
+  node: TreeNode,
+  depth: number,
+  isExcluded: (path: string) => boolean = () => false,
+): NodeView {
   const view: NodeView = {
     id: node.id,
     name: node.name,
@@ -171,12 +233,16 @@ function toView(node: TreeNode, depth: number): NodeView {
     on_disk: Math.ceil(node.size / 4096) * 4096,
     protected: node.protected,
   };
+  if (isExcluded(node.path)) view.excluded = true;
+  // Windows is the System tier (REQ-089); the drive root holds it.
+  if (node.protected) view.tier = 'system';
+  if (node.id === 0) view.contains_system = true;
   if (node.children.length > 0) {
     if (depth > 0) {
       view.children = node.children
         .slice(0, MAX_CHILDREN)
         .sort((a, b) => b.size - a.size || a.id - b.id)
-        .map((child) => toView(child, depth - 1));
+        .map((child) => toView(child, depth - 1, isExcluded));
     } else {
       view.more = true;
     }
@@ -194,6 +260,8 @@ const DRIVES: readonly DriveDto[] = [
     label: 'Windows',
     filesystem: 'NTFS',
     media: 'nvme',
+    recycle_bin: false,
+    scannable: true,
   },
   {
     letter: 'D',
@@ -204,6 +272,8 @@ const DRIVES: readonly DriveDto[] = [
     label: 'Datos',
     filesystem: 'NTFS',
     media: 'hdd',
+    recycle_bin: false,
+    scannable: true,
   },
   {
     letter: 'E',
@@ -213,10 +283,60 @@ const DRIVES: readonly DriveDto[] = [
     free_bytes: 30 * GIB,
     filesystem: 'exFAT',
     media: 'removable',
+    recycle_bin: false,
+    scannable: false,
   },
 ];
 
 const USER_DIR = 'C:\\Users\\usuario';
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+/** Last simulated scan: 1 Dec 2026, 10:00 UTC. */
+const LAST_SCAN_MS = Date.UTC(2026, 11, 1, 10, 0, 0);
+
+/** Scan history of the mock: eight weekly scans of C: and three of D: (REQ-086). */
+export function mockHistory(): ScanHistoryDto {
+  const points = (capacity: number, used: readonly number[], every: number) =>
+    used.map((gib, i) => ({
+      taken_at_ms: LAST_SCAN_MS - (used.length - 1 - i) * every * DAY_MS,
+      capacity,
+      used: gib * GIB,
+      categories: [90, 40, 45, 25, 30, 15, 60, 10].map((share) =>
+        Math.round((share / 315) * gib * GIB),
+      ),
+    }));
+  return {
+    volumes: [
+      {
+        letter: 'C',
+        points: points(476 * GIB, [318, 322, 321, 329, 334, 331, 347, 356], 7),
+        growth: {
+          from_ms: LAST_SCAN_MS - 7 * DAY_MS,
+          to_ms: LAST_SCAN_MS,
+          grew: [
+            { path: 'Juegos\\carpeta-00', before: 61 * GIB, after: 72 * GIB },
+            { path: 'Users\\usuario\\Downloads', before: 8 * GIB, after: 12 * GIB },
+            { path: 'Users\\usuario\\AppData', before: 21 * GIB, after: 23 * GIB },
+          ],
+          shrank: [
+            { path: 'Users\\usuario\\Videos', before: 15 * GIB, after: 11 * GIB },
+            { path: 'Windows\\Temp', before: 3 * GIB, after: 1 * GIB },
+          ],
+        },
+      },
+      {
+        letter: 'D',
+        points: points(931 * GIB, [402, 415, 431], 14),
+        growth: {
+          from_ms: LAST_SCAN_MS - 14 * DAY_MS,
+          to_ms: LAST_SCAN_MS,
+          grew: [{ path: 'Fotos\\2026', before: 40 * GIB, after: 56 * GIB }],
+          shrank: [],
+        },
+      },
+    ],
+  };
+}
 
 function candidate(
   id: number,
@@ -478,9 +598,17 @@ export function createMockIpc(options: MockOptions = {}): MockIpc {
   const failEvery = new Map<CommandName, IpcError>();
   const progressListeners = new Set<(event: ProgressEvent) => void>();
   const finishedListeners = new Set<(event: FinishedEvent) => void>();
+  const savedListeners = new Set<(event: SavedEvent) => void>();
+  const recommendationsListeners = new Set<(event: RecommendationsChangedEvent) => void>();
   const plans = new Map<string, Plan>();
   let busy = false;
   let portable = false;
+  let portableScheduling = false;
+  let portablePackage = false;
+  let staleTasks = 0;
+  let drives: DriveDto[] | null = null;
+  let cloudStorage: CloudStorageDto = { roots: [] };
+  let freeUpGroups: FreeUpDto['groups'] = [];
   let taskCounter = 0;
   const tasks = new Map<string, ScheduledDto>();
   const taskResults = new Map<string, Omit<TaskResultDto, 'seen'>>();
@@ -490,16 +618,53 @@ export function createMockIpc(options: MockOptions = {}): MockIpc {
   let scanCounter = 0;
   let currentScan = 0;
   let readableScan = 0;
+  /** Drive of the scan in progress, and of the live tree in memory. */
+  let currentLetter = '';
+  let readableLetter = '';
+  /** The tree in memory is a saved scan (REQ-083): read-only, nothing acts on it (REQ-084). */
+  let readOnly = false;
+  let readableFinishedAt = 0;
+  let nextSaveError: 'disk_full' | 'failed' | null = null;
+  const savedScans = new Map<string, SavedScanDto>();
+  const totalSize = byId.get(0)?.size ?? 0;
+  const savedScan = (letter: string, finishedAtMs: number): SavedScanDto => {
+    const drive = DRIVES.find((d) => d.letter === letter);
+    return {
+      letter,
+      finished_at_ms: finishedAtMs,
+      elapsed_ms: 38_000,
+      entries: byId.size,
+      files: fileCount,
+      logical_bytes: totalSize,
+      allocated_bytes: totalSize,
+      category_bytes: {
+        logical: [0.35, 0.1, 0.12, 0, 0.08, 0.05, 0.3, 0].map((f) => Math.round(totalSize * f)),
+        on_disk: [0.35, 0.1, 0.12, 0, 0.08, 0.05, 0.3, 0].map((f) => Math.round(totalSize * f)),
+      },
+      total_bytes: drive?.total_bytes ?? 0,
+      free_bytes: drive?.free_bytes ?? 0,
+      file_bytes: 3 * MIB,
+    };
+  };
+  for (const letter of options.savedScans ?? []) {
+    savedScans.set(letter, savedScan(letter, Date.now() - 3 * 24 * 3600 * 1000));
+  }
   let planCounter = 0;
   let settings: Settings = {
-    version: 4,
+    version: 5,
     markers: {},
     updates_enabled: true,
     language: 'es',
     theme: 'system',
+    exclusions: [],
   };
+  let history: ScanHistoryDto = mockHistory();
   let nextPickedFolder: string | null = null;
   let availableUpdate: string | null = null;
+  let expert = false;
+  let searchCounter = 0;
+  let lastSearch: DuplicatesDto | null = null;
+  const duplicatesListeners = new Set<(event: DuplicatesProgressEvent) => void>();
 
   const enter = (command: CommandName, args: Record<string, unknown> = {}): void => {
     calls.push({ command, args });
@@ -518,13 +683,14 @@ export function createMockIpc(options: MockOptions = {}): MockIpc {
     if (dialog === 'cancel') throw new IpcError('Cancelled', 'cancelado por el usuario');
   };
   const guardPortable = (): void => {
-    if (portable) {
+    if (portable && !portableScheduling) {
       throw new IpcError(
         'UnsupportedInPortable',
         'la programación de tareas solo está disponible en la versión instalada',
       );
     }
   };
+  const currentDrives = (): readonly DriveDto[] => drives ?? DRIVES;
   const safeRules = new Set(CANDIDATES.filter((c) => c.risk === 'seguro').map((c) => c.rule_id));
   const checkSchedule = (schedule: ScheduleDto): ScheduleDto => {
     range('hora', schedule.hour, 0, 23);
@@ -559,13 +725,44 @@ export function createMockIpc(options: MockOptions = {}): MockIpc {
     const brake = input.brake ?? { enabled: true, factor: 3, min_bytes: GIB, runs: 5 };
     range('factor', brake.factor, 1, 1000);
     range('ejecuciones', brake.runs, 1, 50);
+    const mode = input.mode ?? 'scan_only';
+    const preview = { ...previewBytes };
+    let approval: ScheduledDto['approval'] = null;
+    // Like `approve` in the backend: a «clean» task keeps what the preview of this session showed
+    // for its rules, and nothing else.
+    if (mode === 'clean') {
+      if (input.plan_id === undefined) {
+        throw new IpcError(
+          'InvalidArgument',
+          'para limpiar, la tarea necesita la vista previa de un análisis de esta sesión',
+        );
+      }
+      const found = plans.get(input.plan_id);
+      if (!found) throw new IpcError('Rejected', 'la vista previa ya no existe');
+      const approved = found.items.filter((i) => rules.includes(i.rule_id));
+      if (approved.length === 0) {
+        throw new IpcError(
+          'InvalidArgument',
+          'la vista previa no tiene nada de las reglas elegidas',
+        );
+      }
+      for (const item of approved) preview[item.rule_id] = 0;
+      for (const item of approved) {
+        preview[item.rule_id] = (preview[item.rule_id] ?? 0) + item.size_on_disk;
+      }
+      approval = {
+        items: approved.length,
+        bytes: approved.reduce((sum, i) => sum + i.size_on_disk, 0),
+      };
+    }
     return {
       id,
-      mode: input.mode ?? 'scan_only',
+      mode,
       target: `${input.drive.toUpperCase()}:\\`,
       rules: [...rules],
       brake: { ...brake },
-      preview_bytes: { ...previewBytes },
+      preview_bytes: preview,
+      approval,
       schedule,
       next_run: nextRun(schedule),
     };
@@ -573,6 +770,15 @@ export function createMockIpc(options: MockOptions = {}): MockIpc {
   const requireScan = (scanId: number): void => {
     if (readableScan === 0) throw new IpcError('NoScan', 'no hay un análisis terminado');
     if (scanId !== readableScan) throw new IpcError('NotFound', 'el análisis ya no existe');
+  };
+  /** Like `require_live_scan` (REQ-084): only the live scan of this session can be acted on. */
+  const requireLive = (scanId: number): void => {
+    if (readableScan === 0 || scanId !== readableScan || readOnly) {
+      throw new IpcError(
+        'Rejected',
+        'estos datos no son de un análisis hecho en esta sesión y pueden haber cambiado: vuelve a analizar para limpiar',
+      );
+    }
   };
   const range = (name: string, value: number, min: number, max: number): void => {
     if (!Number.isInteger(value) || value < min || value > max) {
@@ -596,7 +802,7 @@ export function createMockIpc(options: MockOptions = {}): MockIpc {
       elapsed_ms: 1500,
       top: [
         { name: 'Juegos', allocated_bytes: 6 * GIB, category: 'games' },
-        { name: 'Users', allocated_bytes: 3 * GIB, category: 'other' },
+        { name: 'Users', allocated_bytes: 3 * GIB, category: 'personal' },
       ],
       done: false,
       cancelled: false,
@@ -608,7 +814,15 @@ export function createMockIpc(options: MockOptions = {}): MockIpc {
     });
   };
   const finishScan = (outcome: ScanOutcome = 'completed', message?: string): void => {
-    if (outcome === 'completed') readableScan = currentScan;
+    const finishedAt = Date.now();
+    const saveError = outcome === 'completed' ? nextSaveError : null;
+    if (outcome === 'completed') {
+      readableScan = currentScan;
+      readableLetter = currentLetter;
+      readOnly = false;
+      readableFinishedAt = finishedAt;
+      nextSaveError = null;
+    }
     emitProgress({ done: true, cancelled: outcome === 'cancelled', current_path: undefined });
     const event: FinishedEvent = {
       scan_id: currentScan,
@@ -616,11 +830,21 @@ export function createMockIpc(options: MockOptions = {}): MockIpc {
       entries: outcome === 'completed' ? byId.size : 0,
       files: outcome === 'completed' ? fileCount : 0,
       elapsed_ms: 38_000,
-      finished_at_ms: Date.now(),
+      finished_at_ms: finishedAt,
       ...(message === undefined ? {} : { message }),
     };
     finishedListeners.forEach((handler) => {
       handler(event);
+    });
+    if (outcome !== 'completed') return;
+    // Como el backend: el escaneo se guarda después de avisar que terminó (REQ-082).
+    if (saveError === null) savedScans.set(currentLetter, savedScan(currentLetter, finishedAt));
+    const saved: SavedEvent = {
+      scan_id: currentScan,
+      ...(saveError === null ? {} : { save_error: saveError }),
+    };
+    savedListeners.forEach((handler) => {
+      handler(saved);
     });
   };
 
@@ -644,20 +868,124 @@ export function createMockIpc(options: MockOptions = {}): MockIpc {
     };
   };
 
+  /**
+   * A Recycle Bin report for these items, with the engine's tokens. `kept` is what stayed inside a
+   * folder (excluded or protected entries): the folder stays and only the rest goes, as the
+   * engine does.
+   */
+  const recycledReport = (
+    items: { node_id: number; path: string; size: number; kept?: number; keptEntries?: number }[],
+  ) => {
+    const report: ManualReportDto = {
+      items: items.map((i) => {
+        const kept = i.kept ?? 0;
+        return kept > 0
+          ? {
+              node_id: i.node_id,
+              path: i.path,
+              size_on_disk: i.size,
+              result: 'contents_moved_to_recycle_bin',
+              contents_recycled: 1,
+              contents_kept: i.keptEntries ?? 1,
+              contents_failed: 0,
+              kept_bytes: kept,
+              failed_bytes: 0,
+            }
+          : {
+              node_id: i.node_id,
+              path: i.path,
+              size_on_disk: i.size,
+              result: 'moved_to_recycle_bin',
+              kept_bytes: 0,
+              failed_bytes: 0,
+            };
+      }),
+      cancelled: false,
+      lock_was_abandoned: false,
+      log_errors: 0,
+      moved_to_recycle_bin_bytes: items.reduce((sum, i) => sum + i.size - (i.kept ?? 0), 0),
+      kept_bytes: items.reduce((sum, i) => sum + (i.kept ?? 0), 0),
+    };
+    return report;
+  };
+  /** Excluded or protected entries below `node` that a send would leave in place (topmost only). */
+  const keptBelow = (node: TreeNode): { bytes: number; entries: number } =>
+    node.children.reduce(
+      (acc, child) => {
+        if (child.protected || mockIsExcluded(child.path, settings.exclusions)) {
+          return { bytes: acc.bytes + child.size, entries: acc.entries + 1 };
+        }
+        const inner = keptBelow(child);
+        return { bytes: acc.bytes + inner.bytes, entries: acc.entries + inner.entries };
+      },
+      { bytes: 0, entries: 0 },
+    );
+  /** Path of a node of the simulated tree. */
+  const pathOf = (id: number): string => {
+    const names: string[] = [];
+    const walk = (node: TreeNode, trail: string[]): boolean => {
+      if (node.id === id) {
+        names.push(...trail, node.name);
+        return true;
+      }
+      return node.children.some((c) => walk(c, [...trail, node.name]));
+    };
+    const root = byId.get(0);
+    if (root) walk(root, []);
+    return names.join('\\').replace('C:\\\\', 'C:\\');
+  };
+  /** Two groups; one copy of the first is in Downloads (personal data, needs expert mode). */
+  const duplicateGroups = (): DuplicatesDto['groups'] => {
+    const day = 86_400_000;
+    const base = Date.UTC(2026, 10, 2, 9, 30);
+    return [
+      {
+        size: 700 * MIB,
+        recoverable: 1400 * MIB,
+        copies: [
+          { node_id: 101, path: 'D:\\Videos\\viaje.mp4', on_disk: 700 * MIB, modified_ms: base },
+          {
+            node_id: 102,
+            path: `${USER_DIR}\\Downloads\\viaje.mp4`,
+            on_disk: 700 * MIB,
+            modified_ms: base + day,
+            tier: 'user_data',
+          },
+          {
+            node_id: 103,
+            path: `${USER_DIR}\\AppData\\Local\\Temp\\viaje (1).mp4`,
+            on_disk: 700 * MIB,
+            modified_ms: base + 2 * day,
+          },
+        ],
+      },
+      {
+        size: 12 * MIB,
+        recoverable: 12 * MIB,
+        copies: [
+          { node_id: 201, path: 'D:\\Backup\\fotos.zip', on_disk: 12 * MIB, modified_ms: base },
+          { node_id: 202, path: 'D:\\Backup\\fotos (2).zip', on_disk: 12 * MIB, modified_ms: base },
+        ],
+      },
+    ];
+  };
+
   const raw: IpcApi = {
     listDrives() {
       enter('list_drives');
-      return Promise.resolve(DRIVES.map((d) => ({ ...d })));
+      return Promise.resolve(currentDrives().map((d) => ({ ...d })));
     },
     startScan(letter) {
       enter('start_scan', { letter });
       if (!/^[A-Za-z]$/.test(letter)) throw new IpcError('InvalidArgument', 'letra no válida');
-      if (!DRIVES.some((d) => d.letter === letter.toUpperCase())) {
+      const drive = currentDrives().find((d) => d.letter === letter.toUpperCase());
+      if (drive === undefined) {
         throw new IpcError('NotFound', 'la unidad no está disponible');
       }
       guardBusy();
       scanCounter += 1;
       currentScan = scanCounter;
+      currentLetter = letter.toUpperCase();
       if (autoFinish)
         queueMicrotask(() => {
           finishScan('completed');
@@ -666,6 +994,12 @@ export function createMockIpc(options: MockOptions = {}): MockIpc {
     },
     startScanElevated(letter) {
       enter('start_scan_elevated', { letter });
+      if (currentDrives().find((d) => d.letter === letter.toUpperCase())?.class === 'network') {
+        throw new IpcError(
+          'Rejected',
+          'una unidad de red se analiza sin permisos de administrador',
+        );
+      }
       if (dialog === 'cancel') throw new IpcError('Cancelled', 'cancelado por el usuario');
       return raw.startScan(letter);
     },
@@ -678,7 +1012,7 @@ export function createMockIpc(options: MockOptions = {}): MockIpc {
       if (candidateIds.length === 0 || new Set(candidateIds).size !== candidateIds.length) {
         throw new IpcError('InvalidArgument', 'ids vacíos o repetidos');
       }
-      requireScan(scanId);
+      requireLive(scanId);
       const rules = new Map<string, number>();
       for (const cid of candidateIds) {
         const c = CANDIDATES.find((x) => x.id === cid);
@@ -715,7 +1049,12 @@ export function createMockIpc(options: MockOptions = {}): MockIpc {
       requireScan(scanId);
       const node = byId.get(nodeId);
       if (!node) throw new IpcError('NotFound', 'el nodo no existe en este análisis');
-      const view: ExplorerView = { version: 1, root: toView(node, depth ?? DEFAULT_DEPTH) };
+      const view: ExplorerView = {
+        version: 1,
+        root: toView(node, depth ?? DEFAULT_DEPTH, (path) =>
+          mockIsExcluded(path, settings.exclusions),
+        ),
+      };
       return Promise.resolve(view);
     },
     getRecommendations(scanId, offset, limit) {
@@ -730,6 +1069,7 @@ export function createMockIpc(options: MockOptions = {}): MockIpc {
         total_freeable_bytes: CANDIDATES.reduce((s, c) => s + c.freeable_bytes, 0),
         items: CANDIDATES.slice(offset, offset + limit).map((c) => ({ ...c })),
         protected_zones: protectedZones(),
+        ...(readOnly ? { estimated_from_ms: readableFinishedAt } : {}),
         disabled: [
           {
             id: 'regla-sin-marcador',
@@ -746,7 +1086,8 @@ export function createMockIpc(options: MockOptions = {}): MockIpc {
         read_only: false,
         rejected: null,
         portable,
-        keeps_scheduled: portable,
+        keeps_scheduled: portable && !portableScheduling,
+        scheduling: !portable || portableScheduling,
       };
       return Promise.resolve(dto);
     },
@@ -758,19 +1099,54 @@ export function createMockIpc(options: MockOptions = {}): MockIpc {
       if (typeof next.updates_enabled !== 'boolean') {
         throw new IpcError('InvalidArgument', 'ajuste de actualizaciones no válido');
       }
+      if (next.exclusions.length > 100) {
+        throw new IpcError(
+          'InvalidArgument',
+          `hay ${next.exclusions.length} exclusiones y el máximo es 100`,
+        );
+      }
+      const bad = next.exclusions.findIndex(
+        (p) => !/^([a-zA-Z]:|\\\\|%[A-Za-z()0-9]+%|\*\*)/.test(p.trim()) || p.length > 512,
+      );
+      if (bad >= 0) {
+        throw new IpcError(
+          'InvalidArgument',
+          `las exclusiones no son válidas: exclusión ${bad + 1}: no es una ruta absoluta`,
+        );
+      }
+      const previous = settings.exclusions;
       settings = {
         version: next.version,
         markers: { ...next.markers },
         updates_enabled: next.updates_enabled,
         language: next.language,
         theme: next.theme,
+        exclusions: next.exclusions.map((p) => p.trim().replace(/\//g, '\\').replace(/\\+$/, '')),
       };
+      // REQ-097: como el backend, otras exclusiones recalculan las recomendaciones en memoria (aquí
+      // no cambian: los ids quedan igual) y las vistas previas guardadas dejan de valer.
+      const changed =
+        previous.length !== settings.exclusions.length ||
+        previous.some((p, i) => p !== settings.exclusions[i]);
+      if (changed) {
+        plans.clear();
+        if (readableScan !== 0) {
+          const event: RecommendationsChangedEvent = {
+            scan_id: readableScan,
+            ids: CANDIDATES.map((_, i) => i),
+          };
+          recommendationsListeners.forEach((handler) => {
+            handler(event);
+          });
+        }
+      }
       return Promise.resolve({
         settings,
         read_only: false,
         rejected: null,
         portable,
-        keeps_scheduled: portable,
+        keeps_scheduled: portable && !portableScheduling,
+        scheduling: !portable || portableScheduling,
       });
     },
     pickMarkerFolder(marker) {
@@ -789,13 +1165,17 @@ export function createMockIpc(options: MockOptions = {}): MockIpc {
           read_only: false,
           rejected: null,
           portable,
-          keeps_scheduled: portable,
+          keeps_scheduled: portable && !portableScheduling,
+          scheduling: !portable || portableScheduling,
         },
       });
     },
     deleteLocalData() {
       enter('delete_local_data');
       guardBusy();
+      savedScans.clear();
+      if (readOnly) readableScan = 0;
+      history = { volumes: [] };
       return Promise.resolve({
         removed_files: 4,
         removed_dirs: 2,
@@ -811,15 +1191,28 @@ export function createMockIpc(options: MockOptions = {}): MockIpc {
       if (candidateIds.length === 0 || new Set(candidateIds).size !== candidateIds.length) {
         throw new IpcError('InvalidArgument', 'ids vacíos o repetidos');
       }
-      requireScan(scanId);
-      const items: PreviewItemDto[] = candidateIds.map((cid, index) => {
+      requireLive(scanId);
+      const skipped: PreviewSkippedDto[] = [];
+      const items: PreviewItemDto[] = [];
+      for (const cid of candidateIds) {
         const c = CANDIDATES[cid];
         if (!c) throw new IpcError('NotFound', 'candidato desconocido');
         if (c.actionability.kind !== 'executable') {
           throw new IpcError('Rejected', 'este candidato no se puede ejecutar');
         }
+        const missing = options.missingTools?.[c.rule_id];
+        if (c.method === 'command' && missing !== undefined) {
+          // Como el backend: la regla queda fuera con su motivo y el resto sigue.
+          skipped.push({
+            candidate_id: c.id,
+            rule_id: c.rule_id,
+            reason: 'tool_not_found',
+            tool: missing,
+          });
+          continue;
+        }
         const item: PreviewItemDto = {
-          id: index,
+          id: items.length,
           candidate_id: c.id,
           rule_id: c.rule_id,
           path: c.path,
@@ -834,15 +1227,20 @@ export function createMockIpc(options: MockOptions = {}): MockIpc {
             ...(c.id === UNKNOWN_TOOL_ID ? { reason: 'firma no reconocida' } : {}),
           };
         }
-        return item;
-      });
-      planCounter += 1;
+        items.push(item);
+      }
+      let planId = '';
+      if (items.length > 0) {
+        planCounter += 1;
+        planId = `plan-${planCounter}`;
+        plans.set(planId, { id: planId, items });
+      }
       const dto: PreviewDto = {
-        plan_id: `plan-${planCounter}`,
+        plan_id: planId,
         items,
         total_bytes: items.reduce((s, i) => s + i.size_on_disk, 0),
+        ...(skipped.length > 0 ? { skipped } : {}),
       };
-      plans.set(dto.plan_id, { id: dto.plan_id, items });
       return Promise.resolve(dto);
     },
     dryRun(planId) {
@@ -886,7 +1284,7 @@ export function createMockIpc(options: MockOptions = {}): MockIpc {
           size_on_disk: i.size_on_disk,
           action,
           ...(i.command ? { command_line: i.command.command_line } : {}),
-          result: action === 'recycle' ? 'recycled' : 'freed',
+          result: action === 'recycle' ? 'moved_to_recycle_bin' : 'freed',
         };
       });
       return Promise.resolve(report(planId, items, false, permanent));
@@ -945,6 +1343,7 @@ export function createMockIpc(options: MockOptions = {}): MockIpc {
     },
     openSettings(candidateId) {
       enter('open_settings', { candidateId });
+      if (readableScan === 0 || readOnly) requireLive(-1);
       const found = CANDIDATES.find((c) => c.id === candidateId);
       if (!found) throw new IpcError('NotFound', `el candidato ${candidateId} no existe`);
       if (!found.has_settings_action) {
@@ -1036,6 +1435,7 @@ export function createMockIpc(options: MockOptions = {}): MockIpc {
         notes: null,
         portable,
         releases_url: null,
+        portable_package: false,
         message: null,
       };
       // Switch off: no "request" is made, like the real command (REQ-048).
@@ -1047,17 +1447,22 @@ export function createMockIpc(options: MockOptions = {}): MockIpc {
         version: availableUpdate,
         notes: 'Novedades de prueba',
         releases_url: portable ? 'https://github.com/ZahiriNatZuke/spacewise/releases' : null,
+        portable_package: portable && portablePackage,
       });
+    },
+    getScanHistory() {
+      enter('get_scan_history');
+      return Promise.resolve(structuredClone(history));
     },
     installUpdate() {
       enter('install_update');
       if (!settings.updates_enabled) {
         throw new IpcError('Rejected', 'las actualizaciones están apagadas en Ajustes');
       }
-      if (portable) {
+      if (portable && !portablePackage) {
         throw new IpcError(
           'UnsupportedInPortable',
-          'la versión portable no instala actualizaciones: descarga la nueva desde la página de versiones',
+          'esta versión no trae el paquete portable firmado: descarga la nueva desde la página de versiones',
         );
       }
       if (availableUpdate === null) {
@@ -1066,6 +1471,220 @@ export function createMockIpc(options: MockOptions = {}): MockIpc {
       if (dialog === 'cancel') throw new IpcError('Cancelled', 'actualización cancelada');
       availableUpdate = null;
       return Promise.resolve();
+    },
+    listSavedScans() {
+      enter('list_saved_scans');
+      return Promise.resolve(
+        DRIVES.flatMap((d) => {
+          const saved = savedScans.get(d.letter);
+          return saved === undefined ? [] : [structuredClone(saved)];
+        }),
+      );
+    },
+    loadSavedScan(letter) {
+      enter('load_saved_scan', { letter });
+      if (!/^[A-Za-z]$/.test(letter)) throw new IpcError('InvalidArgument', 'letra no válida');
+      const upper = letter.toUpperCase();
+      guardBusy();
+      const saved = savedScans.get(upper);
+      if (saved === undefined) {
+        throw new IpcError('NotFound', 'no hay un escaneo guardado de esta unidad');
+      }
+      if (
+        readableScan !== 0 &&
+        readableLetter === upper &&
+        readableFinishedAt === saved.finished_at_ms
+      ) {
+        return Promise.resolve({
+          scan_id: readableScan,
+          read_only: readOnly,
+          finished_at_ms: saved.finished_at_ms,
+        });
+      }
+      scanCounter += 1;
+      readableScan = scanCounter;
+      readableLetter = upper;
+      readOnly = true;
+      readableFinishedAt = saved.finished_at_ms;
+      return Promise.resolve({
+        scan_id: readableScan,
+        read_only: true,
+        finished_at_ms: saved.finished_at_ms,
+      });
+    },
+    getSavedScansSize() {
+      enter('get_saved_scans_size');
+      const files = [...savedScans.values()];
+      return Promise.resolve({
+        files: files.length,
+        bytes: files.reduce((sum, f) => sum + f.file_bytes, 0),
+      });
+    },
+    deleteSavedScans() {
+      enter('delete_saved_scans');
+      guardBusy();
+      const files = [...savedScans.values()];
+      savedScans.clear();
+      if (readOnly) readableScan = 0;
+      return Promise.resolve({
+        files: files.length,
+        bytes: files.reduce((sum, f) => sum + f.file_bytes, 0),
+      });
+    },
+    getExpertMode() {
+      enter('get_expert_mode');
+      return Promise.resolve(expert);
+    },
+    setExpertMode(on) {
+      enter('set_expert_mode', { on });
+      if (on && !expert) {
+        if (dialog === 'cancel') {
+          throw new IpcError('Cancelled', 'no se confirmó el modo experto; sigue apagado');
+        }
+        expert = true;
+      }
+      if (!on) expert = false;
+      return Promise.resolve(expert);
+    },
+    expertRecycle(scanId, nodeIds) {
+      enter('expert_recycle', { scanId, nodeIds });
+      if (nodeIds.length > 50) throw new IpcError('InvalidArgument', '«node_ids» supera los 50');
+      if (!expert) throw new IpcError('Rejected', 'el modo experto está apagado');
+      requireLive(scanId);
+      if (nodeIds.length === 0) throw new IpcError('Rejected', 'no se eligió ningún elemento');
+      const items = nodeIds.map((id) => {
+        const node = byId.get(id);
+        if (!node || id === 0) throw new IpcError('Rejected', `el nodo ${id} no se puede enviar`);
+        if (node.protected) {
+          throw new IpcError('Rejected', `el nodo ${id} es una zona protegida del sistema`);
+        }
+        // REQ-097: una ruta excluida en Ajustes nunca se envía.
+        if (mockIsExcluded(node.path, settings.exclusions)) {
+          throw new IpcError('Rejected', `«${node.path}» está en una ruta excluida en Ajustes`);
+        }
+        const kept = keptBelow(node);
+        return {
+          node_id: id,
+          path: pathOf(id),
+          size: node.size,
+          kept: kept.bytes,
+          keptEntries: kept.entries,
+        };
+      });
+      guardBusy();
+      guardDialog();
+      return Promise.resolve(recycledReport(items));
+    },
+    findDuplicates(scanId, minSize) {
+      enter('find_duplicates', { scanId, minSize });
+      range('min_size', minSize, 64 * 1024, GIB);
+      requireLive(scanId);
+      const event: DuplicatesProgressEvent = {
+        scan_id: scanId,
+        phase: 'full',
+        files_done: 5,
+        files_total: 5,
+        bytes_done: 2124 * MIB,
+        bytes_total: 2124 * MIB,
+      };
+      duplicatesListeners.forEach((handler) => {
+        handler(event);
+      });
+      const groups = duplicateGroups().filter((g) => g.size >= minSize);
+      searchCounter += 1;
+      lastSearch = {
+        search_id: searchCounter,
+        scan_id: scanId,
+        min_size: minSize,
+        groups,
+        groups_dropped: 0,
+        recoverable: groups.reduce((sum, g) => sum + g.recoverable, 0),
+        skipped: { cloud: 2, system: 14, hardlinks: 1, reparse: 0, excluded: 0, unreadable: 0 },
+        cancelled: false,
+      };
+      return Promise.resolve(structuredClone(lastSearch));
+    },
+    cancelDuplicates() {
+      enter('cancel_duplicates');
+      throw new IpcError('NotFound', 'no hay una búsqueda de duplicados en curso');
+    },
+    recycleDuplicates(scanId, searchId, selections) {
+      enter('recycle_duplicates', { scanId, searchId, selections });
+      requireLive(scanId);
+      if (lastSearch === null || lastSearch.search_id !== searchId) {
+        throw new IpcError('NotFound', 'esa búsqueda de duplicados ya no está disponible');
+      }
+      const search = lastSearch;
+      const total = selections.reduce((sum, s) => sum + s.copies.length, 0);
+      if (total === 0) throw new IpcError('Rejected', 'no se eligió ninguna copia');
+      if (total > 50) throw new IpcError('Rejected', 'como mucho 50 copias por orden');
+      const items = selections.flatMap((s) => {
+        const group = search.groups[s.group];
+        if (!group) throw new IpcError('Rejected', `el grupo ${s.group} no está en la búsqueda`);
+        if (new Set(s.copies).size >= group.copies.length) {
+          throw new IpcError('Rejected', `en el grupo ${s.group} debe quedar al menos una copia`);
+        }
+        return s.copies.map((c) => {
+          const copy = group.copies[c];
+          if (!copy) throw new IpcError('Rejected', `la copia ${c} no está en el grupo`);
+          if (copy.tier === 'user_data' && !expert) {
+            throw new IpcError('Rejected', 'son datos personales: necesita el modo experto');
+          }
+          return { node_id: copy.node_id, path: copy.path, size: copy.on_disk };
+        });
+      });
+      guardBusy();
+      guardDialog();
+      return Promise.resolve(recycledReport(items));
+    },
+    onDuplicatesProgress(handler) {
+      duplicatesListeners.add(handler);
+      return Promise.resolve(() => {
+        duplicatesListeners.delete(handler);
+      });
+    },
+    getCloudStorage() {
+      enter('get_cloud_storage');
+      return Promise.resolve(structuredClone(cloudStorage));
+    },
+    getFreeUp(scanId) {
+      enter('get_free_up', { scanId });
+      requireLive(scanId);
+      const groups = freeUpGroups.map((g) => ({ ...g }));
+      const dto: FreeUpDto = {
+        scan_id: scanId,
+        groups,
+        total_bytes: groups.reduce((sum, g) => sum + g.bytes, 0),
+        total_files: groups.reduce((sum, g) => sum + g.files, 0),
+        truncated: false,
+      };
+      return Promise.resolve(dto);
+    },
+    runFreeUp(scanId, groupIds) {
+      enter('run_free_up', { scanId, groupIds });
+      requireLive(scanId);
+      if (groupIds.length === 0) throw new IpcError('InvalidArgument', 'no hay carpetas elegidas');
+      const chosen = freeUpGroups.filter((g) => groupIds.includes(g.id));
+      if (chosen.length !== new Set(groupIds).size) {
+        throw new IpcError('InvalidArgument', 'una carpeta no está en la lista');
+      }
+      guardBusy();
+      guardDialog();
+      const bytes = chosen.reduce((sum, g) => sum + g.bytes, 0);
+      const report: FreeUpReportDto = {
+        requested: chosen.reduce((sum, g) => sum + g.files, 0),
+        requested_bytes: bytes,
+        freed_bytes: bytes,
+        pending: 0,
+        skipped: 0,
+        failed: 0,
+      };
+      freeUpGroups = freeUpGroups.filter((g) => !groupIds.includes(g.id));
+      return Promise.resolve(report);
+    },
+    getStaleTasks() {
+      enter('get_stale_tasks');
+      return Promise.resolve({ count: portable ? staleTasks : 0 });
     },
     onScanProgress(handler) {
       progressListeners.add(handler);
@@ -1077,6 +1696,18 @@ export function createMockIpc(options: MockOptions = {}): MockIpc {
       finishedListeners.add(handler);
       return Promise.resolve(() => {
         finishedListeners.delete(handler);
+      });
+    },
+    onScanSaved(handler) {
+      savedListeners.add(handler);
+      return Promise.resolve(() => {
+        savedListeners.delete(handler);
+      });
+    },
+    onRecommendationsChanged(handler) {
+      recommendationsListeners.add(handler);
+      return Promise.resolve(() => {
+        recommendationsListeners.delete(handler);
       });
     },
   };
@@ -1115,6 +1746,24 @@ export function createMockIpc(options: MockOptions = {}): MockIpc {
     setPortable(value) {
       portable = value;
     },
+    setPortableScheduling(value) {
+      portableScheduling = value;
+    },
+    setPortablePackage(value) {
+      portablePackage = value;
+    },
+    setStaleTasks(count) {
+      staleTasks = count;
+    },
+    setDrives(next) {
+      drives = next === null ? null : next.map((d) => ({ ...d }));
+    },
+    setCloudStorage(storage) {
+      cloudStorage = structuredClone(storage);
+    },
+    setFreeUp(groups) {
+      freeUpGroups = groups.map((g) => ({ ...g }));
+    },
     setAvailableUpdate(version) {
       availableUpdate = version;
     },
@@ -1122,9 +1771,17 @@ export function createMockIpc(options: MockOptions = {}): MockIpc {
       if (result) taskResults.set(taskId, result);
       else taskResults.delete(taskId);
     },
+    setSavedScan(letter, finishedAtMs) {
+      if (finishedAtMs === null) savedScans.delete(letter);
+      else savedScans.set(letter, savedScan(letter, finishedAtMs));
+    },
+    failNextSave(error) {
+      nextSaveError = error;
+    },
     emitProgress,
     finishScan,
     calls: () => calls,
+    expertMode: () => expert,
   };
 
   return { api, controls };

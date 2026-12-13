@@ -21,6 +21,7 @@ use spacewise_cleaner::scheduled_store::write_atomic;
 use spacewise_rules::candidates::{Candidate, CandidateInputs, build_candidates};
 use spacewise_rules::detect::{Probe, RealProbe};
 use spacewise_rules::estimate::{Estimate, LinkSource, SystemLinks};
+use spacewise_rules::exclusions::{self, ExclusionSet};
 use spacewise_rules::ffi::system::{SystemShortNames, SystemUpCase};
 use spacewise_rules::load::{RuleSet, load_embedded};
 use spacewise_rules::model::{Method, Risk};
@@ -63,6 +64,12 @@ pub struct RuleEnv {
     pub short_names: fn() -> Box<dyn ShortNames + Send + Sync>,
     /// Hardlink source.
     pub links: Box<dyn LinkSource>,
+    /// The user's exclusions from the app settings (REQ-097): never candidates.
+    pub exclusions: ExclusionSet,
+    /// The marker values the user chose in Settings (`{Projects}`, `{SteamLibrary}`), read from
+    /// the same settings file as the app. Without them a scheduled run would resolve
+    /// `{Projects}` to a detected folder instead of the chosen one.
+    pub markers: MarkerSettings,
 }
 
 /// Writes the warnings of a [`ProtectedSet`] (sync roots that could not be read) to the CLI's
@@ -83,17 +90,26 @@ pub fn system_protected_set() -> ProtectedSet {
 }
 
 impl RuleEnv {
-    /// The real machine.
-    #[must_use]
-    pub fn system() -> Self {
-        Self {
+    /// The real machine, with the exclusions and the marker values saved in `settings_file` (the
+    /// app's settings).
+    ///
+    /// # Errors
+    /// The exclusions cannot be read: the CLI then plans and cleans nothing.
+    pub fn system(settings_file: &Path) -> Result<Self, String> {
+        let exclusions = exclusions::system_from_settings(settings_file)
+            .map_err(|e| format!("cannot read the exclusions: {e}"))?;
+        let markers = MarkerSettings::read_from_settings(settings_file)
+            .map_err(|e| format!("cannot read the folders chosen in Settings: {e}"))?;
+        Ok(Self {
             env: Box::new(ProcessEnv),
             protected: system_protected_set(),
             probe: Box::new(RealProbe),
             upcase: || Box::new(SystemUpCase),
             short_names: || Box::new(SystemShortNames),
             links: Box::new(SystemLinks),
-        }
+            exclusions,
+            markers,
+        })
     }
 }
 
@@ -192,7 +208,7 @@ pub fn build_items(
         env.env.as_ref(),
         &env.protected,
         env.probe.as_ref(),
-        &MarkerSettings::new(),
+        &env.markers,
         (env.upcase)(),
         (env.short_names)(),
     );
@@ -208,6 +224,14 @@ pub fn build_items(
         links: env.links.as_ref(),
         cancelled: &|| false,
     });
+    let report = exclusions::apply_to_report(
+        report,
+        &scanned.tree,
+        &env.exclusions,
+        upcase.as_ref(),
+        short.as_ref(),
+        env.links.as_ref(),
+    );
 
     let wanted = |c: &Candidate| {
         c.preselected
@@ -423,7 +447,7 @@ pub fn load_plan(
         env.env.as_ref(),
         &env.protected,
         env.probe.as_ref(),
-        &MarkerSettings::new(),
+        &env.markers,
         (env.upcase)(),
         (env.short_names)(),
     );
@@ -461,6 +485,7 @@ pub fn load_plan(
             // Decided again by the engine on the handle (REQ-030).
             contents_only: false,
             protected_inside: false,
+            protected_entries: Vec::new(),
             nested_in: None,
         };
         if rule.method == Method::Command {

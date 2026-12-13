@@ -414,7 +414,6 @@ export function CleanupView({
           initialOpen={focusId === null ? undefined : [focusId]}
         />
       )}
-      {error !== null && <p role="alert">{error}</p>}
       {(elevatedItems.length > 0 || elevatedReport) && (
         <ElevatedGroup
           api={api}
@@ -429,6 +428,12 @@ export function CleanupView({
           {chosen.length > 0 &&
             t('cleanup.selected', { count: chosen.length, size: bytes(chosenBytes) })}
         </p>
+        {/* Junto al botón que la abre: al final de la lista no se veía y el botón parecía no hacer nada. */}
+        {error !== null && (
+          <p className="summary-strip cleanup-dock-error" data-tone="error" role="alert">
+            {t('cleanup.previewFailed', { error: untrustedLabel(error) })}
+          </p>
+        )}
         <div className="cleanup-dock-actions">
           {items !== null && items.length > 0 && (
             <button

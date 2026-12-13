@@ -23,6 +23,8 @@ export interface Datum {
   count: number;
   isOthers: boolean;
   protectedZone: boolean;
+  /** Ruta excluida por el usuario (REQ-097): se mide, pero nunca se propone limpiarla. */
+  excluded: boolean;
   kids: Datum[];
 }
 
@@ -59,6 +61,7 @@ export function buildDatum(
         count: view.others.count,
         isOthers: true,
         protectedZone: false,
+        excluded: false,
         kids: [],
       });
     }
@@ -73,6 +76,7 @@ export function buildDatum(
     count: 0,
     isOthers: false,
     protectedZone: isProtected(view),
+    excluded: view.excluded === true,
     kids,
   };
 }

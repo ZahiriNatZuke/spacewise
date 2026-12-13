@@ -81,14 +81,14 @@ impl IpcError {
     pub fn unsupported_in_portable() -> Self {
         Self::new(
             ErrorCode::UnsupportedInPortable,
-            "la programación de tareas solo está disponible en la versión instalada",
+            "la programación de tareas necesita la versión instalada, o la portable con el fichero «portable» en una carpeta solo tuya de una unidad fija",
         )
     }
 
     pub fn unsupported_in_portable_update() -> Self {
         Self::new(
             ErrorCode::UnsupportedInPortable,
-            "la versión portable no instala actualizaciones: descarga la nueva desde la página de versiones",
+            "esta versión no trae el paquete portable firmado: descarga la nueva desde la página de versiones",
         )
     }
 

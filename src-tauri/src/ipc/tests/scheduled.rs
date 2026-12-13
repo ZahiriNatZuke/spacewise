@@ -16,8 +16,8 @@ use spacewise_scheduler::{
 use super::fixture;
 use crate::ipc::error::{ErrorCode, IpcError};
 use crate::scheduled_ipc::{
-    ScheduleDto, ScheduledInput, WeekdayDto, correct_at_startup, create_scheduled_impl,
-    delete_scheduled_impl, get_scheduled_result_impl, list_scheduled_impl,
+    ApprovalDto, ScheduleDto, ScheduledInput, WeekdayDto, correct_at_startup,
+    create_scheduled_impl, delete_scheduled_impl, get_scheduled_result_impl, list_scheduled_impl,
     mark_scheduled_result_seen_impl, update_scheduled_impl,
 };
 use crate::state::AppState;
@@ -39,11 +39,44 @@ fn input() -> ScheduledInput {
         rules: vec!["crashdumps".to_owned()],
         brake: Brake::default(),
         preview_bytes: BTreeMap::new(),
+        plan_id: None,
         schedule: ScheduleDto::Daily {
             hour: 9,
             minute: 30,
         },
     }
+}
+
+/// Stores a preview in the engine, as `build_preview` does, with `(rule, path, bytes)` items.
+fn preview(state: &AppState, items: &[(&str, &str, u64)]) -> String {
+    use spacewise_cleaner::plan::PlannedItem;
+    let items = items
+        .iter()
+        .enumerate()
+        .map(|(n, (rule, path, bytes))| PlannedItem {
+            id: u32::try_from(n).unwrap(),
+            rule_id: (*rule).to_owned(),
+            path: (*path).to_owned(),
+            rule_root: r"D:\x".to_owned(),
+            size_on_disk: *bytes,
+            identity: None,
+            is_link: false,
+            method: spacewise_rules::model::Method::Delete,
+            permanent_allowed: false,
+            command: None,
+        })
+        .collect();
+    state.plans.insert(items).as_str().to_owned()
+}
+
+fn store(state: &AppState) -> spacewise_cleaner::scheduled_store::ScheduledStore {
+    spacewise_cleaner::scheduled_store::ScheduledStore::new(&spacewise_cleaner::env::CleanEnv::new(
+        state.data_dir.root(),
+    ))
+}
+
+fn approved_files(state: &AppState) -> usize {
+    std::fs::read_dir(store(state).approved_dir()).map_or(0, |d| d.count())
 }
 
 type Tweak = Box<dyn Fn(&mut ScheduledInput)>;
@@ -218,6 +251,13 @@ fn update_replaces_and_unknown_ids_are_not_found() {
     let mut changed = input();
     changed.mode = TaskMode::Clean;
     changed.drive = "D".to_owned();
+    changed.plan_id = Some(preview(
+        &f.state,
+        &[
+            ("crashdumps", r"D:\x\CrashDumps", 4096),
+            ("d3d-shader-cache", r"D:\x\D3DSCache", 100),
+        ],
+    ));
     changed.schedule = ScheduleDto::Daily {
         hour: 22,
         minute: 15,
@@ -226,6 +266,18 @@ fn update_replaces_and_unknown_ids_are_not_found() {
     assert_eq!(updated.id, created.id);
     assert_eq!(updated.mode, TaskMode::Clean);
     assert_eq!(updated.target, r"D:\");
+    // Only the chosen rule of the preview is approved, and its bytes are the reference.
+    assert_eq!(
+        updated.approval,
+        Some(ApprovalDto {
+            items: 1,
+            bytes: 4096
+        })
+    );
+    assert_eq!(
+        updated.preview_bytes,
+        BTreeMap::from([("crashdumps".to_owned(), 4096)])
+    );
     assert_eq!(
         fake.get(&created.id).unwrap().unwrap().schedule,
         Schedule::Daily {
@@ -243,6 +295,83 @@ fn update_replaces_and_unknown_ids_are_not_found() {
         code(delete_scheduled_impl(&f.state, "no-existe")),
         ErrorCode::NotFound
     );
+}
+
+// Scheduled cleanup scope (PC test 2026-12-12): a «clean» task stores what the user approved in
+// the preview of this session, resolved by the backend from the plan id; without a preview, with
+// an unknown one, one of another drive or one without the chosen rules nothing is written.
+#[test]
+fn a_clean_task_stores_the_approved_preview_and_refuses_without_one() {
+    let mut f = fixture();
+    let fake = with_double(&mut f.state);
+    let mut clean = input();
+    clean.mode = TaskMode::Clean;
+    clean.drive = "D".to_owned();
+    assert_eq!(
+        code(create_scheduled_impl(&f.state, &clean)),
+        ErrorCode::InvalidArgument
+    );
+    clean.plan_id = Some("f".repeat(32));
+    assert_eq!(
+        code(create_scheduled_impl(&f.state, &clean)),
+        ErrorCode::Rejected
+    );
+    clean.plan_id = Some(preview(&f.state, &[("crashdumps", r"C:\x\CrashDumps", 1)]));
+    assert_eq!(
+        code(create_scheduled_impl(&f.state, &clean)),
+        ErrorCode::Rejected,
+        "a preview of another drive"
+    );
+    clean.plan_id = Some(preview(
+        &f.state,
+        &[("d3d-shader-cache", r"D:\x\D3DSCache", 1)],
+    ));
+    assert_eq!(
+        code(create_scheduled_impl(&f.state, &clean)),
+        ErrorCode::InvalidArgument,
+        "nothing of the chosen rules"
+    );
+    assert!(fake.names(OWN_FOLDER).is_empty());
+    assert!(list_scheduled_impl(&f.state).unwrap().is_empty());
+    assert_eq!(approved_files(&f.state), 0);
+
+    clean.plan_id = Some(preview(
+        &f.state,
+        &[
+            ("crashdumps", r"D:\Elegida\CrashDumps", 60),
+            ("crashdumps", r"D:\Elegida\otra\CrashDumps", 40),
+        ],
+    ));
+    let created = create_scheduled_impl(&f.state, &clean).expect("create");
+    assert_eq!(
+        created.approval,
+        Some(ApprovalDto {
+            items: 2,
+            bytes: 100
+        })
+    );
+    let task = store(&f.state).load_task(&created.id).unwrap();
+    let set = store(&f.state)
+        .load_approved(&task)
+        .unwrap()
+        .expect("approved set");
+    assert_eq!(set.items.len(), 2);
+    assert_eq!(set.items[0].path, r"D:\Elegida\CrashDumps");
+    assert_eq!(approved_files(&f.state), 1);
+
+    // Saving it again replaces the approval; «solo escanear» drops it; deleting leaves none.
+    let again = update_scheduled_impl(&f.state, &created.id, &clean).expect("update");
+    assert!(again.approval.is_some());
+    assert_eq!(approved_files(&f.state), 1);
+    let mut scan = clean.clone();
+    scan.mode = TaskMode::ScanOnly;
+    let scanned = update_scheduled_impl(&f.state, &created.id, &scan).expect("scan only");
+    assert_eq!(scanned.approval, None);
+    assert_eq!(approved_files(&f.state), 0);
+    let back = update_scheduled_impl(&f.state, &created.id, &clean).expect("clean again");
+    assert!(back.approval.is_some());
+    delete_scheduled_impl(&f.state, &created.id).expect("delete");
+    assert_eq!(approved_files(&f.state), 0);
 }
 
 // REQ-072: deleting removes the Windows task and the definition, and leaves foreign tasks.

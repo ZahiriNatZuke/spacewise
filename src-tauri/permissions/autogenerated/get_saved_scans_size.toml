@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-get-saved-scans-size"
+description = "Enables the get_saved_scans_size command without any pre-configured scope."
+commands.allow = ["get_saved_scans_size"]
+
+[[permission]]
+identifier = "deny-get-saved-scans-size"
+description = "Denies the get_saved_scans_size command without any pre-configured scope."
+commands.deny = ["get_saved_scans_size"]

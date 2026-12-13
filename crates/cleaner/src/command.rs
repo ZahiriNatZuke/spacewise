@@ -4,7 +4,8 @@
 //! a direct `.exe`, `node.exe` + the package's JS entry point, or an isolated `python.exe` for
 //! `pip`. Tools are looked up by our own search over the absolute entries of `PATH` (never the
 //! current or application directory, never `.cmd`/`.bat`/`.ps1`), so `cmd.exe` is never in the
-//! chain. The process gets a from-scratch environment and an empty working directory
+//! chain. `pip` is also looked for in the Python installs outside `PATH`
+//! ([`crate::python_lookup`]), still launched only as `python.exe`. The process gets a from-scratch environment and an empty working directory
 //! ([`crate::child_env`]), no inherited handles, no window and a time limit.
 //!
 //! Verification (T40, [`crate::verify`]): the [`ToolVerifier`] passed to [`Runner::new`] decides
@@ -23,6 +24,7 @@ use spacewise_rules::model::ToolId;
 use crate::child_env::{
     BlockKind, Blocked, ChildEnv, ChildEnvError, HostEnv, WorkDir, check_ancestors,
 };
+use crate::python_lookup::{PythonHints, pip_candidates};
 
 /// Every tool of the allow-list.
 pub const ALL_TOOLS: [ToolId; 7] = [
@@ -128,8 +130,12 @@ pub fn launch_forms(tool: ToolId) -> &'static [LaunchForm] {
 #[derive(Debug, Clone)]
 pub struct Resolver {
     dirs: Vec<PathBuf>,
+    /// Directories never searched (the current one and the application's), canonical.
+    excluded: Vec<PathBuf>,
     /// Default corepack home (`%LOCALAPPDATA%\node\corepack`), for corepack shims (REQ-074).
     corepack_home: Option<PathBuf>,
+    /// Where Python installs live outside `PATH`, for `pip` ([`crate::python_lookup`]).
+    python: PythonHints,
 }
 
 fn canon(p: &Path) -> PathBuf {
@@ -167,8 +173,19 @@ impl Resolver {
             .collect();
         Self {
             dirs,
+            excluded,
             corepack_home: None,
+            python: PythonHints::default(),
         }
+    }
+
+    /// Also looks for `pip` in the Python installs outside `PATH` that `hints` points to: the
+    /// `py` launcher's registrations, per-user installs and `--user` site-packages
+    /// ([`crate::python_lookup`]). Only `python.exe` is ever launched.
+    #[must_use]
+    pub fn with_python_hints(mut self, hints: PythonHints) -> Self {
+        self.python = hints;
+        self
     }
 
     /// Looks for the real `pnpm`/`yarn` package of a corepack shim under `home`
@@ -192,7 +209,8 @@ impl Resolver {
         {
             excluded.push(app);
         }
-        let me = Self::new(host.search_path(), &excluded);
+        let me = Self::new(host.search_path(), &excluded)
+            .with_python_hints(PythonHints::from_host(host));
         match host.var("LOCALAPPDATA") {
             Some(local) if Path::new(local).is_absolute() => {
                 me.with_corepack_home(crate::verify::corepack::default_home(Path::new(local)))
@@ -310,22 +328,8 @@ impl Resolver {
                     }
                 }
                 LaunchForm::PythonPip => {
-                    let Some(py) = self.find_exe("python.exe") else {
-                        continue;
-                    };
-                    let py = canon(&py);
-                    let py_dir = dir_of(&py);
-                    let site = py_dir.join("Lib").join("site-packages");
-                    if site.join("pip").join("__main__.py").is_file() {
-                        return Ok(ResolvedTool {
-                            tool,
-                            form: *form,
-                            exe: py,
-                            script: None,
-                            pip_site: Some(site),
-                            tool_dir: py_dir,
-                            origin: ToolOrigin::Path,
-                        });
+                    if let Some(found) = self.resolve_pip(*form) {
+                        return Ok(found);
                     }
                 }
             }
@@ -333,14 +337,48 @@ impl Resolver {
         if let Some(found) = self.resolve_corepack(tool) {
             return Ok(found);
         }
-        Err(GuideReason(format!(
-            "`{}` was not found in an absolute PATH directory",
-            tool_name(tool)
-        )))
+        Err(GuideReason(if tool == ToolId::Pip {
+            "`pip` was not found: no Python install on PATH, from the py launcher, in the \
+             per-user folders or in the registry has the pip package"
+                .to_owned()
+        } else {
+            format!(
+                "`{}` was not found in an absolute PATH directory",
+                tool_name(tool)
+            )
+        }))
     }
 }
 
 impl Resolver {
+    /// The first `python.exe` + `site-packages` pair, in the order of [`crate::python_lookup`],
+    /// whose `site-packages` holds the `pip` package. Only file existence is checked here; the
+    /// verifier decides whether it may run.
+    fn resolve_pip(&self, form: LaunchForm) -> Option<ResolvedTool> {
+        pip_candidates(&self.dirs, &self.python, &self.excluded)
+            .into_iter()
+            .find_map(|c| {
+                if !c.site.join("pip").join("__main__.py").is_file() {
+                    return None;
+                }
+                let exe = canon(&c.python);
+                let tool_dir = dir_of(&exe);
+                // Never the current or the application's own directory, whatever led here.
+                if self.excluded.iter().any(|e| same(e, &tool_dir)) {
+                    return None;
+                }
+                Some(ResolvedTool {
+                    tool: ToolId::Pip,
+                    form,
+                    exe,
+                    script: None,
+                    pip_site: Some(canon(&c.site)),
+                    tool_dir,
+                    origin: ToolOrigin::Path,
+                })
+            })
+    }
+
     /// `pnpm`/`yarn` as corepack shims next to `node.exe`: the real package from the cache.
     fn resolve_corepack(&self, tool: ToolId) -> Option<ResolvedTool> {
         let (package, entry) = match tool {

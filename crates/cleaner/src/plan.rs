@@ -356,6 +356,11 @@ impl PlanStore {
         let _ = self.take(id);
     }
 
+    /// Drops every stored plan: what they were built from changed, so none may run any more.
+    pub fn clear(&self) {
+        self.lock().clear();
+    }
+
     /// Number of stored plans.
     #[must_use]
     pub fn len(&self) -> usize {

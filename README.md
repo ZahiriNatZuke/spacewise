@@ -6,6 +6,8 @@ the MIT license.
 
 > Versión en español: [README.es.md](README.es.md)
 
+![Spacewise Summary after scanning drive C: a bar splits the used space into games, apps, system, other and personal files, and below it a table lists what can be recovered, with size, risk and whether it comes back](docs/screenshot.en.png)
+
 Built with Tauri 2, Rust and React.
 
 ## What it does
@@ -39,7 +41,7 @@ Get the latest version from the [Releases page](https://github.com/ZahiriNatZuke
   keeps itself up to date (you confirm each update) and can schedule cleanups.
 - **Portable** (`Spacewise-<version>-portable-x64.zip`): unzip it into a folder of your own that is empty and open
   `Spacewise.exe`. To keep all its data next to the program, create an empty file named `portable` (no extension)
-  next to `Spacewise.exe` before opening it. It schedules no tasks and does not update itself. The portable version works from any folder; only NTFS drives are scanned.
+  next to `Spacewise.exe` before opening it. With the `portable` file and on a fixed drive it can schedule tasks with its own CLI, and it can download and apply a signed update after you confirm. The portable version works from any folder; only NTFS drives are scanned.
 
 **Check your download.** Each release has a `SHA256SUMS` file. In PowerShell, compute the hash and compare it with
 the matching line:

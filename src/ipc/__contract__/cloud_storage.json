@@ -1,0 +1,28 @@
+{
+  "full": {
+    "drivefs": {
+      "accounts": 1,
+      "content_cache_bytes": 2048,
+      "drive": "C",
+      "total_bytes": 4096
+    },
+    "roots": [
+      {
+        "can_free_up": true,
+        "files": 3,
+        "id": 0,
+        "local_bytes": 4096,
+        "measured": true,
+        "name": "OneDrive - Personal",
+        "online_only_bytes": 8192,
+        "online_only_files": 1,
+        "path": "C:\\Users\\user\\OneDrive",
+        "pinned_bytes": 1024,
+        "provider": "onedrive"
+      }
+    ]
+  },
+  "minimal": {
+    "roots": []
+  }
+}

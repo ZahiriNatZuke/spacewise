@@ -11,12 +11,22 @@ use tauri::{AppHandle, Emitter, Runtime, State};
 
 use super::app::{self, DeleteLocalDataDto, PickedFolderDto, SettingsDto};
 use super::clean::{self, CleanReportDto, EmptiedBinDto, ExportDto, OplogPage, PreviewDto};
+use super::cloud::{self, CloudStorageDto, FreeUpDto, FreeUpReportDto};
 use super::elevated::{self, ElevatedReportDto};
 use super::error::IpcResult;
 use super::guard;
+use super::history::{self, ScanHistoryDto};
+use super::manual::{
+    self, DUPLICATES_PROGRESS_EVENT, DuplicateSelection, DuplicatesDto, DuplicatesProgressEvent,
+    DuplicatesSink, ManualReportDto,
+};
 use super::open;
 use super::read::{self, DriveDto, RecommendationsPage, ScanStarted};
-use super::scan::{EventSink, FINISHED_EVENT, FinishedEvent, PROGRESS_EVENT, ProgressEvent};
+use super::saved::{self, LoadedScanDto, SavedScanDto, SavedScansSizeDto};
+use super::scan::{
+    EventSink, FINISHED_EVENT, FinishedEvent, PROGRESS_EVENT, ProgressEvent, RECOMMENDATIONS_EVENT,
+    RecommendationsChangedEvent, SAVED_EVENT, SavedEvent,
+};
 use crate::settings::Settings;
 use crate::state::AppState;
 
@@ -33,6 +43,12 @@ impl<R: Runtime> EventSink for TauriSink<R> {
     fn finished(&self, event: &FinishedEvent) {
         if let Err(error) = self.0.emit(FINISHED_EVENT, event) {
             tracing::warn!(%error, "no se pudo emitir el fin del análisis");
+        }
+    }
+
+    fn saved(&self, event: &SavedEvent) {
+        if let Err(error) = self.0.emit(SAVED_EVENT, event) {
+            tracing::warn!(%error, "no se pudo emitir el guardado del análisis");
         }
     }
 }
@@ -77,6 +93,27 @@ pub fn get_recommendations(
 }
 
 #[tauri::command]
+pub fn list_saved_scans(state: State<'_, AppState>) -> IpcResult<Vec<SavedScanDto>> {
+    guard::run(|| Ok(saved::list_saved_scans(&state)))
+}
+
+/// Reads a saved scan into memory (seconds on a large drive: async pool).
+#[tauri::command(async)]
+pub fn load_saved_scan(state: State<'_, AppState>, letter: String) -> IpcResult<LoadedScanDto> {
+    guard::run(|| saved::load_saved_scan(&state, &letter))
+}
+
+#[tauri::command]
+pub fn get_saved_scans_size(state: State<'_, AppState>) -> IpcResult<SavedScansSizeDto> {
+    guard::run(|| Ok(saved::get_saved_scans_size(&state)))
+}
+
+#[tauri::command(async)]
+pub fn delete_saved_scans(state: State<'_, AppState>) -> IpcResult<SavedScansSizeDto> {
+    guard::run(|| saved::delete_saved_scans(&state))
+}
+
+#[tauri::command]
 pub fn get_settings(state: State<'_, AppState>) -> IpcResult<SettingsDto> {
     guard::run(|| Ok(app::get_settings(&state)))
 }
@@ -90,14 +127,34 @@ pub fn pick_marker_folder(
     guard::run(|| app::pick_marker_folder(&state, &marker))
 }
 
-#[tauri::command]
-pub fn set_settings(state: State<'_, AppState>, settings: Settings) -> IpcResult<SettingsDto> {
-    guard::run(|| app::set_settings(&state, &settings))
+/// Saves the settings; a change of the exclusions recomputes the recommendations of the tree in
+/// memory (REQ-097), which can take a moment on a large drive: async pool.
+#[tauri::command(async)]
+pub fn set_settings<R: Runtime>(
+    app: AppHandle<R>,
+    state: State<'_, AppState>,
+    settings: Settings,
+) -> IpcResult<SettingsDto> {
+    guard::run(|| {
+        app::set_settings_notify(&state, &settings, &|event| {
+            emit_recommendations(&app, event);
+        })
+    })
 }
 
 #[tauri::command]
-pub fn delete_local_data(state: State<'_, AppState>) -> IpcResult<DeleteLocalDataDto> {
-    guard::run(|| app::delete_local_data(&state))
+pub fn delete_local_data<R: Runtime>(
+    app: AppHandle<R>,
+    state: State<'_, AppState>,
+) -> IpcResult<DeleteLocalDataDto> {
+    guard::run(|| app::delete_local_data_notify(&state, &|event| emit_recommendations(&app, event)))
+}
+
+/// [`RECOMMENDATIONS_EVENT`]: the candidates in memory were computed again (REQ-097).
+fn emit_recommendations<R: Runtime>(app: &AppHandle<R>, event: &RecommendationsChangedEvent) {
+    if let Err(error) = app.emit(RECOMMENDATIONS_EVENT, event) {
+        tracing::warn!(%error, "no se pudo avisar de las recomendaciones nuevas");
+    }
 }
 
 #[tauri::command]
@@ -148,6 +205,12 @@ pub fn get_oplog(state: State<'_, AppState>, offset: u32, limit: u32) -> IpcResu
     guard::run(|| clean::get_oplog(&state, offset, limit))
 }
 
+/// Digests of the completed scans per drive (REQ-086); reads files: async pool.
+#[tauri::command(async)]
+pub fn get_scan_history(state: State<'_, AppState>) -> IpcResult<ScanHistoryDto> {
+    guard::run(|| history::get_scan_history(&state))
+}
+
 #[tauri::command(async)]
 pub fn export_oplog(state: State<'_, AppState>) -> IpcResult<ExportDto> {
     guard::run(|| clean::export_oplog(&state))
@@ -171,6 +234,64 @@ pub fn open_releases_page(state: State<'_, AppState>) -> IpcResult<()> {
 #[tauri::command]
 pub fn open_in_explorer(state: State<'_, AppState>, scan_id: u64, node_id: u32) -> IpcResult<()> {
     guard::run(|| open::open_in_explorer(&state, scan_id, node_id))
+}
+
+/// Sends the progress of a duplicate search to the window.
+struct TauriDupesSink<R: Runtime>(AppHandle<R>);
+
+impl<R: Runtime> DuplicatesSink for TauriDupesSink<R> {
+    fn progress(&self, event: &DuplicatesProgressEvent) {
+        if let Err(error) = self.0.emit(DUPLICATES_PROGRESS_EVENT, event) {
+            tracing::warn!(%error, "no se pudo emitir el progreso de duplicados");
+        }
+    }
+}
+
+#[tauri::command]
+pub fn get_expert_mode(state: State<'_, AppState>) -> IpcResult<bool> {
+    guard::run(|| Ok(manual::get_expert_mode(&state)))
+}
+
+/// Turning expert mode on opens a native dialog: off the main thread.
+#[tauri::command(async)]
+pub fn set_expert_mode(state: State<'_, AppState>, on: bool) -> IpcResult<bool> {
+    guard::run(|| manual::set_expert_mode(&state, on))
+}
+
+/// Node ids of the live scan, never paths (REQ-091).
+#[tauri::command(async)]
+pub fn expert_recycle(
+    state: State<'_, AppState>,
+    scan_id: u64,
+    node_ids: Vec<u32>,
+) -> IpcResult<ManualReportDto> {
+    guard::run(|| manual::expert_recycle(&state, scan_id, &node_ids))
+}
+
+#[tauri::command(async)]
+pub fn find_duplicates<R: Runtime>(
+    app: AppHandle<R>,
+    state: State<'_, AppState>,
+    scan_id: u64,
+    min_size: u64,
+) -> IpcResult<DuplicatesDto> {
+    guard::run(|| manual::find_duplicates(&state, &TauriDupesSink(app), scan_id, min_size))
+}
+
+#[tauri::command]
+pub fn cancel_duplicates(state: State<'_, AppState>) -> IpcResult<()> {
+    guard::run(|| manual::cancel_duplicates(&state))
+}
+
+/// Indices into the last search, never paths (REQ-096).
+#[tauri::command(async)]
+pub fn recycle_duplicates(
+    state: State<'_, AppState>,
+    scan_id: u64,
+    search_id: u64,
+    selections: Vec<DuplicateSelection>,
+) -> IpcResult<ManualReportDto> {
+    guard::run(|| manual::recycle_duplicates(&state, scan_id, search_id, &selections))
 }
 
 #[tauri::command]
@@ -213,6 +334,29 @@ pub fn splash_painted<R: Runtime>(app: AppHandle<R>) {
     crate::window::reveal_main_window(&app);
 }
 
+/// Sync roots measured by attributes and the Google Drive cache (REQ-087). Walks folders: async
+/// pool.
+#[tauri::command(async)]
+pub fn get_cloud_storage(state: State<'_, AppState>) -> IpcResult<CloudStorageDto> {
+    guard::run(|| Ok(cloud::get_cloud_storage(&state)))
+}
+
+/// The «Liberar espacio» list of the live scan (REQ-088).
+#[tauri::command(async)]
+pub fn get_free_up(state: State<'_, AppState>, scan_id: u64) -> IpcResult<FreeUpDto> {
+    guard::run(|| cloud::get_free_up(&state, scan_id))
+}
+
+/// Frees up the chosen folders of the stored list after the native confirmation (REQ-088).
+#[tauri::command(async)]
+pub fn run_free_up(
+    state: State<'_, AppState>,
+    scan_id: u64,
+    group_ids: Vec<u32>,
+) -> IpcResult<FreeUpReportDto> {
+    guard::run(|| cloud::run_free_up(&state, scan_id, &group_ids))
+}
+
 /// Names of the commands above; a test keeps `build.rs`, `main.rs` and the capability in step.
 #[cfg(test)]
 pub const COMMAND_NAMES: &[&str] = &[
@@ -221,6 +365,10 @@ pub const COMMAND_NAMES: &[&str] = &[
     "cancel_scan",
     "get_node",
     "get_recommendations",
+    "list_saved_scans",
+    "load_saved_scan",
+    "get_saved_scans_size",
+    "delete_saved_scans",
     "get_settings",
     "set_settings",
     "pick_marker_folder",
@@ -239,6 +387,10 @@ pub const COMMAND_NAMES: &[&str] = &[
     "open_in_explorer",
     "app_ready",
     "splash_painted",
+    "get_cloud_storage",
+    "get_free_up",
+    "run_free_up",
+    "get_stale_tasks",
     "list_scheduled",
     "create_scheduled",
     "update_scheduled",
@@ -247,6 +399,13 @@ pub const COMMAND_NAMES: &[&str] = &[
     "mark_scheduled_result_seen",
     "check_for_update",
     "install_update",
+    "get_scan_history",
+    "get_expert_mode",
+    "set_expert_mode",
+    "expert_recycle",
+    "find_duplicates",
+    "cancel_duplicates",
+    "recycle_duplicates",
     "elevation_available",
     "run_elevated_rules",
     "start_scan_elevated",

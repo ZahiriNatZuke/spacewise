@@ -12,8 +12,9 @@ use spacewise_cleaner::decide::{
     Decision, Order, Refusal, RejectReason, Requested, SkipReason, decide,
 };
 use spacewise_cleaner::revalidate::{
-    Context, Expected, FileIdentity, Observed, OpenMode, SystemVolumes, VolumeProbe,
-    check_observed, identify, precheck, prepare, revalidate,
+    ConfirmedRemovable, Context, Expected, FileIdentity, Observed, OpenMode, RemovableGrant,
+    RemovableProbe, SystemVolumes, VolumeProbe, check_observed, identify, precheck, prepare,
+    revalidate,
 };
 use spacewise_rules::ffi::system::{SystemShortNames, SystemUpCase};
 use spacewise_rules::load::load_embedded;
@@ -576,5 +577,146 @@ fn permanent_order_decided_by_the_seed() {
     assert_eq!(
         decide(&confirmed, Ok(VolumeClass::Fixed)),
         Decision::PermanentDelete
+    );
+}
+
+/// A removable drive read now: its file system, whether its Recycle Bin is active and its
+/// serial.
+struct Usb {
+    filesystem: &'static str,
+    bin: bool,
+    serial: u64,
+}
+
+impl RemovableProbe for Usb {
+    fn filesystem(&self, _letter: char) -> Option<String> {
+        Some(self.filesystem.to_owned())
+    }
+    fn recycle_bin_active(&self, _letter: char) -> bool {
+        self.bin
+    }
+    fn volume_serial(&self, _letter: char) -> Option<u64> {
+        Some(self.serial)
+    }
+}
+
+const GRANT: RemovableGrant = RemovableGrant {
+    letter: 'E',
+    volume_serial: 0xABCD,
+};
+
+/// REQ-098: only the confirmed drive, with the serial of the preview, NTFS and an active Recycle
+/// Bin, is cleanable; anything else stays `Removable` and is refused.
+#[test]
+fn req098_only_the_confirmed_removable_drive_is_cleanable() {
+    let removable = Volumes(Some(VolumeClass::Removable));
+    let same = Usb {
+        filesystem: "NTFS",
+        bin: true,
+        serial: 0xABCD,
+    };
+    let confirmed = ConfirmedRemovable {
+        inner: &removable,
+        probe: &same,
+        grant: GRANT,
+    };
+    assert_eq!(confirmed.class('E'), Some(VolumeClass::RemovableWithBin));
+    assert_eq!(confirmed.class('F'), Some(VolumeClass::Removable));
+    for usb in [
+        Usb {
+            filesystem: "NTFS",
+            bin: true,
+            serial: 0x1234,
+        },
+        Usb {
+            filesystem: "exFAT",
+            bin: true,
+            serial: 0xABCD,
+        },
+        Usb {
+            filesystem: "NTFS",
+            bin: false,
+            serial: 0xABCD,
+        },
+    ] {
+        let c = ConfirmedRemovable {
+            inner: &removable,
+            probe: &usb,
+            grant: GRANT,
+        };
+        assert_eq!(c.class('E'), Some(VolumeClass::Removable));
+    }
+    // A fixed drive is not affected by the grant.
+    let fixed = ConfirmedRemovable {
+        inner: &FIXED,
+        probe: &same,
+        grant: GRANT,
+    };
+    assert_eq!(fixed.class('E'), Some(VolumeClass::Fixed));
+}
+
+/// REQ-098 / F4-14: revalidation on a removable drive refuses an item whose volume serial is not
+/// the one of the preview, and a drive that answers under another letter.
+#[test]
+fn req098_changed_serial_or_letter_is_rejected() {
+    let set = protected();
+    let usb = Volumes(Some(VolumeClass::RemovableWithBin));
+    let c = ctx(&set, &usb);
+    let id = FileIdentity {
+        volume_serial: 0xABCD,
+        file_id: 42,
+    };
+    let exp = expected(r"E:\datos\cache\x.bin", r"E:\datos\cache", id);
+    let pre = precheck(&c, &exp).unwrap();
+    let base = Observed {
+        attributes: 0x20,
+        reparse_tag: 0,
+        identity: id,
+        root_volume_serial: 0xABCD,
+        root_final: r"\\?\E:\datos\cache",
+        item_final: r"\\?\E:\datos\cache\x.bin",
+    };
+    assert_eq!(
+        check_observed(&c, &exp, &pre, &base),
+        Ok(VolumeClass::RemovableWithBin)
+    );
+    let swapped = Observed {
+        identity: FileIdentity {
+            volume_serial: 0x9999,
+            file_id: 42,
+        },
+        root_volume_serial: 0x9999,
+        ..base
+    };
+    assert_eq!(
+        check_observed(&c, &exp, &pre, &swapped),
+        Err(Refusal::Reject(RejectReason::VolumeChanged))
+    );
+    let other_letter = Observed {
+        root_final: r"\\?\F:\datos\cache",
+        item_final: r"\\?\F:\datos\cache\x.bin",
+        ..base
+    };
+    assert_eq!(
+        check_observed(&c, &exp, &pre, &other_letter),
+        Err(Refusal::Reject(RejectReason::VolumeChanged))
+    );
+}
+
+/// REQ-099: nothing on a network drive is ever cleaned.
+#[test]
+fn req099_network_volume_is_rejected() {
+    let set = protected();
+    let network = Volumes(Some(VolumeClass::Network));
+    let c = ctx(&set, &network);
+    let id = FileIdentity {
+        volume_serial: 0xABCD,
+        file_id: 42,
+    };
+    let exp = expected(r"Z:\datos\cache\x.bin", r"Z:\datos\cache", id);
+    // Refused before anything is opened: the class of the drive is read first.
+    assert_eq!(
+        precheck(&c, &exp).map(|_| ()),
+        Err(Refusal::Reject(RejectReason::NetworkVolume))
     );
 }

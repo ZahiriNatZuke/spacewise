@@ -53,6 +53,25 @@ pub fn is_installed() -> bool {
     })
 }
 
+/// This executable sits on a fixed drive (not USB, not a card, not a share), read now: a portable
+/// copy runs scheduled tasks only from there (REQ-100).
+#[must_use]
+pub fn on_fixed_drive() -> bool {
+    use spacewise_cleaner::revalidate::{SystemVolumes, VolumeProbe};
+    use spacewise_scanner::volumes::VolumeClass;
+    std::env::current_exe().is_ok_and(|exe| {
+        let text = exe.to_string_lossy();
+        let text = text.trim_start_matches(r"\\?\");
+        let mut chars = text.chars();
+        match (chars.next(), chars.next()) {
+            (Some(letter), Some(':')) if letter.is_ascii_alphabetic() => {
+                SystemVolumes.class(letter.to_ascii_uppercase()) == Some(VolumeClass::Fixed)
+            }
+            _ => false,
+        }
+    })
+}
+
 /// The data folder of the running user, decided once with the same function as the app:
 /// `%LOCALAPPDATA%\Spacewise` or, with a `portable` file next to the .exe, `data\` there.
 ///
@@ -86,7 +105,10 @@ pub fn with_system<R>(f: impl FnOnce(&Services<'_>) -> R) -> Result<R, String> {
     let data = system_data_env()?;
     let lock = CleanupLock::for_current_user().map_err(|e| e.to_string())?;
     let log = OpLog::new(data.operations_dir());
-    let protected = crate::plan::system_protected_set();
+    let settings_file = data.data_root().join("settings.json");
+    let rules = RuleEnv::system(&settings_file)?;
+    // REQ-097: excluded paths are kept by the revalidation and the folder walks too.
+    let protected = crate::plan::system_protected_set().with_exclusions(rules.exclusions.clone());
     let ctx = Context {
         protected: &protected,
         upcase: &SystemUpCase,
@@ -109,9 +131,8 @@ pub fn with_system<R>(f: impl FnOnce(&Services<'_>) -> R) -> Result<R, String> {
         recycler: &recycler,
         runner: Some(&runner),
     };
-    let rules = RuleEnv::system();
     let notifier = ToastNotifier;
-    let language = Language::from_settings_or_system(&data.data_root().join("settings.json"));
+    let language = Language::from_settings_or_system(&settings_file);
     Ok(f(&Services {
         data: &data,
         lock: &lock,

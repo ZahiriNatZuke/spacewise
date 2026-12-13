@@ -92,6 +92,49 @@ describe('crear la tarea', () => {
     expect(input.mode).toBe('clean');
     expect(input.rules).toEqual(['temp-usuario']);
     expect(input.preview_bytes).toEqual({ 'temp-usuario': 3 * GIB });
+    // Lo aprobado es la vista previa de las reglas elegidas, por su id; nunca rutas.
+    const previews = calls(mock, 'build_preview');
+    const last = previews[previews.length - 1];
+    expect(input.plan_id).toBeTruthy();
+    expect(JSON.stringify(input)).not.toContain('\\\\');
+    expect(last?.args.candidateIds).toHaveLength(1);
+    expect(
+      await screen.findByText(/Solo limpia lo aprobado al guardarla: 1 elementos/),
+    ).toBeTruthy();
+  });
+
+  it('una tarea «Limpiar» sin lo aprobado avisa que no limpiará y pide analizar para guardarla', async () => {
+    const mock = createMockIpc();
+    const { scan_id } = await mock.api.startScan('C');
+    const page = await mock.api.getRecommendations(scan_id, 0, 50);
+    const ids = page.items.filter((c) => c.rule_id === 'temp-usuario').map((c) => c.id);
+    const preview = await mock.api.buildPreview(scan_id, ids);
+    await mock.api.createScheduled({
+      drive: 'C',
+      mode: 'clean',
+      rules: ['temp-usuario'],
+      plan_id: preview.plan_id,
+      schedule: { kind: 'daily', hour: 9, minute: 30 },
+    });
+    // Como la dejó una versión anterior: modo «Limpiar» sin conjunto aprobado.
+    const api = {
+      ...mock.api,
+      listScheduled: async () =>
+        (await mock.api.listScheduled()).map((task) => ({ ...task, approval: null })),
+    };
+    render(
+      <I18nProvider initial="es">
+        <SchedulePanel api={api} drive="C" scanId={null} />
+      </I18nProvider>,
+    );
+    const user = userEvent.setup();
+    expect(
+      await screen.findByText(/se creó con una versión anterior y no limpiará nada/),
+    ).toBeTruthy();
+    await user.click(screen.getByRole('button', { name: 'Editar' }));
+    await user.click(screen.getByRole('button', { name: 'Guardar' }));
+    expect(await screen.findByText(/analiza el disco primero/)).toBeTruthy();
+    expect(calls(mock, 'update_scheduled')).toHaveLength(0);
   });
 
   it('limpiar sin reglas no envía nada y lo explica', async () => {
@@ -211,7 +254,7 @@ describe('versión portable', () => {
         <SchedulePanel api={mock.api} drive="C" scanId={null} />
       </I18nProvider>,
     );
-    expect(await screen.findByText(/solo está disponible en la versión instalada/)).toBeTruthy();
+    expect(await screen.findByText(/necesita la versión instalada/)).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Nueva tarea' })).toBeNull();
   });
 });

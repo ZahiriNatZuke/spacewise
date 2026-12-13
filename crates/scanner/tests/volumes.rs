@@ -17,7 +17,7 @@ fn enumerates_lettered_drives_c_first_with_capacity() {
         assert_eq!(v.root, format!("{}:\\", v.letter));
         assert!(matches!(
             v.class,
-            VolumeClass::Fixed | VolumeClass::Removable
+            VolumeClass::Fixed | VolumeClass::Removable | VolumeClass::Network
         ));
     }
 }

@@ -18,8 +18,8 @@ use spacewise_rules::normalize::{ShortNames, UpCase};
 use spacewise_rules::protected::{FixedSyncRoots, MapEnv, PROTECTED_RULES, ProtectedSet, Rule};
 use spacewise_scanner::volumes::VolumeClass;
 
-/// REQ-050: the 14 rules of the seed that accept permanent delete (spec, revalidated count).
-const PERMANENT: [&str; 14] = [
+/// REQ-050: the 13 rules of the seed that accept permanent delete (spec, revalidated count).
+const PERMANENT: [&str; 13] = [
     "angular-cache",
     "d3d-shader-cache",
     "nvidia-dxcache",
@@ -33,7 +33,6 @@ const PERMANENT: [&str; 14] = [
     "chat-app-caches",
     "spotify-cache",
     "steam-shadercache",
-    "node-modules-projects",
 ];
 
 const ENV: &[(&str, &str)] = &[
@@ -273,7 +272,7 @@ fn removable_or_unknown_volume_is_rejected() {
     }
 }
 
-/// REQ-050: with the embedded seed, exactly the 14 listed rules accept `PermanentDelete`
+/// REQ-050: with the embedded seed, exactly the 13 listed rules accept `PermanentDelete`
 /// (confirmed, fixed volume); `command` rules never do (not even `Recycle`: they do not delete
 /// files); every other rule gets `Rejected` for a permanent order.
 #[test]

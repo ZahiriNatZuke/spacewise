@@ -184,6 +184,8 @@ export function Shell() {
     null,
   );
   const { scanId, sizeMode } = state;
+  const freed =
+    state.readOnly === null && state.cleaned?.scanId === scanId ? state.cleaned?.freed : undefined;
   useEffect(() => {
     if (scanId === null || drive === null) return;
     let alive = true;
@@ -193,7 +195,7 @@ export function Shell() {
           setMini({
             scanId,
             letter: drive.letter,
-            segments: buildSegments(view.root, drive, sizeMode, view.category_bytes),
+            segments: buildSegments(view.root, drive, sizeMode, view.category_bytes, freed),
           });
         }
       },
@@ -202,15 +204,19 @@ export function Shell() {
     return () => {
       alive = false;
     };
-  }, [api, scanId, drive, sizeMode]);
+  }, [api, scanId, drive, sizeMode, freed]);
   // El árbol en memoria es un escaneo guardado (REQ-083): se explora, pero no se limpia (REQ-084).
   const readOnly =
     state.readOnly !== null && state.readOnly.scanId === scanId ? state.readOnly : null;
   const savedHere = state.drive === null ? undefined : state.saved[state.drive];
   const [exploreError, setExploreError] = useState<string | null>(null);
+  const [exploring, setExploring] = useState(false);
   const exploreSaved = (letter: string) => {
     setExploreError(null);
-    loadSaved(letter).catch(() => setExploreError(letter));
+    setExploring(true);
+    loadSaved(letter)
+      .catch(() => setExploreError(letter))
+      .finally(() => setExploring(false));
   };
   const scanNow = () => {
     if (drive === null) return;
@@ -386,6 +392,14 @@ export function Shell() {
             />
           ) : state.drive === null ? (
             <StateMessage title={t('view.selectDrive')} />
+          ) : state.scanId === null && exploring ? (
+            <div role="status">
+              <StateMessage
+                kind="loading"
+                title={t('summary.exploring')}
+                text={t('summary.exploringText')}
+              />
+            </div>
           ) : state.scanId === null && savedHere !== undefined ? (
             <StateMessage
               kind={exploreError === state.drive ? 'error' : 'empty'}

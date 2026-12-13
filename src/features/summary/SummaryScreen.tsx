@@ -200,6 +200,11 @@ export function SummaryScreen() {
   );
   // Se vuelve a pedir también cuando el motor recalculó las recomendaciones (REQ-097).
   const revision = state.recommendationsRevision;
+  // Lo borrado desde el análisis se descuenta de su categoría; un guardado se pinta como estaba.
+  const freed =
+    readOnly === null && state.cleaned !== null && state.cleaned.scanId === doneId
+      ? state.cleaned.freed
+      : undefined;
   useEffect(() => {
     if (doneId === null || barDrive === undefined) return;
     let alive = true;
@@ -209,7 +214,7 @@ export function SummaryScreen() {
         setResult({
           scanId: doneId,
           data: {
-            segments: buildSegments(view.root, barDrive, sizeMode, view.category_bytes),
+            segments: buildSegments(view.root, barDrive, sizeMode, view.category_bytes, freed),
             items: page.items,
             zones: page.protected_zones ?? [],
             freeable: page.total_freeable_bytes,
@@ -223,7 +228,7 @@ export function SummaryScreen() {
     return () => {
       alive = false;
     };
-  }, [api, doneId, barDrive, sizeMode, revision]);
+  }, [api, doneId, barDrive, sizeMode, revision, freed]);
 
   const resultData =
     result !== null && result !== 'error' && result.scanId === doneId ? result.data : null;
@@ -445,6 +450,11 @@ export function SummaryScreen() {
                   {t('summary.savedTitle', { date: date(savedScan.finished_at_ms) })}
                 </h2>
                 <p className="unscanned-text">{t('summary.savedText')}</p>
+                {savedScan.cleaned_bytes > 0 && (
+                  <p className="unscanned-text">
+                    {t('summary.savedCleaned', { size: bytes(savedScan.cleaned_bytes) })}
+                  </p>
+                )}
                 <div className="unscanned-action">
                   <button
                     type="button"
@@ -453,7 +463,7 @@ export function SummaryScreen() {
                     aria-busy={loading || undefined}
                     onClick={() => explore(drive.letter)}
                   >
-                    {t('summary.explore')}
+                    {t(loading ? 'summary.exploring' : 'summary.explore')}
                   </button>
                   {canScan(drive) && (
                     <button type="button" disabled={otherScan !== null} onClick={startScan}>
@@ -463,6 +473,12 @@ export function SummaryScreen() {
                   )}
                   {otherScan !== null && <ScanElsewhere letter={otherScan} onGo={selectDrive} />}
                 </div>
+                {loading && (
+                  <div className="unscanned-loading" role="status">
+                    <progress aria-label={t('summary.exploring')} />
+                    <p className="unscanned-text">{t('summary.exploringText')}</p>
+                  </div>
+                )}
               </section>
             </>
           )}
@@ -550,6 +566,11 @@ export function SummaryScreen() {
               <p role="status" className="summary-strip">
                 {t('summary.savedStrip', { date: date(readOnly.finishedAtMs) })}
               </p>
+              {cleaned !== null && cleaned.bytes > 0 && (
+                <p className="summary-strip">
+                  {t('summary.savedCleaned', { size: bytes(cleaned.bytes) })}
+                </p>
+              )}
               <StowBar
                 segments={resultData.segments}
                 capacity={barDrive?.total_bytes ?? drive.total_bytes}

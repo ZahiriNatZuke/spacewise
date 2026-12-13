@@ -11,6 +11,7 @@ use tauri::{AppHandle, Emitter, Runtime, State};
 
 use super::app::{self, DeleteLocalDataDto, PickedFolderDto, SettingsDto};
 use super::clean::{self, CleanReportDto, EmptiedBinDto, ExportDto, OplogPage, PreviewDto};
+use super::cleaned::{self, CleanedSinceDto};
 use super::cloud::{self, CloudStorageDto, FreeUpDto, FreeUpReportDto};
 use super::elevated::{self, ElevatedReportDto};
 use super::error::IpcResult;
@@ -90,6 +91,12 @@ pub fn get_recommendations(
     limit: u32,
 ) -> IpcResult<RecommendationsPage> {
     guard::run(|| read::get_recommendations(&state, scan_id, offset, limit))
+}
+
+/// What was cleaned after the scan in memory ended (walks the cleaned folders: async pool).
+#[tauri::command(async)]
+pub fn get_cleaned_since(state: State<'_, AppState>, scan_id: u64) -> IpcResult<CleanedSinceDto> {
+    guard::run(|| cleaned::get_cleaned_since(&state, scan_id))
 }
 
 #[tauri::command]
@@ -365,6 +372,7 @@ pub const COMMAND_NAMES: &[&str] = &[
     "cancel_scan",
     "get_node",
     "get_recommendations",
+    "get_cleaned_since",
     "list_saved_scans",
     "load_saved_scan",
     "get_saved_scans_size",

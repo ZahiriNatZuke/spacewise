@@ -242,7 +242,7 @@ fn req023_only_safe_executable_candidates_start_selected() {
 }
 
 #[test]
-fn req050_exactly_14_rules_allow_permanent_delete() {
+fn req050_exactly_13_rules_allow_permanent_delete() {
     let expected = set(&[
         "angular-cache",
         "d3d-shader-cache",
@@ -257,7 +257,6 @@ fn req050_exactly_14_rules_allow_permanent_delete() {
         "chat-app-caches",
         "spotify-cache",
         "steam-shadercache",
-        "node-modules-projects",
     ]);
     let all = rules();
     let by_rule = ids(all
@@ -266,7 +265,7 @@ fn req050_exactly_14_rules_allow_permanent_delete() {
     let by_id = ids(all
         .iter()
         .filter(|r| permanent_delete_allowed(&r.id, VolumeClass::Fixed)));
-    assert_eq!(by_rule.len(), 14);
+    assert_eq!(by_rule.len(), 13);
     assert_eq!(by_rule, expected);
     assert_eq!(by_id, expected, "the id lookup agrees with the rule data");
 }
@@ -303,13 +302,13 @@ fn req050_command_rules_never_allow_it() {
             "nuget-cache"
         ])
     );
-    // Of the 26 `seguro` + `regenerates` rules: 14 allow it, 5 are executable `command`,
+    // Of the 25 `seguro` + `regenerates` rules: 13 allow it, 5 are executable `command`,
     // and the other 7 are guide `command` or need admin.
     let safe_regen: Vec<&Rule> = all
         .iter()
         .filter(|r| r.risk == Risk::Safe && r.regenerates)
         .collect();
-    assert_eq!(safe_regen.len(), 26);
+    assert_eq!(safe_regen.len(), 25);
     let rest = ids(safe_regen
         .iter()
         .copied()

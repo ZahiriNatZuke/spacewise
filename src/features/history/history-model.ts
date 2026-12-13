@@ -63,6 +63,13 @@ const REASONS: Record<string, MessageKey> = {
   pathchanged: 'history.reason.changed',
   othervolume: 'history.reason.otherVolume',
   rootunavailable: 'history.reason.rootUnavailable',
+  // `command_not_run:<motivo>` y `command_ran:error`.
+  hash_changed: 'cleanup.results.notRun.hash_changed',
+  not_verified: 'cleanup.results.notRun.not_verified',
+  manual_approval_not_allowed: 'cleanup.results.notRun.manual_approval_not_allowed',
+  guide: 'cleanup.results.notRun.guide',
+  blocked: 'cleanup.results.notRun.blocked',
+  no_runner: 'cleanup.results.notRun.no_runner',
 };
 
 const MOVED: ReadonlySet<ResultKind> = new Set([
@@ -74,6 +81,8 @@ const MOVED: ReadonlySet<ResultKind> = new Set([
 
 export function reasonOf(result: string, detail: string | null): MessageKey | null {
   const fromToken = result.split(':')[1];
+  if (result === 'command_ran:error') return 'history.reason.toolError';
+  if (result === 'command_not_run:error') return 'cleanup.results.notRun.error';
   const raw = fromToken ?? detail?.match(/^[A-Za-z]+/)?.[0] ?? '';
   return REASONS[raw.toLowerCase()] ?? null;
 }
@@ -100,7 +109,10 @@ function itemOf(record: OplogRecord): HistoryItem {
     path: recordText(record, 'path'),
     size: typeof size === 'number' && size > 0 ? size : 0,
     kind,
-    reason: kind === 'skipped' || kind === 'failed' ? reasonOf(result, detail) : null,
+    reason:
+      kind === 'skipped' || kind === 'failed' || kind === 'notRun'
+        ? reasonOf(result, detail)
+        : null,
     untrustedAfter: untrustedAfterOf(detail),
     dryRun: record['dry_run'] === true,
   };

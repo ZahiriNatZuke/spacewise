@@ -106,7 +106,7 @@ fn resolve_seed() -> Vec<(String, String, Result<(), DisabledReason>)> {
     out
 }
 
-/// The 14 rules that may offer permanent deletion (REQ-050).
+/// The 13 rules that may offer permanent deletion (REQ-050).
 const PERMANENT_RULES: &[&str] = &[
     "angular-cache",
     "d3d-shader-cache",
@@ -121,7 +121,6 @@ const PERMANENT_RULES: &[&str] = &[
     "chat-app-caches",
     "spotify-cache",
     "steam-shadercache",
-    "node-modules-projects",
 ];
 
 /// Every pattern of the seed that stays blocked, with the problem and the reason from the list

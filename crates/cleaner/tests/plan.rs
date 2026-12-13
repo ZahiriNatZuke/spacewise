@@ -256,6 +256,7 @@ fn three_item_plan(env: &Env) -> Vec<PlannedItem> {
         command_line: r#""C:\fake\uv.exe" cache prune"#.to_owned(),
         verification: VerificationStatus::Verified,
         sha256: Some("aa".to_owned()),
+        blocked: None,
     };
     b.add_command(
         &candidate(

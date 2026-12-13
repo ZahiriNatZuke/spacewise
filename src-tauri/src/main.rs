@@ -77,6 +77,7 @@ fn main() {
             ipc::commands::cancel_scan,
             ipc::commands::get_node,
             ipc::commands::get_recommendations,
+            ipc::commands::get_cleaned_since,
             ipc::commands::list_saved_scans,
             ipc::commands::load_saved_scan,
             ipc::commands::get_saved_scans_size,

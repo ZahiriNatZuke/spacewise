@@ -11,7 +11,14 @@ import type { ReactNode } from 'react';
 
 import { scanLiveOf, type ScanLive } from '../features/summary/scan-model';
 import { isScanActive, useScan, type ScanControls } from '../features/summary/useScan';
-import type { DriveDto, IpcApi, LoadedScanDto, SavedScanDto, Settings } from '../ipc/types';
+import type {
+  CleanedSinceDto,
+  DriveDto,
+  IpcApi,
+  LoadedScanDto,
+  SavedScanDto,
+  Settings,
+} from '../ipc/types';
 import { removeFolderMaps } from './migrations';
 
 export type View = 'summary' | 'explorer' | 'cleanup' | 'history' | 'settings';
@@ -91,6 +98,8 @@ export interface CleanedSinceScan {
   scanId: number;
   ids: readonly number[];
   bytes: number;
+  /** Bytes borrados por categoría, en el orden de la barra; falta hasta que responde el backend. */
+  freed?: readonly number[];
 }
 
 type Action =
@@ -107,6 +116,7 @@ type Action =
   | { type: 'review-selection'; ids: readonly number[] }
   | { type: 'review-handled' }
   | { type: 'cleaned'; scanId: number; ids: readonly number[]; bytes: number }
+  | { type: 'cleaned-known'; since: CleanedSinceDto }
   | { type: 'saved-listed'; scans: readonly SavedScanDto[] }
   | { type: 'saved-loaded'; letter: string; loaded: LoadedScanDto }
   | { type: 'saved-forgotten' }
@@ -226,10 +236,36 @@ export function reducer(state: AppState, action: Action): AppState {
       const ids = [...new Set([...(prev?.ids ?? []), ...action.ids])];
       return {
         ...state,
-        cleaned: { scanId: action.scanId, ids, bytes: (prev?.bytes ?? 0) + action.bytes },
+        cleaned: {
+          scanId: action.scanId,
+          ids,
+          bytes: (prev?.bytes ?? 0) + action.bytes,
+          ...(prev?.freed === undefined ? {} : { freed: prev.freed }),
+        },
         // Lo limpiado sale de la selección del Resumen.
         picked: state.picked === null ? null : state.picked.filter((id) => !ids.includes(id)),
         queued: state.queued.filter((id) => !ids.includes(id)),
+      };
+    }
+    case 'cleaned-known': {
+      // El registro de operaciones manda: también sabe lo que se limpió antes de cambiar de disco,
+      // en otra sesión o en una tarea programada.
+      const { since } = action;
+      if (since.scan_id !== state.scanId) return state;
+      if (since.ids.length === 0 && since.bytes === 0) {
+        return state.cleaned === null ? state : { ...state, cleaned: null };
+      }
+      const gone = new Set(since.ids);
+      return {
+        ...state,
+        cleaned: {
+          scanId: since.scan_id,
+          ids: since.ids,
+          bytes: since.bytes,
+          freed: since.freed_by_category,
+        },
+        picked: state.picked === null ? null : state.picked.filter((id) => !gone.has(id)),
+        queued: state.queued.filter((id) => !gone.has(id)),
       };
     }
     case 'saved-listed':
@@ -464,6 +500,27 @@ export function AppProvider({ api, children }: { api: IpcApi; children: ReactNod
       unlisten.forEach((fn) => fn());
     };
   }, [api]);
+  // Lo ya limpiado desde el análisis que se mira: se pregunta al elegirlo, al terminar una limpieza
+  // y cuando cambian los ids de las recomendaciones.
+  const [cleanups, setCleanups] = useState(0);
+  const { scanId: shownScan, recommendationsRevision } = state;
+  useEffect(() => {
+    if (shownScan === null) return undefined;
+    let alive = true;
+    try {
+      api.getCleanedSince(shownScan).then(
+        (since) => {
+          if (alive) dispatch({ type: 'cleaned-known', since });
+        },
+        () => undefined,
+      );
+    } catch {
+      // Sin respuesta vale lo que se limpió en esta vista.
+    }
+    return () => {
+      alive = false;
+    };
+  }, [api, shownScan, recommendationsRevision, cleanups]);
   const active = isScanActive(scan.state);
   // Reloj propio del frontend: avanza cada segundo aunque el backend no mande progreso.
   const [now, setNow] = useState(() => Date.now());
@@ -570,9 +627,11 @@ export function AppProvider({ api, children }: { api: IpcApi; children: ReactNod
   const markCleaned = useCallback(
     (scanId: number, ids: readonly number[], bytes: number) => {
       dispatch({ type: 'cleaned', scanId, ids, bytes });
+      setCleanups((n) => n + 1);
       refreshDrives();
+      refreshSaved();
     },
-    [refreshDrives],
+    [refreshDrives, refreshSaved],
   );
   const loadSaved = useCallback(
     async (letter: string) => {

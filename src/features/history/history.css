@@ -84,6 +84,7 @@
 
 .history-state[data-kind='failed'],
 .history-state[data-kind='skipped'],
+.history-state[data-kind='notRun'],
 .history-state[data-kind='notRecycled'] {
   color: var(--color-ink-2);
 }

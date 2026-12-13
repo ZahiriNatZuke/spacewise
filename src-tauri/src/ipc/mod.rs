@@ -3,6 +3,7 @@
 
 pub mod app;
 pub mod clean;
+pub mod cleaned;
 pub mod cloud;
 pub mod commands;
 pub mod elevated;

@@ -262,6 +262,9 @@ pub fn build_items(
             let argv = rule.argv.clone().unwrap_or_default();
             match runner.preview(tool_name(tool), &argv) {
                 Ok(Preview::Ready(launch)) => {
+                    if let Some(b) = &launch.blocked {
+                        warnings.push(format!("rule `{}`: will not run: {b}", c.rule_id));
+                    }
                     if let Err(e) = builder.add_command(c, &launch) {
                         warnings.push(format!("rule `{}`: {e}", c.rule_id));
                     }

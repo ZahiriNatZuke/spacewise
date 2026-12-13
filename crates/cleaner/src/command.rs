@@ -22,7 +22,7 @@ use std::time::Duration;
 use spacewise_rules::model::ToolId;
 
 use crate::child_env::{
-    BlockKind, Blocked, ChildEnv, ChildEnvError, HostEnv, WorkDir, check_ancestors,
+    BlockKind, Blocked, ChildEnv, ChildEnvError, HostEnv, WorkDir, check_ancestors, preview_block,
 };
 use crate::python_lookup::{PythonHints, pip_candidates};
 
@@ -588,6 +588,9 @@ pub struct LaunchPlan {
     pub verification: VerificationStatus,
     /// SHA-256 of the verified subject (see [`Verification::sha256`]).
     pub sha256: Option<String>,
+    /// A configuration file that would stop the launch now, with its reason. The check is made
+    /// again when the command runs.
+    pub blocked: Option<Blocked>,
 }
 
 /// Result of a preview.
@@ -743,6 +746,7 @@ impl<'a> Runner<'a> {
                     script: target.script,
                     verification: verification.status,
                     sha256: verification.sha256,
+                    blocked: preview_block(tool, self.host),
                 }))
             }
         }

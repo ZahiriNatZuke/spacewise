@@ -4,6 +4,27 @@ All notable changes to Spacewise are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 [Semantic Versioning](https://semver.org/).
 
+## [0.3.1] - 2026-12-13
+
+### Fixed
+
+- **Tools that were never cleaned:** a harmless `.yarnrc` in your user folder, which yarn creates by itself, kept
+  Spacewise from running npm, pnpm, yarn, pip, uv and .NET, so their caches stayed on the disk. Each tool now only
+  looks at the configuration files it reads, and a `.yarnrc` that cannot move the cache or start another program no
+  longer stops yarn.
+- **What was not cleaned, and why:** the results list first what could not be cleaned, with its size and the reason in
+  plain words. A tool that will not be able to run is announced in the review, before you confirm, with the file that
+  stops it.
+- **Old sizes after cleaning:** Spacewise remembers what it cleaned since each scan. Scanning another drive and coming
+  back, or opening a saved scan, no longer offers again what is already gone, and the bar by category discounts it.
+- **Opening a saved scan:** Explore shows that it is loading while a large saved scan opens.
+
+### Changed
+
+- **Project folders to review:** `node_modules`, `.venv` and build folders inside your projects are now marked "Review"
+  instead of "Safe", because rebuilding them takes time. They go to the Recycle Bin, can no longer be deleted for good
+  and are left out of scheduled cleanups.
+
 ## [0.3.0] - 2026-12-12
 
 ### Added
@@ -161,6 +182,7 @@ First public release.
 - Only NTFS drives can be scanned; FAT32 and exFAT drives are listed as not supported.
 - To stay under 1 GB of memory, one drive's analysis is kept at a time; analysing another drive discards it.
 
+[0.3.1]: https://github.com/ZahiriNatZuke/spacewise/releases/tag/v0.3.1
 [0.3.0]: https://github.com/ZahiriNatZuke/spacewise/releases/tag/v0.3.0
 [0.2.0]: https://github.com/ZahiriNatZuke/spacewise/releases/tag/v0.2.0
 [0.1.1]: https://github.com/ZahiriNatZuke/spacewise/releases/tag/v0.1.1

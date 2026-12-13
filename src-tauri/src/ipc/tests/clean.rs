@@ -5,6 +5,7 @@
 //! runs the real engine deletes only inside its own temporary tree.
 #![allow(clippy::expect_used, clippy::unwrap_used)]
 
+use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicUsize, Ordering};
@@ -35,6 +36,7 @@ use spacewise_scheduler::{Schedule, TaskDefinition, TaskScheduler, Weekday};
 use spacewise_testkit::tree::SyntheticTree;
 
 use super::super::clean;
+use super::super::cleaned;
 use super::super::error::{ErrorCode, IpcError};
 use super::super::guard;
 use super::super::read;
@@ -399,6 +401,7 @@ fn unknown_tool_launch(reason: &str) -> Preview {
             reason: reason.to_owned(),
         },
         sha256: Some(SHA.to_owned()),
+        blocked: None,
     })
 }
 
@@ -1503,5 +1506,141 @@ fn req097_an_exclusion_over_a_whole_candidate_takes_it_out_and_remaps_the_others
         }
         let new_id = new_id.expect("the others stay") as usize;
         assert_eq!(after.items[new_id].rule_id, before.items[old_id].rule_id);
+    }
+}
+
+// ---- 0.3.1: blocked tools in the preview, and what was cleaned since a scan -------------------
+
+#[test]
+fn a_blocked_tool_is_shown_in_the_preview_with_its_reason() {
+    let cx = cx(vec![]);
+    let scan_id = scan(&cx, "C");
+    let host = spacewise_cleaner::child_env::HostEnv::from_vars([(
+        "LOCALAPPDATA",
+        cx.data.path().as_os_str().to_owned(),
+    )]);
+    fs::write(cx.data.path().join(".yarnrc.yml"), "yarnPath: x.cjs").unwrap();
+    let blocked = spacewise_cleaner::child_env::preview_block(ToolId::Yarn, &host);
+    assert!(blocked.is_some());
+    let mut launch = verified_tool_launch();
+    if let Preview::Ready(plan) = &mut launch {
+        plan.blocked = blocked;
+    }
+    *cx.backend.preview.lock().unwrap() = Some(launch);
+    let p = preview(&cx, scan_id, &["crashdumps", "pnpm-store-prune"]);
+    assert!(p.items[0].command.is_none());
+    let command = p.items[1].command.as_ref().unwrap();
+    assert_eq!(command.verification, "blocked");
+    assert_eq!(command.reasons[0].code, "config_file");
+    assert!(command.reasons[0].params["path"].ends_with(".yarnrc.yml"));
+}
+
+/// Writes log lines as the engine does, with the time given.
+fn log_lines(cx: &Cx, lines: &[serde_json::Value]) {
+    let path = cx.backend.oplog().file_path(0);
+    fs::create_dir_all(path.parent().unwrap()).unwrap();
+    let text: String = lines.iter().map(|l| format!("{l}\n")).collect();
+    fs::write(path, text).unwrap();
+}
+
+#[test]
+fn what_was_cleaned_since_a_scan_comes_from_the_log_for_live_and_saved_scans() {
+    let cx = cx(vec![]);
+    let scan_id = scan(&cx, "C");
+    let page = read::get_recommendations(&cx.state, scan_id, 0, 500).unwrap();
+    let path = |rule: &str| {
+        let c = page.items.iter().find(|c| c.rule_id == rule).unwrap();
+        (c.id, c.path.clone(), c.freeable_bytes)
+    };
+    let (crash, crash_path, crash_size) = path("crashdumps");
+    let (_, pnpm_path, _) = path("pnpm-store-prune");
+    let finished = cx.state.hub.loaded(scan_id).unwrap().finished_at_ms / 1000;
+    let after = spacewise_cleaner::oplog::format_utc(finished + 5);
+    let before = spacewise_cleaner::oplog::format_utc(finished - 60);
+    let line = |time: &str, rule: &str, path: &str, result: &str, dry_run: bool| {
+        serde_json::json!({
+            "time": time, "rule": rule, "path": path, "size": 100,
+            "action": "permanent_delete", "result": result, "dry_run": dry_run,
+        })
+    };
+
+    // No log: nothing is hidden.
+    let none = cleaned::get_cleaned_since(&cx.state, scan_id).unwrap();
+    assert!(none.ids.is_empty() && none.bytes == 0);
+
+    // Older than the scan, simulated, blocked or failed: not cleaned.
+    log_lines(
+        &cx,
+        &[
+            line(&before, "crashdumps", &crash_path, "freed", false),
+            line(&after, "crashdumps", &crash_path, "freed", true),
+            line(&after, "crashdumps", &crash_path, "skipped", false),
+            line(
+                &after,
+                "pnpm-store-prune",
+                &pnpm_path,
+                "command_not_run:blocked",
+                false,
+            ),
+            line(
+                &after,
+                "pnpm-store-prune",
+                &pnpm_path,
+                "command_ran:error",
+                false,
+            ),
+            line(&after, "crashdumps", r"Z:\otro", "freed", false),
+        ],
+    );
+    let none = cleaned::get_cleaned_since(&cx.state, scan_id).unwrap();
+    assert!(none.ids.is_empty() && none.bytes == 0, "{none:?}");
+
+    // Cleaned twice counts once, whatever the case of the path.
+    log_lines(
+        &cx,
+        &[
+            line(&after, "crashdumps", &crash_path, "freed", false),
+            line(
+                &after,
+                "crashdumps",
+                &crash_path.to_uppercase(),
+                "freed",
+                false,
+            ),
+        ],
+    );
+    let live = cleaned::get_cleaned_since(&cx.state, scan_id).unwrap();
+    assert_eq!((live.ids.as_slice(), live.bytes), ([crash].as_slice(), 100));
+    assert_eq!(live.freed_by_category.iter().sum::<u64>(), crash_size);
+
+    // Partial results: hidden only when most of it went, and never taken off the bar.
+    for (result, detail, hidden, bytes) in [
+        ("partially_freed", "deleted=9 failed=1", true, 0),
+        ("partially_freed", "deleted=1 failed=9", false, 0),
+        (
+            "contents_moved_to_recycle_bin",
+            "recycled=3 kept=1 failed=0",
+            true,
+            100,
+        ),
+        (
+            "contents_moved_to_recycle_bin",
+            "recycled=0 kept=0 failed=4",
+            false,
+            0,
+        ),
+        // The elevated helper logs the first path of the rule it ran.
+        ("done", "", true, 100),
+    ] {
+        let mut l = line(&after, "crashdumps", &crash_path, result, false);
+        l["detail"] = detail.into();
+        if result == "done" {
+            l["path"] = r"C:\otra".into();
+        }
+        log_lines(&cx, &[l]);
+        let got = cleaned::get_cleaned_since(&cx.state, scan_id).unwrap();
+        assert_eq!(got.ids.contains(&crash), hidden, "{result} {detail}");
+        assert_eq!(got.bytes, bytes, "{result} {detail}");
+        assert_eq!(got.freed_by_category, [0; 8], "{result} {detail}");
     }
 }

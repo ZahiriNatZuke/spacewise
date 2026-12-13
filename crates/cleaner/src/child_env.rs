@@ -17,6 +17,8 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use spacewise_rules::model::ToolId;
 
+use crate::verify::reason::make;
+
 /// Variables copied from the parent, by name (compared case-insensitively). Nothing else is.
 pub const ALLOWED_HOST_VARS: [&str; 10] = [
     "SystemRoot",
@@ -227,9 +229,7 @@ impl WorkDir {
     /// # Errors
     /// `LOCALAPPDATA` missing or the folder cannot be created.
     pub fn create(host: &HostEnv, with_pycache: bool) -> Result<Self, ChildEnvError> {
-        let base = Path::new(host.required("LOCALAPPDATA")?)
-            .join("Spacewise")
-            .join("run");
+        let base = run_dir(host)?;
         std::fs::create_dir_all(&base)?;
         let id = new_id();
         let path = base.join(&id);
@@ -313,13 +313,13 @@ pub struct Blocked {
     pub kind: BlockKind,
     /// The offending file.
     pub path: PathBuf,
-    /// Human-readable reason.
+    /// Reason in the neutral text of `verify::reason` (it names the file).
     pub reason: String,
 }
 
 impl fmt::Display for Blocked {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "{} ({})", self.reason, self.path.display())
+        f.write_str(&self.reason)
     }
 }
 
@@ -334,61 +334,137 @@ fn exists(p: &Path) -> bool {
     p.symlink_metadata().is_ok()
 }
 
-/// Walks `work_dir` and every ancestor up to the drive root (or the test floor) looking for
-/// `.npmrc`, `package.json` with `packageManager`, `pnpm-workspace.yaml`, `.yarnrc`,
-/// `.yarnrc.yml` and, for `dotnet`, `global.json`. The only exception is the `.npmrc` of
-/// `%USERPROFILE%`, which is the user's own `npm` configuration.
+/// Project files that can change what `tool` runs, or what it cleans (F5-15 to F5-17): only the
+/// ones that tool reads. A Yarn file says nothing to `uv` or `pip`.
+const fn config_files(tool: ToolId) -> &'static [&'static str] {
+    match tool {
+        ToolId::Npm => &[".npmrc"],
+        ToolId::Pnpm => &[".npmrc", "pnpm-workspace.yaml"],
+        ToolId::Yarn => &[".npmrc", ".yarnrc", ".yarnrc.yml"],
+        _ => &[],
+    }
+}
+
+/// Largest `.yarnrc` of the profile that is read; a bigger one blocks.
+const MAX_YARNRC_BYTES: u64 = 64 * 1024;
+
+/// Whether the `.yarnrc` of `%USERPROFILE%` is harmless. Yarn 1 writes that file by itself (only
+/// `lastUpdateCheck`), so its mere presence says nothing. What could launch another program
+/// (`yarn-path`), clean a folder the preview did not show (`cache-folder`) or add arguments
+/// (`--command.flag`) still blocks, and so does an escape that could hide one of them.
+fn profile_yarnrc_is_harmless(path: &Path) -> io::Result<bool> {
+    use std::io::Read as _;
+    let mut bytes = Vec::new();
+    std::fs::File::open(path)?
+        .take(MAX_YARNRC_BYTES + 1)
+        .read_to_end(&mut bytes)?;
+    if bytes.len() as u64 > MAX_YARNRC_BYTES {
+        return Ok(false);
+    }
+    let Ok(text) = String::from_utf8(bytes) else {
+        return Ok(false);
+    };
+    let text = text.to_ascii_lowercase();
+    Ok(text
+        .split(['\n', '\r'])
+        .map(|line| line.trim_start_matches('\u{feff}').trim_start())
+        // An escaped backslash, as in a Windows path, hides nothing; `\uXXXX` could.
+        .map(|line| line.replace(r"\\", "/"))
+        .filter(|line| !line.starts_with('#'))
+        .all(|line| {
+            !["yarn-path", "cache-folder", "--", r"\u"]
+                .iter()
+                .any(|bad| line.contains(bad))
+        }))
+}
+
+fn blocked(kind: BlockKind, code: &str, file: &str, path: PathBuf) -> Blocked {
+    let shown = path.display().to_string();
+    let params = [("file", file), ("path", shown.as_str())];
+    let reason = match code {
+        "config_file" => make("config_file", &params),
+        "config_global_json" => make("config_global_json", &params),
+        "config_package_manager" => make("config_package_manager", &params),
+        _ => make("config_unreadable", &params),
+    };
+    Blocked { kind, path, reason }
+}
+
+/// Folder that holds the per-launch working folders. Their ancestors are its own plus itself.
+fn run_dir(host: &HostEnv) -> Result<PathBuf, ChildEnvError> {
+    Ok(Path::new(host.required("LOCALAPPDATA")?)
+        .join("Spacewise")
+        .join("run"))
+}
+
+/// What [`check_ancestors`] would say about a launch of `tool` now, without creating its working
+/// folder: the preview shows it before anything is confirmed.
+#[must_use]
+pub fn preview_block(tool: ToolId, host: &HostEnv) -> Option<Blocked> {
+    let base = run_dir(host).ok()?;
+    check_ancestors(&base, tool, host).err()
+}
+
+/// Walks `work_dir` and every ancestor up to the drive root (or the test floor) looking for the
+/// configuration `tool` reads: see [`config_files`], `package.json` with `packageManager` for the
+/// Node tools and `global.json` for `dotnet`. The exceptions are the user's own files in
+/// `%USERPROFILE%`: `.npmrc`, and `.yarnrc` when [`profile_yarnrc_is_harmless`].
 ///
 /// # Errors
 /// [`Blocked`] with the reason and path of the first match.
 pub fn check_ancestors(work_dir: &Path, tool: ToolId, host: &HostEnv) -> Result<(), Blocked> {
     let profile = host.var("USERPROFILE").map(|p| norm(Path::new(p)));
     let floor = host.ancestor_scan_floor.as_deref().map(norm);
+    let files = config_files(tool);
     for dir in work_dir.ancestors() {
         let is_profile = profile.as_deref() == Some(norm(dir).as_str());
         if tool == ToolId::Dotnet {
             let p = dir.join("global.json");
             if exists(&p) {
-                return Err(Blocked {
-                    kind: BlockKind::GlobalJson,
-                    reason: "global.json in an ancestor folder could select another .NET SDK"
-                        .to_owned(),
-                    path: p,
-                });
+                return Err(blocked(
+                    BlockKind::GlobalJson,
+                    "config_global_json",
+                    "global.json",
+                    p,
+                ));
             }
         }
-        for name in [".npmrc", "pnpm-workspace.yaml", ".yarnrc", ".yarnrc.yml"] {
+        for &name in files {
             if name == ".npmrc" && is_profile {
                 continue;
             }
             let p = dir.join(name);
-            if exists(&p) {
-                return Err(Blocked {
-                    kind: BlockKind::UnknownVersion,
-                    reason: format!("`{name}` in an ancestor folder can change the tool"),
-                    path: p,
-                });
+            if !exists(&p) {
+                continue;
             }
-        }
-        let pkg = dir.join("package.json");
-        match std::fs::read(&pkg) {
-            Ok(bytes) => {
-                if String::from_utf8_lossy(&bytes).contains("packageManager") {
-                    return Err(Blocked {
-                        kind: BlockKind::UnknownVersion,
-                        reason: "`package.json` with `packageManager` in an ancestor folder"
-                            .to_owned(),
-                        path: pkg,
-                    });
+            let code = if name == ".yarnrc" && is_profile {
+                match profile_yarnrc_is_harmless(&p) {
+                    Ok(true) => continue,
+                    Ok(false) => "config_file",
+                    Err(_) => "config_unreadable",
                 }
-            }
-            Err(e) if e.kind() == io::ErrorKind::NotFound => {}
-            Err(_) => {
-                return Err(Blocked {
-                    kind: BlockKind::UnknownVersion,
-                    reason: "`package.json` in an ancestor folder cannot be read".to_owned(),
-                    path: pkg,
-                });
+            } else {
+                "config_file"
+            };
+            return Err(blocked(BlockKind::UnknownVersion, code, name, p));
+        }
+        if !files.is_empty() {
+            let pkg = dir.join("package.json");
+            let code = match std::fs::read(&pkg) {
+                Ok(bytes) if String::from_utf8_lossy(&bytes).contains("packageManager") => {
+                    Some("config_package_manager")
+                }
+                Ok(_) => None,
+                Err(e) if e.kind() == io::ErrorKind::NotFound => None,
+                Err(_) => Some("config_unreadable"),
+            };
+            if let Some(code) = code {
+                return Err(blocked(
+                    BlockKind::UnknownVersion,
+                    code,
+                    "package.json",
+                    pkg,
+                ));
             }
         }
         if floor.as_deref() == Some(norm(dir).as_str()) {

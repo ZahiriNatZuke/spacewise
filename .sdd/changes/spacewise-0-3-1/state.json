@@ -1,0 +1,102 @@
+{
+  "schemaVersion": 1,
+  "slug": "spacewise-0-3-1",
+  "title": "Spacewise 0.3.1: limpiezas bloqueadas, motivos y memoria de lo limpiado",
+  "mode": "standard",
+  "traceability": "strict",
+  "status": "implementing",
+  "createdAt": "2026-12-13T16:22:46.848Z",
+  "updatedAt": "2026-12-13T16:41:37.709Z",
+  "gates": {
+    "spec": {
+      "status": "approved",
+      "updatedAt": "2026-12-13T16:39:04.125Z",
+      "evidence": "El usuario aprobó el alcance («Sí, haz eso. Saca la .1 con los fixes»); REQ-001 a REQ-009 citan su petición y tienen método de verificación.",
+      "actor": "user"
+    },
+    "plan": {
+      "status": "approved",
+      "updatedAt": "2026-12-13T16:39:04.545Z",
+      "evidence": "Revisión adversarial del plan (Opus): 1 bloqueante y 4 importantes, incorporados en spec, plan y código; sin bloqueantes abiertos.",
+      "actor": "user"
+    },
+    "quality": {
+      "status": "pending",
+      "updatedAt": null,
+      "evidence": null,
+      "actor": null
+    },
+    "conformance": {
+      "status": "pending",
+      "updatedAt": null,
+      "evidence": null,
+      "actor": null
+    },
+    "memory": {
+      "status": "pending",
+      "updatedAt": null,
+      "evidence": null,
+      "actor": null
+    }
+  },
+  "history": [
+    {
+      "type": "transition",
+      "from": null,
+      "to": "understanding",
+      "at": "2026-12-13T16:22:46.848Z",
+      "reason": "SDD change created"
+    },
+    {
+      "type": "transition",
+      "from": "understanding",
+      "to": "researching",
+      "at": "2026-12-13T16:24:18.575Z",
+      "reason": "Avance de fase"
+    },
+    {
+      "type": "transition",
+      "from": "researching",
+      "to": "specifying",
+      "at": "2026-12-13T16:24:18.794Z",
+      "reason": "Avance de fase"
+    },
+    {
+      "type": "gate",
+      "gate": "spec",
+      "status": "approved",
+      "at": "2026-12-13T16:39:04.125Z",
+      "evidence": "El usuario aprobó el alcance («Sí, haz eso. Saca la .1 con los fixes»); REQ-001 a REQ-009 citan su petición y tienen método de verificación.",
+      "actor": "user"
+    },
+    {
+      "type": "transition",
+      "from": "specifying",
+      "to": "planning",
+      "at": "2026-12-13T16:39:04.334Z",
+      "reason": "Spec aprobada"
+    },
+    {
+      "type": "gate",
+      "gate": "plan",
+      "status": "approved",
+      "at": "2026-12-13T16:39:04.545Z",
+      "evidence": "Revisión adversarial del plan (Opus): 1 bloqueante y 4 importantes, incorporados en spec, plan y código; sin bloqueantes abiertos.",
+      "actor": "user"
+    },
+    {
+      "type": "transition",
+      "from": "planning",
+      "to": "plan-review",
+      "at": "2026-12-13T16:41:31.221Z",
+      "reason": "Plan aprobado"
+    },
+    {
+      "type": "transition",
+      "from": "plan-review",
+      "to": "implementing",
+      "at": "2026-12-13T16:41:37.709Z",
+      "reason": "Plan aprobado tras revisión adversarial"
+    }
+  ]
+}

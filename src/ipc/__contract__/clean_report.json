@@ -12,6 +12,14 @@
         "contents_recycled": 5,
         "id": 1,
         "path": "C:\\Users\\user\\AppData\\Local\\npm-cache",
+        "reasons": [
+          {
+            "code": "config_file",
+            "params": {
+              "path": "C:\\Users\\user\\.yarnrc"
+            }
+          }
+        ],
         "result": "moved_to_recycle_bin",
         "rule_id": "npm-cache",
         "size_on_disk": 4096,

@@ -142,7 +142,45 @@ describe('después de limpiar', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Volver al resumen' }));
     await screen.findByRole('table', { name: 'Qué puedes recuperar' });
     expect(rows()).toHaveLength(before - marked);
-    expect(screen.getByText(/^Ya limpiaste .+ desde este análisis\./)).toBeTruthy();
+    expect(screen.getByText(/^Ya limpiaste .+ desde este análisis/)).toBeTruthy();
+  });
+
+  it('al ir a otro disco y volver, lo limpiado sigue sin ofrecerse', async () => {
+    await scanned();
+    const before = rows().length;
+    const dock = document.querySelector('.summary-dock') as HTMLElement;
+    await userEvent.click(within(dock).getByRole('button', { name: /Revisar limpieza/ }));
+    const panel = await screen.findByRole('complementary', { name: 'Se liberarán' });
+    await userEvent.click(within(panel).getByRole('button', { name: /^Limpiar/ }));
+    await screen.findByText('Resultado');
+    await userEvent.click(screen.getByRole('button', { name: 'Volver al resumen' }));
+    await screen.findByRole('table', { name: 'Qué puedes recuperar' });
+    const after = rows().length;
+    expect(after).toBeLessThan(before);
+
+    await userEvent.click(screen.getByRole('button', { name: /^D:|\(D:\)/ }));
+    await waitFor(() =>
+      expect(screen.queryByRole('table', { name: 'Qué puedes recuperar' })).toBeNull(),
+    );
+    await userEvent.click(screen.getAllByRole('button', { name: /\(C:\)/ })[0]!);
+    expect(await screen.findByText(/^Ya limpiaste .+ desde este análisis/)).toBeTruthy();
+    expect(rows()).toHaveLength(after);
+  });
+
+  it('lo que sabe el registro manda sobre lo que vio la pantalla', () => {
+    const base = { ...INITIAL_STATE, drive: 'C', scanId: 3, picked: [1, 2, 5] };
+    const since = { scan_id: 3, ids: [2], bytes: 7, freed_by_category: [0, 0, 0, 7, 0, 0, 0, 0] };
+    const known = reducer(base, { type: 'cleaned-known', since });
+    expect(known.cleaned).toEqual({
+      scanId: 3,
+      ids: [2],
+      bytes: 7,
+      freed: since.freed_by_category,
+    });
+    expect(known.picked).toEqual([1, 5]);
+    expect(reducer(known, { type: 'cleaned-known', since: { ...since, scan_id: 9 } })).toBe(known);
+    const none = { ...since, ids: [], bytes: 0 };
+    expect(reducer(known, { type: 'cleaned-known', since: none }).cleaned).toBeNull();
   });
 
   it('una simulación no aparta nada', () => {

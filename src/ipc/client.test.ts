@@ -42,7 +42,7 @@ describe('command names', () => {
       .map((m) => m[1])
       .filter((n) => n !== 'splash_painted');
     expect(commandsRs).toContain('"splash_painted"');
-    expect(names).toHaveLength(48);
+    expect(names).toHaveLength(49);
     expect([...COMMANDS]).toEqual(names);
   });
 });
@@ -67,6 +67,7 @@ describe('client calls invoke with the exact name and arguments', () => {
       'get_recommendations',
       { scanId: 7, offset: 0, limit: 50 },
     ],
+    ['getCleanedSince', (c) => c.getCleanedSince(7), 'get_cleaned_since', { scanId: 7 }],
     ['listSavedScans', (c) => c.listSavedScans(), 'list_saved_scans', undefined],
     ['loadSavedScan', (c) => c.loadSavedScan('D'), 'load_saved_scan', { letter: 'D' }],
     ['getSavedScansSize', (c) => c.getSavedScansSize(), 'get_saved_scans_size', undefined],

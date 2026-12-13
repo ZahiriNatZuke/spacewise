@@ -114,7 +114,7 @@
   background: currentColor;
 }
 
-.result-row[data-kind='skipped'] .mk {
+.result-row:is([data-kind='skipped'], [data-kind='notRun']) .mk {
   background: linear-gradient(90deg, currentColor 50%, transparent 50%);
   color: var(--color-warn);
 }

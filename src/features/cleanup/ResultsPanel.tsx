@@ -4,7 +4,7 @@ import { useI18n } from '../../i18n';
 import { IpcError } from '../../ipc/types';
 import type { CleanReportDto, IpcApi } from '../../ipc/types';
 import { UntrustedText } from '../../lib/UntrustedText';
-import { RESULT_LABEL, resultKind, untrustedAfterOfItem } from './cleanup-model';
+import { RESULT_LABEL, reasonText, resultKind, untrustedAfterOfItem } from './cleanup-model';
 import { ModalDialog } from '../../components/ModalDialog';
 import './review.css';
 import { reasonOf } from '../history/history-model';
@@ -71,12 +71,21 @@ export function ResultsPanel({
     { key: 'permanent', label: t('cleanup.review.legendPermanent'), size: forever },
   ];
   const skipped = report.items.filter((item) => resultKind(item.result) === 'skipped');
-  const others = report.items.filter((item) => resultKind(item.result) !== 'skipped');
+  // Lo que no se llegó a hacer va primero: es lo que el usuario tiene que saber.
+  const notRun = report.items.filter((item) => resultKind(item.result) === 'notRun');
+  const others = report.items.filter(
+    (item) => !['skipped', 'notRun'].includes(resultKind(item.result)),
+  );
 
   const row = (item: (typeof report.items)[number], key: number) => {
     const kind = resultKind(item.result);
     const after = untrustedAfterOfItem(item);
     const reason = reasonOf(item.result, null);
+    const why =
+      item.reasons !== undefined && item.reasons.length > 0
+        ? item.reasons.map((r) => reasonText(t, r)).join('; ')
+        : null;
+    const left = kind === 'partiallyFreed' ? (item.contents_failed ?? 0) : 0;
     return (
       <li key={key} className="result-row" data-kind={kind}>
         <span className="result-path">
@@ -87,6 +96,9 @@ export function ResultsPanel({
           <i className="mk" aria-hidden="true" />
           {t(RESULT_LABEL[kind])}
           {kind === 'skipped' && ` (${t(reason ?? 'cleanup.results.skippedNoReason')})`}
+          {(kind === 'failed' || (kind === 'notRun' && why === null)) &&
+            reason !== null &&
+            ` (${t(reason)})`}
         </span>
         {item.contents_recycled !== undefined && (
           <p className="result-extra">
@@ -95,6 +107,19 @@ export function ResultsPanel({
               kept: number(item.contents_kept ?? 0),
               failed: number(item.contents_failed ?? 0),
             })}
+          </p>
+        )}
+        {why !== null && (
+          <p className="result-extra">
+            {t('cleanup.preview.reason')}
+            {':'} <UntrustedText value={why} />
+          </p>
+        )}
+        {left > 0 && (
+          <p className="result-extra">
+            {left === 1
+              ? t('cleanup.results.leftOne')
+              : t('cleanup.results.left', { count: number(left) })}
           </p>
         )}
         {item.command_line !== undefined && (
@@ -146,7 +171,20 @@ export function ResultsPanel({
           {t('cleanup.results.binHint')} {t('history.restoreHint')}
         </p>
       )}
-      <ul className="result-rows">{others.map((item) => row(item, item.id))}</ul>
+      {notRun.length > 0 && (
+        <>
+          <h3 className="results-sub">
+            {t('cleanup.results.notRunHeading', {
+              count: number(notRun.length),
+              size: bytes(notRun.reduce((sum, item) => sum + item.size_on_disk, 0)),
+            })}
+          </h3>
+          <ul className="result-rows">{notRun.map((item) => row(item, item.id))}</ul>
+        </>
+      )}
+      {others.length > 0 && (
+        <ul className="result-rows">{others.map((item) => row(item, item.id))}</ul>
+      )}
       {skipped.length > 0 && (
         <>
           <h3 className="results-sub">

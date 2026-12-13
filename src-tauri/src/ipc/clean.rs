@@ -5,7 +5,7 @@
 //! delete is permanent is decided by the engine from the embedded seed. The two protective
 //! confirmations (REQ-050, REQ-076) are native dialogs that Rust opens.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs::File;
 use std::io::Write;
 use std::path::Path;
@@ -13,7 +13,7 @@ use std::sync::Arc;
 
 use serde::Serialize;
 use spacewise_cleaner::command::{Preview, VerificationStatus, tool_name};
-use spacewise_cleaner::dry_run::{CleanReport, ItemReport, ItemResult};
+use spacewise_cleaner::dry_run::{CleanReport, CommandNotRun, ItemReport, ItemResult};
 use spacewise_cleaner::engine::{
     CancelToken, Cleaner, ConfirmError, ConfirmRequest, EmptyBinError, RejectedRequest,
 };
@@ -47,7 +47,8 @@ const MAX_LOG_FILE_BYTES: u64 = 12 * 1024 * 1024;
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct PreviewCommandDto {
     pub command_line: String,
-    /// `verified`, `unknown`, `untrusted` or `not_verified`.
+    /// `verified`, `unknown`, `untrusted`, `not_verified` or `blocked` (a configuration file would
+    /// stop the launch: `reasons` names it).
     pub verification: &'static str,
     /// Why, for `unknown` and `untrusted`.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -145,9 +146,13 @@ pub struct CleanItemDto {
     /// Only for `contents_moved_to_recycle_bin`: protected entries and cloud files left in place.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub contents_kept: Option<u64>,
-    /// Only for `contents_moved_to_recycle_bin`: entries the Recycle Bin did not take.
+    /// Entries left behind: those the Recycle Bin did not take (`contents_moved_to_recycle_bin`)
+    /// or could not be deleted (`partially_freed`).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub contents_failed: Option<u64>,
+    /// Why a command did not run, as codes for the screen to translate.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub reasons: Vec<ReasonDto>,
 }
 
 /// Report of `dry_run` and `run_cleanup`.
@@ -206,6 +211,17 @@ fn verification_dto(status: &VerificationStatus) -> (&'static str, Option<String
     }
 }
 
+/// The reasons of a command stopped by a configuration file or by the verifier's text.
+fn not_run_reasons(result: &ItemResult) -> Vec<ReasonDto> {
+    match result {
+        ItemResult::CommandNotRun {
+            reason: CommandNotRun::Blocked,
+            detail,
+        } => reasons_dto(Some(detail.strip_prefix("skipped: ").unwrap_or(detail))),
+        _ => Vec::new(),
+    }
+}
+
 fn clean_report_dto(report: &CleanReport) -> CleanReportDto {
     let item = |i: &ItemReport| {
         let (untrusted_after, contents) = match &i.result {
@@ -220,6 +236,10 @@ fn clean_report_dto(report: &CleanReport) -> CleanReportDto {
             } => (None, Some((*recycled, *kept, *failed))),
             _ => (None, None),
         };
+        let left = match &i.result {
+            ItemResult::PartiallyFreed { failed, .. } => Some(*failed),
+            _ => contents.map(|c| c.2),
+        };
         CleanItemDto {
             id: i.candidate_id,
             rule_id: i.rule_id.clone(),
@@ -231,7 +251,8 @@ fn clean_report_dto(report: &CleanReport) -> CleanReportDto {
             untrusted_after,
             contents_recycled: contents.map(|c| c.0),
             contents_kept: contents.map(|c| c.1),
-            contents_failed: contents.map(|c| c.2),
+            contents_failed: left,
+            reasons: not_run_reasons(&i.result),
         }
     };
     CleanReportDto {
@@ -457,6 +478,8 @@ pub fn build_preview(
     // Candidate id of each item the builder takes, in order: a skipped candidate adds none.
     let mut planned: Vec<u32> = Vec::with_capacity(ids.len());
     let mut skipped: Vec<PreviewSkippedDto> = Vec::new();
+    // Commands a configuration file would stop now: shown as blocked, with the reason.
+    let mut blocked: BTreeMap<u32, String> = BTreeMap::new();
     let outcome = with_rule_resolver(
         state.platform.as_ref(),
         &loaded.settings,
@@ -482,9 +505,14 @@ pub fn build_preview(
                         .preview_command(tool_name(tool), &argv)
                         .map_err(|e| IpcError::rejected(e.to_string()))?;
                     match preview {
-                        Preview::Ready(launch) => builder
-                            .add_command(candidate, &launch)
-                            .map_err(|e| plan_error(&e))?,
+                        Preview::Ready(launch) => {
+                            builder
+                                .add_command(candidate, &launch)
+                                .map_err(|e| plan_error(&e))?;
+                            if let Some(b) = &launch.blocked {
+                                blocked.insert(id, b.to_string());
+                            }
+                        }
                         // The tool is not on this computer: this rule is left out, with its reason,
                         // and the rest of the review still opens.
                         Preview::Guide(reason) => {
@@ -527,7 +555,10 @@ pub fn build_preview(
             action: action_token(item.default_action()),
             permanent_allowed: item.permanent_allowed,
             command: item.command.as_ref().map(|c| {
-                let (verification, reason) = verification_dto(&c.verification);
+                let (verification, reason) = match blocked.get(&candidate_id) {
+                    Some(reason) => ("blocked", Some(reason.clone())),
+                    None => verification_dto(&c.verification),
+                };
                 PreviewCommandDto {
                     command_line: c.command_line.clone(),
                     verification,
@@ -880,7 +911,7 @@ pub fn empty_recycle_bin(state: &AppState) -> IpcResult<EmptiedBinDto> {
 
 // ---- operations log ---------------------------------------------------------------------------
 
-fn read_log_file(path: &Path) -> Option<String> {
+pub(super) fn read_log_file(path: &Path) -> Option<String> {
     let meta = std::fs::metadata(path).ok()?;
     if !meta.is_file() || meta.len() > MAX_LOG_FILE_BYTES {
         return None;

@@ -48,6 +48,7 @@ const VERIFICATION_LABEL: Record<Verification, MessageKey> = {
   unknown: 'schedule.verification.unknown',
   untrusted: 'schedule.verification.untrusted',
   not_verified: 'schedule.verification.not_verified',
+  blocked: 'schedule.verification.blocked',
 };
 const PAGE = 200;
 
@@ -73,7 +74,7 @@ function errorDetail(error: unknown): string {
 
 /** El peor estado de verificación de una regla: lo que decide si corre desatendida (REQ-068). */
 function worst(items: PreviewItemDto[]): Verification | null {
-  const order: Verification[] = ['untrusted', 'unknown', 'not_verified', 'verified'];
+  const order: Verification[] = ['untrusted', 'blocked', 'unknown', 'not_verified', 'verified'];
   let found: Verification | null = null;
   for (const item of items) {
     const v = item.command?.verification;

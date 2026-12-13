@@ -7,6 +7,7 @@ import type {
   OplogRecord,
   PreviewCommandDto,
   PreviewItemDto,
+  ReasonDto,
 } from '../../ipc/types';
 
 /** El contrato ya trae `guide_text`, `official_action` y `untrusted_after`. */
@@ -76,9 +77,16 @@ export function permanentOffered(
   );
 }
 
-/** REQ-076: `untrusted` y `not_verified` nunca se ejecutan. */
+/**
+ * REQ-076: `untrusted` y `not_verified` nunca se ejecutan. `blocked` tampoco: un archivo de
+ * configuración pararía la herramienta al lanzarla (0.3.1, REQ-003).
+ */
 export function isBlocked(command: PreviewCommandDto | undefined): boolean {
-  return command?.verification === 'untrusted' || command?.verification === 'not_verified';
+  return (
+    command?.verification === 'untrusted' ||
+    command?.verification === 'not_verified' ||
+    command?.verification === 'blocked'
+  );
 }
 
 export function needsApproval(command: PreviewCommandDto | undefined): boolean {
@@ -95,6 +103,8 @@ export type ResultKind =
   | 'skipped'
   | 'failed'
   | 'commandRan'
+  | 'notRun'
+  | 'notStarted'
   | 'other';
 
 /** Cada token que escribe el motor (`ItemResult::token`); el compilador exige cubrirlos todos. */
@@ -110,8 +120,8 @@ const ITEM_RESULT_KINDS: Record<ItemResultRoot, ResultKind> = {
   rejected: 'failed',
   failed: 'failed',
   command_ran: 'commandRan',
-  command_not_run: 'other',
-  not_started: 'other',
+  command_not_run: 'notRun',
+  not_started: 'notStarted',
 };
 
 const RESULT_KINDS: Record<string, ResultKind> = {
@@ -122,6 +132,8 @@ const RESULT_KINDS: Record<string, ResultKind> = {
 
 /** El token estable puede llevar un motivo tras `:` (`skipped:in_use`). */
 export function resultKind(token: string): ResultKind {
+  // La herramienta se lanzó, pero terminó con error o agotó su tiempo: no se da por limpiado.
+  if (token === 'command_ran:error') return 'failed';
   return RESULT_KINDS[token.split(':')[0] ?? ''] ?? 'other';
 }
 
@@ -144,8 +156,20 @@ export const RESULT_LABEL: Record<ResultKind, MessageKey> = {
   skipped: 'cleanup.result.skipped',
   failed: 'cleanup.result.failed',
   commandRan: 'cleanup.result.commandRan',
+  notRun: 'cleanup.result.notRun',
+  notStarted: 'cleanup.result.notStarted',
   other: 'cleanup.result.other',
 };
+
+type Translate = (key: MessageKey, params?: Record<string, string | number>) => string;
+
+/** Motivo de un código del backend, traducido. `other` lleva el texto crudo. */
+export function reasonText(t: Translate, r: ReasonDto): string {
+  // El resto de códigos existen en es.json y en.json (lo vigila un test de Rust).
+  return r.code === 'other'
+    ? (r.params.text ?? r.code)
+    : t(`cleanup.preview.reasons.${r.code}` as MessageKey, r.params);
+}
 
 const MARKER = 'untrusted_after=';
 

@@ -41,7 +41,7 @@ interface ReviewScreenProps {
 
 type Destination = 'recycle' | 'tool' | 'permanent';
 
-/** Rutas que se ven de entrada en cada tarjeta; el resto, en «Ver la lista completa». */
+/** Rutas que se ven de entrada en cada tarjeta; el resto, en «Ver todas las carpetas». */
 const VISIBLE_ROWS = 3;
 
 interface RuleGroup {
@@ -111,7 +111,7 @@ function BinIcon() {
 
 /**
  * Pantalla «Revisar limpieza» (maqueta limpieza.html): una tarjeta por regla y el panel «Se
- * liberarán». Aquí no se borra nada por sí solo: `run_cleanup` solo se llama desde el botón
+ * limpiarán». Aquí no se borra nada por sí solo: `run_cleanup` solo se llama desde el botón
  * principal, la Papelera es el destino por defecto y el borrado definitivo pasa por un primer
  * diálogo con la lista y después por el diálogo nativo del backend (REQ-050).
  */
@@ -126,6 +126,8 @@ export function ReviewScreen({
   onDone,
 }: ReviewScreenProps) {
   const { t, lang, bytes, number } = useI18n();
+  // Por candidato, no por posición en el plan: al desmarcar una limpieza el plan se rehace y las
+  // posiciones cambian, y la marca de «Para siempre» caería en otra.
   const [permanent, setPermanent] = useState<ReadonlySet<number>>(new Set());
   const [approved, setApproved] = useState<ReadonlySet<number>>(new Set());
   // La orden de limpieza debe coincidir con el plan (REQ-050): desmarcar una limpieza rehace el plan.
@@ -166,13 +168,18 @@ export function ReviewScreen({
     (item) => !isBlocked(item.command) && !excluded.has(item.rule_id),
   );
   const shaders = runnable.some((item) => SHADER_CACHE_RULES.has(item.rule_id));
-  const pending = runnable.filter((item) => needsApproval(item.command) && !approved.has(item.id));
-  const permanentItems = runnable.filter((item) => permanent.has(item.id));
+  const pending = runnable.filter(
+    (item) => needsApproval(item.command) && !approved.has(item.candidate_id),
+  );
+  const permanentItems = runnable.filter((item) => permanent.has(item.candidate_id));
   const canConfirm =
     !busy && !working && !rebuilding && runnable.length > 0 && pending.length === 0;
 
+  const inPlan = (item: PreviewItemDto): PreviewItemDto | undefined =>
+    plan?.items.find((i) => i.candidate_id === item.candidate_id);
+
   const destinationOf = (item: PreviewItemDto): Destination =>
-    item.action === 'command' ? 'tool' : permanent.has(item.id) ? 'permanent' : 'recycle';
+    item.action === 'command' ? 'tool' : permanent.has(item.candidate_id) ? 'permanent' : 'recycle';
 
   const totals: Record<Destination, number> = { recycle: 0, tool: 0, permanent: 0 };
   for (const item of runnable) totals[destinationOf(item)] += item.size_on_disk;
@@ -209,9 +216,11 @@ export function ReviewScreen({
   };
 
   const approve = async (id: number) => {
+    const item = plan?.items.find((i) => i.candidate_id === id);
+    if (plan === null || item === undefined || rebuilding) return;
     setMessage(null);
     try {
-      await api.confirmUnknownTool(plan!.plan_id, id);
+      await api.confirmUnknownTool(plan.plan_id, item.id);
       setApproved((prev) => new Set(prev).add(id));
     } catch (error) {
       if (error instanceof IpcError && error.code === 'Cancelled') {
@@ -300,11 +309,9 @@ export function ReviewScreen({
     const paths = group.items.filter((item) => item.command === undefined);
     const offered = paths
       .filter((item) => permanentOffered(item, candidates.get(item.candidate_id)))
-      .map((item) => item.id);
+      .map((item) => item.candidate_id);
     const groupPermanent = offered.length > 0 && offered.every((id) => permanent.has(id));
     const shown = paths.slice(0, VISIBLE_ROWS);
-    // «y N archivos más»: los archivos de la regla que no salen en las rutas visibles.
-    const more = files > shown.length ? files - shown.length : paths.length - shown.length;
     const off = excluded.has(group.ruleId);
     const headId = `review-rule-${group.ruleId}`;
 
@@ -384,7 +391,8 @@ export function ReviewScreen({
           <span className="review-card-size num">{bytes(size)}</span>
         </div>
         {commands.map((item) => {
-          const command = item.command!;
+          // La del plan vigente: al rehacerlo, una herramienta ya aprobada llega verificada.
+          const command = (inPlan(item) ?? item).command!;
           const blocked = isBlocked(command);
           return (
             <div key={item.id} className="review-cmd" data-blocked={blocked ? 'true' : 'false'}>
@@ -420,11 +428,11 @@ export function ReviewScreen({
                 </p>
               )}
               {needsApproval(command) &&
-                (approved.has(item.id) ? (
+                (approved.has(item.candidate_id) ? (
                   <p className="review-cmd-check">{t('cleanup.preview.approved')}</p>
                 ) : (
                   <div>
-                    <button type="button" onClick={() => void approve(item.id)}>
+                    <button type="button" onClick={() => void approve(item.candidate_id)}>
                       {t('cleanup.preview.approve')}
                     </button>
                   </div>
@@ -452,22 +460,20 @@ export function ReviewScreen({
                 );
               })}
             </ul>
-            {(more > 0 || paths.length > VISIBLE_ROWS) && (
+            {(files > 0 || paths.length > VISIBLE_ROWS) && (
               <p className="review-more">
-                {more > 0 && (
-                  <>
-                    {t('cleanup.review.more', { count: number(more) })}
-                    {' · '}
-                  </>
+                {files > 0 && filesText(files)}
+                {files > 0 && paths.length > VISIBLE_ROWS && ' · '}
+                {paths.length > VISIBLE_ROWS && (
+                  <button
+                    type="button"
+                    className="review-link"
+                    aria-haspopup="dialog"
+                    onClick={() => setListOf(group.ruleId)}
+                  >
+                    {t('cleanup.review.showAll', { count: number(paths.length) })}
+                  </button>
                 )}
-                <button
-                  type="button"
-                  className="review-link"
-                  aria-haspopup="dialog"
-                  onClick={() => setListOf(group.ruleId)}
-                >
-                  {t('cleanup.review.showAll')}
-                </button>
               </p>
             )}
           </div>

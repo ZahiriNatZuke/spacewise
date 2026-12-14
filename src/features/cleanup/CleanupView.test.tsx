@@ -198,7 +198,7 @@ describe('revisar limpieza y confirmación', () => {
     expect(within(page).getAllByText('A la Papelera').length).toBeGreaterThan(0);
   });
 
-  it('el panel «Se liberarán» reparte por destino y dice cuánto quedará libre en el disco', async () => {
+  it('el panel «Se limpiarán» reparte por destino y dice cuánto quedará libre en el disco', async () => {
     const mock = createMockIpc();
     const { scan_id } = await mock.api.startScan('C');
     await Promise.resolve();
@@ -222,7 +222,7 @@ describe('revisar limpieza y confirmación', () => {
     );
     await user.click(await screen.findByRole('button', { name: 'Revisar limpieza' }));
     const page = await review();
-    const panel = within(page).getByRole('complementary', { name: 'Se liberarán' });
+    const panel = within(page).getByRole('complementary', { name: 'Se limpiarán' });
     expect(within(panel).getByText('en 2 limpiezas')).toBeTruthy();
     const legend = (label: string) =>
       within(panel).getByText(label).closest('.review-legend-row')!.querySelector('dd')!
@@ -338,8 +338,8 @@ describe('herramientas de versión desconocida (REQ-076)', () => {
   });
 });
 
-describe('revisión: casillas, lista completa y guía', () => {
-  it('«y N archivos más · Ver la lista completa» abre la lista de rutas', async () => {
+describe('revisión: casillas, lista de carpetas y guía', () => {
+  it('dice cuántos archivos son y «Ver todas las carpetas» abre la lista de rutas', async () => {
     const items = [0, 1, 2, 3, 4].map((id) => ({
       id,
       candidate_id: 0,
@@ -356,9 +356,9 @@ describe('revisión: casillas, lista completa y guía', () => {
     });
     await user.click(screen.getByRole('button', { name: 'Revisar limpieza' }));
     const page = await review();
-    expect(within(page).getByText(/y 4.?806 archivos más/)).toBeTruthy();
+    expect(within(page).getByText(/4.?809 archivos/)).toBeTruthy();
     expect(within(page).queryByText(/ruta-4/)).toBeNull();
-    await user.click(within(page).getByRole('button', { name: 'Ver la lista completa' }));
+    await user.click(within(page).getByRole('button', { name: 'Ver todas las carpetas (5)' }));
     const dialog = await screen.findByRole('dialog');
     expect(within(dialog).getByText(/ruta-4/)).toBeTruthy();
     expect(within(dialog).getByText(/ruta-0/)).toBeTruthy();
@@ -447,6 +447,49 @@ describe('borrado definitivo (REQ-050)', () => {
     expect(run).not.toHaveBeenCalled();
     await user.click(within(second).getByRole('button', { name: 'Continuar' }));
     expect(run).toHaveBeenCalledWith('p', [0], [0]);
+  });
+
+  it('la marca «Para siempre» sigue a su limpieza al desmarcar otra', async () => {
+    // Fallo de la 0.3.1: la marca iba por posición en el plan y caía en la limpieza siguiente.
+    const run = vi.fn(() => new Promise<CleanReportDto>(() => undefined));
+    const items = [10, 11, 12].map((id) => candidate(id, { permanent_delete_allowed: true }));
+    const { user } = await setup({
+      getRecommendations: pageOf(items),
+      buildPreview: (_scan, ids) =>
+        Promise.resolve({
+          plan_id: `p-${ids.join('-')}`,
+          total_bytes: ids.length * GIB,
+          items: ids.map((cid, id) => ({
+            id,
+            candidate_id: cid,
+            rule_id: `regla-${cid}`,
+            path: `C:\\Users\\user\\dato-${cid}`,
+            size_on_disk: GIB,
+            action: 'recycle' as const,
+            permanent_allowed: true,
+          })),
+        }),
+      runCleanup: run,
+    });
+    await user.click(screen.getByRole('button', { name: 'Revisar limpieza' }));
+    const page = await review();
+    const card = (id: number) =>
+      within(
+        within(page)
+          .getAllByText(new RegExp(`dato-${id}`))[0]!
+          .closest<HTMLElement>('.review-card')!,
+      );
+    await user.click(card(11).getByRole('radio', { name: 'Para siempre' }));
+    await user.click(card(10).getByRole('checkbox'));
+    const go = within(page).getByRole('button', { name: 'Continuar…' });
+    await waitFor(() => expect((go as HTMLButtonElement).disabled).toBe(false));
+    await user.click(go);
+    const dialog = await screen.findByRole('dialog', { name: /para siempre$/ });
+    expect(within(dialog).getByText(/dato-11/)).toBeTruthy();
+    expect(within(dialog).queryByText(/dato-12/)).toBeNull();
+    await user.click(within(dialog).getByRole('button', { name: 'Continuar' }));
+    // Plan rehecho: 11 es ahora el elemento 0.
+    expect(run).toHaveBeenCalledWith('p-11-12', [0, 1], [0]);
   });
 
   it('si el diálogo nativo se cancela no se borra nada y la UI lo dice', async () => {

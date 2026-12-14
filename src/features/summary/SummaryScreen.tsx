@@ -269,6 +269,8 @@ export function SummaryScreen() {
   }, [items, state.picked]);
   const chosen = (items ?? []).filter((c) => selected.has(c.id));
   const chosenBytes = chosen.reduce((sum, c) => sum + c.freeable_bytes, 0);
+  // Una limpieza es una regla, como en la revisión: varias carpetas de la misma cuentan una vez.
+  const cleanups = new Set(chosen.map((c) => c.rule_id)).size;
   const toggle = (id: number) => {
     const next = new Set(selected);
     if (!next.delete(id)) next.add(id);
@@ -627,9 +629,9 @@ export function SummaryScreen() {
                   ) : (
                     <>
                       <b className="num">{bytes(chosenBytes)}</b>{' '}
-                      {chosen.length === 1
+                      {cleanups === 1
                         ? t('summary.selectedOne')
-                        : t('summary.selectedMany', { count: chosen.length })}
+                        : t('summary.selectedMany', { count: cleanups })}
                     </>
                   )}
                 </p>

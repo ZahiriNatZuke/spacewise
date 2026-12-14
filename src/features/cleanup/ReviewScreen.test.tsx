@@ -64,7 +64,7 @@ describe('ReviewScreen: casillas por limpieza', () => {
 
   it('desmarcar una limpieza rehace el plan sin ella y baja las cifras del panel', async () => {
     const { user, controls } = await setup();
-    const panel = screen.getByRole('complementary', { name: 'Se liberarán' });
+    const panel = screen.getByRole('complementary', { name: 'Se limpiarán' });
     expect(within(panel).getByText('en 2 limpiezas')).toBeTruthy();
     const boxes = screen.getAllByRole('checkbox', { name: /^Incluir / }) as HTMLInputElement[];
     expect(boxes).toHaveLength(2);
@@ -82,7 +82,7 @@ describe('ReviewScreen: casillas por limpieza', () => {
 
   it('sin ninguna limpieza marcada no se puede confirmar, y volver a marcar la deja lista', async () => {
     const { user } = await setup();
-    const panel = screen.getByRole('complementary', { name: 'Se liberarán' });
+    const panel = screen.getByRole('complementary', { name: 'Se limpiarán' });
     const boxes = screen.getAllByRole('checkbox', { name: /^Incluir / });
     await user.click(boxes[0]!);
     await user.click(boxes[1]!);

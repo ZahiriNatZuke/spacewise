@@ -4,6 +4,18 @@ All notable changes to Spacewise are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 [Semantic Versioning](https://semver.org/).
 
+## [0.3.2] - 2026-12-13
+
+### Fixed
+
+- **"Forever" could move to another cleanup:** in the review, marking a cleanup to be deleted for good and then leaving
+  another one out could move the mark to a different cleanup. It now stays where you put it. It could only land on
+  caches and temporary files, and the first confirmation already listed what was going to be deleted.
+- **Figures in the review:** the total says what will be cleaned, not what will be freed, because most of it goes to the
+  Recycle Bin. Each card gives its real number of files, and Summary and the review count cleanups the same way.
+- **Commands to copy:** the ones for the Recycle Bin, Delivery Optimization and WSL disks no longer carry notes that
+  kept them from running.
+
 ## [0.3.1] - 2026-12-13
 
 ### Fixed
@@ -192,6 +204,7 @@ First public release.
 - Only NTFS drives can be scanned; FAT32 and exFAT drives are listed as not supported.
 - To stay under 1 GB of memory, one drive's analysis is kept at a time; analysing another drive discards it.
 
+[0.3.2]: https://github.com/ZahiriNatZuke/spacewise/releases/tag/v0.3.2
 [0.3.1]: https://github.com/ZahiriNatZuke/spacewise/releases/tag/v0.3.1
 [0.3.0]: https://github.com/ZahiriNatZuke/spacewise/releases/tag/v0.3.0
 [0.2.0]: https://github.com/ZahiriNatZuke/spacewise/releases/tag/v0.2.0

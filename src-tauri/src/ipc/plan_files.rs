@@ -371,7 +371,9 @@ mod tests {
         }
     }
 
-    /// REQ-008, non-functional: the list of 200,000 files is ready in less than a second.
+    /// REQ-008, non-functional: the list of 200,000 files is ready in less than a second in the
+    /// build that is published. Without optimizing, and on the slower CI machine, the limit only
+    /// catches a list that stopped growing in proportion to the files.
     #[test]
     fn req008_the_list_of_200_000_files_takes_less_than_a_second() {
         let name = |text: String| text.encode_utf16().collect::<Vec<u16>>();
@@ -405,7 +407,8 @@ mod tests {
             left_out: HashSet::new(),
             kept: vec![Vec::new()],
         };
-        // Tests build without optimizing: the best of three keeps a busy machine from failing.
+        let limit = Duration::from_secs(if cfg!(debug_assertions) { 5 } else { 1 });
+        // The best of three keeps a busy machine from failing.
         let best = (0..3)
             .map(|_| {
                 let started = Instant::now();
@@ -421,6 +424,7 @@ mod tests {
             })
             .min()
             .unwrap();
-        assert!(best < Duration::from_secs(1), "{best:?}");
+        println!("200,000 files in {best:?}");
+        assert!(best < limit, "{best:?}");
     }
 }

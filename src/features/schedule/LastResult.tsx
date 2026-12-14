@@ -32,7 +32,14 @@ export function useResultSummary() {
 }
 
 /** Resultado completo de la última ejecución, incluidos avisos, reglas frenadas y errores (REQ-069, REQ-071). */
-export function LastResult({ result }: { result: TaskResultDto | null }) {
+export function LastResult({
+  result,
+  nameOf,
+}: {
+  result: TaskResultDto | null;
+  /** Nombre de una limpieza por su id. */
+  nameOf: (ruleId: string) => string;
+}) {
   const { t, bytes } = useI18n();
   const summarize = useResultSummary();
   if (result === null) return <p className="sched-note">{t('schedule.result.none')}</p>;
@@ -50,11 +57,11 @@ export function LastResult({ result }: { result: TaskResultDto | null }) {
       )}
       {result.rules.length > 0 && (
         <>
-          <h4>{t('schedule.result.rules')}</h4>
+          <h3>{t('schedule.result.rules')}</h3>
           <ul>
             {result.rules.map((rule) => (
               <li key={rule.rule_id}>
-                <UntrustedText value={rule.rule_id} /> {bytes(rule.bytes)}
+                <UntrustedText value={nameOf(rule.rule_id)} /> {bytes(rule.bytes)}
               </li>
             ))}
           </ul>
@@ -62,11 +69,11 @@ export function LastResult({ result }: { result: TaskResultDto | null }) {
       )}
       {result.braked.length > 0 && (
         <>
-          <h4>{t('schedule.result.braked')}</h4>
+          <h3>{t('schedule.result.braked')}</h3>
           <ul>
             {result.braked.map((rule) => (
               <li key={rule.rule_id}>
-                <UntrustedText value={rule.rule_id} />{' '}
+                <UntrustedText value={nameOf(rule.rule_id)} />{' '}
                 {t('schedule.result.brakedDetail', {
                   planned: bytes(rule.planned_bytes),
                   reference: bytes(rule.reference_bytes),
@@ -78,7 +85,7 @@ export function LastResult({ result }: { result: TaskResultDto | null }) {
       )}
       {result.warnings.length > 0 && (
         <>
-          <h4>{t('schedule.result.warnings')}</h4>
+          <h3>{t('schedule.result.warnings')}</h3>
           <ul>
             {result.warnings.map((warning, index) => (
               <li key={index}>

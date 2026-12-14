@@ -39,7 +39,7 @@ impl RootProblem {
     fn explain(&self) -> String {
         match self {
             Self::Invalid(e) => format!("no es una ruta absoluta válida ({e})"),
-            Self::DriveRoot => "es la raíz de una unidad".to_owned(),
+            Self::DriveRoot => "es la raíz de un disco".to_owned(),
             Self::ProfileOrParent => {
                 "es la carpeta del usuario o una carpeta que la contiene".to_owned()
             }

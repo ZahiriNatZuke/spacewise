@@ -112,7 +112,7 @@ impl fmt::Display for ExclusionError {
             }
             ExclusionErrorKind::InvalidChar => f.write_str("tiene un carácter no válido"),
             ExclusionErrorKind::NotAbsolute => f.write_str(
-                "debe empezar por una unidad (D:\\), una variable conocida (%LOCALAPPDATA%) o **",
+                "debe empezar por un disco (D:\\), una variable conocida (%LOCALAPPDATA%) o **",
             ),
             ExclusionErrorKind::UnknownVariable(name) => {
                 write!(f, "la variable %{name}% no está admitida")
@@ -868,6 +868,7 @@ pub fn apply_to_report(
             if !below.is_empty() {
                 candidate.protected_inside = true;
                 candidate.contents_only = true;
+                candidate.excluded_entries = below.iter().copied().collect();
                 // The protected entries were already left out of the estimate: they stay out
                 // of this one too. The walk skips a whole subtree at its first left-out node,
                 // so an excluded folder inside a protected one (or the reverse) counts once.

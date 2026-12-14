@@ -4,9 +4,9 @@
   "title": "Spacewise 0.3.1: limpiezas bloqueadas, motivos y memoria de lo limpiado",
   "mode": "standard",
   "traceability": "strict",
-  "status": "verifying",
+  "status": "closed",
   "createdAt": "2026-12-13T16:22:46.848Z",
-  "updatedAt": "2026-12-13T17:41:06.344Z",
+  "updatedAt": "2026-12-13T18:16:28.601Z",
   "gates": {
     "spec": {
       "status": "approved",
@@ -21,22 +21,22 @@
       "actor": "user"
     },
     "quality": {
-      "status": "pending",
-      "updatedAt": null,
-      "evidence": null,
-      "actor": null
+      "status": "approved",
+      "updatedAt": "2026-12-13T18:16:12.626Z",
+      "evidence": "fmt, prettier, tsc, eslint, vitest, scripts, clippy, cargo test, deny, playwright y build con salida 0; CI del PR 17 en verde; gitleaks sin fugas",
+      "actor": "user"
     },
     "conformance": {
-      "status": "pending",
-      "updatedAt": null,
-      "evidence": null,
-      "actor": null
+      "status": "approved",
+      "updatedAt": "2026-12-13T18:16:13.590Z",
+      "evidence": "review.md: conforms; seguridad: se puede publicar; F1 a F15 corregidos o residuales aceptados",
+      "actor": "user"
     },
     "memory": {
-      "status": "pending",
-      "updatedAt": null,
-      "evidence": null,
-      "actor": null
+      "status": "approved",
+      "updatedAt": "2026-12-13T18:16:28.107Z",
+      "evidence": "projects/spacewise/overview.md actualizada; puntero app-de-prueba-en-segundo-plano en MEMORY.md",
+      "actor": "user"
     }
   },
   "history": [
@@ -104,6 +104,51 @@
       "to": "verifying",
       "at": "2026-12-13T17:41:06.344Z",
       "reason": "Implementación completa y batería en verde"
+    },
+    {
+      "type": "gate",
+      "gate": "quality",
+      "status": "approved",
+      "at": "2026-12-13T18:16:12.626Z",
+      "evidence": "fmt, prettier, tsc, eslint, vitest, scripts, clippy, cargo test, deny, playwright y build con salida 0; CI del PR 17 en verde; gitleaks sin fugas",
+      "actor": "user"
+    },
+    {
+      "type": "transition",
+      "from": "verifying",
+      "to": "result-review",
+      "at": "2026-12-13T18:16:13.093Z",
+      "reason": "Revision deep hecha"
+    },
+    {
+      "type": "gate",
+      "gate": "conformance",
+      "status": "approved",
+      "at": "2026-12-13T18:16:13.590Z",
+      "evidence": "review.md: conforms; seguridad: se puede publicar; F1 a F15 corregidos o residuales aceptados",
+      "actor": "user"
+    },
+    {
+      "type": "transition",
+      "from": "result-review",
+      "to": "closing",
+      "at": "2026-12-13T18:16:14.025Z",
+      "reason": "Publicada v0.3.1 y comprobada"
+    },
+    {
+      "type": "gate",
+      "gate": "memory",
+      "status": "approved",
+      "at": "2026-12-13T18:16:28.107Z",
+      "evidence": "projects/spacewise/overview.md actualizada; puntero app-de-prueba-en-segundo-plano en MEMORY.md",
+      "actor": "user"
+    },
+    {
+      "type": "transition",
+      "from": "closing",
+      "to": "closed",
+      "at": "2026-12-13T18:16:28.601Z",
+      "reason": "0.3.1 publicada, comprobada y documentada"
     }
   ]
 }

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
 
+import { ModalDialog } from '../../components/ModalDialog';
 import { StateMessage } from '../../components/StateMessage';
 import { useI18n, type MessageKey } from '../../i18n';
 import {
@@ -14,6 +15,7 @@ import {
   type Weekday,
 } from '../../ipc/types';
 import { UntrustedText } from '../../lib/UntrustedText';
+import { ruleName } from '../rule-name';
 import { LastResult, useResultSummary } from './LastResult';
 import {
   buildInput,
@@ -55,6 +57,8 @@ const PAGE = 200;
 /** Regla `seguro` que la tarea puede ejecutar, con lo que la vista previa dijo de ella. */
 interface RuleOption {
   id: string;
+  /** Candidato de esa regla: de él sale el nombre que se enseña. */
+  head: CandidateDto;
   method: CandidateDto['method'];
   verification: Verification | null;
   previewBytes: number | null;
@@ -111,6 +115,7 @@ async function loadRuleOptions(api: IpcApi, scanId: number): Promise<RuleOption[
     const mine = items.filter((i) => i.rule_id === candidate.rule_id);
     byRule.set(candidate.rule_id, {
       id: candidate.rule_id,
+      head: candidate,
       method: candidate.method,
       verification: candidate.method === 'command' ? worst(mine) : null,
       previewBytes: mine.length === 0 ? null : mine.reduce((sum, i) => sum + i.size_on_disk, 0),
@@ -155,10 +160,12 @@ export interface SchedulePanelProps {
   drive: string | null;
   /** Último análisis terminado: de él salen las reglas `seguro` y su estado de verificación. */
   scanId: number | null;
+  onBack?: () => void;
 }
 
-export function SchedulePanel({ api, drive, scanId }: SchedulePanelProps) {
-  const { t, dateTime, bytes } = useI18n();
+/** Programar limpiezas, un paso de Limpieza (REQ-026). */
+export function SchedulePanel({ api, drive, scanId, onBack }: SchedulePanelProps) {
+  const { t, lang, dateTime, bytes } = useI18n();
   const summarize = useResultSummary();
   const [load, setLoad] = useState<Load>({ status: 'loading' });
   const [loaded, setLoaded] = useState<{ scanId: number; options: RuleOption[] } | null>(null);
@@ -171,7 +178,6 @@ export function SchedulePanel({ api, drive, scanId }: SchedulePanelProps) {
   const [confirmId, setConfirmId] = useState<string | null>(null);
   const [bannerOff, setBannerOff] = useState(false);
   const marked = useRef(new Set<string>());
-  const cancelRef = useRef<HTMLButtonElement>(null);
 
   const refresh = useCallback(async () => setLoad(await loadTasks(api)), [api]);
 
@@ -201,10 +207,6 @@ export function SchedulePanel({ api, drive, scanId }: SchedulePanelProps) {
     };
   }, [api, scanId]);
 
-  useEffect(() => {
-    if (confirmId !== null) cancelRef.current?.focus();
-  }, [confirmId]);
-
   const results = useMemo(() => (load.status === 'ready' ? load.results : {}), [load]);
 
   // Ver el resultado en pantalla lo marca como visto en el backend; aquí sigue con su distintivo
@@ -223,10 +225,28 @@ export function SchedulePanel({ api, drive, scanId }: SchedulePanelProps) {
     }
   }, [api, results]);
 
+  const nameOf = (id: string) =>
+    ruleName(options.find((o) => o.id === id)?.head ?? { rule_id: id }, lang, t);
+  const head = (
+    <header className="clean-head">
+      <div>
+        <h1 id="sched-title" tabIndex={-1}>
+          {t('schedule.title')}
+        </h1>
+        <p className="clean-meta">{t('schedule.intro')}</p>
+      </div>
+      {onBack !== undefined && (
+        <button type="button" onClick={onBack}>
+          {t('schedule.back')}
+        </button>
+      )}
+    </header>
+  );
+
   if (load.status === 'portable') {
     return (
       <section className="sched" aria-labelledby="sched-title">
-        <h2 id="sched-title">{t('schedule.title')}</h2>
+        {head}
         <StateMessage title={t('schedule.portable')} />
       </section>
     );
@@ -331,6 +351,7 @@ export function SchedulePanel({ api, drive, scanId }: SchedulePanelProps) {
       setConfirmId(null);
       await refresh();
     } catch (error) {
+      setConfirmId(null);
       setFailure(errorDetail(error) || t('schedule.error.delete'));
     } finally {
       setBusy(false);
@@ -347,11 +368,11 @@ export function SchedulePanel({ api, drive, scanId }: SchedulePanelProps) {
 
   const ruleIds = [...new Set([...options.map((o) => o.id), ...form.rules])];
   const hasProblem = (p: FormProblem) => problems.includes(p);
+  const brakeProblem = hasProblem('factor') || hasProblem('minGib') || hasProblem('runs');
 
   return (
     <section className="sched" aria-labelledby="sched-title">
-      <h2 id="sched-title">{t('schedule.title')}</h2>
-      <p className="sched-note">{t('schedule.intro')}</p>
+      {head}
 
       {latest !== undefined && !bannerOff && (
         <div className="sched-banner" role="status">
@@ -386,10 +407,10 @@ export function SchedulePanel({ api, drive, scanId }: SchedulePanelProps) {
         <ul className="sched-list">
           {tasks.map((task) => (
             <li key={task.id} className="sched-task">
-              <h3>
+              <h2>
                 <UntrustedText value={task.target} />{' '}
                 {task.mode === 'clean' ? t('schedule.mode.clean') : t('schedule.mode.scanOnly')}
-              </h3>
+              </h2>
               <p>
                 {task.schedule === null
                   ? t('schedule.missingTask')
@@ -404,7 +425,7 @@ export function SchedulePanel({ api, drive, scanId }: SchedulePanelProps) {
                   {task.rules.map((rule, i) => (
                     <span key={rule}>
                       {i > 0 && ', '}
-                      <UntrustedText value={rule} />
+                      <UntrustedText value={nameOf(rule)} />
                     </span>
                   ))}
                 </p>
@@ -429,8 +450,8 @@ export function SchedulePanel({ api, drive, scanId }: SchedulePanelProps) {
                     })
                   : t('schedule.brake.off')}
               </p>
-              <h4>{t('schedule.result.title')}</h4>
-              <LastResult result={results[task.id] ?? null} />
+              <h3>{t('schedule.result.title')}</h3>
+              <LastResult result={results[task.id] ?? null} nameOf={nameOf} />
               <div className="sched-actions">
                 <button type="button" disabled={busy} onClick={() => startEdit(task)}>
                   {t('schedule.edit')}
@@ -439,35 +460,44 @@ export function SchedulePanel({ api, drive, scanId }: SchedulePanelProps) {
                   {t('schedule.delete')}
                 </button>
               </div>
-              {confirmId === task.id && (
-                <div
-                  className="sched-confirm"
-                  role="alertdialog"
-                  aria-label={t('schedule.confirmTitle')}
-                >
-                  <p>{t('schedule.confirmText')}</p>
-                  <button type="button" ref={cancelRef} onClick={() => setConfirmId(null)}>
-                    {t('schedule.cancel')}
-                  </button>
-                  <button type="button" disabled={busy} onClick={() => void confirmDelete(task.id)}>
-                    {t('schedule.confirmDelete')}
-                  </button>
-                </div>
-              )}
             </li>
           ))}
         </ul>
       )}
 
+      {confirmId !== null && (
+        <ModalDialog
+          title={t('schedule.confirmTitle')}
+          onDismiss={busy ? undefined : () => setConfirmId(null)}
+          actions={
+            <>
+              <button type="button" disabled={busy} onClick={() => setConfirmId(null)}>
+                {t('schedule.cancel')}
+              </button>
+              <button
+                type="button"
+                className="btn-danger"
+                disabled={busy}
+                onClick={() => void confirmDelete(confirmId)}
+              >
+                {t('schedule.confirmDelete')}
+              </button>
+            </>
+          }
+        >
+          <p>{t('schedule.confirmText')}</p>
+        </ModalDialog>
+      )}
+
       {editing === null && load.status === 'ready' && (
-        <button type="button" className="sched-primary" disabled={busy} onClick={startNew}>
+        <button type="button" className="btn-primary" disabled={busy} onClick={startNew}>
           {t('schedule.new')}
         </button>
       )}
 
       {editing !== null && (
         <form className="sched-form" onSubmit={(e) => void submit(e)} noValidate>
-          <h3>{editing === 'new' ? t('schedule.formNew') : t('schedule.formEdit')}</h3>
+          <h2>{editing === 'new' ? t('schedule.formNew') : t('schedule.formEdit')}</h2>
           {drive !== null && editing === 'new' && (
             <p>
               {t('schedule.drive')} <UntrustedText value={`${drive}:`} />
@@ -557,7 +587,7 @@ export function SchedulePanel({ api, drive, scanId }: SchedulePanelProps) {
                     checked={form.rules.includes(id)}
                     onChange={() => toggle('rules', id)}
                   />
-                  <UntrustedText value={id} />
+                  <UntrustedText value={nameOf(id)} />
                   {option?.method === 'command' && (
                     <span className="sched-note">
                       {' '}
@@ -584,7 +614,8 @@ export function SchedulePanel({ api, drive, scanId }: SchedulePanelProps) {
               {t('schedule.brake.enabled')}
             </label>
             {form.brakeEnabled && (
-              <>
+              <details className="sched-tune" open={brakeProblem || undefined}>
+                <summary>{t('schedule.brake.tune')}</summary>
                 <label>
                   {t('schedule.brake.factor')}
                   <input
@@ -615,7 +646,7 @@ export function SchedulePanel({ api, drive, scanId }: SchedulePanelProps) {
                     onChange={(e) => setForm({ ...form, runs: e.target.value })}
                   />
                 </label>
-              </>
+              </details>
             )}
             <p className="sched-note">{t('schedule.brake.help')}</p>
           </fieldset>
@@ -629,7 +660,7 @@ export function SchedulePanel({ api, drive, scanId }: SchedulePanelProps) {
           )}
 
           <div className="sched-actions">
-            <button type="submit" className="sched-primary" disabled={busy}>
+            <button type="submit" className="btn-primary" disabled={busy}>
               {t('schedule.save')}
             </button>
             <button type="button" disabled={busy} onClick={close}>

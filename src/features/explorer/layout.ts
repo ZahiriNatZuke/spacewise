@@ -2,11 +2,15 @@ import { hierarchy, partition, treemap, treemapSquarify } from 'd3-hierarchy';
 import type { HierarchyNode } from 'd3-hierarchy';
 
 import type { Category, NodeView } from '../../ipc/types';
+import { siblingStep, tintOf, type Tint } from './color';
 
 export type SizeMode = 'disk' | 'logical';
+export type Mode = 'sunburst' | 'treemap';
 
-/** Niveles que se dibujan bajo la raíz visible (design/dataviz.md §4). */
+/** Niveles que se dibujan en los anillos (design/dataviz.md §4) y que se piden al motor. */
 export const VISIBLE_DEPTH = 3;
+/** El mosaico dibuja dos: bloque y subcarpetas. */
+export const TREEMAP_DEPTH = 2;
 
 /** Un bloque de la vista: un nodo del árbol del IPC o el grupo «otros» de su padre. */
 export interface Datum {
@@ -25,6 +29,7 @@ export interface Datum {
   protectedZone: boolean;
   /** Ruta excluida por el usuario (REQ-097): se mide, pero nunca se propone limpiarla. */
   excluded: boolean;
+  /** De mayor a menor; lo pequeño agrupado, siempre al final. */
   kids: Datum[];
 }
 
@@ -33,24 +38,14 @@ function sizeOf(node: { logical: number; on_disk: number }, mode: SizeMode): num
 }
 
 /** Convierte el árbol del IPC en datos de vista, recortado a `depth` niveles bajo `view`. */
-export function buildDatum(
-  view: NodeView,
-  mode: SizeMode,
-  isProtected: (node: NodeView) => boolean,
-  depth: number = VISIBLE_DEPTH,
-): Datum {
+export function buildDatum(view: NodeView, mode: SizeMode, depth: number = VISIBLE_DEPTH): Datum {
   const bytes = sizeOf(view, mode);
   const kids: Datum[] = [];
-  let covered = 0;
   if (depth > 0) {
-    for (const child of view.children ?? []) {
-      const datum = buildDatum(child, mode, isProtected, depth - 1);
-      kids.push(datum);
-      covered += datum.bytes;
-    }
+    for (const child of view.children ?? []) kids.push(buildDatum(child, mode, depth - 1));
+    kids.sort((a, b) => b.bytes - a.bytes);
     if (view.others !== undefined) {
       const others = sizeOf(view.others, mode);
-      covered += others;
       kids.push({
         key: `o${view.id}`,
         node: null,
@@ -66,6 +61,7 @@ export function buildDatum(
       });
     }
   }
+  const covered = kids.reduce((sum, kid) => sum + kid.bytes, 0);
   return {
     key: `n${view.id}`,
     node: view,
@@ -75,129 +71,140 @@ export function buildDatum(
     own: kids.length === 0 ? bytes : Math.max(0, bytes - covered),
     count: 0,
     isOthers: false,
-    protectedZone: isProtected(view),
+    protectedZone: view.protected,
     excluded: view.excluded === true,
     kids,
   };
 }
 
-function toHierarchy(root: Datum): HierarchyNode<Datum> {
-  const tree = hierarchy(root, (d) => (d.kids.length > 0 ? d.kids : null)).sum((d) => d.own);
-  // Un disco vacío no tiene área que repartir: se dibuja con valores iguales en vez de NaN.
-  return (tree.value ?? 0) > 0 ? tree : tree.sum((d) => (d.kids.length === 0 ? 1 : 0));
+/** Un bloque con su sitio en la carpeta que se mira. */
+export interface Entry {
+  datum: Datum;
+  parent: Entry | null;
+  depth: number;
+  tint: Tint | null;
 }
 
-export const CENTER_RADIUS = 56;
-export const RING = 28;
-/** Lado del dibujo con escala 1. */
-export const SUNBURST_SIZE = 2 * (CENTER_RADIUS + VISIBLE_DEPTH * RING) + 8;
-const FULL = Math.PI * 2;
-
-export interface Arc {
-  item: HierarchyNode<Datum>;
-  key: string;
-  path: string;
-  /** Longitud del arco en el radio medio, en píxeles. */
-  length: number;
-  /** Centro del arco, para dibujar el candado. */
-  cx: number;
-  cy: number;
-}
-
-function point(radius: number, angle: number): [number, number] {
-  return [radius * Math.sin(angle), -radius * Math.cos(angle)];
-}
-
-export function arcPath(a0: number, a1: number, inner: number, outer: number): string {
-  const end = Math.min(a1, a0 + FULL - 0.0001);
-  const large = end - a0 > Math.PI ? 1 : 0;
-  const [x0, y0] = point(outer, a0);
-  const [x1, y1] = point(outer, end);
-  const [x2, y2] = point(inner, end);
-  const [x3, y3] = point(inner, a0);
-  return (
-    `M${x0.toFixed(2)},${y0.toFixed(2)}A${outer},${outer} 0 ${large} 1 ${x1.toFixed(2)},${y1.toFixed(2)}` +
-    `L${x2.toFixed(2)},${y2.toFixed(2)}A${inner},${inner} 0 ${large} 0 ${x3.toFixed(2)},${y3.toFixed(2)}Z`
-  );
+/** Todos los bloques de la vista por su clave, con su padre y su color. */
+export function buildIndex(root: Datum): Map<string, Entry> {
+  const index = new Map<string, Entry>();
+  const add = (datum: Datum, parent: Entry | null, depth: number, steps: number) => {
+    const entry: Entry = {
+      datum,
+      parent,
+      depth,
+      tint: tintOf(datum.category, depth, steps, datum.isOthers),
+    };
+    index.set(datum.key, entry);
+    const places = new Map<Category, number>();
+    for (const kid of datum.kids) {
+      const place = places.get(kid.category) ?? 0;
+      if (!kid.isOthers) places.set(kid.category, place + 1);
+      add(kid, entry, depth + 1, steps + (kid.isOthers ? 0 : siblingStep(depth + 1, place)));
+    }
+  };
+  add(root, null, 0, 0);
+  return index;
 }
 
 /**
- * Anillos: un arco por nodo bajo la raíz, sin la raíz (que va al centro). `scale` agranda los radios
- * hasta el tamaño real del escenario: si se ampliara el dibujo, crecerían también bordes y letras.
+ * Sitio de una pieza. En los anillos: ángulo inicial, ángulo final y anillo (0 es el de dentro;
+ * admite valores intermedios durante una transición). En el mosaico: x, y, ancho y alto.
  */
-export function sunburstLayout(
-  root: Datum,
-  scale = 1,
-): { root: HierarchyNode<Datum>; arcs: Arc[] } {
-  const tree = toHierarchy(root);
-  partition<Datum>().size([FULL, 1])(tree);
-  const arcs: Arc[] = [];
-  for (const item of tree.descendants()) {
-    if (item.depth === 0 || item.depth > VISIBLE_DEPTH) continue;
-    const { x0, x1 } = item as unknown as { x0: number; x1: number };
-    if (x1 - x0 <= 0) continue;
-    const inner = (CENTER_RADIUS + (item.depth - 1) * RING) * scale;
-    const outer = inner + RING * scale;
-    const mid = (inner + outer) / 2;
-    const [cx, cy] = point(mid, (x0 + x1) / 2);
-    arcs.push({
-      item,
-      key: item.data.key,
-      path: arcPath(x0, x1, inner, outer),
-      length: (x1 - x0) * mid,
-      cx,
-      cy,
-    });
-  }
-  return { root: tree, arcs };
-}
-
-/** Tamaño de reserva (sin medida del escenario, p. ej. en pruebas). */
-export const TREEMAP_WIDTH = 640;
-export const TREEMAP_HEIGHT = 400;
-
-/** Franja de rótulo (nombre y tamaño) de un bloque de primer nivel con contenido. */
-export const TILE_HEADER = 26;
-/** El mosaico dibuja dos niveles (bloque y subcarpetas), como la maqueta. */
-export const TREEMAP_DEPTH = 2;
-
-export interface Tile {
-  item: HierarchyNode<Datum>;
-  key: string;
-  x: number;
-  y: number;
+export type Geo = readonly [number, number, number, number];
+export interface Stage {
   width: number;
   height: number;
 }
 
-/** Mosaico anidado: un rectángulo por nodo bajo la raíz; los padres se dibujan antes que sus hijos. */
-export function treemapLayout(
-  root: Datum,
-  width: number = TREEMAP_WIDTH,
-  height: number = TREEMAP_HEIGHT,
-): { root: HierarchyNode<Datum>; tiles: Tile[] } {
-  const tree = toHierarchy(root);
-  // Cada bloque con contenido reserva arriba su franja de rótulo, como en la maqueta.
-  const header = (node: HierarchyNode<Datum>) => (node.depth === 1 ? TILE_HEADER : 0);
-  treemap<Datum>()
-    .size([width, height])
-    .tile(treemapSquarify)
-    .paddingInner(1)
-    .paddingOuter(0)
-    .paddingTop(header)(tree);
-  const tiles: Tile[] = [];
-  for (const item of tree.descendants()) {
-    if (item.depth === 0) continue;
-    const { x0, y0, x1, y1 } = item as unknown as {
-      x0: number;
-      y0: number;
-      x1: number;
-      y1: number;
-    };
-    if (x1 - x0 <= 0 || y1 - y0 <= 0) continue;
-    tiles.push({ item, key: item.data.key, x: x0, y: y0, width: x1 - x0, height: y1 - y0 });
+/** Tamaño de reserva (sin medida del escenario, p. ej. en pruebas). */
+export const DEFAULT_STAGE: Stage = { width: 640, height: 400 };
+/** Franja de rótulo (nombre y tamaño) de un bloque de primer nivel con contenido. */
+export const TILE_HEADER = 26;
+const FULL = Math.PI * 2;
+/** Borde del centro y de cada anillo, en partes del radio: el de dentro es el más ancho. */
+const RINGS = [0.31, 0.565, 0.795, 1] as const;
+const MIN_RADIUS = 150;
+const EDGE = 6;
+
+function toHierarchy(root: Datum, depth: number): HierarchyNode<Datum> {
+  const cut = (datum: Datum, left: number): Datum =>
+    left === 0
+      ? { ...datum, own: datum.bytes, kids: [] }
+      : { ...datum, kids: datum.kids.map((kid) => cut(kid, left - 1)) };
+  const tree = hierarchy(cut(root, depth), (d) => (d.kids.length > 0 ? d.kids : null)).sum(
+    (d) => d.own,
+  );
+  // Un disco vacío no tiene área que repartir: se dibuja con valores iguales en vez de NaN.
+  return (tree.value ?? 0) > 0 ? tree : tree.sum((d) => (d.kids.length === 0 ? 1 : 0));
+}
+
+/** Dónde va cada pieza, por clave; los padres van antes que sus hijos. */
+export function layout(root: Datum, mode: Mode, stage: Stage): Map<string, Geo> {
+  const places = new Map<string, Geo>();
+  if (mode === 'sunburst') {
+    const tree = partition<Datum>().size([FULL, 1])(toHierarchy(root, VISIBLE_DEPTH));
+    for (const { data, depth, x0, x1 } of tree.descendants()) {
+      if (depth > 0 && x1 > x0) places.set(data.key, [x0, x1, depth - 1, 0]);
+    }
+    return places;
   }
-  return { root: tree, tiles };
+  const tree = treemap<Datum>()
+    .size([stage.width, stage.height])
+    .tile(treemapSquarify)
+    .paddingTop((node) => (node.depth === 1 ? TILE_HEADER : 0))(toHierarchy(root, TREEMAP_DEPTH));
+  for (const { data, depth, x0, y0, x1, y1 } of tree.descendants()) {
+    if (depth > 0 && x1 > x0 && y1 > y0) places.set(data.key, [x0, y0, x1 - x0, y1 - y0]);
+  }
+  return places;
+}
+
+export type Radii = readonly number[];
+
+/** Los cuatro bordes de los anillos, de dentro a fuera. */
+export function ringRadii({ width, height }: Stage): Radii {
+  const outer = Math.max(MIN_RADIUS, Math.min(width, height) / 2 - EDGE);
+  return RINGS.map((part) => part * outer);
+}
+
+/** Radio interior del anillo `ring`; entre dos anillos, el que le toca. */
+export function radiusAt(radii: Radii, ring: number): number {
+  const at = Math.min(radii.length - 1, Math.max(0, ring));
+  const below = Math.min(radii.length - 2, Math.floor(at));
+  const from = radii[below] ?? 0;
+  return from + ((radii[below + 1] ?? from) - from) * (at - below);
+}
+
+export function polar(radius: number, angle: number): string {
+  return `${(radius * Math.sin(angle)).toFixed(2)},${(-radius * Math.cos(angle)).toFixed(2)}`;
+}
+
+/** Contorno de una pieza; vacío si a ese tamaño no se ve. */
+export function piecePath(mode: Mode, geo: Geo, radii: Radii): string {
+  if (mode === 'treemap') {
+    const [x, y, w, h] = geo.map((v) => v.toFixed(1));
+    return geo[2] > 0.2 && geo[3] > 0.2 ? `M${x},${y}h${w}v${h}h-${w}Z` : '';
+  }
+  const [a, b, ring] = geo;
+  const inner = radiusAt(radii, ring);
+  const outer = radiusAt(radii, ring + 1);
+  if (b - a <= 0.0005 || outer - inner <= 0.5) return '';
+  const end = Math.min(b, a + FULL - 0.0001);
+  const large = end - a > Math.PI ? 1 : 0;
+  const r0 = inner.toFixed(2);
+  const r1 = outer.toFixed(2);
+  return (
+    `M${polar(outer, a)}A${r1},${r1} 0 ${large} 1 ${polar(outer, end)}` +
+    `L${polar(inner, end)}A${r0},${r0} 0 ${large} 0 ${polar(inner, a)}Z`
+  );
+}
+
+/** Centro de una pieza, para la etiqueta que acompaña al foco y para el candado. */
+export function pieceCenter(mode: Mode, geo: Geo, radii: Radii): [number, number] {
+  if (mode === 'treemap') return [geo[0] + geo[2] / 2, geo[1] + geo[3] / 2];
+  const radius = (radiusAt(radii, geo[2]) + radiusAt(radii, geo[2] + 1)) / 2;
+  const angle = (geo[0] + geo[1]) / 2;
+  return [radius * Math.sin(angle), -radius * Math.cos(angle)];
 }
 
 /** ¿Se puede entrar en este bloque? Un directorio con hijos o con más contenido; nunca «otros». */

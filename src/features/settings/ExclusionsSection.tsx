@@ -3,6 +3,7 @@ import { useState, type FormEvent } from 'react';
 import { useI18n } from '../../i18n';
 import type { Settings } from '../../ipc/types';
 import { UntrustedText } from '../../lib/UntrustedText';
+import { SettingRow } from './SettingRow';
 
 /** Mismo tope que `MAX_EXCLUSIONS` en crates/rules/src/exclusions.rs. */
 export const MAX_EXCLUSIONS = 100;
@@ -40,20 +41,21 @@ export function ExclusionsSection({ settings, readOnly, save }: ExclusionsSectio
   };
 
   return (
-    <section className="settings-section" aria-labelledby="settings-exclusions">
-      <h2 id="settings-exclusions">{t('settings.exclusions.heading')}</h2>
-      <p className="settings-hint">{t('settings.exclusions.hint')}</p>
-      <p className="settings-hint">{t('settings.exclusions.syntax')}</p>
+    <SettingRow
+      id="settings-exclusions"
+      title={t('settings.exclusions.heading')}
+      hint={t('settings.exclusions.hint')}
+    >
       {list.length === 0 ? (
         <p className="settings-hint">{t('settings.exclusions.empty')}</p>
       ) : (
-        <ul className="settings-exclusions" aria-label={t('settings.exclusions.listLabel')}>
+        <ul className="settings-list" aria-label={t('settings.exclusions.listLabel')}>
           {list.map((pattern, index) => (
             <li key={pattern}>
-              <UntrustedText value={pattern} className="settings-exclusion" />
+              <UntrustedText value={pattern} className="settings-path" />
               <button
                 type="button"
-                className="btn-ghost"
+                className="link-btn"
                 disabled={readOnly || busy}
                 onClick={() => void store(list.filter((_, i) => i !== index))}
               >
@@ -77,19 +79,19 @@ export function ExclusionsSection({ settings, readOnly, save }: ExclusionsSectio
             onChange={(event) => setDraft(event.target.value)}
           />
         </label>
-        <button
-          type="submit"
-          className="settings-button"
-          disabled={readOnly || busy || full || draft.trim() === ''}
-        >
+        <button type="submit" disabled={readOnly || busy || full || draft.trim() === ''}>
           {t('settings.exclusions.add')}
         </button>
       </form>
+      <details className="settings-help">
+        <summary>{t('settings.exclusions.syntaxTitle')}</summary>
+        <p className="settings-hint">{t('settings.exclusions.syntax')}</p>
+      </details>
       <p className="settings-hint num" role="status">
         {full
           ? t('settings.exclusions.full', { max: MAX_EXCLUSIONS })
           : t('settings.exclusions.count', { count: list.length, max: MAX_EXCLUSIONS })}
       </p>
-    </section>
+    </SettingRow>
   );
 }

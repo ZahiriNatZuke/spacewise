@@ -1,12 +1,20 @@
 {
   "full": {
-    "items": [
+    "next": 1,
+    "offset": 0,
+    "runs": [
       {
-        "event": "item",
-        "result": "moved_to_recycle_bin"
+        "day": false,
+        "id": "19b1-1-0",
+        "omitted": 4,
+        "records": [
+          {
+            "event": "item",
+            "result": "moved_to_recycle_bin"
+          }
+        ]
       }
     ],
-    "offset": 0,
-    "total": 1
+    "total": 2
   }
 }

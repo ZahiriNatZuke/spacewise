@@ -13,7 +13,7 @@ use spacewise_scanner::tree::{NodeId, Tree};
 use spacewise_scanner::volumes::VolumeClass;
 
 use crate::elevated::{self, ElevatedAction};
-use crate::estimate::{self, Estimate, LinkSource};
+use crate::estimate::{self, Estimate, LinkSource, PlanRoot};
 use crate::load::{RuleEntry, RuleSet};
 use crate::manifest::{self, ProjectCheck};
 use crate::matcher;
@@ -50,6 +50,9 @@ pub struct Candidate {
     /// `protected_inside`). Anything that recomputes the estimate (the user's exclusions,
     /// REQ-097) leaves these out as well, so the figure never counts them again.
     pub protected_entries: Vec<NodeId>,
+    /// The topmost entries below [`Candidate::node`] that the user excluded (REQ-097): left out
+    /// of the estimate and of the cleanup, like the protected ones.
+    pub excluded_entries: Vec<NodeId>,
     /// Index (in [`CandidateReport::candidates`]) of the closest candidate that holds this one.
     /// Both show their own size, but a file in both frees space once: the totals of the report
     /// and of a selection count it for the outer one only (REQ-021).
@@ -83,7 +86,100 @@ pub struct CandidateReport {
     pub disabled: Vec<DisabledRule>,
 }
 
+/// How a selection becomes a plan: what runs and in which order
+/// ([`CandidateReport::plan_layout`]).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct PlanLayout {
+    /// Index of each candidate that runs on its own, in the order to run.
+    pub run: Vec<usize>,
+    /// `(inner, outer)`: candidates that go with the folder of another one, and which.
+    pub contained: Vec<(usize, usize)>,
+}
+
+impl PlanLayout {
+    /// What [`crate::estimate::estimate_plan`] needs for the figures of this plan: the roots, in
+    /// the order of `run`, and what stays out of them.
+    #[must_use]
+    pub fn estimate_inputs(&self, candidates: &[Candidate]) -> (Vec<PlanRoot>, HashSet<NodeId>) {
+        let run = || self.run.iter().filter_map(|&i| candidates.get(i));
+        let roots = run()
+            .map(|c| PlanRoot {
+                node: c.node,
+                tool: c.method == Method::Command,
+            })
+            .collect();
+        let left_out = run()
+            .flat_map(|c| c.protected_entries.iter().chain(&c.excluded_entries))
+            .copied()
+            .collect();
+        (roots, left_out)
+    }
+}
+
 impl CandidateReport {
+    /// Resolves the candidates at `chosen` (all of them will be in the plan) so that a file
+    /// counts and is cleaned once (REQ-031 of 0.4):
+    ///
+    /// - inside the folder of another chosen cleanup, a candidate goes with it: it is listed in
+    ///   `contained` with the outermost such folder and does not run apart;
+    /// - a tool never takes what is inside its folder with it, because it does not delete the
+    ///   whole folder: what is inside runs first. [`crate::estimate::estimate_plan`] takes it off
+    ///   the figure of the tool.
+    ///
+    /// Otherwise the order of `chosen` is kept. Repeated and unknown indices are ignored.
+    #[must_use]
+    pub fn plan_layout(&self, chosen: &[usize]) -> PlanLayout {
+        let mut layout = PlanLayout::default();
+        let set: HashSet<usize> = chosen
+            .iter()
+            .copied()
+            .filter(|&i| i < self.candidates.len())
+            .collect();
+        // Nearest chosen tool around each candidate that runs, with what it holds directly.
+        let mut inside: HashMap<usize, Vec<usize>> = HashMap::new();
+        let mut tops: Vec<usize> = Vec::new();
+        let mut seen: HashSet<usize> = HashSet::new();
+        for &index in chosen {
+            if !set.contains(&index) || !seen.insert(index) {
+                continue;
+            }
+            let (mut folder, mut tool) = (None, None);
+            let mut current = self.candidates[index].nested_in;
+            // The chain is acyclic by construction; the bound only guards against bad data.
+            for _ in 0..self.candidates.len() {
+                let Some(outer) = current else { break };
+                let Some(candidate) = self.candidates.get(outer) else {
+                    break;
+                };
+                if set.contains(&outer) {
+                    if candidate.method == Method::Command {
+                        tool = tool.or(Some(outer));
+                    } else {
+                        folder = Some(outer);
+                    }
+                }
+                current = candidate.nested_in;
+            }
+            match (folder, tool) {
+                (Some(outer), _) => layout.contained.push((index, outer)),
+                (None, Some(outer)) => inside.entry(outer).or_default().push(index),
+                (None, None) => tops.push(index),
+            }
+        }
+        // What is inside a tool goes before it: each one is visited twice, the second to run.
+        let mut stack: Vec<(usize, bool)> = tops.into_iter().rev().map(|i| (i, false)).collect();
+        while let Some((index, ready)) = stack.pop() {
+            let held = inside.get(&index).map_or(&[][..], Vec::as_slice);
+            if ready || held.is_empty() {
+                layout.run.push(index);
+            } else {
+                stack.push((index, true));
+                stack.extend(held.iter().rev().map(|&i| (i, false)));
+            }
+        }
+        layout
+    }
+
     /// Space the app can really free by running every executable candidate. A candidate nested
     /// in another executable one adds nothing (its files are already in the outer one).
     #[must_use]
@@ -281,6 +377,7 @@ pub fn build_candidates_with_stage(
                         contents_only: is_rule_root,
                         protected_inside: false,
                         protected_entries: Vec::new(),
+                        excluded_entries: Vec::new(),
                         nested_in: None,
                     },
                     on_protected,

@@ -21,8 +21,19 @@ function stored(): boolean {
 let current = false;
 let started = false;
 
+/** Con contraste forzado los colores solos no bastan: los patrones salen aunque no se pidan. */
+const FORCED = '(forced-colors: active)';
+
+function forced(): boolean {
+  return typeof window.matchMedia === 'function' && window.matchMedia(FORCED).matches;
+}
+
+function shown(): boolean {
+  return snapshot() || forced();
+}
+
 function paint(): void {
-  if (current) document.documentElement.setAttribute('data-patterns', 'on');
+  if (current || forced()) document.documentElement.setAttribute('data-patterns', 'on');
   else document.documentElement.removeAttribute('data-patterns');
 }
 
@@ -31,6 +42,11 @@ export function initColorPatterns(): void {
   current = stored();
   started = true;
   paint();
+  if (typeof window.matchMedia !== 'function') return;
+  window.matchMedia(FORCED).addEventListener('change', () => {
+    paint();
+    listeners.forEach((listener) => listener());
+  });
 }
 
 export function setColorPatterns(on: boolean): void {
@@ -54,6 +70,11 @@ function snapshot(): boolean {
 function subscribe(listener: () => void): () => void {
   listeners.add(listener);
   return () => listeners.delete(listener);
+}
+
+/** Los patrones se están pintando, por la preferencia o por el contraste forzado. */
+export function usePatternsShown(): boolean {
+  return useSyncExternalStore(subscribe, shown, () => false);
 }
 
 export function useColorPatterns(): [boolean, (on: boolean) => void] {

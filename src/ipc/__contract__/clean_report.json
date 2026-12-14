@@ -3,10 +3,16 @@
     "cancelled": false,
     "dry_run": false,
     "freed_bytes": 0,
+    "gain": {
+      "bytes": 4096,
+      "incomplete": true,
+      "kind": "estimated"
+    },
     "items": [
       {
         "action": "command",
         "command_line": "npm cache clean --force",
+        "contents_bytes": 3072,
         "contents_failed": 0,
         "contents_kept": 1,
         "contents_recycled": 5,
@@ -36,6 +42,11 @@
     "cancelled": false,
     "dry_run": true,
     "freed_bytes": 0,
+    "gain": {
+      "bytes": 0,
+      "incomplete": false,
+      "kind": "none"
+    },
     "items": [
       {
         "action": "recycle",

@@ -207,7 +207,11 @@ export function DuplicatesScreen({
           </p>
           {search.progress !== null && search.progress.files_total > 0 && (
             <>
-              <progress value={search.progress.files_done} max={search.progress.files_total} />
+              <progress
+                aria-label={t('duplicates.progressLabel')}
+                value={search.progress.files_done}
+                max={search.progress.files_total}
+              />
               <p className="duplicates-muted">
                 {t('duplicates.progress', {
                   done: number(search.progress.files_done),
@@ -322,7 +326,7 @@ export function DuplicatesScreen({
               {picked.size > MAX_PER_ORDER && <p role="alert">{t('duplicates.tooMany')}</p>}
               <button
                 type="button"
-                className="btn btn-danger"
+                className="btn-primary"
                 disabled={
                   picked.size === 0 || picked.size > MAX_PER_ORDER || sending.status === 'working'
                 }

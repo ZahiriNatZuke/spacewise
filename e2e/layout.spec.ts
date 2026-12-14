@@ -1,6 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 
-import { goTo, openApp, reviewScreen, scanDriveC, text } from './helpers';
+import { confirmScreen, goTo, openApp, scanDriveC, text } from './helpers';
 
 // La ventana nunca se desplaza: solo el panel de contenido. Si algo asoma por debajo (p. ej. un
 // .visually-hidden posicionado respecto a la ventana), WebView2 pinta una segunda barra nativa.
@@ -34,7 +34,7 @@ for (const [width, height] of [
 ] as const) {
   test(`solo el panel de contenido se desplaza (${width}x${height})`, async ({ page }) => {
     await page.setViewportSize({ width, height });
-    await openApp(page, { lang: 'en', scheme: 'dark' });
+    await openApp(page, { lang: 'en', scheme: 'dark', cloud: true });
     await expectNoDocumentScroll(page, 'start');
     await scanDriveC(page, 'en');
 
@@ -42,6 +42,7 @@ for (const [width, height] of [
       const mode = expert ? 'expert' : 'normal';
       if (expert) {
         await goTo(page, 5);
+        await page.getByRole('button', { name: text.en.groups[2] }).click();
         await page.getByRole('checkbox', { name: 'Turn on expert mode' }).check();
         await expect(page.locator('.expert-banner')).toBeVisible();
       }
@@ -53,16 +54,21 @@ for (const [width, height] of [
       if (expert) await expectBannerAbove(page, '.explorer-bar', `explore ${mode}`);
       await goTo(page, 3);
       await expectNoDocumentScroll(page, `cleanup ${mode}`);
-      await page.getByRole('button', { name: text.en.preview }).click();
-      const review = reviewScreen(page);
-      await expect(review).toBeVisible();
-      await expectNoDocumentScroll(page, `review ${mode}`);
-      await review.getByRole('button', { name: text.en.reviewBack }).click();
-      await expect(review).toBeHidden();
+      await page.getByRole('button', { name: text.en.next, exact: true }).click();
+      const confirm = confirmScreen(page);
+      await expect(confirm).toBeVisible();
+      await expectNoDocumentScroll(page, `confirm ${mode}`);
+      await confirm.getByRole('button', { name: text.en.back }).click();
+      await expect(confirm).toBeHidden();
       await goTo(page, 4);
       await expectNoDocumentScroll(page, `history ${mode}`);
       await goTo(page, 5);
-      await expectNoDocumentScroll(page, `settings ${mode}`);
+      for (const group of text.en.groups) {
+        await page.getByRole('button', { name: group, exact: true }).click();
+        await expectNoDocumentScroll(page, `settings ${group} ${mode}`);
+      }
+      await page.locator('.rail-item', { hasText: 'Google Drive' }).click();
+      await expectNoDocumentScroll(page, `cloud ${mode}`);
     }
   });
 }

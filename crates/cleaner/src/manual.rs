@@ -20,18 +20,18 @@
 
 #![cfg(windows)]
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashMap};
 use std::io;
 use std::os::windows::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 
-use spacewise_rules::normalize::{NormalizedPath, normalize};
+use spacewise_rules::normalize::{NormalizedPath, ShortNames, UpCase, normalize};
 use spacewise_rules::protected::{ProtectedSet, Tier};
 use spacewise_scanner::tree::{NodeFlags, NodeId, ROOT, Tree};
 
 use crate::decide::{Decision, Refusal, RejectReason, SkipReason};
 use crate::delete::{CleanOutcome, Target};
-use crate::dry_run::ItemResult;
+use crate::dry_run::{ItemResult, with_sent};
 use crate::engine::CancelToken;
 use crate::lock::{CleanupGuard, CleanupLock, LockError, TryAcquire};
 use crate::oplog::{OpAction, OpLog, OpRecord};
@@ -353,6 +353,21 @@ pub struct ManualItemReport {
 }
 
 impl ManualItemReport {
+    fn measure(&mut self, ctx: &Context<'_>, tree: &Tree) {
+        let ItemResult::ContentsMovedToRecycleBin {
+            kept_paths,
+            failed_paths,
+            ..
+        } = &self.result
+        else {
+            return;
+        };
+        let names = (ctx.upcase, ctx.short);
+        self.kept_bytes = scan_bytes_at(names, tree, self.node, kept_paths).min(self.size_on_disk);
+        self.failed_bytes = scan_bytes_at(names, tree, self.node, failed_paths)
+            .min(self.size_on_disk.saturating_sub(self.kept_bytes));
+    }
+
     /// Bytes of this item now in the Recycle Bin: what stayed inside a folder is not counted.
     #[must_use]
     pub fn sent_bytes(&self) -> u64 {
@@ -401,19 +416,7 @@ impl ManualReport {
     /// An entry the scan does not know (created after it) counts as zero.
     pub fn measure(&mut self, ctx: &Context<'_>, tree: &Tree) {
         for item in &mut self.items {
-            let ItemResult::ContentsMovedToRecycleBin {
-                kept_paths,
-                failed_paths,
-                ..
-            } = &item.result
-            else {
-                continue;
-            };
-            let kept = scan_bytes_at(ctx, tree, item.node, kept_paths).min(item.size_on_disk);
-            let failed = scan_bytes_at(ctx, tree, item.node, failed_paths)
-                .min(item.size_on_disk.saturating_sub(kept));
-            item.kept_bytes = kept;
-            item.failed_bytes = failed;
+            item.measure(ctx, tree);
         }
     }
 }
@@ -421,28 +424,38 @@ impl ManualReport {
 /// Sum of the scan sizes of `paths` (each the item at `node` or an entry below it). A path
 /// that is not in the tree, or that does not normalize, counts as zero.
 #[must_use]
-pub fn scan_bytes_at(ctx: &Context<'_>, tree: &Tree, node: NodeId, paths: &[PathBuf]) -> u64 {
+pub fn scan_bytes_at(
+    (upcase, short): (&dyn UpCase, &dyn ShortNames),
+    tree: &Tree,
+    node: NodeId,
+    paths: &[PathBuf],
+) -> u64 {
     if paths.is_empty() || !tree.contains(node) {
         return 0;
     }
-    let Ok(top) = normalize(&tree.path(node), ctx.upcase, ctx.short) else {
+    let Ok(top) = normalize(&tree.path(node), upcase, short) else {
         return 0;
     };
+    let mut names = FoldedNames::new();
     paths
         .iter()
-        .filter_map(|p| normalize(&p.to_string_lossy(), ctx.upcase, ctx.short).ok())
-        .filter_map(|want| node_below(ctx, tree, node, &top, &want))
+        .filter_map(|p| normalize(&p.to_string_lossy(), upcase, short).ok())
+        .filter_map(|want| node_below(upcase, tree, &mut names, (node, &top), &want))
         .map(|id| tree.on_disk(id))
         .fold(0, u64::saturating_add)
 }
 
+/// The entries of each folder already visited, by folded name: a flat folder with thousands of
+/// entries is listed once, not once per path.
+type FoldedNames = HashMap<NodeId, HashMap<String, NodeId>>;
+
 /// The node of `want`, found from `node` (whose normalized path is `top`) one component at a
 /// time, comparing the names of the tree folded like the list.
 fn node_below(
-    ctx: &Context<'_>,
+    upcase: &dyn UpCase,
     tree: &Tree,
-    node: NodeId,
-    top: &NormalizedPath,
+    names: &mut FoldedNames,
+    (node, top): (NodeId, &NormalizedPath),
     want: &NormalizedPath,
 ) -> Option<NodeId> {
     if !want.starts_with(top) {
@@ -456,9 +469,14 @@ fn node_below(
         .filter(|c| !c.is_empty())
         .skip(depth)
     {
-        id = tree
-            .children(id)
-            .find(|&c| ctx.upcase.upper(&tree.name_lossy(c)) == component)?;
+        id = *names
+            .entry(id)
+            .or_insert_with(|| {
+                tree.children(id)
+                    .map(|c| (upcase.upper(&tree.name_lossy(c)), c))
+                    .collect()
+            })
+            .get(component)?;
     }
     Some(id)
 }
@@ -530,7 +548,7 @@ pub fn run(
     log: &OpLog,
     ctx: &Context<'_>,
     recycler: &Recycler,
-    items: &[ReadyItem],
+    (items, tree): (&[ReadyItem], &Tree),
     kind: ManualKind,
     cancel: &CancelToken,
 ) -> Result<ManualReport, RunError> {
@@ -538,7 +556,15 @@ pub fn run(
         TryAcquire::Acquired(g) => g,
         TryAcquire::Busy => return Err(RunError::Busy),
     };
-    Ok(run_locked(&guard, log, ctx, recycler, items, kind, cancel))
+    Ok(run_locked(
+        &guard,
+        log,
+        ctx,
+        recycler,
+        (items, tree),
+        kind,
+        cancel,
+    ))
 }
 
 /// [`run`] with the mutex already held.
@@ -548,7 +574,7 @@ pub fn run_locked(
     log: &OpLog,
     ctx: &Context<'_>,
     recycler: &Recycler,
-    items: &[ReadyItem],
+    (items, tree): (&[ReadyItem], &Tree),
     kind: ManualKind,
     cancel: &CancelToken,
 ) -> ManualReport {
@@ -579,29 +605,39 @@ pub fn run_locked(
         } else {
             recycle_one(ctx, recycler, ready)
         };
-        if result != ItemResult::NotStarted {
-            let record = OpRecord {
-                rule_id: kind.rule_id().to_owned(),
-                path: ready.item.path.clone(),
-                size: ready.item.size_on_disk,
-                action: OpAction::Recycle,
-                result: result.token(),
-                dry_run: false,
-                detail: result.detail(),
-                sha256: None,
-                approved_by_user: false,
-                expert: kind.expert(),
-            };
-            write(&record, &mut report.log_errors);
-        }
-        report.items.push(ManualItemReport {
+        let mut line = ManualItemReport {
             node: ready.item.node,
             path: ready.item.path.clone(),
             size_on_disk: ready.item.size_on_disk,
             result,
             kept_bytes: 0,
             failed_bytes: 0,
-        });
+        };
+        line.measure(ctx, tree);
+        if line.result != ItemResult::NotStarted {
+            let detail = line.result.detail();
+            let (size, detail) = match line.result {
+                ItemResult::ContentsMovedToRecycleBin { .. } => {
+                    let sent = line.sent_bytes();
+                    (sent, detail.map(|d| with_sent(&d, sent)))
+                }
+                _ => (line.size_on_disk, detail),
+            };
+            let record = OpRecord {
+                rule_id: kind.rule_id().to_owned(),
+                path: line.path.clone(),
+                size,
+                action: OpAction::Recycle,
+                result: line.result.token(),
+                dry_run: false,
+                detail,
+                sha256: None,
+                approved_by_user: false,
+                expert: kind.expert(),
+            };
+            write(&record, &mut report.log_errors);
+        }
+        report.items.push(line);
     }
     if report.cancelled {
         let not_started = report

@@ -52,6 +52,10 @@
         "unreadable"
       ],
       "id": 0,
+      "inside": [
+        "games",
+        "cache"
+      ],
       "kind": "dir",
       "logical": 1000,
       "more": true,

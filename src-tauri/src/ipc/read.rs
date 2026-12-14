@@ -16,6 +16,7 @@ use spacewise_scanner::prune::PruneConfig;
 use spacewise_scanner::tree::NodeId;
 use spacewise_scanner::view::{self, ExplorerView};
 use spacewise_scanner::volumes::{self, CloudDrive, Volume, VolumeClass, VolumeMedia};
+use spacewise_scanner::walk::ScanConfig;
 
 use super::error::{IpcError, IpcResult};
 use super::scan::{EventSink, HistoryTarget, ScanMethod, ScanRequest, ScanSource};
@@ -330,12 +331,12 @@ pub fn scan_target(state: &AppState, letter: &str) -> IpcResult<ScanTarget> {
         .volumes()
         .into_iter()
         .find(|v| v.letter == letter)
-        .ok_or_else(|| IpcError::not_found(format!("la unidad {letter}: no está disponible")))?;
-    // A cloud virtual drive is never walked: listing it could make the client download
-    // (REQ-087).
+        .ok_or_else(|| IpcError::not_found(format!("el disco {letter}: no está disponible")))?;
+    // A cloud virtual drive is never scanned to clean it (REQ-087): it has its own order,
+    // `start_cloud_scan`, that only makes a map.
     if volume.cloud.is_some() {
         return Err(IpcError::rejected(format!(
-            "la unidad {letter}: es una unidad en la nube; Spacewise no la escanea"
+            "el disco {letter}: es un disco en la nube; Spacewise no lo analiza"
         )));
     }
     // Only NTFS is scanned, except on a network drive, which is walked whatever its file system
@@ -343,7 +344,7 @@ pub fn scan_target(state: &AppState, letter: &str) -> IpcResult<ScanTarget> {
     // it cannot do.
     if !volumes::scannable(volume.class, &volume.filesystem, volume.cloud) {
         return Err(IpcError::rejected(format!(
-            "la unidad {letter}: tiene formato {}; Spacewise solo escanea unidades NTFS",
+            "el disco {letter}: tiene formato {}; Spacewise solo analiza discos NTFS",
             volume.filesystem
         )));
     }
@@ -392,6 +393,61 @@ pub fn start_scan_of(
         },
     )?;
     Ok(ScanStarted { scan_id })
+}
+
+/// `start_cloud_scan(letter)`: a map of a cloud virtual drive, with the names and sizes its folder
+/// lists give (REQ-029 of 0.4). No file is opened, so the client downloads nothing; links are not
+/// resolved either. The map has no candidates, is not saved, does not enter the history, and the
+/// scan in memory stays. Progress, cancel and end are those of `start_scan`.
+///
+/// # Errors
+/// `InvalidArgument` for a bad letter, `NotFound` when no such drive is mounted, `Rejected` when
+/// it is not a cloud virtual drive, `Busy` or `Failed`.
+pub fn start_cloud_scan(
+    state: &AppState,
+    sink: Arc<dyn EventSink>,
+    letter: &str,
+) -> IpcResult<ScanStarted> {
+    let (volume, _) = cloud_volume(state, letter)?;
+    let scan_id = state.hub.start(
+        Arc::clone(&state.platform),
+        sink,
+        ScanRequest {
+            root: PathBuf::from(&volume.root),
+            letter: Some(volume.letter),
+            method: ScanMethod::Cloud,
+            volume: volume.class,
+            capacity: volume.total_bytes,
+            free_bytes: volume.free_bytes,
+            volume_serial: None,
+            scans_dir: None,
+            config: ScanConfig {
+                resolve_reparse_targets: false,
+                ..state.platform.scan_config(volume.letter)
+            },
+            settings: state.lock_settings().settings.clone(),
+            history: None,
+        },
+    )?;
+    Ok(ScanStarted { scan_id })
+}
+
+/// The cloud virtual drive at `letter`.
+///
+/// # Errors
+/// `InvalidArgument`, `NotFound` or `Rejected` (an ordinary drive).
+pub(super) fn cloud_volume(state: &AppState, letter: &str) -> IpcResult<(Volume, CloudDrive)> {
+    let letter = validate::drive_letter(letter)?;
+    let volume = state
+        .platform
+        .volumes()
+        .into_iter()
+        .find(|v| v.letter == letter)
+        .ok_or_else(|| IpcError::not_found(format!("el disco {letter}: no está disponible")))?;
+    let cloud = volume.cloud.ok_or_else(|| {
+        IpcError::rejected(format!("el disco {letter}: no es un disco en la nube"))
+    })?;
+    Ok((volume, cloud))
 }
 
 /// `cancel_scan(scan_id)`.

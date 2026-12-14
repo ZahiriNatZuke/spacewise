@@ -7,21 +7,21 @@
 //! program and arguments are never read from the file) and the engine still revalidates each
 //! item right before it acts.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::io::Read;
 use std::path::{Path, PathBuf};
 
 use clap::Args;
 use serde::{Deserialize, Serialize};
-use spacewise_cleaner::command::{Preview, Runner, tool_name};
+use spacewise_cleaner::command::{LaunchPlan, Preview, Runner, tool_name};
 use spacewise_cleaner::plan::{MAX_STORED_PLANS, PlanBuilder, PlanStore, PlannedItem};
 use spacewise_cleaner::pnpm_store::argv_for;
 use spacewise_cleaner::revalidate::FileIdentity;
 use spacewise_cleaner::scheduled_store::write_atomic;
 use spacewise_rules::candidates::{Candidate, CandidateInputs, build_candidates};
 use spacewise_rules::detect::{Probe, RealProbe};
-use spacewise_rules::estimate::{Estimate, LinkSource, SystemLinks};
+use spacewise_rules::estimate::{Estimate, LinkSource, SystemLinks, estimate_plan};
 use spacewise_rules::exclusions::{self, ExclusionSet};
 use spacewise_rules::ffi::system::{SystemShortNames, SystemUpCase};
 use spacewise_rules::load::{RuleSet, load_embedded};
@@ -33,7 +33,7 @@ use spacewise_rules::resolve::{MarkerSettings, Resolver};
 use spacewise_scanner::cancel::CancelToken;
 use spacewise_scanner::progress::{Progress, SystemClock};
 use spacewise_scanner::strategy::{ScanStrategy, SystemProbe, select_strategy};
-use spacewise_scanner::tree::Tree;
+use spacewise_scanner::tree::{NodeId, Tree};
 use spacewise_scanner::volumes::{self, VolumeClass};
 use spacewise_scanner::walk::{ScanConfig, scan};
 
@@ -166,6 +166,8 @@ pub fn scan_target(target: &str) -> Result<Scanned, String> {
 pub struct Built {
     /// Items in preview order.
     pub items: Vec<PlannedItem>,
+    /// Where each item is in the scan it came from; empty for a stored plan.
+    pub nodes: BTreeMap<u32, NodeId>,
     /// Candidates left out, with the reason.
     pub warnings: Vec<String>,
 }
@@ -240,15 +242,13 @@ pub fn build_items(
             && c.actionability == Actionability::Executable
             && only.is_none_or(|set| set.contains(&c.rule_id))
     };
-    let included: Vec<bool> = report.candidates.iter().map(wanted).collect();
     let mut builder = PlanBuilder::new();
     let mut warnings = Vec::new();
+    let mut nodes = BTreeMap::new();
+    // First what can enter: a tool that is not here neither runs nor holds anything.
+    let mut entering: BTreeMap<usize, Option<LaunchPlan>> = BTreeMap::new();
     for (index, c) in report.candidates.iter().enumerate() {
-        if !included[index] {
-            continue;
-        }
-        // Inside another candidate that is in the plan: cleaning the outer one covers it.
-        if c.nested_in.is_some_and(|outer| included[outer]) {
+        if !wanted(c) {
             continue;
         }
         let Some(rule) = set.active().find(|r| r.id == c.rule_id) else {
@@ -266,9 +266,7 @@ pub fn build_items(
                     if let Some(b) = &launch.blocked {
                         warnings.push(format!("rule `{}`: will not run: {b}", c.rule_id));
                     }
-                    if let Err(e) = builder.add_command(c, &launch) {
-                        warnings.push(format!("rule `{}`: {e}", c.rule_id));
-                    }
+                    entering.insert(index, Some(launch));
                 }
                 Ok(Preview::Guide(g)) => {
                     warnings.push(format!(
@@ -278,6 +276,24 @@ pub fn build_items(
                 }
                 Err(e) => warnings.push(format!("rule `{}`: {e}", c.rule_id)),
             }
+        } else {
+            entering.insert(index, None);
+        }
+    }
+    let order: Vec<usize> = entering.keys().copied().collect();
+    let layout = report.plan_layout(&order);
+    let (roots, left_out) = layout.estimate_inputs(&report.candidates);
+    let sizes = estimate_plan(
+        &scanned.tree,
+        &roots,
+        env.links.as_ref(),
+        &left_out,
+        &mut |_| {},
+    );
+    for (&index, size) in layout.run.iter().zip(sizes) {
+        let c = &report.candidates[index];
+        let added = if let Some(Some(launch)) = entering.get(&index) {
+            builder.add_command(c, launch)
         } else {
             let Some(root) = rule_root(
                 &set,
@@ -290,13 +306,19 @@ pub fn build_items(
                 warnings.push(format!("rule `{}`: no root for `{}`", c.rule_id, c.path));
                 continue;
             };
-            if let Err(e) = builder.add_file_probing(c, &root) {
-                warnings.push(format!("rule `{}`: `{}`: {e}", c.rule_id, c.path));
+            builder.add_file_probing(c, &root)
+        };
+        match added {
+            Ok(id) => {
+                builder.set_size(id, size.on_disk);
+                nodes.insert(id, c.node);
             }
+            Err(e) => warnings.push(format!("rule `{}`: `{}`: {e}", c.rule_id, c.path)),
         }
     }
     Ok(Built {
         items: builder.build(),
+        nodes,
         warnings,
     })
 }
@@ -490,6 +512,7 @@ pub fn load_plan(
             contents_only: false,
             protected_inside: false,
             protected_entries: Vec::new(),
+            excluded_entries: Vec::new(),
             nested_in: None,
         };
         if rule.method == Method::Command {
@@ -552,6 +575,7 @@ pub fn load_plan(
     }
     Ok(Built {
         items: builder.build(),
+        nodes: BTreeMap::new(),
         warnings,
     })
 }

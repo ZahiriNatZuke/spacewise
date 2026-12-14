@@ -161,7 +161,7 @@ components:
 
 # Design System: spacewise
 
-Los valores de color de la cabecera son los del tema claro. El tema oscuro, con la misma estructura de claves, vive en `design/tokens.json` y en `design/.impeccable/design.json`. Este sistema se extrae del contrato aprobado (`design/direction.md`), de la paleta vigente de gráficos (`design/palette.json`, aprobada el 2026-12-02) y de las maquetas; todavía no hay UI en `src/`. Cuando exista, volver a pasar el documentador en modo scan.
+Los valores de color de la cabecera son los del tema claro. El tema oscuro, con la misma estructura de claves, vive en `design/tokens.json` y en `design/.impeccable/design.json`. Este sistema se extrae del contrato aprobado (`design/direction.md`), de la paleta vigente de gráficos (`design/palette.json`, aprobada el 2026-12-02) y de las maquetas; la interfaz que lo aplica está en `src/`, al día con la 0.4.
 
 ## Overview
 
@@ -273,13 +273,13 @@ Verde casco; elementos de 7 px de relleno y 4 px de radio; el activo en `hull-ac
 Segmentado: pista `track`, botón activo en superficie. Casilla de 18 px con trazo de 1,5 px y marca en tinta. Migas: botones de 14 px, el último en tinta y peso 650, separados por una flecha de 12 px.
 
 ### Movimiento
-Una sola coreografía: al terminar un escaneo la barra se estiba de izquierda a derecha (`scaleX`, 420 ms, `cubic-bezier(0.22, 1, 0.36, 1)`, 30 ms de desfase por segmento, costillas al final). Hover 120 ms, pulsación 80 ms, despliegue de fila 180 ms, cambio de nivel del explorador 240 ms. Nada rebota y nada anima en bucle salvo la franja de progreso del escaneo. Con reducir animaciones: fundidos de 80 ms o cambio directo, sin desplazamientos. Detalles y tokens de duración en el sidecar.
+Una sola coreografía: al terminar un escaneo la barra se estiba de izquierda a derecha (`scaleX`, 420 ms, `cubic-bezier(0.22, 1, 0.36, 1)`, 30 ms de desfase por segmento, costillas al final). Hover 120 ms, pulsación 80 ms, despliegue de fila 180 ms, cambio de nivel del explorador 360 ms. Nada rebota y nada anima en bucle salvo la franja de progreso del escaneo. Con reducir animaciones: fundidos de 80 ms o cambio directo, sin desplazamientos. Detalles y tokens de duración en el sidecar.
 
 ## Do's and Don'ts
 
 ### Do:
 - **Do** usar el amarillo grúa solo en la acción principal y en la marca de sección activa.
-- **Do** mantener el orden de slots de categoría y no repintar si falta una categoría; su leyenda sale con «0 B».
+- **Do** mantener el orden de slots de categoría y no repintar si falta una categoría; una categoría sin nada no sale en la leyenda.
 - **Do** mostrar siempre nombre y cifra en la leyenda, y marca más texto para el estado.
 - **Do** repartir el color de una carpeta por sus subcarpetas (corrección aprobada): una carpeta mixta se divide en sus hijos.
 - **Do** mostrar al menos 3 niveles bajo la raíz visible en anillos y mosaico, agrupando lo pequeño en «N más» (corrección aprobada).
@@ -291,7 +291,7 @@ Una sola coreografía: al terminar un escaneo la barra se estiba de izquierda a 
 - **Don't** usar morados, azul-violeta, degradados, glassmorphism ni radios grandes.
 - **Don't** poner sombras en tarjetas, barra o gráficos; ni rejillas de tarjetas iguales.
 - **Don't** usar emojis ni fuentes de iconos.
-- **Don't** aclarar u oscurecer el tono por nivel de profundidad en anillos y mosaico.
+- **Do** mezclar cada pieza del mapa hacia el fondo según su nivel y su puesto entre hermanos, sin cambiar el tono de la categoría (0.4, `dataviz.md` §4).
 - **Don't** pintar el texto con el color de una serie.
 - **Don't** crear tamaños de letra fuera de la escala 12 / 13 / 14 / 18 / 26.
 - **Don't** usar color como único portador de significado.

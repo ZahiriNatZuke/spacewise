@@ -1,241 +1,408 @@
-import { useState } from 'react';
+import type { ReactNode } from 'react';
 
+import { useApp } from '../../app/state';
 import { useI18n } from '../../i18n';
-import { IpcError } from '../../ipc/types';
-import type { CleanReportDto, IpcApi } from '../../ipc/types';
+import type { CleanItemDto, DriveDto, ElevatedRuleResultDto, GainDto } from '../../ipc/types';
+import { driveDisplayName } from '../../lib/drive-label';
 import { UntrustedText } from '../../lib/UntrustedText';
-import {
-  RESULT_LABEL,
-  reasonText,
-  resultKind,
-  untrustedAfterOfItem,
-  type ResultKind,
-} from './cleanup-model';
-import { ModalDialog } from '../../components/ModalDialog';
-import './review.css';
+import { untrustedLabel } from '../../lib/untrusted-text';
 import { reasonOf } from '../history/history-model';
+import { ruleName } from '../rule-name';
+import { reasonText, resultKind, untrustedAfterOfItem } from './cleanup-model';
+import { Icon, useAmount } from './parts';
+import { BinMessage, EmptyBinButton } from './RecycleBin';
+import { isFailed, isInRecycleBin, resultOf, wentInPart, type ResultRow } from './results-model';
+import { driveOfRun, type AdminRun, type CleanupRun, type PlanRun } from './session';
 
-interface ResultsPanelProps {
-  api: IpcApi;
-  report: CleanReportDto;
-  onBack: () => void;
-  /** Vuelve al Resumen; sin esta prop solo se ofrece volver a la lista de Limpieza. */
-  onSummary?: () => void;
-  /** Vaciar la Papelera libera espacio: el disco se vuelve a leer. */
-  onSpaceChanged?: () => void;
+/** El disco de la limpieza como está ahora; si ya no está, como estaba. */
+function useDriveNow(run: CleanupRun): DriveDto {
+  const { state } = useApp();
+  const was = driveOfRun(run);
+  const drives = state.drives.status === 'ready' ? state.drives.drives : [];
+  return drives.find((d) => d.letter === was.letter) ?? was;
 }
 
-/** Resultados en los que el elemento sigue entero donde estaba. */
-const NOT_CLEANED: ReadonlySet<ResultKind> = new Set([
-  'skipped',
-  'failed',
-  'notRun',
-  'notRecycled',
-  'notStarted',
-]);
+/**
+ * Se puede reintentar: el análisis sigue vivo, aunque se esté mirando otro disco, y la lista es la
+ * misma. Con otra lista los ids del plan ya son de otras carpetas.
+ */
+function useStillValid(scanId: number, revision: number, drive: DriveDto): boolean {
+  const { state } = useApp();
+  return (
+    state.results[drive.letter]?.scanId === scanId && revision === state.recommendationsRevision
+  );
+}
 
-/** REQ-029: «movido a la Papelera» no es «liberado»; vaciar la Papelera es un paso aparte. */
-export function ResultsPanel({
-  api,
-  report,
-  onBack,
-  onSummary,
-  onSpaceChanged,
-}: ResultsPanelProps) {
-  const { t, bytes, number } = useI18n();
-  const [confirmBin, setConfirmBin] = useState(false);
-  const [binMessage, setBinMessage] = useState<string | null>(null);
-  const [working, setWorking] = useState(false);
-
-  const emptyBin = async () => {
-    setWorking(true);
-    try {
-      const done = await api.emptyRecycleBin();
-      setBinMessage(t('cleanup.bin.done', { items: done.items, size: bytes(done.bytes) }));
-      onSpaceChanged?.();
-    } catch (error) {
-      if (error instanceof IpcError && error.code === 'Cancelled') {
-        setBinMessage(t('cleanup.bin.cancelled'));
-      } else if (error instanceof IpcError && error.code === 'Busy') {
-        setBinMessage(t('cleanup.results.busy'));
-      } else {
-        setBinMessage(
-          t('cleanup.results.failedBin', {
-            message: error instanceof Error ? error.message : String(error),
-          }),
-        );
-      }
-    } finally {
-      setWorking(false);
-      setConfirmBin(false);
+function useGainText(): (gain: GainDto, drive: DriveDto, withBin: boolean) => string | null {
+  const { t, bytes } = useI18n();
+  return (gain, drive, withBin) => {
+    const size = bytes(gain.bytes);
+    switch (gain.kind) {
+      case 'none':
+        return null;
+      case 'measured':
+        return withBin
+          ? t('cleanup.done.gainToo', { size })
+          : t('cleanup.done.freeNow', {
+              drive: untrustedLabel(driveDisplayName(drive)),
+              size: bytes(drive.free_bytes),
+            });
+      case 'estimated':
+        return gain.incomplete
+          ? t('cleanup.done.estimatedPart', { size })
+          : t('cleanup.done.estimated', { size });
+      case 'unknown':
+        return t('cleanup.done.unmeasured');
     }
   };
+}
 
-  const okKinds = new Set(['freed', 'partiallyFreed']);
-  const forever = report.items
-    .filter((item) => item.action === 'permanent_delete' && okKinds.has(resultKind(item.result)))
-    .reduce((sum, item) => sum + item.size_on_disk, 0);
-  const byTool = Math.max(0, report.freed_bytes - forever);
-  const destinations = [
-    {
-      key: 'recycle',
-      label: t('cleanup.review.legendRecycle'),
-      size: report.moved_to_recycle_bin_bytes,
-    },
-    { key: 'tool', label: t('cleanup.review.legendTool'), size: byTool },
-    { key: 'permanent', label: t('cleanup.review.legendPermanent'), size: forever },
-  ];
-  // Lo que sigue en su sitio va primero: es lo que el usuario tiene que saber.
-  const notCleaned = report.items.filter((item) => NOT_CLEANED.has(resultKind(item.result)));
-  const others = report.items.filter((item) => !NOT_CLEANED.has(resultKind(item.result)));
+function PlanResult({ run }: { run: PlanRun }) {
+  const { state, cleanup, selectDrive, setView } = useApp();
+  const { t, lang, bytes, number } = useI18n();
+  const gainText = useGainText();
+  const amount = useAmount();
+  const drive = useDriveNow(run);
+  const valid = useStillValid(run.plan.scanId, run.plan.revision, drive);
+  const report = run.report!;
+  const result = resultOf(run);
+  const { rows, done, failed, waiting } = result;
+  const stopped = report.cancelled && rows.some((row) => row.left > 0);
+  const nameOf = (row: ResultRow) =>
+    row.head === undefined ? row.ruleId : ruleName(row.head, lang, t);
+  const emptied = state.binOutcome?.letter === drive.letter ? state.binOutcome.emptied : undefined;
+  // Una carpeta en uso se limpia a medias: algo está en la Papelera aunque no se sepa cuánto.
+  const some = result.bin > 0 || rows.some((row) => row.items.some(wentInPart));
+  const inBin = some && emptied === undefined;
+  const changed = some || report.gain.kind !== 'none';
 
-  const row = (item: (typeof report.items)[number], key: number) => {
-    const kind = resultKind(item.result);
-    const after = untrustedAfterOfItem(item);
-    const reason = reasonOf(item.result, item.detail ?? null);
-    const why =
-      item.reasons !== undefined && item.reasons.length > 0
-        ? item.reasons.map((r) => reasonText(t, r)).join('; ')
-        : null;
-    const left = kind === 'partiallyFreed' ? (item.contents_failed ?? 0) : 0;
+  let title: string;
+  const text: (string | null)[] = [];
+  if (emptied !== undefined) {
+    title =
+      emptied.gain.kind === 'measured' && emptied.gain.bytes > 0
+        ? t('cleanup.done.more', { size: bytes(emptied.gain.bytes) })
+        : t('cleanup.bin.done');
+    text.push(
+      t('cleanup.done.binEmpty', {
+        drive: untrustedLabel(driveDisplayName(drive)),
+        size: bytes(drive.free_bytes),
+      }),
+    );
+  } else {
+    if (stopped) title = t('cleanup.done.stopped');
+    else if (failed.length > 0)
+      title =
+        done.length > 0
+          ? t('cleanup.done.some', { count: number(done.length), total: number(rows.length) })
+          : t(changed ? 'cleanup.done.partly' : 'cleanup.done.none');
+    else if (inBin) title = t('cleanup.done.inBin', { size: bytes(result.bin) });
+    else if (report.gain.kind === 'measured' && report.gain.bytes > 0)
+      title = t('cleanup.done.more', { size: bytes(report.gain.bytes) });
+    else title = t('cleanup.done.finished');
+    if (inBin)
+      text.push(
+        stopped || failed.length > 0
+          ? result.bin > 0
+            ? t('cleanup.done.binStill', { size: bytes(result.bin) })
+            : t('cleanup.done.binPart')
+          : t('cleanup.done.binHint'),
+      );
+    text.push(
+      changed
+        ? gainText(report.gain, drive, inBin || stopped || failed.length > 0)
+        : t('cleanup.done.nothing'),
+    );
+  }
+
+  const canRetry = result.retry.length > 0 && valid;
+  const retry = () => {
+    if (state.drive !== drive.letter) {
+      selectDrive(drive.letter);
+      setView('cleanup');
+    }
+    cleanup.retry({ ...run.plan, drive, ids: result.retry }, state.recommendationsRevision);
+  };
+
+  const whyOf = (item: CleanItemDto): string => {
+    if (item.reasons !== undefined && item.reasons.length > 0)
+      return item.reasons.map((r) => reasonText(t, r)).join('; ');
+    const key = reasonOf(item.result, item.detail ?? null);
+    if (key !== null) return t(key);
+    const left = item.contents_failed ?? 0;
+    if (left > 0)
+      return left === 1
+        ? t('cleanup.done.stayOne')
+        : t('cleanup.done.stayMany', { count: number(left) });
+    return t(
+      resultKind(item.result) === 'notRecycled'
+        ? 'cleanup.result.notRecycled'
+        : 'cleanup.results.skippedNoReason',
+    );
+  };
+  const advice = (item: CleanItemDto): string | null => {
+    const key = reasonOf(item.result, item.detail ?? null);
+    const left = item.contents_failed ?? 0;
+    if (key === 'history.reason.inUse' || left > 0) return t('cleanup.done.adviceInUse');
+    if (key === 'history.reason.accessDenied') return t('cleanup.done.adviceDenied');
+    if (key === 'history.reason.changed') return t('cleanup.done.adviceChanged');
+    return null;
+  };
+
+  const stateOf = (row: ResultRow): string => {
+    const items = row.items;
+    if (items.every((i) => i.action === 'command')) {
+      const tool = run.plan.preview?.items.find((i) => i.id === items[0]!.id)?.command?.tool;
+      return t('cleanup.done.byTool', { tool: untrustedLabel(tool ?? '') });
+    }
+    if (items.some((i) => isInRecycleBin(i.result)))
+      return t(emptied === undefined ? 'cleanup.done.rowBin' : 'cleanup.done.rowBinEmpty');
+    if (items.some((i) => i.action === 'permanent_delete')) return t('cleanup.done.rowForever');
+    return t('cleanup.done.rowClean');
+  };
+
+  const line = (row: ResultRow, children: ReactNode) => (
+    <li key={row.ruleId} className="confirm-row" data-rule={row.ruleId} data-state={row.state}>
+      <h2>
+        <UntrustedText value={nameOf(row)} />
+      </h2>
+      <span className="num confirm-size">{amount(row.bytes, row.upTo)}</span>
+      {children}
+      {row.left > 0 && (
+        <p className="confirm-what">
+          {t('cleanup.done.leftRow', {
+            count: number(row.items.length - row.left),
+            total: number(row.items.length),
+          })}
+        </p>
+      )}
+      {row.items.map((item) => {
+        const after = untrustedAfterOfItem(item);
+        return (
+          after !== null && (
+            <p key={item.id} role="alert" className="clean-note confirm-warn" data-tone="warn">
+              <Icon name="warn" />
+              {t('cleanup.results.untrustedAfter', { reason: untrustedLabel(after) })}
+            </p>
+          )
+        );
+      })}
+    </li>
+  );
+
+  return (
+    <div className="clean clean-wide">
+      <h1 tabIndex={-1}>{title}</h1>
+      <p role="status">{text.filter((s) => s !== null).join(' ')}</p>
+      {failed.length > 0 && (
+        <ul className="confirm-rows" aria-label={t('cleanup.done.failedList')}>
+          {failed.map((row) => {
+            const bad = row.items.filter(isFailed);
+            const tips = [...new Set(bad.map(advice).filter((s) => s !== null))];
+            return line(
+              row,
+              <>
+                <p className="clean-note confirm-warn" data-tone="warn">
+                  <Icon name="warn" />
+                  <span>
+                    {t(
+                      bad.length + row.left < row.items.length || bad.some(wentInPart)
+                        ? 'cleanup.done.partlyRow'
+                        : 'cleanup.done.failedRow',
+                    )}
+                    {': '}
+                    <UntrustedText value={[...new Set(bad.map(whyOf))].join('; ')} />
+                    {'.'}
+                    {tips.length > 0 && ` ${tips.join(' ')}`}
+                  </span>
+                </p>
+                {bad.length > 0 && row.items.length > 1 && (
+                  <ul className="clean-paths confirm-what">
+                    {bad.map((item) => (
+                      <li key={item.id}>
+                        <UntrustedText value={item.path} />
+                        <span className="num">{bytes(item.size_on_disk)}</span>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </>,
+            );
+          })}
+        </ul>
+      )}
+      <div className="clean-acts">
+        {canRetry && (
+          <button
+            type="button"
+            className="btn-primary"
+            aria-busy={state.preparing || undefined}
+            onClick={() => {
+              if (!state.preparing) retry();
+            }}
+          >
+            {t('cleanup.done.retry')}
+          </button>
+        )}
+        {inBin && <EmptyBinButton drive={drive} primary={!canRetry} />}
+        <button
+          type="button"
+          className={canRetry || inBin ? 'clean-go' : 'btn-primary'}
+          onClick={cleanup.dismiss}
+        >
+          {t(inBin && !stopped && !canRetry ? 'cleanup.done.leave' : 'cleanup.done.back')}
+        </button>
+      </div>
+      {emptied === undefined && <BinMessage drive={drive} />}
+      {result.retry.length > 0 && !valid && <p className="clean-note">{t('cleanup.done.stale')}</p>}
+      {state.notice !== null && state.notice.kind !== 'changed' && (
+        <p role="alert" className="clean-note" data-tone="warn">
+          {state.notice.kind === 'failed'
+            ? t('cleanup.notice.failed', { error: untrustedLabel(state.notice.message) })
+            : t(state.notice.kind === 'busy' ? 'cleanup.notice.busy' : 'cleanup.notice.cancelled')}
+        </p>
+      )}
+      {done.length > 0 && (
+        <ul className="confirm-rows" aria-label={t('cleanup.done.doneList')}>
+          {done.map((row) => line(row, <p className="confirm-what">{stateOf(row)}</p>))}
+        </ul>
+      )}
+      {waiting.length > 0 && (
+        <p className="clean-note">
+          {t('cleanup.done.waiting', { names: untrustedLabel(waiting.map(nameOf).join(', ')) })}
+        </p>
+      )}
+      {inBin && <p className="clean-note">{t('history.restoreHint')}</p>}
+      {report.lock_was_abandoned && <p className="clean-note">{t('cleanup.results.abandoned')}</p>}
+      {report.log_errors > 0 && (
+        <p role="alert" className="clean-note" data-tone="warn">
+          {t('cleanup.results.logErrors', { count: report.log_errors })}
+        </p>
+      )}
+    </div>
+  );
+}
+
+function AdminResult({ run }: { run: AdminRun }) {
+  const { state, cleanup } = useApp();
+  const { t, lang, bytes, number } = useI18n();
+  const gainText = useGainText();
+  const drive = useDriveNow(run);
+  const valid = useStillValid(run.scanId, run.revision, drive);
+  const report = run.report!;
+  const of = (...kinds: ElevatedRuleResultDto['result'][]) =>
+    report.items.filter((i) => kinds.includes(i.result));
+  const failed = of('failed', 'in_use', 'partial');
+  const waiting = of('cancelled');
+  const done = of('done', 'nothing');
+  const { gain } = report;
+  const changed = gain.kind !== 'none';
+  const nameOf = (ruleId: string) => {
+    const head = run.candidates.find((c) => c.rule_id === ruleId);
+    return head === undefined ? ruleId : ruleName(head, lang, t);
+  };
+
+  let title: string;
+  if (waiting.length > 0) title = t('cleanup.done.stopped');
+  else if (failed.length > 0)
+    title =
+      done.length > 0
+        ? t('cleanup.done.some', {
+            count: number(done.length),
+            total: number(report.items.length),
+          })
+        : t(changed ? 'cleanup.done.partly' : 'cleanup.done.none');
+  else if (gain.kind === 'measured' && gain.bytes > 0)
+    title = t('cleanup.done.more', { size: bytes(gain.bytes) });
+  else title = t(changed ? 'cleanup.done.finished' : 'cleanup.done.none');
+
+  const again = new Set(failed.map((i) => i.rule_id));
+  const canRetry = again.size > 0 && valid;
+  const line = (item: ElevatedRuleResultDto) => {
+    const fine = item.result === 'done' || item.result === 'nothing';
     return (
-      <li key={key} className="result-row" data-kind={kind}>
-        <span className="result-path">
-          <UntrustedText value={item.path} />
-        </span>
-        <span className="result-size num">{bytes(item.size_on_disk)}</span>
-        <span className="result-state mark-cell" data-result={item.result}>
-          <i className="mk" aria-hidden="true" />
-          {t(RESULT_LABEL[kind])}
-          {kind === 'skipped' && ` (${t(reason ?? 'cleanup.results.skippedNoReason')})`}
-          {(kind === 'failed' || (kind === 'notRun' && why === null)) &&
-            reason !== null &&
-            ` (${t(reason)})`}
-        </span>
-        {item.contents_recycled !== undefined && (
-          <p className="result-extra">
-            {t('cleanup.results.contentsCounts', {
-              recycled: number(item.contents_recycled),
-              kept: number(item.contents_kept ?? 0),
-              failed: number(item.contents_failed ?? 0),
+      <li key={item.rule_id} className="confirm-row" data-result={item.result}>
+        <h2>
+          <UntrustedText value={nameOf(item.rule_id)} />
+        </h2>
+        <span className="num confirm-size">{bytes(item.freed_bytes)}</span>
+        <p
+          className={fine ? 'confirm-what' : 'clean-note confirm-warn'}
+          data-tone={fine ? undefined : 'warn'}
+        >
+          {!fine && <Icon name="warn" />}
+          <span>
+            {t(`cleanup.elevated.result.${item.result}`, { size: bytes(item.freed_bytes) })}{' '}
+            {t('cleanup.elevated.detail', {
+              deleted: item.deleted,
+              kept: item.kept,
+              failed: item.failed,
             })}
-          </p>
-        )}
-        {why !== null && (
-          <p className="result-extra">
-            {t('cleanup.preview.reason')}
-            {':'} <UntrustedText value={why} />
-          </p>
-        )}
-        {left > 0 && (
-          <p className="result-extra">
-            {left === 1
-              ? t('cleanup.results.leftOne')
-              : t('cleanup.results.left', { count: number(left) })}
-          </p>
-        )}
-        {item.command_line !== undefined && (
-          <p className="result-extra">
-            <UntrustedText value={item.command_line} />
-          </p>
-        )}
-        {after !== null && (
-          <p role="alert" className="result-extra">
-            {t('cleanup.results.untrustedAfter', { reason: '' })}
-            <UntrustedText value={after} />
-          </p>
-        )}
+          </span>
+        </p>
       </li>
     );
   };
 
   return (
-    <section className="results" aria-labelledby="results-title">
-      <h2 id="results-title">{t('cleanup.results.title')}</h2>
-      {report.dry_run && <p role="status">{t('cleanup.results.dryBanner')}</p>}
-      {report.cancelled && <p role="alert">{t('cleanup.results.cancelled')}</p>}
-      {report.lock_was_abandoned && <p>{t('cleanup.results.abandoned')}</p>}
-      {report.log_errors > 0 && (
-        <p role="alert">{t('cleanup.results.logErrors', { count: report.log_errors })}</p>
+    <div className="clean clean-wide">
+      <h1 tabIndex={-1}>{title}</h1>
+      <p role="status">
+        {changed
+          ? gainText(gain, drive, waiting.length + failed.length > 0)
+          : t('cleanup.done.nothing')}
+      </p>
+      {failed.length > 0 && (
+        <ul className="confirm-rows" aria-label={t('cleanup.done.failedList')}>
+          {failed.map(line)}
+        </ul>
       )}
-      {!report.dry_run && (
-        <div className="results-summary">
-          <div className="results-total">
-            <p className="results-total-label">{t('cleanup.results.freedTotal')}</p>
-            <p className="results-total-size num">{bytes(report.freed_bytes)}</p>
-            <p className="results-total-note">{t('cleanup.results.freedTotalNote')}</p>
-          </div>
-          <dl className="results-dest" aria-label={t('cleanup.results.byDestination')}>
-            {destinations.map((d) => (
-              <div key={d.key} className="results-dest-row">
-                <dt>
-                  <i className="review-key" data-dest={d.key} aria-hidden="true" />
-                  {d.label}
-                </dt>
-                <dd className="num">{bytes(d.size)}</dd>
-              </div>
-            ))}
-          </dl>
-        </div>
+      <div className="clean-acts">
+        {canRetry && (
+          <button
+            type="button"
+            className="btn-primary"
+            onClick={() =>
+              cleanup.startAdmin({
+                scanId: run.scanId,
+                drive,
+                candidates: run.candidates.filter((c) => again.has(c.rule_id)),
+                revision: state.recommendationsRevision,
+              })
+            }
+          >
+            {t('cleanup.done.retry')}
+          </button>
+        )}
+        <button
+          type="button"
+          className={canRetry ? 'clean-go' : 'btn-primary'}
+          onClick={cleanup.dismiss}
+        >
+          {t('cleanup.done.back')}
+        </button>
+      </div>
+      {again.size > 0 && !valid && <p className="clean-note">{t('cleanup.done.stale')}</p>}
+      {done.length > 0 && (
+        <ul className="confirm-rows" aria-label={t('cleanup.done.doneList')}>
+          {done.map(line)}
+        </ul>
       )}
-      {!report.dry_run && report.moved_to_recycle_bin_bytes > 0 && (
-        <p className="results-hint">
-          {t('cleanup.results.binHint')} {t('history.restoreHint')}
+      {waiting.length > 0 && (
+        <p className="clean-note">
+          {t('cleanup.done.waiting', {
+            names: untrustedLabel(waiting.map((i) => nameOf(i.rule_id)).join(', ')),
+          })}
         </p>
       )}
-      {notCleaned.length > 0 && (
-        <>
-          <h3 className="results-sub">
-            {t('cleanup.results.notRunHeading', {
-              count: number(notCleaned.length),
-              size: bytes(notCleaned.reduce((sum, item) => sum + item.size_on_disk, 0)),
-            })}
-          </h3>
-          <ul className="result-rows">{notCleaned.map((item) => row(item, item.id))}</ul>
-        </>
-      )}
-      {others.length > 0 && (
-        <ul className="result-rows">{others.map((item) => row(item, item.id))}</ul>
-      )}
-      {binMessage !== null && <p role="status">{binMessage}</p>}
-      <div className="results-actions">
-        {onSummary !== undefined && (
-          <button type="button" className="btn-primary" onClick={onSummary}>
-            {t('cleanup.results.backSummary')}
-          </button>
-        )}
-        <button type="button" onClick={onBack}>
-          {t('cleanup.results.back')}
-        </button>
-        {!report.dry_run && (
-          <button type="button" onClick={() => setConfirmBin(true)} disabled={working}>
-            {t('cleanup.bin.empty')}
-          </button>
-        )}
-      </div>
-      {confirmBin && (
-        <ModalDialog
-          title={t('cleanup.bin.title')}
-          onDismiss={working ? undefined : () => setConfirmBin(false)}
-          actions={
-            <>
-              <button type="button" onClick={() => setConfirmBin(false)} disabled={working}>
-                {t('cleanup.preview.cancel')}
-              </button>
-              <button
-                type="button"
-                className="danger"
-                onClick={() => void emptyBin()}
-                disabled={working}
-              >
-                {t('cleanup.bin.confirm')}
-              </button>
-            </>
-          }
-        >
-          <p>{t('cleanup.bin.text')}</p>
-        </ModalDialog>
-      )}
-    </section>
+    </div>
   );
+}
+
+/**
+ * Resultado (REQ-010, REQ-011): primero lo que falló, con su motivo y qué hacer; lo ganado, medido,
+ * y aparte de lo que sigue en la Papelera.
+ */
+export function ResultsPanel({ run }: { run: CleanupRun }) {
+  return run.kind === 'plan' ? <PlanResult run={run} /> : <AdminResult run={run} />;
 }

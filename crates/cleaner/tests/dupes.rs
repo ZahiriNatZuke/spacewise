@@ -117,7 +117,7 @@ fn lock() -> CleanupLock {
 fn run_removal(
     profile: &Path,
     log_dir: &Path,
-    items: &[ReadyItem],
+    (items, tree): (&[ReadyItem], &Tree),
     mode: ExpertMode,
 ) -> ManualReport {
     let set = if mode.is_on() {
@@ -137,7 +137,7 @@ fn run_removal(
         &OpLog::new(log_dir),
         &ctx,
         &recycler,
-        items,
+        (items, tree),
         ManualKind::Duplicates {
             expert: mode.is_on(),
         },
@@ -315,7 +315,7 @@ fn a_copy_changed_after_the_analysis_is_skipped() {
     drop(file);
 
     let logs = t.dir("logs").unwrap();
-    let done = run_removal(&profile, &logs, &items, ExpertMode::Off);
+    let done = run_removal(&profile, &logs, (&items, &tree), ExpertMode::Off);
     assert_eq!(
         done.items[0].result,
         ItemResult::Skipped(SkipReason::ContentChanged)
@@ -342,7 +342,7 @@ fn a_copy_is_kept_when_the_one_that_stays_is_gone() {
     fs::remove_file(kept).unwrap();
 
     let logs = t.dir("logs").unwrap();
-    let done = run_removal(&profile, &logs, &items, ExpertMode::Off);
+    let done = run_removal(&profile, &logs, (&items, &tree), ExpertMode::Off);
     assert_eq!(
         done.items[0].result,
         ItemResult::Skipped(SkipReason::KeptCopyMissing)
@@ -381,7 +381,7 @@ fn a_downloads_copy_needs_expert_mode() {
 
     let items = prepare_removal(&report, &[(0, vec![in_downloads])], &set, ExpertMode::On).unwrap();
     let logs = t.dir("logs").unwrap();
-    let done = run_removal(&profile, &logs, &items, ExpertMode::On);
+    let done = run_removal(&profile, &logs, (&items, &tree), ExpertMode::On);
     let ItemResult::MovedToRecycleBin { bin_path } = &done.items[0].result else {
         panic!("expected the Recycle Bin, got {:?}", done.items[0].result);
     };
@@ -421,7 +421,7 @@ fn without_expert_mode_the_revalidation_enforces_both_tiers() {
     .unwrap();
     items[0].keep.clear();
     let logs = t.dir("logs").unwrap();
-    let done = run_removal(&profile, &logs, &items, ExpertMode::Off);
+    let done = run_removal(&profile, &logs, (&items, &tree), ExpertMode::Off);
     assert!(
         matches!(done.items[0].result, ItemResult::Rejected(_)),
         "{:?}",

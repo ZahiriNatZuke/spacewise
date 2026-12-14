@@ -295,7 +295,7 @@ fn f5_23_manual_approval_covers_only_that_hash_and_only_in_manual_mode() {
     let sha = parse_hex(first.sha256.as_deref().unwrap()).unwrap();
     drop(first);
     // T20's native dialog accepted: the approval is stored for this hash.
-    store.approve(&sha).unwrap();
+    store.approve(&sha, None).unwrap();
     let approved = manual.verify(&resolve(&host, ToolId::Npm));
     assert_eq!(approved.status, VerificationStatus::Verified);
     assert!(approved.approved_by_user);
@@ -311,6 +311,14 @@ fn f5_23_manual_approval_covers_only_that_hash_and_only_in_manual_mode() {
         .unwrap();
     assert!(out.approved_by_user);
     assert_eq!(out.sha256, Some(hex(&sha)));
+    // Withdrawn after the preview: the runner reads the store when it launches, so it does not run.
+    store.revoke(&sha).unwrap();
+    assert!(
+        runner
+            .run("npm", &s(&["cache", "clean", "--force"]))
+            .is_err()
+    );
+    store.approve(&sha, None).unwrap();
     // Unattended never consults the store.
     let unattended = Verifier::new(&table, &trust, &READ_ONLY);
     assert_unknown(

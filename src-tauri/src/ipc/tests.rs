@@ -3,7 +3,7 @@
 //! profile is read.
 #![allow(clippy::expect_used, clippy::unwrap_used)]
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, VecDeque};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::mpsc::{Receiver, Sender, channel};
@@ -34,6 +34,7 @@ use crate::settings::{Settings, ValidationContext};
 use crate::state::AppState;
 
 mod clean;
+mod cloud_map;
 mod contract;
 mod history;
 mod open;
@@ -63,6 +64,16 @@ fn probe() -> DirsProbe {
             .map(|p| normalize_basic(p).expect("path").as_str().to_owned())
             .collect(),
     )
+}
+
+/// [`probe`], that also knows `dir` (a folder of the temporary tree).
+fn probe_with(dir: Option<&Path>) -> DirsProbe {
+    let mut probe = probe();
+    if let Some(dir) = dir {
+        let path = normalize_basic(&dir.to_string_lossy()).expect("path");
+        probe.0.push(path.as_str().to_owned());
+    }
+    probe
 }
 
 /// Opens when the test says so; `rule_env` waits for it, which keeps a scan "running" on demand.
@@ -97,7 +108,13 @@ struct TestPlatform {
     /// Saved scan the next elevated scan starts from.
     base: Mutex<Option<SavedBase>>,
     /// Also mounts the tree as the network drive `N:`.
+    /// Adds `G:`, the virtual drive of Google Drive.
+    cloud: AtomicBool,
     network: AtomicBool,
+    /// Folder of the tree the rules also find as a folder (the `{Projects}` of a test).
+    known_dir: Mutex<Option<PathBuf>>,
+    /// Answers of `free_bytes`, in order; `None` once they run out.
+    free: Mutex<VecDeque<Option<u64>>>,
 }
 
 impl TestPlatform {
@@ -112,6 +129,9 @@ impl TestPlatform {
             rule_env_calls: AtomicUsize::new(0),
             base: Mutex::new(None),
             network: AtomicBool::new(false),
+            cloud: AtomicBool::new(false),
+            known_dir: Mutex::new(None),
+            free: Mutex::new(VecDeque::new()),
         })
     }
 
@@ -200,6 +220,19 @@ impl Platform for TestPlatform {
                 cloud: None,
             });
         }
+        if self.cloud.load(Ordering::SeqCst) {
+            volumes.push(Volume {
+                letter: 'G',
+                root: self.root.to_string_lossy().into_owned(),
+                class: VolumeClass::Fixed,
+                total_bytes: 500,
+                free_bytes: 100,
+                label: "Google Drive".to_owned(),
+                filesystem: "FAT32".to_owned(),
+                media: VolumeMedia::Unknown,
+                cloud: Some(spacewise_scanner::volumes::CloudDrive::GoogleDrive),
+            });
+        }
         volumes
     }
 
@@ -216,6 +249,10 @@ impl Platform for TestPlatform {
     /// One serial per letter, so `C:` and `R:` (same folder) are two volumes with two saved scans.
     fn volume_serial(&self, volume: &Volume) -> Option<u64> {
         Some(0x5EED_0000 + u64::from(volume.letter))
+    }
+
+    fn free_bytes(&self, _letter: char) -> Option<u64> {
+        self.free.lock().unwrap().pop_front().flatten()
     }
 
     fn journal(&self, _letter: char) -> Option<JournalCursor> {
@@ -240,7 +277,7 @@ impl Platform for TestPlatform {
         RuleEnv {
             protected: ProtectedSet::build_basic(&env, &FixedSyncRoots::default()),
             env: Box::new(env),
-            probe: Box::new(probe()),
+            probe: Box::new(probe_with(self.known_dir.lock().unwrap().as_deref())),
             upcase: || Box::new(UnicodeUpCase) as Box<dyn UpCase + Send + Sync>,
             short_names: || Box::new(NoShortNames) as Box<dyn ShortNames + Send + Sync>,
             links: Box::new(SystemLinks),

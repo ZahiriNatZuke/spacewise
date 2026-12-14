@@ -130,6 +130,8 @@ export interface NodeView {
   tier?: ProtectedTier;
   /** A System root lies below (REQ-091): no expert action. Omitted by the backend when false. */
   contains_system?: boolean;
+  /** Categories with 1 % or more of a folder, most first. Omitted when fewer than two. */
+  inside?: Category[];
 }
 
 /** Tier of a protected zone (REQ-089): `system` never has actions, `user_data` only in expert mode. */
@@ -171,7 +173,10 @@ export interface ElevatedRuleResultDto {
 
 export interface ElevatedReportDto {
   items: ElevatedRuleResultDto[];
+  /** What the helper says it deleted. */
   freed_bytes: number;
+  /** What the drive won, measured. */
+  gain: GainDto;
 }
 
 export interface ActionabilityDto {
@@ -297,6 +302,8 @@ export interface FolderDeltaDto {
   path: string;
   before: number;
   after: number;
+  /** Ids from the first folder down to this one in the scan `scan_id`, if it is still there. */
+  nodes?: number[];
 }
 
 export interface GrowthDto {
@@ -311,6 +318,8 @@ export interface GrowthDto {
 export interface VolumeHistoryDto {
   /** Drive letter, upper case. */
   letter: string;
+  /** The scan in memory, when it is of this drive. */
+  scan_id?: number;
   /** Oldest first. */
   points: HistoryPointDto[];
   /** Omitted with fewer than two scans. */
@@ -359,6 +368,10 @@ export type Verification = 'verified' | 'unknown' | 'untrusted' | 'not_verified'
 
 export interface PreviewCommandDto {
   command_line: string;
+  /** Name of the tool (`pnpm`, `npm`...), for the sentences of the screen. */
+  tool: string;
+  /** Path of the executable that would run. */
+  exe: string;
   verification: Verification;
   /** Neutral English text of the reason (log); the screen prefers `reasons`. */
   reason?: string;
@@ -392,6 +405,13 @@ export interface PreviewSkippedDto {
   tool: string;
 }
 
+/** A chosen candidate inside the folder of another one of the plan: it goes with it. */
+export interface PreviewContainedDto {
+  candidate_id: number;
+  /** Candidate of the plan that holds it: if that one is not cleaned, neither is this one. */
+  inside: number;
+}
+
 export interface PreviewDto {
   /** Empty when every chosen candidate was skipped: there is no plan to confirm. */
   plan_id: string;
@@ -399,6 +419,8 @@ export interface PreviewDto {
   total_bytes: number;
   /** Chosen candidates left out of the plan, with why. Absent when there are none. */
   skipped?: PreviewSkippedDto[];
+  /** Chosen candidates that do not run apart, so a file counts once. Absent when none. */
+  contained?: PreviewContainedDto[];
 }
 
 /**
@@ -434,12 +456,40 @@ export interface CleanItemDto {
   /** Only `contents_moved_to_recycle_bin`: entries sent to the bin, left in place, not taken. */
   contents_recycled?: number;
   contents_kept?: number;
+  /** Only `contents_moved_to_recycle_bin`, when the scan could measure it: bytes sent. */
+  contents_bytes?: number;
   /** Also `partially_freed`: what could not be deleted. */
   contents_failed?: number;
   /** Why a command did not run, as codes to translate. Absent when there are none. */
   reasons?: ReasonDto[];
   /** Why it was skipped, refused or failed, as the log writes it (`InUse`, `win32=5`). */
   detail?: string;
+}
+
+/** Event: an item of the running cleanup starts. */
+export const CLEANUP_PROGRESS_EVENT = 'cleanup://progress';
+
+export interface CleanupProgressEvent {
+  plan_id: string;
+  /** Items already finished: the one that starts is number `done + 1`. */
+  done: number;
+  total: number;
+  /** Id inside the plan of the item that starts. */
+  id: number;
+  rule_id: string;
+}
+
+/** What the drive won, read from its free space before and after. */
+export interface GainDto {
+  /**
+   * `none`: nothing was deleted for good. `measured`: the free space grew by `bytes`.
+   * `estimated`: not measured; `bytes` is the size of what was deleted for good. `unknown`: not
+   * measured, and what was freed has no known size (a tool, or a folder deleted only in part).
+   */
+  kind: 'none' | 'measured' | 'estimated' | 'unknown';
+  bytes: number;
+  /** Not measured, and a tool or a partial delete freed more than `bytes` says. */
+  incomplete: boolean;
 }
 
 export interface CleanReportDto {
@@ -451,20 +501,79 @@ export interface CleanReportDto {
   log_errors: number;
   freed_bytes: number;
   moved_to_recycle_bin_bytes: number;
+  gain: GainDto;
 }
 
+/** A file behind the figure of an item of the plan (or a whole folder that stays). */
+export interface PlanFileDto {
+  /** Folder inside the item, `''` for the item itself. */
+  folder: string;
+  name: string;
+  dir: boolean;
+  /** Bytes it adds to the figure. */
+  bytes: number;
+  /**
+   * Why it adds nothing. `shared`: another name of the file stays outside what is cleaned;
+   * `same_file`: another name already has its bytes.
+   */
+  why?: 'protected' | 'excluded' | 'cloud' | 'unreadable' | 'shared' | 'same_file';
+}
+
+export interface PlanFilesPage {
+  /** When the scan the list comes from ended. */
+  scanned_at_ms: number;
+  total: number;
+  bytes: number;
+  unreadable: number;
+  /** Rows that match the search (all of them without one), and their bytes. */
+  matched: number;
+  matched_bytes: number;
+  offset: number;
+  items: PlanFileDto[];
+}
+
+/** A tool the user allowed. */
+export interface ApprovedToolDto {
+  id: string;
+  /** Where it was when it was allowed; absent for permissions given before the 0.4. */
+  path?: string;
+  approved_at_ms?: number;
+}
+
+/** What the Recycle Bin of a drive holds. */
+export interface RecycleBinDto {
+  bytes: number;
+  items: number;
+}
+
+/** What left the Recycle Bin of a drive, and what the drive won. */
 export interface EmptiedBinDto {
   bytes: number;
   items: number;
+  gain: GainDto;
 }
 
 /** One JSON Lines record of the operations log, as written. */
 export type OplogRecord = Record<string, unknown>;
 
+/** One cleanup, or all those of one day for the lines written before 0.4. */
+export interface OplogRun {
+  /** Id of the run; for a day, its local date (`YYYY-MM-DD`), empty when the time is not valid. */
+  id: string;
+  day: boolean;
+  /** Newest first. */
+  records: OplogRecord[];
+  /** Lines left out because the entry is too big. Absent when none. */
+  omitted?: number;
+}
+
+/** Counts cleanups, not lines: a cleanup is never split between pages. */
 export interface OplogPage {
   total: number;
   offset: number;
-  items: OplogRecord[];
+  /** Offset of the next page; omitted in the last one. */
+  next?: number;
+  runs: OplogRun[];
 }
 
 export interface ExportDto {
@@ -859,6 +968,11 @@ export interface IpcApi {
   startScan(letter: string): Promise<ScanStarted>;
   /** Same as `startScan`, with administrator permissions (Windows asks for them). */
   startScanElevated(letter: string): Promise<ScanStarted>;
+  /**
+   * Map of a cloud virtual drive: names and sizes only, nothing is downloaded. `getNode` reads it
+   * by its id; it cannot be cleaned, is not saved, and the scan in memory stays.
+   */
+  startCloudScan(letter: string): Promise<ScanStarted>;
   /** The helper that runs administrator actions exists next to the app. */
   elevationAvailable(): Promise<boolean>;
   /** Runs the rules of these `elevated` candidates; Windows asks for permission first. */
@@ -872,6 +986,14 @@ export interface IpcApi {
   pickMarkerFolder(marker: string): Promise<PickedFolderDto>;
   deleteLocalData(): Promise<DeleteLocalDataDto>;
   buildPreview(scanId: number, candidateIds: number[]): Promise<PreviewDto>;
+  /** Files of an item that goes to the bin or is deleted; `query` is literal text. */
+  getPlanFiles(
+    planId: string,
+    itemId: number,
+    query: string,
+    offset: number,
+    limit: number,
+  ): Promise<PlanFilesPage>;
   dryRun(planId: string): Promise<CleanReportDto>;
   runCleanup(
     planId: string,
@@ -880,14 +1002,25 @@ export interface IpcApi {
   ): Promise<CleanReportDto>;
   cancelCleanup(): Promise<void>;
   confirmUnknownTool(planId: string, toolId: number): Promise<void>;
-  emptyRecycleBin(): Promise<EmptiedBinDto>;
-  getOplog(offset: number, limit: number): Promise<OplogPage>;
+  /** `Failed` when the list cannot be read: never shown as empty. */
+  listApprovedTools(): Promise<ApprovedToolDto[]>;
+  revokeApprovedTool(approvalId: string): Promise<void>;
+  /** Size of the Recycle Bin of a drive; `null` when it has none or it cannot be read. */
+  getRecycleBin(letter: string): Promise<RecycleBinDto | null>;
+  /** Empties the bin of that drive and no other, after a native confirmation that names it. */
+  emptyRecycleBin(letter: string): Promise<EmptiedBinDto>;
+  /** Cleanups, newest first; with `letter`, only what touched that drive. */
+  getOplog(letter: string | null, offset: number, limit: number): Promise<OplogPage>;
   exportOplog(): Promise<ExportDto>;
   getCleanupBusy(): Promise<boolean>;
   /** Opens the Windows Settings page of the candidate's rule; the backend picks the page. */
   openSettings(candidateId: number): Promise<void>;
   /** Portable only: opens the releases page in the browser (fixed URL, no argument). */
   openReleasesPage(): Promise<void>;
+  /** Opens the Recycle Bin in Windows Explorer (fixed target, no argument). */
+  openRecycleBin(): Promise<void>;
+  /** Opens the storage page of the provider of that cloud virtual drive. */
+  openCloudStorage(letter: string): Promise<void>;
   /**
    * Shows a folder or file of the scan in Windows Explorer, selected. Sends ids, never a path: the
    * backend resolves it from the tree of that scan.
@@ -941,6 +1074,8 @@ export interface IpcApi {
     searchId: number,
     selections: DuplicateSelection[],
   ): Promise<ManualReportDto>;
+  /** Each item of the running cleanup, before it starts. */
+  onCleanupProgress(handler: (event: CleanupProgressEvent) => void): Promise<Unlisten>;
   onDuplicatesProgress(handler: (event: DuplicatesProgressEvent) => void): Promise<Unlisten>;
   /** Sync roots and the Google Drive cache, measured now (REQ-087). */
   getCloudStorage(): Promise<CloudStorageDto>;

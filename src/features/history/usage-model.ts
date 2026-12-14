@@ -1,8 +1,8 @@
 // Modelo del gráfico de espacio usado por unidad (REQ-086): solo cálculos, sin React.
 import type { HistoryPointDto } from '../../ipc/types';
 
-/** Lienzo del gráfico en unidades del viewBox; el SVG se estira al ancho de la tarjeta. */
-export const CHART = { width: 560, height: 180, left: 64, right: 72, top: 12, bottom: 28 } as const;
+/** Lienzo del gráfico: el ancho de la página, para que el texto salga a su tamaño. */
+export const CHART = { width: 820, height: 180, left: 64, right: 72, top: 12, bottom: 28 } as const;
 
 export interface PlotPoint {
   x: number;
@@ -20,6 +20,13 @@ export interface UsagePlot {
   ticks: { value: number; y: number }[];
   /** Altura de la línea de capacidad. */
   capacityY: number;
+}
+
+/** Un punto por día: el último análisis de cada uno (REQ-025). Llegan del más viejo al más nuevo. */
+export function dailyPoints(points: readonly HistoryPointDto[]): HistoryPointDto[] {
+  const days = new Map<string, HistoryPointDto>();
+  for (const point of points) days.set(new Date(point.taken_at_ms).toDateString(), point);
+  return [...days.values()];
 }
 
 /**

@@ -54,7 +54,7 @@ describe('crear la tarea', () => {
     const { mock, user } = await setup();
     await openNew(user);
     expect(
-      (screen.getByRole('radio', { name: 'Solo escanear y avisar' }) as HTMLInputElement).checked,
+      (screen.getByRole('radio', { name: 'Solo analizar y avisar' }) as HTMLInputElement).checked,
     ).toBe(true);
     await user.click(screen.getByRole('button', { name: 'Guardar' }));
     await waitFor(() => expect(calls(mock, 'create_scheduled')).toHaveLength(1));
@@ -65,27 +65,31 @@ describe('crear la tarea', () => {
     expect(input.brake).toEqual({ enabled: true, factor: 3, min_bytes: GIB, runs: 5 });
     expect(input.schedule).toEqual({ kind: 'daily', hour: 12, minute: 0 });
     expect(
-      await screen.findByText(/Solo escanear y avisar/, { selector: 'h3 *, h3' }),
+      await screen.findByText(/Solo analizar y avisar/, { selector: 'h2 *, h2' }),
     ).toBeTruthy();
   });
 
   it('la lista de reglas solo ofrece reglas seguras y muestra la verificación de las command', async () => {
     const { user } = await setup();
     await openNew(user);
-    const group = screen.getByRole('group', { name: /Reglas que puede limpiar/ });
-    expect(await within(group).findByRole('checkbox', { name: /temp-usuario/ })).toBeTruthy();
-    const npm = within(group).getByRole('checkbox', { name: /cache-npm/ });
+    const group = screen.getByRole('group', { name: /Qué puede limpiar/ });
+    expect(
+      await within(group).findByRole('checkbox', { name: /Archivos temporales|Temporales/ }),
+    ).toBeTruthy();
+    const npm = within(group).getByRole('checkbox', { name: /Caché de npm/ });
     expect(npm.closest('label')?.textContent).toContain('herramienta verificada');
     expect(within(group).getAllByRole('checkbox')).toHaveLength(2);
-    expect(within(group).queryByRole('checkbox', { name: /windows-update/ })).toBeNull();
-    expect(within(group).queryByRole('checkbox', { name: /hibernacion/ })).toBeNull();
+    expect(within(group).queryByRole('checkbox', { name: /Windows Update/ })).toBeNull();
+    expect(within(group).queryByRole('checkbox', { name: /hibernación/ })).toBeNull();
   });
 
   it('en modo limpiar envía las reglas elegidas con su tamaño de la vista previa', async () => {
     const { mock, user } = await setup();
     await openNew(user);
     await user.click(screen.getByRole('radio', { name: 'Limpiar' }));
-    await user.click(await screen.findByRole('checkbox', { name: /temp-usuario/ }));
+    await user.click(
+      await screen.findByRole('checkbox', { name: /Archivos temporales|Temporales/ }),
+    );
     await user.click(screen.getByRole('button', { name: 'Guardar' }));
     await waitFor(() => expect(calls(mock, 'create_scheduled')).toHaveLength(1));
     const input = calls(mock, 'create_scheduled')[0]?.args.input as ScheduledInput;
@@ -142,14 +146,14 @@ describe('crear la tarea', () => {
     await openNew(user);
     await user.click(screen.getByRole('radio', { name: 'Limpiar' }));
     await user.click(screen.getByRole('button', { name: 'Guardar' }));
-    expect(await screen.findByText('Para limpiar elige al menos una regla.')).toBeTruthy();
+    expect(await screen.findByText('Para limpiar elige al menos una opción.')).toBeTruthy();
     expect(calls(mock, 'create_scheduled')).toHaveLength(0);
   });
 
   it('el freno se puede cambiar y desactivar', async () => {
     const { mock, user } = await setup({ scan: false });
     await openNew(user);
-    const factor = screen.getByLabelText('Veces la mediana');
+    const factor = screen.getByLabelText('Veces lo habitual');
     await user.clear(factor);
     await user.type(factor, '5');
     const min = screen.getByLabelText('Mínimo en GB');
@@ -165,8 +169,8 @@ describe('crear la tarea', () => {
     });
 
     await openNew(user);
-    await user.click(screen.getByRole('checkbox', { name: /Saltar una regla/ }));
-    expect(screen.queryByLabelText('Veces la mediana')).toBeNull();
+    await user.click(screen.getByRole('checkbox', { name: /Saltar una limpieza/ }));
+    expect(screen.queryByLabelText('Veces lo habitual')).toBeNull();
     await user.click(screen.getByRole('button', { name: 'Guardar' }));
     await waitFor(() => expect(calls(mock, 'create_scheduled')).toHaveLength(2));
     expect((calls(mock, 'create_scheduled')[1]?.args.input as ScheduledInput).brake?.enabled).toBe(
@@ -177,7 +181,7 @@ describe('crear la tarea', () => {
   it('valores del freno fuera de rango no se envían', async () => {
     const { mock, user } = await setup({ scan: false });
     await openNew(user);
-    const factor = screen.getByLabelText('Veces la mediana');
+    const factor = screen.getByLabelText('Veces lo habitual');
     await user.clear(factor);
     await user.type(factor, '0');
     await user.click(screen.getByRole('button', { name: 'Guardar' }));
@@ -233,7 +237,8 @@ describe('cambiar y borrar', () => {
     await openNew(user);
     await user.click(screen.getByRole('button', { name: 'Guardar' }));
     await user.click(await screen.findByRole('button', { name: 'Borrar' }));
-    expect(screen.getByRole('alertdialog')).toBeTruthy();
+    const dialog = screen.getByRole('dialog', { name: 'Borrar la tarea programada' });
+    expect(within(dialog).getByRole('button', { name: 'Sí, borrar' }).className).toBe('btn-danger');
     expect(calls(mock, 'delete_scheduled')).toHaveLength(0);
     await user.click(screen.getByRole('button', { name: 'Cancelar' }));
     expect(calls(mock, 'delete_scheduled')).toHaveLength(0);
@@ -287,7 +292,7 @@ describe('resultado de la última ejecución', () => {
 
   it('detalla reglas, reglas frenadas y avisos, y pinta el texto no confiable literal', async () => {
     await withResult(RESULT);
-    expect(await screen.findByRole('heading', { name: 'Reglas frenadas' })).toBeTruthy();
+    expect(await screen.findByRole('heading', { name: 'Frenadas' })).toBeTruthy();
     expect(screen.getByText(/iba a mover 2 GB, referencia 100 MB/)).toBeTruthy();
     const warning = screen.getByRole('heading', { name: 'Avisos' }).nextElementSibling;
     expect(warning?.textContent).toContain('<b>aviso</b>');

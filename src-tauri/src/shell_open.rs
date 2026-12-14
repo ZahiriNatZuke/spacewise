@@ -4,6 +4,7 @@
 //! seed declares (validated again here, whatever the caller says). The UI never sends the
 //! string: commands pass an id and the backend picks the target.
 
+use spacewise_scanner::volumes::CloudDrive;
 use std::io;
 
 use spacewise_rules::model::is_valid_settings_uri;
@@ -40,6 +41,33 @@ impl ShellOpener for SystemShell {
 /// The shell could not open it.
 pub fn open_releases_page(shell: &dyn ShellOpener) -> io::Result<()> {
     shell.open(crate::updater::RELEASES_PAGE)
+}
+
+/// The Recycle Bin as the shell names it: every drive's bin in one window.
+const RECYCLE_BIN: &str = "shell:RecycleBinFolder";
+
+/// Opens the Recycle Bin in Windows Explorer. It only shows it.
+///
+/// # Errors
+/// The shell could not open it.
+pub fn open_recycle_bin(shell: &dyn ShellOpener) -> io::Result<()> {
+    shell.open(RECYCLE_BIN)
+}
+
+/// The storage page of each cloud provider with a virtual drive: the only ones that can be opened.
+const fn storage_page(cloud: CloudDrive) -> &'static str {
+    match cloud {
+        // The files of the account, the largest first.
+        CloudDrive::GoogleDrive => "https://drive.google.com/drive/quota",
+    }
+}
+
+/// Opens the storage page of `cloud` in the default browser.
+///
+/// # Errors
+/// The shell could not open it.
+pub fn open_cloud_storage(shell: &dyn ShellOpener, cloud: CloudDrive) -> io::Result<()> {
+    shell.open(storage_page(cloud))
 }
 
 /// Opens an `ms-settings:` page. Anything outside `ms-settings:[a-z0-9-]+` is refused before the
@@ -184,5 +212,12 @@ mod tests {
         let shell = RecordingShell::default();
         open_releases_page(&shell).expect("open");
         assert_eq!(shell.calls(), [crate::updater::RELEASES_PAGE]);
+    }
+
+    #[test]
+    fn the_recycle_bin_is_a_constant_of_the_shell() {
+        let shell = RecordingShell::default();
+        open_recycle_bin(&shell).expect("open");
+        assert_eq!(shell.calls(), ["shell:RecycleBinFolder"]);
     }
 }

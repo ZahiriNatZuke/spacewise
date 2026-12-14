@@ -20,7 +20,7 @@ use spacewise_rules::policy::Actionability;
 use spacewise_scanner::tree::{NodeId, Tree};
 use spacewise_scanner::volumes::VolumeClass;
 
-use super::clean::{self, RunSlot};
+use super::clean::{self, CleanupProgressEvent, GainDto, RunSlot};
 use super::error::{IpcError, IpcResult};
 use super::read::{self, ScanStarted};
 use super::scan::{self, EventSink, ExclusionMatcher, Loaded, ScanMethod, require_live_scan};
@@ -62,8 +62,14 @@ impl ElevatedRuleResultDto {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct ElevatedReportDto {
     pub items: Vec<ElevatedRuleResultDto>,
+    /// What the helper says it deleted.
     pub freed_bytes: u64,
+    /// What the drive won, measured like in a normal cleanup (REQ-010 of 0.4).
+    pub gain: GainDto,
 }
+
+/// `plan_id` of the progress of an admin cleanup: it has no plan.
+pub const ADMIN_PLAN_ID: &str = "admin";
 
 const fn token(outcome: Outcome) -> &'static str {
     match outcome {
@@ -107,7 +113,8 @@ fn open(state: &AppState, scope: &Scope) -> IpcResult<Box<dyn ElevatedSession>> 
 }
 
 /// `run_elevated_rules(scan_id, candidate_ids)`: runs the rules of these candidates with admin.
-/// The unit is the rule: two candidates of one rule are one action.
+/// The unit is the rule: the helper cleans all of it, so every candidate of the rule must be in
+/// the order. What the person left out would be deleted too, without the Recycle Bin.
 ///
 /// # Errors
 /// `InvalidArgument`, `NoScan`, `NotFound`, `Rejected` (a candidate that does not run this way),
@@ -116,6 +123,7 @@ pub fn run_elevated_rules(
     state: &AppState,
     scan_id: u64,
     candidate_ids: &[u32],
+    progress: &dyn Fn(&CleanupProgressEvent),
 ) -> IpcResult<ElevatedReportDto> {
     let ids = validate::id_list("candidate_ids", candidate_ids, validate::MAX_PREVIEW_IDS)?;
     if ids.is_empty() {
@@ -136,12 +144,25 @@ pub fn run_elevated_rules(
     }
     let cancel = CancelToken::new();
     let _slot = RunSlot::take(state, &cancel)?;
+    let drive = single_drive(&chosen);
+    let free = || drive.and_then(|letter| state.platform.free_bytes(letter));
     clean::with_mutex(state, |guard| {
         let scope = Scope::rules(chosen.iter().map(|c| c.rule_id.clone()));
         let mut session = open(state, &scope)?;
         let mut items = Vec::with_capacity(chosen.len());
         let mut lost = false;
-        for rule in &chosen {
+        let count = |n: usize| u32::try_from(n).unwrap_or(u32::MAX);
+        let before = free();
+        for (at, rule) in chosen.iter().enumerate() {
+            if !lost && !cancel.is_cancelled() {
+                progress(&CleanupProgressEvent {
+                    plan_id: ADMIN_PLAN_ID.to_owned(),
+                    done: count(at),
+                    total: count(chosen.len()),
+                    id: count(at),
+                    rule_id: rule.rule_id.clone(),
+                });
+            }
             let item = if lost {
                 // Nobody can say whether a lost helper is still working: nothing else is asked.
                 let report = RuleReport::new(Outcome::Failed);
@@ -160,10 +181,22 @@ pub fn run_elevated_rules(
             log(state, guard, rule, &item);
             items.push(item);
         }
+        let freed_bytes = items
+            .iter()
+            .fold(0, |sum, i| u64::saturating_add(sum, i.freed_bytes));
+        // Windows tools do not always say how much they freed, and one that failed or stopped
+        // answering may have freed something first.
+        let unsized_too = items
+            .iter()
+            .any(|i| i.freed_bytes == 0 && matches!(i.result, "done" | "partial" | "failed"));
         Ok(ElevatedReportDto {
-            freed_bytes: items
-                .iter()
-                .fold(0, |sum, i| u64::saturating_add(sum, i.freed_bytes)),
+            freed_bytes,
+            gain: GainDto::of(
+                before,
+                free(),
+                (freed_bytes > 0).then_some(freed_bytes),
+                unsized_too,
+            ),
             items,
         })
     })
@@ -195,8 +228,28 @@ fn chosen_rules(state: &AppState, scan_id: u64, ids: &[u32]) -> IpcResult<Vec<Ch
             }),
         }
     }
+    let left_out = report.candidates.iter().enumerate().any(|(at, c)| {
+        c.actionability == Actionability::Elevated
+            && chosen.iter().any(|r| r.rule_id == c.rule_id)
+            && !ids.iter().any(|id| *id as usize == at)
+    });
+    if left_out {
+        return Err(IpcError::rejected(
+            "una limpieza de administrador va entera: falta alguna de sus carpetas",
+        ));
+    }
     refuse_excluded_rules(state, &loaded, &chosen)?;
     Ok(chosen)
+}
+
+/// The drive of the rules, when all of them are on the same one.
+fn single_drive(chosen: &[Chosen]) -> Option<char> {
+    let letter = |c: &Chosen| c.path.chars().next().map(|l| l.to_ascii_uppercase());
+    let first = letter(chosen.first()?)?;
+    chosen
+        .iter()
+        .all(|c| letter(c) == Some(first))
+        .then_some(first)
 }
 
 /// REQ-097: the helper runs a whole rule from what is compiled into it and takes no paths, so it
@@ -312,7 +365,7 @@ pub fn start_scan_elevated(
     // A network drive has no MFT to read: it is only walked (REQ-099).
     if target.class() == VolumeClass::Network {
         return Err(IpcError::rejected(format!(
-            "la unidad {}: es de red; se analiza sin permisos de administrador",
+            "el disco {}: es de red; se analiza sin permisos de administrador",
             target.letter()
         )));
     }

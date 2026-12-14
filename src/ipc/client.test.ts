@@ -42,7 +42,7 @@ describe('command names', () => {
       .map((m) => m[1])
       .filter((n) => n !== 'splash_painted');
     expect(commandsRs).toContain('"splash_painted"');
-    expect(names).toHaveLength(49);
+    expect(names).toHaveLength(56);
     expect([...COMMANDS]).toEqual(names);
   });
 });
@@ -51,6 +51,7 @@ describe('client calls invoke with the exact name and arguments', () => {
   const cases: [string, (c: IpcApi) => Promise<unknown>, string, unknown][] = [
     ['listDrives', (c) => c.listDrives(), 'list_drives', undefined],
     ['startScan', (c) => c.startScan('C'), 'start_scan', { letter: 'C' }],
+    ['startCloudScan', (c) => c.startCloudScan('G'), 'start_cloud_scan', { letter: 'G' }],
     ['startScanElevated', (c) => c.startScanElevated('C'), 'start_scan_elevated', { letter: 'C' }],
     ['elevationAvailable', (c) => c.elevationAvailable(), 'elevation_available', undefined],
     [
@@ -111,6 +112,12 @@ describe('client calls invoke with the exact name and arguments', () => {
       'build_preview',
       { scanId: 7, candidateIds: [0, 2] },
     ],
+    [
+      'getPlanFiles',
+      (c) => c.getPlanFiles('p', 1, 'x', 0, 100),
+      'get_plan_files',
+      { planId: 'p', itemId: 1, query: 'x', offset: 0, limit: 100 },
+    ],
     ['dryRun', (c) => c.dryRun('plan-1'), 'dry_run', { planId: 'plan-1' }],
     [
       'runCleanup',
@@ -125,12 +132,22 @@ describe('client calls invoke with the exact name and arguments', () => {
       'confirm_unknown_tool',
       { planId: 'plan-1', toolId: 1 },
     ],
-    ['emptyRecycleBin', (c) => c.emptyRecycleBin(), 'empty_recycle_bin', undefined],
-    ['getOplog', (c) => c.getOplog(0, 20), 'get_oplog', { offset: 0, limit: 20 }],
+    ['listApprovedTools', (c) => c.listApprovedTools(), 'list_approved_tools', undefined],
+    [
+      'revokeApprovedTool',
+      (c) => c.revokeApprovedTool('aa'),
+      'revoke_approved_tool',
+      { approvalId: 'aa' },
+    ],
+    ['getRecycleBin', (c) => c.getRecycleBin('D'), 'get_recycle_bin', { letter: 'D' }],
+    ['emptyRecycleBin', (c) => c.emptyRecycleBin('D'), 'empty_recycle_bin', { letter: 'D' }],
+    ['getOplog', (c) => c.getOplog('C', 0, 20), 'get_oplog', { letter: 'C', offset: 0, limit: 20 }],
     ['exportOplog', (c) => c.exportOplog(), 'export_oplog', undefined],
     ['getScanHistory', (c) => c.getScanHistory(), 'get_scan_history', undefined],
     ['getCleanupBusy', (c) => c.getCleanupBusy(), 'get_cleanup_busy', undefined],
     ['openSettings', (c) => c.openSettings(4), 'open_settings', { candidateId: 4 }],
+    ['openRecycleBin', (c) => c.openRecycleBin(), 'open_recycle_bin', undefined],
+    ['openCloudStorage', (c) => c.openCloudStorage('G'), 'open_cloud_storage', { letter: 'G' }],
     ['openReleasesPage', (c) => c.openReleasesPage(), 'open_releases_page', undefined],
     ['openInExplorer', (c) => c.openInExplorer(3, 7), 'open_in_explorer', { scanId: 3, nodeId: 7 }],
     ['appReady', (c) => c.appReady(), 'app_ready', undefined],

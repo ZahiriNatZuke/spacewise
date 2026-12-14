@@ -47,6 +47,11 @@ pub trait Platform: Send + Sync {
         volumes::volume_serial(std::path::Path::new(&volume.root))
     }
 
+    /// Free bytes of a drive now, to measure what a cleanup won; `None` when it cannot be read.
+    fn free_bytes(&self, letter: char) -> Option<u64> {
+        volumes::free_bytes(letter)
+    }
+
     /// Current position of the USN journal of a drive; `None` when it has none. The scan asks
     /// before it starts, so what changes meanwhile is seen by the next rescan.
     fn journal(&self, _letter: char) -> Option<JournalCursor> {

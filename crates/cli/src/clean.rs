@@ -3,12 +3,18 @@
 //! `clean` never takes a path: it takes the id of a plan saved by `plan`, or the id of a
 //! scheduled task. An argument that is not a plan id is a usage error and nothing is touched.
 
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
+
 use clap::Args;
 use serde::Serialize;
-use spacewise_cleaner::dry_run::{CleanReport, ItemResult};
+use spacewise_cleaner::dry_run::{CleanReport, ItemReport, ItemResult};
 use spacewise_cleaner::engine::{CancelToken, Cleaner, ConfirmError, ConfirmRequest};
+use spacewise_cleaner::manual::scan_bytes_at;
+use spacewise_rules::normalize::{ShortNames, UpCase};
+use spacewise_scanner::tree::{ROOT, Tree};
 
-use crate::plan::{LoadError, delete_plan, is_plan_id, load_plan};
+use crate::plan::{LoadError, delete_plan, is_plan_id, load_plan, scan_target};
 use crate::services::Services;
 
 /// Arguments of `clean`.
@@ -82,17 +88,18 @@ pub(crate) fn output_items(report: &CleanReport) -> Vec<CleanItemOutput> {
         .collect()
 }
 
-/// Bytes that left their place in this report: moved to the bin, freed, or a command that ran.
-pub(crate) fn done_bytes(result: &ItemResult, size: u64) -> u64 {
-    match result {
-        ItemResult::MovedToRecycleBin { .. }
-        | ItemResult::ContentsMovedToRecycleBin { failed: 0, .. }
-        | ItemResult::Freed { .. } => size,
+/// Bytes of `item` that left their place: moved to the bin, freed, or a command that ran.
+pub(crate) fn done_bytes(item: &ItemReport) -> u64 {
+    match item.result {
+        ItemResult::MovedToRecycleBin { .. } | ItemResult::ContentsMovedToRecycleBin { .. } => {
+            item.sent_bytes()
+        }
+        ItemResult::Freed { .. } => item.size_on_disk,
         ItemResult::CommandRan {
             exit_code: Some(0),
             timed_out: false,
             ..
-        } => size,
+        } => item.size_on_disk,
         _ => 0,
     }
 }
@@ -125,6 +132,19 @@ pub fn run_plan(
             "the plan has no items left to run".to_owned(),
         ));
     }
+    // A stored plan has no scan: each folder is scanned now, so that one that goes only in part
+    // counts what went and not all of it.
+    let before: BTreeMap<u32, Tree> = built
+        .items
+        .iter()
+        .filter(|i| !dry_run && i.command.is_none() && Path::new(&i.path).is_dir())
+        .filter_map(|i| Some((i.id, scan_target(&i.path).ok()?.tree)))
+        .collect();
+    let (upcase, short) = ((svc.rules.upcase)(), (svc.rules.short_names)());
+    let sizer = |id: u32, sent: &[PathBuf]| {
+        let names: (&dyn UpCase, &dyn ShortNames) = (upcase.as_ref(), short.as_ref());
+        Some(scan_bytes_at(names, before.get(&id)?, ROOT, sent))
+    };
     let engine_id = cleaner.plans.insert(built.items);
     let request = ConfirmRequest {
         plan_id: engine_id.as_str(),
@@ -136,7 +156,7 @@ pub fn run_plan(
         unattended: true,
     };
     let report = cleaner
-        .confirm(&request, &CancelToken::new())
+        .confirm_observed(&request, &CancelToken::new(), None, Some(&sizer))
         .map_err(|e| match e {
             ConfirmError::Busy => CleanFail::Busy,
             ConfirmError::Lock(e) => CleanFail::Other(e.to_string()),

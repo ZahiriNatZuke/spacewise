@@ -8,12 +8,15 @@
 //! The log names a drive by its letter. A removable drive can give its letter to another one, so
 //! for those only what was cleaned since the app started counts.
 
+use std::collections::btree_map::Entry;
 use std::collections::{BTreeMap, HashSet};
 use std::sync::OnceLock;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use serde::Serialize;
 use spacewise_cleaner::oplog::{MAX_FILES, format_utc};
+use spacewise_rules::candidates::Candidate;
+use spacewise_rules::policy::Actionability;
 use spacewise_scanner::tree::{NodeId, Tree};
 use spacewise_scanner::volumes::VolumeClass;
 
@@ -49,26 +52,43 @@ enum Done {
     Rule,
 }
 
+/// The number a log detail gives to `name` (`recycled=3 kept=1`), 0 when it does not say.
+fn count(detail: &str, name: &str) -> u64 {
+    number(detail, name).unwrap_or(0)
+}
+
+fn number(detail: &str, name: &str) -> Option<u64> {
+    detail.split_whitespace().find_map(|word| {
+        word.strip_prefix(name)?
+            .strip_prefix('=')?
+            .parse::<u64>()
+            .ok()
+    })
+}
+
+impl Item {
+    /// Whether a candidate of `size` bytes is done: with half of it or more still there, it is
+    /// offered again.
+    const fn settles(&self, size: u64) -> bool {
+        !self.in_part || self.bytes >= size.saturating_sub(self.bytes)
+    }
+}
+
 impl Done {
     /// What a log line says was done; `None` when the item is still there, or most of it.
     fn parse(result: &str, detail: &str) -> Option<Self> {
-        let count = |name: &str| {
-            detail
-                .split_whitespace()
-                .find_map(|word| {
-                    word.strip_prefix(name)?
-                        .strip_prefix('=')?
-                        .parse::<u64>()
-                        .ok()
-                })
-                .unwrap_or(0)
-        };
+        let count = |name: &str| count(detail, name);
         match result {
             "freed" => Some(Self::Freed),
             "partially_freed" => (count("deleted") > count("failed")).then_some(Self::Mostly),
             "moved_to_recycle_bin" => Some(Self::Recycled),
             "contents_moved_to_recycle_bin" => {
-                (count("recycled") > count("failed")).then_some(Self::Recycled)
+                // Before 0.4 the line did not say how many bytes went, only how many entries.
+                let went = match number(detail, "sent") {
+                    Some(_) => count("recycled") > 0,
+                    None => count("recycled") > count("failed"),
+                };
+                went.then_some(Self::Recycled)
             }
             // 0.3.0 wrote this result also when the tool ended with an error.
             "command_ran" => {
@@ -87,11 +107,14 @@ impl Done {
 /// When the app started, as far as this module knows: `list_saved_scans` asks on start.
 fn session_start_ms() -> u64 {
     static START: OnceLock<u64> = OnceLock::new();
-    *START.get_or_init(|| {
-        SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .map_or(0, |d| u64::try_from(d.as_millis()).unwrap_or(u64::MAX))
-    })
+    *START.get_or_init(now_ms)
+}
+
+/// Now, in milliseconds since the Unix epoch.
+pub(super) fn now_ms() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |d| u64::try_from(d.as_millis()).unwrap_or(u64::MAX))
 }
 
 /// From when the log can be trusted for a drive: its letter only names the same drive for sure
@@ -110,12 +133,29 @@ struct Item {
     done: Done,
     /// The whole path left its place, and with it everything that was inside.
     whole: bool,
+    /// Cleaned as a folder, not by its tool: what was inside went with it, maybe not all of it.
+    folder: bool,
+    /// Something inside stayed (in use, protected or in the cloud).
+    left: bool,
+    /// Entries that should have gone and did not, with `bytes` being only what went.
+    in_part: bool,
+    /// Its line says the bytes that went.
+    measured: bool,
 }
 
 type Key = (String, String);
 
 fn key(rule: &str, path: &str) -> Key {
     (rule.to_owned(), path.to_lowercase())
+}
+
+/// Drive letter, in upper case, of the path of a log line.
+pub(super) fn letter_of(path: &str) -> Option<char> {
+    let mut chars = path.strip_prefix(r"\\?\").unwrap_or(path).chars();
+    match (chars.next(), chars.next()) {
+        (Some(c), Some(':')) if c.is_ascii_alphabetic() => Some(c.to_ascii_uppercase()),
+        _ => None,
+    }
 }
 
 /// Items of the drive `letter` cleaned after `since_ms`, each path once.
@@ -150,26 +190,38 @@ fn items_since(state: &AppState, letter: char, since_ms: u64) -> BTreeMap<Key, I
                 continue;
             };
             let dry_run = v.get("dry_run").and_then(serde_json::Value::as_bool) != Some(false);
-            let here = path
-                .strip_prefix(r"\\?\")
-                .unwrap_or(path)
-                .chars()
-                .next()
-                .is_some_and(|c| c.eq_ignore_ascii_case(&letter));
-            if dry_run || !here {
+            if dry_run || letter_of(path) != Some(letter) {
                 continue;
             }
-            if let Some(done) = Done::parse(result, field("detail").unwrap_or_default()) {
+            let detail = field("detail").unwrap_or_default();
+            if let Some(done) = Done::parse(result, detail) {
                 // The helper takes rules, not paths: its line stands for every path of the rule.
                 let path = if done == Done::Rule { "" } else { path };
-                out.entry(key(rule, path)).or_insert(Item {
-                    bytes: v
-                        .get("size")
-                        .and_then(serde_json::Value::as_u64)
-                        .unwrap_or(0),
-                    done,
-                    whole: matches!(result, "freed" | "moved_to_recycle_bin"),
-                });
+                let bytes = v
+                    .get("size")
+                    .and_then(serde_json::Value::as_u64)
+                    .unwrap_or(0);
+                let measured = done == Done::Recycled && number(detail, "sent").is_some();
+                match out.entry(key(rule, path)) {
+                    // Each pass over a folder says what went in that pass.
+                    Entry::Occupied(mut newer) if measured && newer.get().measured => {
+                        let newer: &mut Item = newer.get_mut();
+                        newer.bytes = newer.bytes.saturating_add(bytes);
+                        continue;
+                    }
+                    Entry::Occupied(_) => continue,
+                    Entry::Vacant(free) => {
+                        free.insert(Item {
+                            bytes,
+                            measured,
+                            in_part: measured && count(detail, "failed") > 0,
+                            done,
+                            whole: matches!(result, "freed" | "moved_to_recycle_bin"),
+                            folder: matches!(done, Done::Freed | Done::Mostly | Done::Recycled),
+                            left: count(detail, "failed") > 0 || count(detail, "kept") > 0,
+                        });
+                    }
+                }
             }
         }
     }
@@ -191,6 +243,28 @@ fn inside(whole: &HashSet<&str>, path: &str) -> bool {
     path.trim_end_matches('\\')
         .match_indices('\\')
         .any(|(at, _)| whole.contains(&path[..at]))
+}
+
+/// Whether the cleanup at `index` went with the folder of another one that holds it: the plan
+/// runs only the outer one (REQ-031 of 0.4). When something stayed in the outer folder, only what
+/// is no longer on the disk counts.
+fn went_with_outer(items: &BTreeMap<Key, Item>, candidates: &[Candidate], index: usize) -> bool {
+    let mut current = candidates.get(index).and_then(|c| c.nested_in);
+    // The chain is acyclic by construction; the bound only guards against bad data.
+    for _ in 0..candidates.len() {
+        let Some(outer) = current.and_then(|i| candidates.get(i)) else {
+            return false;
+        };
+        if let Some(item) = items.get(&key(&outer.rule_id, &outer.path))
+            && item.folder
+        {
+            return !item.left
+                || std::fs::symlink_metadata(&candidates[index].path)
+                    .is_err_and(|e| e.kind() == std::io::ErrorKind::NotFound);
+        }
+        current = outer.nested_in;
+    }
+    false
 }
 
 fn total(items: &BTreeMap<Key, Item>) -> u64 {
@@ -250,9 +324,21 @@ pub fn get_cleaned_since(state: &AppState, scan_id: u64) -> IpcResult<CleanedSin
     let mut by_rule: BTreeMap<&str, (u64, [u64; 8])> = BTreeMap::new();
     for (i, c) in report.candidates.iter().enumerate() {
         let own = key(&c.rule_id, &c.path);
-        let item = items.get(&own).or_else(|| items.get(&key(&c.rule_id, "")));
+        let item = items
+            .get(&own)
+            .filter(|i| i.settles(c.freeable_bytes()))
+            .or_else(|| {
+                // The helper leaves alone what is in the profile: the user cleans that without it.
+                (c.actionability == Actionability::Elevated)
+                    .then(|| items.get(&key(&c.rule_id, "")))
+                    .flatten()
+            });
         let path = own.1.as_str();
-        if item.is_none() && !whole.contains(path) && !inside(&whole, path) {
+        if item.is_none()
+            && !whole.contains(path)
+            && !inside(&whole, path)
+            && !went_with_outer(&items, &report.candidates, i)
+        {
             continue;
         }
         if let Ok(id) = u32::try_from(i) {

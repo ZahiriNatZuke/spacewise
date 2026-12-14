@@ -6,7 +6,7 @@ import { AppProvider } from '../../app/state';
 import { I18nProvider } from '../../i18n';
 import { createMockIpc } from '../../ipc/mock';
 import type { CloudStorageDto, IpcApi, SyncRootDto } from '../../ipc/types';
-import { DRIVEFS_NOTICE_BYTES, drivefsDisplay, drivefsTextKey, rootsOnDrive } from './cloud-model';
+import { DRIVEFS_NOTICE_BYTES, drivefsDisplay, rootsOnDrive } from './cloud-model';
 import { CloudPanel } from './CloudPanel';
 
 const GIB = 1024 ** 3;
@@ -70,7 +70,7 @@ describe('panel de la nube', () => {
     // Sin análisis vivo no se ofrece liberar.
     const button = screen.getByRole('button', { name: 'Liberar espacio (sigue en la nube)' });
     expect((button as HTMLButtonElement).disabled).toBe(true);
-    expect(screen.getByText(/Escanea esta unidad/)).toBeTruthy();
+    expect(screen.getByText(/Analiza este disco/)).toBeTruthy();
   });
 
   it('un proveedor que no libera a petición solo se mide', async () => {
@@ -95,7 +95,7 @@ describe('panel de la nube', () => {
     const { api, controls } = createMockIpc();
     controls.setCloudStorage(STORAGE);
     renderPanel(api, { letter: 'C', scanId: null });
-    expect(await screen.findByText(/en esta unidad \(C:\)/)).toBeTruthy();
+    expect(await screen.findByText(/en este disco \(C:\)/)).toBeTruthy();
     expect(screen.getByText(/en total, 1 cuenta\)/)).toBeTruthy();
   });
 
@@ -155,72 +155,17 @@ describe('panel de la nube', () => {
       drivefsDisplay(
         { drive: 'C', content_cache_bytes: bytes, total_bytes: bytes, accounts: 1 },
         'c',
-        false,
       );
     expect(DRIVEFS_NOTICE_BYTES).toBe(GIB);
     expect(at(GIB)).toBe('full');
     expect(at(GIB - 1)).toBe('line');
     expect(
       drivefsDisplay(
-        { drive: 'C', content_cache_bytes: 1, total_bytes: 1, accounts: 1 },
-        'G',
-        true,
-      ),
-    ).toBe('full');
-    expect(
-      drivefsDisplay(
         { drive: 'C', content_cache_bytes: 2 * GIB, total_bytes: 1, accounts: 1 },
         'D',
-        false,
       ),
     ).toBeNull();
-    expect(drivefsDisplay(undefined, 'C', true)).toBeNull();
-  });
-
-  it('la unidad virtual de Google Drive enseña la caché y cómo reducirla', async () => {
-    const { api, controls } = createMockIpc();
-    controls.setCloudStorage(STORAGE);
-    renderPanel(api, { letter: 'G', scanId: null, cloudDrive: true });
-    expect(await screen.findByText('Caché de Google Drive')).toBeTruthy();
-    expect(screen.getByText(/Transmitir archivos/)).toBeTruthy();
-    // La caché está en C:, no en G:: la nota nombra C: y no dice «esta unidad (C:)».
-    expect(
-      screen.getByText(/su caché local, copias de lo que abres, en la unidad C:, no en esta\./),
-    ).toBeTruthy();
-    expect(screen.queryByText(/esta unidad \(C:\)/)).toBeNull();
-  });
-
-  it('en inglés, en la unidad virtual nombra la unidad donde está la caché', async () => {
-    const { api, controls } = createMockIpc();
-    controls.setCloudStorage(STORAGE);
-    render(
-      <I18nProvider initial="en">
-        <AppProvider api={api}>
-          <CloudPanel letter="G" scanId={null} cloudDrive />
-        </AppProvider>
-      </I18nProvider>,
-    );
-    expect(
-      await screen.findByText(
-        /local cache, copies of what you open, on drive C:, not on this one\./,
-      ),
-    ).toBeTruthy();
-    expect(screen.queryByText(/on this drive/)).toBeNull();
-  });
-
-  it('«esta unidad» solo para la unidad que se mira; sin letra, «este equipo»', () => {
-    const fs = { drive: 'C', content_cache_bytes: GIB, total_bytes: GIB, accounts: 1 };
-    expect(drivefsTextKey(fs, 'c')).toBe('cloud.drivefsText');
-    expect(drivefsTextKey(fs, 'G')).toBe('cloud.drivefsTextOther');
-    expect(drivefsTextKey({ ...fs, drive: '' }, 'G')).toBe('cloud.drivefsTextUnknown');
-  });
-
-  it('sin letra conocida de la caché, la unidad virtual no inventa una', async () => {
-    const { api, controls } = createMockIpc();
-    controls.setCloudStorage({ ...STORAGE, drivefs: { ...STORAGE.drivefs!, drive: '' } });
-    renderPanel(api, { letter: 'G', scanId: null, cloudDrive: true });
-    expect(await screen.findByText(/en este equipo: 2 GB de caché/)).toBeTruthy();
-    expect(screen.queryByText(/esta unidad/)).toBeNull();
+    expect(drivefsDisplay(undefined, 'C')).toBeNull();
   });
 });
 

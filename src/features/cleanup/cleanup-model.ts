@@ -41,12 +41,15 @@ const CLEANED_KINDS: ReadonlySet<ResultKind> = new Set([
  */
 function isCleaned(item: CleanItemDto): boolean {
   const kind = resultKind(item.result);
-  return (
-    CLEANED_KINDS.has(kind) &&
-    (kind !== 'contentsRecycled' ||
-      item.contents_recycled === undefined ||
-      item.contents_recycled > (item.contents_failed ?? 0))
-  );
+  if (kind !== 'contentsRecycled' || item.contents_recycled === undefined)
+    return CLEANED_KINDS.has(kind);
+  const failed = item.contents_failed ?? 0;
+  // Con lo medido decide el tamaño: tres archivos chicos no valen por el grande que quedó.
+  if (item.contents_bytes !== undefined)
+    return (
+      item.contents_recycled > 0 && (failed === 0 || item.contents_bytes * 2 >= item.size_on_disk)
+    );
+  return item.contents_recycled > failed;
 }
 
 /**

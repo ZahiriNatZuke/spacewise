@@ -1,6 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 
-import { crumbButtons, explorerDetail, openApp, text } from './helpers';
+import { confirmScreen, crumbButtons, explorerDetail, openApp, text } from './helpers';
 
 /** Avanza con Tab hasta que el foco cae en el elemento que cumple `match`; falla si no llega. */
 async function tabTo(page: Page, match: (el: Element) => boolean, max = 80) {
@@ -33,9 +33,9 @@ test('recorrido solo con teclado: saltar al contenido, escanear, explorar, limpi
   await page.locator('.rail-item').first().focus();
   await page.keyboard.press('Enter');
   await expect(page.locator('.rail-item').first()).toHaveAttribute('aria-pressed', 'true');
-  await tabTo(page, (el) => el.textContent === 'Scan this drive');
+  await tabTo(page, (el) => el.textContent === 'Scan now');
   await page.keyboard.press('Enter');
-  await expect(page.getByRole('heading', { name: text.en.recs })).toBeVisible();
+  await expect(page.getByRole('button', { name: text.en.recs })).toBeVisible();
 
   // Explorador: atajo, foco en el gráfico, flechas, Enter y Backspace.
   await page.keyboard.press('Alt+2');
@@ -44,13 +44,17 @@ test('recorrido solo con teclado: saltar al contenido, escanear, explorar, limpi
   const crumbs = crumbButtons(page);
   await expect(crumbs).toHaveCount(1);
   await page.keyboard.press('ArrowRight');
-  await expect(explorerDetail(page).locator('li[data-on="true"]')).toBeVisible();
+  // Moverse solo enfoca; Espacio elige, Intro entra (REQ-014).
+  const name = explorerDetail(page).locator('.explorer-detail-name');
+  const folder = (await name.textContent()) ?? '';
+  await page.keyboard.press('Space');
+  await expect(name).not.toHaveText(folder);
   await page.keyboard.press('Enter');
   await expect(crumbs).toHaveCount(2);
   await page.keyboard.press('Backspace');
   await expect(crumbs).toHaveCount(1);
 
-  // Limpieza: casilla con Espacio, vista previa con Enter y cierre con Escape.
+  // Limpieza: casilla con Espacio, paso de confirmar con Enter y vuelta.
   await page.keyboard.press('Alt+3');
   await tabTo(page, (el) => el instanceof HTMLInputElement && el.type === 'checkbox');
   const box = page.locator(':focus');
@@ -58,16 +62,15 @@ test('recorrido solo con teclado: saltar al contenido, escanear, explorar, limpi
   await page.keyboard.press('Space');
   expect(await box.isChecked()).toBe(!before);
   await page.keyboard.press('Space');
-  await tabTo(page, (el) => el.textContent === 'Review cleanup');
+  await tabTo(page, (el) => el.textContent === 'Continue');
   await page.keyboard.press('Enter');
-  // «Revisar limpieza» es una pantalla: el foco entra en su título y «Volver» deja el foco en el
-  // botón que la abrió.
-  const title = page.getByRole('heading', { name: 'Review cleanup', level: 1 });
+  // Cada paso es una pantalla: el foco entra en su título (REQ-004).
+  const title = confirmScreen(page).getByRole('heading', { level: 1 });
+  await expect(title).toHaveText(text.en.confirmTitle);
   await expect(title).toBeFocused();
-  await tabTo(page, (el) => el.textContent === 'Back to the list');
+  await tabTo(page, (el) => el.textContent === 'Back to choosing');
   await page.keyboard.press('Enter');
-  await expect(title).toBeHidden();
-  await expect(page.getByRole('button', { name: 'Review cleanup' })).toBeFocused();
+  await expect(page.getByRole('heading', { name: /^Clean /, level: 1 })).toBeFocused();
 
   // Ajustes: el cambio de idioma con teclado.
   await page.keyboard.press('Alt+5');

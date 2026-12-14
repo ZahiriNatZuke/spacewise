@@ -18,6 +18,7 @@ function SizeProbe() {
     <>
       <output aria-label="modo">{state.sizeMode}</output>
       <output aria-label="tema">{state.theme}</output>
+      <output aria-label="pantalla">{state.view}</output>
     </>
   );
 }
@@ -33,6 +34,15 @@ function setup(api: IpcApi) {
   );
 }
 
+/** Abre un grupo del índice. */
+async function openGroup(
+  user: ReturnType<typeof userEvent.setup>,
+  name: 'General' | 'Qué se limpia' | 'Avanzado',
+) {
+  const index = await screen.findByRole('navigation', { name: 'Grupos de ajustes' });
+  await user.click(within(index).getByRole('button', { name }));
+}
+
 beforeEach(() => {
   window.localStorage.clear();
 });
@@ -42,6 +52,7 @@ describe('Ajustes: tamaño', () => {
     const { api } = createMockIpc();
     const user = userEvent.setup();
     setup(api);
+    await openGroup(user, 'Avanzado');
     await screen.findByRole('heading', { name: 'Tamaño que se muestra' });
     expect(screen.getByLabelText('modo').textContent).toBe('disk');
     expect(screen.getByRole('button', { name: 'En disco' }).getAttribute('aria-pressed')).toBe(
@@ -59,9 +70,9 @@ describe('Ajustes: idioma', () => {
     const { api } = createMockIpc();
     const user = userEvent.setup();
     setup(api);
-    await screen.findByRole('heading', { name: 'Actualizaciones' });
+    await screen.findByRole('heading', { name: 'Tema' });
     await user.click(screen.getByRole('button', { name: 'English' }));
-    expect(await screen.findByRole('heading', { name: 'Updates' })).toBeTruthy();
+    expect(await screen.findByRole('heading', { name: 'Theme' })).toBeTruthy();
   });
 });
 
@@ -202,7 +213,8 @@ describe('Ajustes: borrar datos locales', () => {
     const { api, controls } = createMockIpc();
     const user = userEvent.setup();
     setup(api);
-    await user.click(await screen.findByRole('button', { name: 'Borrar datos locales…' }));
+    await openGroup(user, 'Avanzado');
+    await user.click(screen.getByRole('button', { name: 'Borrar datos locales…' }));
     const dialog = await screen.findByRole('dialog', { name: '¿Borrar los datos locales?' });
     expect(dialog.textContent).toContain('tareas programadas');
     expect(controls.calls().some((c) => c.command === 'delete_local_data')).toBe(false);
@@ -216,7 +228,8 @@ describe('Ajustes: borrar datos locales', () => {
     const { api, controls } = createMockIpc();
     const user = userEvent.setup();
     setup(api);
-    await user.click(await screen.findByRole('button', { name: 'Borrar datos locales…' }));
+    await openGroup(user, 'Avanzado');
+    await user.click(screen.getByRole('button', { name: 'Borrar datos locales…' }));
     await screen.findByRole('dialog');
     await user.keyboard('{Escape}');
     expect(screen.queryByRole('dialog')).toBeNull();
@@ -227,7 +240,8 @@ describe('Ajustes: borrar datos locales', () => {
     const { api, controls } = createMockIpc();
     const user = userEvent.setup();
     setup(api);
-    await user.click(await screen.findByRole('button', { name: 'Borrar datos locales…' }));
+    await openGroup(user, 'Avanzado');
+    await user.click(screen.getByRole('button', { name: 'Borrar datos locales…' }));
     const dialog = await screen.findByRole('dialog');
     await user.click(within(dialog).getByRole('button', { name: 'Borrar' }));
 
@@ -251,7 +265,8 @@ describe('Ajustes: borrar datos locales', () => {
     };
     const user = userEvent.setup();
     setup(withOverrides(api, { deleteLocalData: () => Promise.resolve(failing) }));
-    await user.click(await screen.findByRole('button', { name: 'Borrar datos locales…' }));
+    await openGroup(user, 'Avanzado');
+    await user.click(screen.getByRole('button', { name: 'Borrar datos locales…' }));
     await user.click(
       within(await screen.findByRole('dialog')).getByRole('button', { name: 'Borrar' }),
     );
@@ -270,7 +285,8 @@ describe('Ajustes: borrar datos locales', () => {
     const { api, controls } = createMockIpc();
     const user = userEvent.setup();
     setup(api);
-    await user.click(await screen.findByRole('button', { name: 'Borrar datos locales…' }));
+    await openGroup(user, 'Avanzado');
+    await user.click(screen.getByRole('button', { name: 'Borrar datos locales…' }));
     const dialog = await screen.findByRole('dialog');
     controls.failNext('delete_local_data', 'Busy', 'hay una limpieza en curso');
     await user.click(within(dialog).getByRole('button', { name: 'Borrar' }));
@@ -282,34 +298,146 @@ describe('Ajustes: borrar datos locales', () => {
 });
 
 describe('Ajustes: versión portable', () => {
-  it('oculta la programación y avisa de que las tareas programadas no se tocan', async () => {
+  it('avisa de que las tareas programadas no se tocan', async () => {
     const mock = createMockIpc();
     mock.controls.setPortable(true);
     const user = userEvent.setup();
     setup(mock.api);
-    await screen.findByRole('heading', { name: 'Tamaño que se muestra' });
-    expect(screen.queryByRole('heading', { name: 'Limpieza programada' })).toBeNull();
-    await user.click(await screen.findByRole('button', { name: 'Borrar datos locales…' }));
+    await openGroup(user, 'Avanzado');
+    await user.click(screen.getByRole('button', { name: 'Borrar datos locales…' }));
     expect(screen.getByText(/No se tocan las tareas programadas de Windows/)).toBeTruthy();
     expect(screen.queryByText(/También se quitan las tareas programadas/)).toBeNull();
   });
 
-  // REQ-100: la portable con su carpeta de datos en una unidad fija sí programa tareas.
-  it('la portable que puede programar enseña la programación', async () => {
-    const mock = createMockIpc();
-    mock.controls.setPortable(true);
-    mock.controls.setPortableScheduling(true);
-    setup(mock.api);
-    expect(await screen.findByRole('heading', { name: 'Limpieza programada' })).toBeTruthy();
-  });
-
-  it('en la versión instalada sigue la programación y se avisa de que se quitan las tareas', async () => {
+  it('en la versión instalada avisa de que se quitan las tareas', async () => {
     const mock = createMockIpc();
     const user = userEvent.setup();
     setup(mock.api);
-    expect(await screen.findByRole('heading', { name: 'Limpieza programada' })).toBeTruthy();
-    await user.click(await screen.findByRole('button', { name: 'Borrar datos locales…' }));
+    await openGroup(user, 'Avanzado');
+    await user.click(screen.getByRole('button', { name: 'Borrar datos locales…' }));
     expect(screen.getByText(/También se quitan las tareas programadas/)).toBeTruthy();
+  });
+});
+
+describe('Ajustes: tres grupos (REQ-026)', () => {
+  it('cada grupo enseña lo suyo y empieza en General', async () => {
+    const { api } = createMockIpc();
+    const user = userEvent.setup();
+    setup(api);
+    const headings = () => screen.getAllByRole('heading', { level: 2 }).map((h) => h.textContent);
+    await screen.findByRole('heading', { name: 'Idioma' });
+    expect(headings()).toEqual([
+      'Idioma',
+      'Tema',
+      'Patrones además del color',
+      'Buscar actualizaciones al abrir la app',
+    ]);
+    await openGroup(user, 'Qué se limpia');
+    expect(headings()).toEqual([
+      'Carpetas que no se tocan',
+      'Herramientas permitidas',
+      'Limpieza programada',
+    ]);
+    await openGroup(user, 'Avanzado');
+    expect(headings()).toEqual(
+      expect.arrayContaining(['Tamaño que se muestra', 'Análisis guardados', 'Datos locales']),
+    );
+    expect(screen.getByRole('button', { name: 'Avanzado' }).getAttribute('aria-current')).toBe(
+      'true',
+    );
+  });
+
+  it('la limpieza programada ya no se configura aquí: lleva a Limpieza', async () => {
+    const { api, controls } = createMockIpc();
+    const user = userEvent.setup();
+    setup(api);
+    await openGroup(user, 'Qué se limpia');
+    await user.click(screen.getByRole('button', { name: 'Ir a Limpieza' }));
+    expect(screen.getByLabelText('pantalla').textContent).toBe('cleanup');
+    expect(controls.calls().some((c) => c.command === 'list_scheduled')).toBe(false);
+  });
+
+  it('el rojo lleno solo sale dentro de un diálogo', async () => {
+    const { api } = createMockIpc({ savedScans: ['C'] });
+    const user = userEvent.setup();
+    setup(api);
+    for (const name of ['General', 'Qué se limpia', 'Avanzado'] as const) {
+      await openGroup(user, name);
+      expect(document.querySelector('.btn-danger')).toBeNull();
+    }
+    for (const name of ['Borrar análisis…', 'Borrar datos locales…']) {
+      const button = screen.getByRole('button', { name });
+      await waitFor(() => expect((button as HTMLButtonElement).disabled).toBe(false));
+      await user.click(button);
+      expect(document.querySelectorAll('.btn-danger')).toHaveLength(1);
+      expect(screen.getByRole('dialog').querySelector('.btn-danger')).not.toBeNull();
+      await user.keyboard('{Escape}');
+    }
+  });
+});
+
+describe('Ajustes: herramientas permitidas (REQ-013)', () => {
+  const tools = [
+    {
+      id: 'a'.repeat(64),
+      path: 'C:\\Programas\\pnpm\\pnpm.exe',
+      approved_at_ms: new Date(2026, 11, 14, 12).getTime(),
+    },
+    { id: 'b'.repeat(64) },
+  ];
+
+  it('lista ruta y fecha, y «sin datos» para los permisos anteriores', async () => {
+    const { api } = createMockIpc({ approvedTools: tools });
+    const user = userEvent.setup();
+    setup(api);
+    await openGroup(user, 'Qué se limpia');
+    const list = await screen.findByRole('list', { name: 'Herramientas permitidas' });
+    const [known, old] = within(list).getAllByRole('listitem');
+    expect(known?.textContent).toContain('C:\\Programas\\pnpm\\pnpm.exe');
+    expect(known?.textContent).toMatch(/permitida el .*2026/);
+    expect(old?.textContent).toContain('Sin datos · permitida antes de la versión 0.4');
+    expect(old?.textContent).toContain('bbbbbbbbbbbb');
+  });
+
+  it('retirar quita solo ese permiso y lleva el foco al aviso', async () => {
+    const { api, controls } = createMockIpc({ approvedTools: tools });
+    const user = userEvent.setup();
+    setup(api);
+    await openGroup(user, 'Qué se limpia');
+    await user.click(await screen.findByRole('button', { name: 'Retirar permiso pnpm.exe' }));
+    const notice = await screen.findByText('Permiso retirado. Spacewise volverá a pedírtelo.');
+    expect(document.activeElement).toBe(notice);
+    await waitFor(() =>
+      expect(screen.queryByRole('button', { name: 'Retirar permiso pnpm.exe' })).toBeNull(),
+    );
+    expect(controls.calls().filter((c) => c.command === 'revoke_approved_tool')).toEqual([
+      { command: 'revoke_approved_tool', args: { approvalId: 'a'.repeat(64) } },
+    ]);
+    expect(await api.listApprovedTools()).toHaveLength(1);
+  });
+
+  it('si la lista no se puede leer lo dice, y no la enseña vacía', async () => {
+    const { api, controls } = createMockIpc({ approvedTools: tools });
+    controls.failNext('list_approved_tools', 'Failed', 'archivo dañado');
+    const user = userEvent.setup();
+    setup(api);
+    await openGroup(user, 'Qué se limpia');
+    expect((await screen.findByRole('alert')).textContent).toContain('Siguen guardados');
+    expect(screen.queryByText('No has permitido ninguna.')).toBeNull();
+    await user.click(screen.getByRole('button', { name: 'Reintentar' }));
+    expect(await screen.findByRole('list', { name: 'Herramientas permitidas' })).toBeTruthy();
+  });
+
+  it('si retirar falla, dice por qué y el permiso sigue', async () => {
+    const { api, controls } = createMockIpc({ approvedTools: tools });
+    const user = userEvent.setup();
+    setup(api);
+    await openGroup(user, 'Qué se limpia');
+    const button = await screen.findByRole('button', { name: 'Retirar permiso pnpm.exe' });
+    controls.failNext('revoke_approved_tool', 'Busy', 'hay una limpieza en curso');
+    await user.click(button);
+    expect((await screen.findByRole('alert')).textContent).toContain('hay una limpieza en curso');
+    expect(await screen.findByRole('button', { name: 'Retirar permiso pnpm.exe' })).toBeTruthy();
   });
 });
 
@@ -318,7 +446,7 @@ describe('Ajustes: patrones para daltonismo', () => {
     const mock = createMockIpc();
     const user = userEvent.setup();
     setup(mock.api);
-    const toggle = await screen.findByRole('checkbox', { name: 'Usar patrones además del color' });
+    const toggle = await screen.findByRole('checkbox', { name: 'Patrones además del color' });
     expect((toggle as HTMLInputElement).checked).toBe(false);
     expect(document.documentElement.hasAttribute('data-patterns')).toBe(false);
     await user.click(toggle);
@@ -335,20 +463,17 @@ describe('Ajustes: escaneos guardados (REQ-085)', () => {
     const mock = createMockIpc({ savedScans: ['C', 'D'] });
     const user = userEvent.setup();
     setup(mock.api);
-    const section = (await screen.findByRole('heading', { name: 'Escaneos guardados' })).closest(
-      'section',
-    )!;
-    expect(await within(section).findByText(/^Escaneos guardados: 2, ocupan /)).toBeTruthy();
-    await user.click(within(section).getByRole('button', { name: 'Borrar escaneos guardados' }));
-    expect(await within(section).findByText('Se borraron los escaneos guardados.')).toBeTruthy();
-    expect(within(section).getByText('No hay escaneos guardados.')).toBeTruthy();
-    expect(
-      (
-        within(section).getByRole('button', {
-          name: 'Borrar escaneos guardados',
-        }) as HTMLButtonElement
-      ).disabled,
-    ).toBe(true);
+    await openGroup(user, 'Avanzado');
+    const section = screen.getByRole('heading', { name: 'Análisis guardados' }).closest('section')!;
+    expect(await within(section).findByText(/^Análisis guardados: 2, ocupan /)).toBeTruthy();
+    const button = within(section).getByRole('button', { name: 'Borrar análisis…' });
+    await user.click(button);
+    expect(mock.controls.calls().some((c) => c.command === 'delete_saved_scans')).toBe(false);
+    const dialog = screen.getByRole('dialog', { name: '¿Borrar los análisis guardados?' });
+    await user.click(within(dialog).getByRole('button', { name: 'Borrar' }));
+    expect(await within(section).findByText('Se borraron los análisis guardados.')).toBeTruthy();
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect((button as HTMLButtonElement).disabled).toBe(true);
     expect(await mock.api.listSavedScans()).toEqual([]);
   });
 
@@ -356,14 +481,13 @@ describe('Ajustes: escaneos guardados (REQ-085)', () => {
     const mock = createMockIpc({ savedScans: ['C'] });
     const user = userEvent.setup();
     setup(mock.api);
-    const section = (await screen.findByRole('heading', { name: 'Escaneos guardados' })).closest(
-      'section',
-    )!;
-    await within(section).findByText(/^Escaneos guardados: 1, ocupan /);
-    await user.click(await screen.findByRole('button', { name: 'Borrar datos locales…' }));
+    await openGroup(user, 'Avanzado');
+    const section = screen.getByRole('heading', { name: 'Análisis guardados' }).closest('section')!;
+    await within(section).findByText(/^Análisis guardados: 1, ocupan /);
+    await user.click(screen.getByRole('button', { name: 'Borrar datos locales…' }));
     const dialog = await screen.findByRole('dialog');
     await user.click(within(dialog).getByRole('button', { name: 'Borrar' }));
-    expect(await within(section).findByText('No hay escaneos guardados.')).toBeTruthy();
+    expect(await within(section).findByText('No hay análisis guardados.')).toBeTruthy();
   });
 
   it('si no se pueden borrar, dice por qué', async () => {
@@ -371,12 +495,15 @@ describe('Ajustes: escaneos guardados (REQ-085)', () => {
     mock.controls.failNext('delete_saved_scans', 'Busy', 'hay un análisis en curso');
     const user = userEvent.setup();
     setup(mock.api);
-    const section = (await screen.findByRole('heading', { name: 'Escaneos guardados' })).closest(
-      'section',
-    )!;
-    await within(section).findByText(/^Escaneos guardados: 1, ocupan /);
-    await user.click(within(section).getByRole('button', { name: 'Borrar escaneos guardados' }));
-    expect(await within(section).findByRole('alert')).toBeTruthy();
+    await openGroup(user, 'Avanzado');
+    const section = screen.getByRole('heading', { name: 'Análisis guardados' }).closest('section')!;
+    await within(section).findByText(/^Análisis guardados: 1, ocupan /);
+    await user.click(within(section).getByRole('button', { name: 'Borrar análisis…' }));
+    const dialog = screen.getByRole('dialog');
+    await user.click(within(dialog).getByRole('button', { name: 'Borrar' }));
+    expect((await within(dialog).findByRole('alert')).textContent).toContain(
+      'hay un análisis en curso',
+    );
   });
 });
 
@@ -385,29 +512,29 @@ describe('Ajustes: exclusiones (REQ-097)', () => {
     const { api } = createMockIpc();
     const user = userEvent.setup();
     setup(api);
-    await screen.findByRole('heading', { name: 'Exclusiones' });
-    expect(screen.getByText('No hay exclusiones.')).toBeTruthy();
+    await openGroup(user, 'Qué se limpia');
+    await screen.findByRole('heading', { name: 'Carpetas que no se tocan' });
+    expect(screen.getByText('No has apartado ninguna.')).toBeTruthy();
 
     const field = screen.getByRole('textbox', { name: 'Ruta o patrón' });
     await user.type(field, 'D:/Fotos/**');
     await user.click(screen.getByRole('button', { name: 'Añadir' }));
-    const list = await screen.findByRole('list', { name: 'Rutas excluidas' });
-    expect(
-      within(list).getByText('D:\\Fotos\\**', { selector: '.settings-exclusion' }),
-    ).toBeTruthy();
+    const list = await screen.findByRole('list', { name: 'Carpetas que no se tocan' });
+    expect(within(list).getByText('D:\\Fotos\\**', { selector: '.settings-path' })).toBeTruthy();
     expect((field as HTMLInputElement).value).toBe('');
     expect((await api.getSettings()).settings.exclusions).toEqual(['D:\\Fotos\\**']);
-    expect(screen.getByText('1 de 100 exclusiones')).toBeTruthy();
+    expect(screen.getByText('1 de 100')).toBeTruthy();
 
     await user.click(within(list).getByRole('button', { name: /Quitar/ }));
     await waitFor(async () => expect((await api.getSettings()).settings.exclusions).toEqual([]));
-    expect(await screen.findByText('No hay exclusiones.')).toBeTruthy();
+    expect(await screen.findByText('No has apartado ninguna.')).toBeTruthy();
   });
 
   it('si el backend rechaza el patrón, enseña el motivo y conserva lo escrito', async () => {
     const { api } = createMockIpc();
     const user = userEvent.setup();
     setup(api);
+    await openGroup(user, 'Qué se limpia');
     const field = await screen.findByRole('textbox', { name: 'Ruta o patrón' });
     await user.type(field, 'carpeta-relativa');
     await user.click(screen.getByRole('button', { name: 'Añadir' }));
@@ -417,6 +544,7 @@ describe('Ajustes: exclusiones (REQ-097)', () => {
   });
 
   it('con 100 exclusiones no deja añadir más', async () => {
+    const user = userEvent.setup();
     const { api } = createMockIpc();
     const current = (await api.getSettings()).settings;
     await api.setSettings({
@@ -424,6 +552,7 @@ describe('Ajustes: exclusiones (REQ-097)', () => {
       exclusions: Array.from({ length: 100 }, (_, i) => `D:\\keep${i}`),
     });
     setup(api);
+    await openGroup(user, 'Qué se limpia');
     const field = await screen.findByRole('textbox', { name: 'Ruta o patrón' });
     expect((field as HTMLInputElement).disabled).toBe(true);
     expect(screen.getByRole('button', { name: 'Añadir' })).toHaveProperty('disabled', true);

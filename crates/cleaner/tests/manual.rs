@@ -99,7 +99,7 @@ fn ready(items: Vec<spacewise_cleaner::manual::ManualItem>) -> Vec<ReadyItem> {
 fn run_expert(
     profile: &Path,
     log_dir: &Path,
-    items: &[ReadyItem],
+    (items, tree): (&[ReadyItem], &Tree),
 ) -> spacewise_cleaner::manual::ManualReport {
     let set = protected(profile).system_tier_only();
     let ctx = Context {
@@ -115,7 +115,7 @@ fn run_expert(
         &log,
         &ctx,
         &recycler,
-        items,
+        (items, tree),
         ManualKind::Expert,
         &CancelToken::new(),
     )
@@ -158,7 +158,7 @@ fn a_downloads_folder_goes_to_the_recycle_bin_with_expert_mode_on() {
     let items = resolve_expert_order(&tree, &[id], &full, ExpertMode::On).unwrap();
     let items = ready(items);
     let logs = t.dir("logs").unwrap();
-    let report = run_expert(&profile, &logs, &items);
+    let report = run_expert(&profile, &logs, (&items, &tree));
 
     let ItemResult::MovedToRecycleBin { bin_path } = &report.items[0].result else {
         panic!("expected the Recycle Bin, got {:?}", report.items[0].result);
@@ -237,7 +237,7 @@ fn a_folder_swapped_for_a_junction_is_refused() {
         .unwrap();
     let items = ready(items);
     let logs = t.dir("logs").unwrap();
-    let report = run_expert(&profile, &logs, &items);
+    let report = run_expert(&profile, &logs, (&items, &tree));
     assert!(
         matches!(
             report.items[0].result,
@@ -268,7 +268,7 @@ fn a_folder_on_the_way_swapped_after_the_confirmation_is_refused() {
     t.junction(r"profile\Downloads\kit", &t.path("elsewhere"))
         .unwrap();
     let logs = t.dir("logs").unwrap();
-    let report = run_expert(&profile, &logs, &items);
+    let report = run_expert(&profile, &logs, (&items, &tree));
     assert!(
         matches!(report.items[0].result, ItemResult::Skipped(_)),
         "{:?}",
@@ -373,18 +373,31 @@ fn what_stayed_inside_a_folder_is_not_counted_as_sent() {
     let final_keep = fs::canonicalize(t.path(r"profile\Downloads\mixed\keep")).unwrap();
     let final_c = fs::canonicalize(t.path(r"profile\Downloads\mixed\keep\deep\c.bin")).unwrap();
     assert_eq!(
-        scan_bytes_at(&ctx, &tree, mixed, std::slice::from_ref(&final_keep)),
+        scan_bytes_at(
+            (ctx.upcase, ctx.short),
+            &tree,
+            mixed,
+            std::slice::from_ref(&final_keep)
+        ),
         kept
     );
     assert_eq!(
-        scan_bytes_at(&ctx, &tree, mixed, &[final_c]),
+        scan_bytes_at((ctx.upcase, ctx.short), &tree, mixed, &[final_c]),
         tree.on_disk(deep)
     );
     // Not below the item, or not in the scan: nothing.
     let outside = fs::canonicalize(t.root()).unwrap();
-    assert_eq!(scan_bytes_at(&ctx, &tree, mixed, &[outside]), 0);
     assert_eq!(
-        scan_bytes_at(&ctx, &tree, mixed, &[final_keep.join("new.bin")]),
+        scan_bytes_at((ctx.upcase, ctx.short), &tree, mixed, &[outside]),
+        0
+    );
+    assert_eq!(
+        scan_bytes_at(
+            (ctx.upcase, ctx.short),
+            &tree,
+            mixed,
+            &[final_keep.join("new.bin")]
+        ),
         0
     );
 
@@ -397,6 +410,7 @@ fn what_stayed_inside_a_folder_is_not_counted_as_sent() {
                 recycled: 1,
                 kept: 1,
                 failed: 0,
+                sent_paths: Vec::new(),
                 kept_paths: vec![final_keep],
                 failed_paths: Vec::new(),
             },

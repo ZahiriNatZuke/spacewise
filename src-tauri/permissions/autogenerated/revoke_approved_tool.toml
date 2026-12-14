@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-revoke-approved-tool"
+description = "Enables the revoke_approved_tool command without any pre-configured scope."
+commands.allow = ["revoke_approved_tool"]
+
+[[permission]]
+identifier = "deny-revoke-approved-tool"
+description = "Denies the revoke_approved_tool command without any pre-configured scope."
+commands.deny = ["revoke_approved_tool"]

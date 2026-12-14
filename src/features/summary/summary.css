@@ -21,7 +21,7 @@
 
 .disk-title {
   margin: 0;
-  font-size: var(--font-size-lg);
+  font-size: var(--font-size-xl);
   font-weight: var(--font-weight-bold);
   font-stretch: var(--font-width-heading);
   line-height: var(--line-height-tight);
@@ -126,9 +126,9 @@
 /* Escaneo en curso (maqueta resumen-escaneo): barra que se estiba, línea de estado y tabla. */
 .visually-hidden {
   position: absolute;
-  width: 1px;
-  height: 1px;
-  margin: -1px;
+  width: var(--stroke-rule);
+  height: var(--stroke-rule);
+  margin: calc(-1 * var(--stroke-rule));
   padding: 0;
   overflow: hidden;
   border: 0;
@@ -166,8 +166,8 @@
 
 .live {
   display: inline-block;
-  width: 7px;
-  height: 7px;
+  width: var(--size-dot);
+  height: var(--size-dot);
   margin-inline-end: var(--space-2);
   background: var(--color-ok);
   animation: scan-blink 1.4s ease-in-out infinite alternate;
@@ -205,7 +205,7 @@
 .scan-table th {
   font-size: var(--font-size-xs);
   font-weight: var(--font-weight-bold);
-  letter-spacing: 0.04em;
+  letter-spacing: var(--letter-spacing-caps);
   text-transform: uppercase;
   color: var(--color-ink-2);
 }
@@ -332,28 +332,13 @@
 .stow-seg {
   position: relative;
   flex-basis: 0;
-  min-width: var(--stroke-gap);
+  min-width: var(--space-1);
   overflow: hidden;
   transition: opacity var(--duration-hover) var(--ease-out);
 }
 
 .stow-seg[data-dim='true'] {
   opacity: var(--dim-opacity);
-}
-
-/* Segmento que filtra la lista: botón sin aspecto de botón; el elegido lleva un filete en tinta. */
-button.stow-seg {
-  display: block;
-  min-height: 0;
-  padding: 0;
-  border: 0;
-  border-radius: var(--radius-none);
-  font: inherit;
-  cursor: pointer;
-}
-
-.stow-seg[data-filter='true'] {
-  box-shadow: inset 0 0 0 var(--stroke-focus) var(--color-ink);
 }
 
 .stow-seg-label {
@@ -368,6 +353,12 @@ button.stow-seg {
   font-stretch: var(--font-width-narrow-label);
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+/* Sobre un patrón, el rótulo lleva detrás el color liso de su categoría. */
+:root[data-patterns='on'] .stow-seg-label {
+  padding-inline: var(--space-1);
+  background-color: inherit;
 }
 
 .stow-seg[data-category='games'],
@@ -418,6 +409,14 @@ button.stow-seg {
     var(--color-hatch) 0 var(--stroke-icon),
     transparent var(--stroke-icon) var(--space-1)
   );
+}
+/* Con patrones, «\» es solo lo protegido: aquí, acero liso con filete doble. */
+:root[data-patterns='on'] :is(.stow-seg, .swatch)[data-category='unaccounted'] {
+  background-image: none;
+  box-shadow:
+    inset 0 0 0 var(--stroke-rule) var(--color-ink),
+    inset 0 0 0 var(--stroke-gap) var(--color-unaccounted),
+    inset 0 0 0 calc(var(--stroke-gap) + var(--stroke-rule)) var(--color-ink);
 }
 /* Libre: el canal vacío, sin relleno. */
 .stow-seg[data-category='free'] {
@@ -475,11 +474,6 @@ button.stow-seg {
   cursor: pointer;
 }
 
-.stow-legend-item[data-filter='true'] {
-  border-color: var(--color-ink);
-  background: var(--color-surface-2);
-}
-
 .stow-legend-value {
   font-size: var(--font-size-xs);
   font-variant-numeric: tabular-nums;
@@ -496,11 +490,6 @@ button.stow-seg {
   padding: var(--space-1) var(--space-3);
   border-bottom: var(--stroke-rule) solid var(--color-rule);
   text-align: left;
-}
-
-/* Recomendaciones: la tabla es la de Limpieza (cleanup/candidate-table.css). */
-.recs {
-  min-width: 0;
 }
 
 /* Pie de la barra: usado a la izquierda, libre a la derecha, «Ver como tabla» discreto en medio. */
@@ -560,7 +549,7 @@ button.stow-seg {
 
 /* Ruta que se está leyendo: lo último de la línea de estado, en gris y cortada por el final. */
 .scan-reading {
-  flex: 1 1 12rem;
+  flex: 1 1 var(--size-field);
   min-width: 0;
   overflow: hidden;
   color: var(--color-ink-3);
@@ -570,24 +559,10 @@ button.stow-seg {
 
 /* Paso del trabajo tras el recorrido («Paso 2 de 4: …»): ocupa el sitio de la ruta, que ya no llega. */
 .scan-step {
-  flex: 1 1 12rem;
+  flex: 1 1 var(--size-field);
   min-width: 0;
   color: var(--color-ink-2);
   font-variant-numeric: tabular-nums;
-}
-
-/* Icono de «Volver a analizar», en la cabecera y en el bloque del último análisis guardado. */
-.disk-scan .btn-icon,
-.unscanned-action .btn-icon {
-  flex: none;
-  width: var(--size-icon, 16px);
-  height: var(--size-icon, 16px);
-  margin-inline-end: var(--space-2);
-  fill: none;
-  stroke: currentColor;
-  stroke-width: var(--stroke-icon, 1.5px);
-  stroke-linecap: round;
-  stroke-linejoin: round;
 }
 
 .disk-scan,
@@ -597,35 +572,8 @@ button.stow-seg {
   white-space: nowrap;
 }
 
-/* Barra de acción anclada abajo (maqueta base.css .dock): lo marcado y «Revisar limpieza». */
 .summary {
   min-height: 100%;
-}
-
-.summary-dock {
-  position: sticky;
-  bottom: calc(var(--space-6) * -1);
-  z-index: 2;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-4);
-  margin: auto calc(var(--space-6) * -1) calc(var(--space-6) * -1);
-  padding: var(--space-3) var(--space-6);
-  background: var(--color-surface);
-  border-top: var(--stroke-rule) solid var(--color-rule-strong);
-}
-
-.summary-dock-sum {
-  min-width: 0;
-  margin: 0;
-  font-size: var(--font-size-sm);
-  color: var(--color-ink-2);
-}
-
-.summary-dock-sum b {
-  font-size: var(--font-size-md);
-  color: var(--color-ink);
 }
 
 .disk-meta .num {
@@ -633,22 +581,29 @@ button.stow-seg {
 }
 
 /* Avisos de la pantalla: una franja compacta bajo la cabecera, nunca un bloque central. */
+.stow-note {
+  margin: var(--space-1) 0 0;
+  font-size: var(--font-size-sm);
+  color: var(--color-ink-2);
+}
+
 .summary-strip {
   margin: 0;
   padding: var(--space-2) var(--space-3);
-  border-inline-start: var(--stroke-gap, 3px) solid var(--color-ink-3);
+  border: var(--stroke-rule) solid var(--color-rule);
+  border-radius: var(--radius-control);
   background: var(--color-surface-2);
   font-size: var(--font-size-sm);
   color: var(--color-ink-2);
 }
 
 .summary-strip[data-tone='error'] {
-  border-inline-start-color: var(--color-danger);
+  border-color: var(--color-danger);
   color: var(--color-ink);
 }
 
 .summary-strip[data-tone='warn'] {
-  border-inline-start-color: var(--color-warn);
+  border-color: var(--color-warn);
   color: var(--color-ink);
 }
 
@@ -705,80 +660,120 @@ button.stow-seg {
   background: none;
 }
 
-/* Lista filtrada por una categoría de la barra: qué se ve y cómo volver a verlo todo. */
-.recs-filter {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-3);
-  margin: 0 0 var(--space-2);
-  padding: var(--space-1) var(--space-1) var(--space-1) var(--space-3);
-  border-inline-start: var(--stroke-gap) solid var(--color-ink);
-  background: var(--color-surface-2);
-  font-size: var(--font-size-sm);
-  color: var(--color-ink);
-}
-
-/* Barra fijada (REQ-102): al bajar por la lista, una copia fina de la barra (sin escala, cifras ni
-   leyenda) queda arriba del área de desplazamiento para ver qué categoría señala cada fila. El
-   contenedor no ocupa sitio: alto 0 y un margen que anula el hueco de .summary. `top` y los márgenes
-   laterales negativos compensan el relleno de .content (como .summary-dock abajo). */
-.stow-pin {
-  position: sticky;
-  top: calc(var(--space-6) * -1);
-  z-index: 3;
-  height: 0;
-  margin-bottom: calc(var(--space-6) * -1);
-}
-
-.stow-pin-inner {
-  position: absolute;
-  top: 0;
-  inset-inline: calc(var(--space-6) * -1);
-  padding: var(--space-2) var(--space-6);
-  background: var(--color-content-bg);
-  border-bottom: var(--stroke-rule) solid var(--color-rule);
-  opacity: 0;
-  visibility: hidden;
-  transform: translateY(-100%);
-  transition:
-    opacity var(--duration-level-change) var(--ease-out),
-    transform var(--duration-level-change) var(--ease-out),
-    visibility 0s linear var(--duration-level-change);
-}
-
-.stow-pin[data-on='true'] .stow-pin-inner {
-  opacity: 1;
-  visibility: visible;
-  transform: none;
-  transition-delay: 0s;
-}
-
-.stow-pin-bar {
-  display: flex;
-  gap: var(--stroke-gap);
-  height: var(--space-2);
-  background: var(--color-track);
-  box-shadow: inset 0 0 0 var(--stroke-rule) var(--color-rule);
-}
-
-/* Con «Reducir animaciones» solo cambia la opacidad, sin deslizarse. */
-@media (prefers-reduced-motion: reduce) {
-  .stow-pin-inner {
-    transform: none;
-  }
-}
-
 /* Abrir un escaneo guardado tarda segundos en un disco grande: se ve que está trabajando. */
 .unscanned-loading {
   display: flex;
   flex-direction: column;
   gap: var(--space-2);
-  inline-size: min(100%, 24rem);
+  inline-size: min(100%, var(--size-state-text));
   margin-top: var(--space-2);
 }
 
 .unscanned-loading progress {
   inline-size: 100%;
-  accent-color: var(--color-action);
+  accent-color: var(--color-ok);
+}
+
+/* Lo recuperable y la Papelera: una línea y su botón; la lista está en Limpieza. */
+.recoverable {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-4);
+  padding-block: var(--space-3);
+  border-top: var(--stroke-rule) solid var(--color-rule);
+}
+
+.recoverable :is(h2, p) {
+  margin: 0;
+}
+
+.recoverable h2 {
+  font-size: var(--font-size-lg);
+}
+
+.recoverable p {
+  font-size: var(--font-size-sm);
+  color: var(--color-ink-2);
+}
+
+.recoverable button {
+  flex: none;
+}
+
+/* «Analizar ahora» con su menú: dos botones pegados y el panel debajo. */
+.scan-split {
+  position: relative;
+  display: flex;
+  flex: none;
+  gap: var(--stroke-rule);
+}
+
+.scan-split > button {
+  white-space: nowrap;
+}
+
+.scan-split > button:not(:only-of-type):first-child {
+  border-start-end-radius: 0;
+  border-end-end-radius: 0;
+}
+
+.scan-split > button + button {
+  padding-inline: var(--space-2);
+  border-start-start-radius: 0;
+  border-end-start-radius: 0;
+}
+
+.scan-split .btn-icon {
+  display: block;
+  width: var(--size-icon);
+  height: var(--size-icon);
+  fill: none;
+  stroke: currentColor;
+  stroke-width: var(--stroke-icon);
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.scan-menu {
+  position: absolute;
+  inset-block-start: calc(100% + var(--space-1));
+  inset-inline-end: 0;
+  z-index: 4;
+  width: max-content;
+  max-width: var(--size-state-text);
+  padding: var(--space-1);
+  background: var(--color-surface);
+  border: var(--stroke-rule) solid var(--color-rule-strong);
+  border-radius: var(--radius-dialog);
+  box-shadow: var(--shadow-float);
+}
+
+.unscanned-action .scan-menu {
+  inset-inline: 0 auto;
+}
+
+.scan-menu button {
+  display: block;
+  width: 100%;
+  padding: var(--space-2) var(--size-btn-pad-sm);
+  border: 0;
+  background: none;
+  text-align: start;
+}
+
+.scan-menu button:hover {
+  background: var(--color-track);
+}
+
+.scan-menu small {
+  display: block;
+  font-size: var(--font-size-xs);
+  color: var(--color-ink-2);
+}
+
+.stow-more {
+  margin-inline: var(--space-2);
+  font-size: var(--font-size-sm);
+  font-weight: var(--font-weight-regular);
 }

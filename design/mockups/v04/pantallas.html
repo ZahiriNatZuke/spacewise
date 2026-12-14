@@ -1,0 +1,155 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Spacewise 0.4 · Maquetas de Resumen, Historial, Ajustes y Nube</title>
+<link rel="stylesheet" href="comun.css">
+<style>
+.main ul { list-style: none; margin: 0; padding: 0; }
+.main { padding-bottom: 28px; }
+.franja { display: flex; align-items: center; justify-content: space-between; gap: 24px; margin: 16px 32px 0; padding: 10px 14px; background: var(--surface); border: 1px solid var(--rule); border-radius: 4px; font-size: 13px; color: var(--ink-2); }
+.bloque { margin: 30px 32px 0; }
+.bloque > h2 { font-size: 18px; font-weight: 650; font-stretch: 94%; margin: 0 0 4px; line-height: 1.3; }
+.bloque > .intro { margin: 0 0 12px; font-size: 13px; color: var(--ink-2); max-width: 70ch; }
+.linea { display: flex; align-items: center; justify-content: space-between; gap: 24px; padding: 11px 0; border-bottom: 1px solid var(--rule); }
+.lineas { border-top: 1px solid var(--rule-strong); }
+.linea b { font-weight: 600; display: block; }
+.linea p { margin: 0; font-size: 13px; color: var(--ink-2); max-width: 66ch; overflow-wrap: anywhere; }
+.linea .fin { display: flex; align-items: center; gap: 16px; flex: none; }
+
+/* Lo recuperable: la respuesta que trae a la persona */
+.recupera { display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 4px 32px; margin: 26px 32px 0; padding: 18px 0; border-top: 1px solid var(--rule-strong); border-bottom: 1px solid var(--rule-strong); }
+.recupera p { margin: 0; grid-column: 1; }
+.recupera .gordo { font-size: 20px; font-weight: 650; font-stretch: 92%; line-height: 1.3; }
+.recupera .fino { color: var(--ink-2); font-size: 13px; }
+.recupera .btn { grid-row: 1 / 3; grid-column: 2; }
+.partido { display: flex; position: relative; }
+.partido .btn:first-child { border-radius: 4px 0 0 4px; }
+.partido .btn + .btn { border-radius: 0 4px 4px 0; margin-left: 1px; padding: 0 9px; }
+.partido .btn + .btn svg { transform: rotate(90deg); }
+.menu { position: absolute; right: 0; top: calc(100% + 6px); width: 320px; padding: 6px; background: var(--surface); border: 1px solid var(--rule-strong); border-radius: 6px; box-shadow: var(--shadow); z-index: 4; }
+.menu button { display: block; width: 100%; text-align: left; border: 0; background: none; border-radius: 4px; padding: 8px 10px; }
+.menu button:hover { background: var(--track); }
+.menu small { display: block; font-size: 12px; color: var(--ink-2); }
+.leyenda-v .legend { margin-left: -6px; }
+
+.curva { width: 100%; height: 150px; display: block; margin-top: 8px; overflow: visible; }
+.curva .eje { stroke: var(--rule); }
+.curva .trazo { fill: none; stroke: var(--ink-2); stroke-width: 1.5; }
+.curva circle { fill: var(--bg); stroke: var(--ink); stroke-width: 1.5; }
+.curva text { font-size: 11px; fill: var(--ink-2); }
+a.mapa { color: inherit; text-decoration: underline; text-decoration-color: var(--rule-strong); text-underline-offset: 3px; }
+a.mapa:hover { text-decoration-color: currentColor; }
+
+.ajustes { display: grid; grid-template-columns: 168px minmax(0, 640px); gap: 40px; margin: 22px 32px 0; align-items: start; }
+.indice { position: sticky; top: 16px; display: grid; gap: 2px; }
+.indice button { border: 0; background: none; text-align: left; padding: 7px 10px; border-radius: 4px; color: var(--ink-2); }
+.indice button:hover { background: var(--surface-2); color: var(--ink); }
+.indice button[aria-current] { background: var(--surface); color: var(--ink); font-weight: 600; box-shadow: inset 0 0 0 1px var(--rule-strong); }
+select, input[type="text"] { font: inherit; font-size: 13px; height: 32px; padding: 0 10px; border: 1px solid var(--rule-strong); border-radius: 4px; background: var(--surface); color: var(--ink); }
+input[type="checkbox"] { width: 18px; height: 18px; margin: 0; accent-color: var(--rail-active); }
+:root[data-tema="oscuro"] input[type="checkbox"] { accent-color: var(--action); }
+code { font-family: "Cascadia Mono", Consolas, monospace; font-size: 12px; }
+</style>
+</head>
+<body>
+<div class="window"><main class="main" id="app"></main></div>
+<div class="maqueta">
+  <fieldset id="op-analisis"><legend>Análisis</legend>
+    <label><input type="radio" name="an" value="vivo" checked>recién hecho</label>
+    <label><input type="radio" name="an" value="viejo">guardado, de ayer</label></fieldset>
+  <fieldset id="op-nube"><legend>Mapa de la nube</legend>
+    <label><input type="radio" name="nb" value="si" checked>si la medida sale bien</label>
+    <label><input type="radio" name="nb" value="no">si no se puede</label></fieldset>
+</div>
+<script src="comun.js"></script>
+<script>
+const app = document.getElementById("app");
+let viejo = false, mapaNube = true, grupo = "general", menu = false;
+const TOTAL = 931, LIBRE = 288.7;
+const PARTES = [["juegos", "Juegos", 332.2], ["apps", "Aplicaciones", 18.3], ["dev", "Desarrollo", 78.4], ["otros", "Otros", 59.5], ["cache", "Temporales y cachés", 28.3], ["docs", "Archivos personales", 121.4]];
+const pct = (v) => `${f1.format((v / TOTAL) * 100)} %`;
+
+function resumen() {
+  const boton = `<div class="partido"><button class="btn ${viejo ? "primary" : ""}" type="button">Analizar ahora</button><button class="btn ${viejo ? "primary" : ""}" type="button" data-menu aria-expanded="${menu}" aria-label="Más formas de analizar">${icono("chev")}</button>
+    ${menu ? `<div class="menu"><button type="button">Analizar ahora<small>Suficiente para casi todo. Tarda segundos.</small></button><button type="button">Analizar como administrador<small>Ve también carpetas del sistema que hoy salen como «no contabilizado».</small></button></div>` : ""}</div>`;
+  return `<div class="head"><div><h1>Data (D:)</h1><p class="meta">SSD · NTFS<span class="sep">/</span>${viejo ? "Analizado ayer a las 18:40" : "Analizado hoy a las 15:16, en 5 s"}</p></div>${boton}</div>
+  ${viejo ? `<p class="franja">Estás viendo los datos de ayer. Para limpiar hace falta un análisis nuevo.</p>` : ""}
+  <section class="stow" aria-label="Uso del disco">
+    <div class="scale num">${[0, 200, 400, 600, 800, TOTAL].map((v) => `<span style="left:${(v / TOTAL) * 100}%">${v ? `${v} GB` : "0"}</span>`).join("")}</div>
+    <div class="bar" style="--rib-w:calc(100% * 20 / 931)">${PARTES.map(([k, n, v]) => `<div class="seg" style="width:${(v / TOTAL) * 100}%;--c:var(--c-${k})" title="${n}, ${gb(v)}"></div>`).join("")}<div class="seg hatch" style="width:.45%;--c:var(--c-nocont)"></div></div>
+    <div class="bar-foot"><span><b class="num">642,3 GB</b> <span class="muted">usados de 931 GB</span></span><span><b class="num">${gb(LIBRE)}</b> <span class="muted">libres${viejo ? " ayer" : ""}</span></span></div>
+    <ul class="legend" style="margin-left:-6px">${PARTES.map(([k, n, v]) => `<li><i class="sw" style="--c:var(--c-${k})"></i>${n}<span class="v num">${gb(v)} · ${pct(v)}</span></li>`).join("")}<li><i class="sw hatch" style="--c:var(--c-nocont)"></i>Sistema y no contabilizado<span class="v num">4,2 GB</span></li></ul>
+  </section>
+  <section class="recupera">
+    <p class="gordo">Puedes recuperar hasta 16,6 GB que se vuelven a crear</p>
+    <p class="fino">Y 103,6 GB más si los revisas: modelos de IA, grabaciones e instaladores.${viejo ? " Cifras de ayer." : ""}</p>
+    ${viejo ? `<a class="btn" style="height:36px;text-decoration:none" href="limpieza.html">Ver Limpieza</a>` : `<a class="btn primary" style="text-decoration:none" href="limpieza.html">Elegir qué limpiar</a>`}
+  </section>
+  <section class="bloque" style="margin-top:0"><div class="linea"><div><b>Papelera de Data (D:)</b><p>Ya está borrado, pero sigue ocupando sitio.</p></div><div class="fin"><span class="num">3,1 GB</span><button class="btn" type="button">Vaciar la Papelera…</button></div></div></section>`;
+}
+
+function historial() {
+  const L = [["Hoy, 15:31", "4 elegidas: carpetas de proyectos, npm, temporales y modelos de IA", "61,5 GB a la Papelera · 2,1 GB ganados", true], ["8 dic, 21:04", "2 elegidas: grabaciones e instaladores", "18,9 GB a la Papelera · se vació ese día", false], ["2 dic, 10:12", "Programada: temporales de programas", "0,9 GB a la Papelera · no se limpió una, en uso", false]];
+  const P = [["24 nov", 598], ["28 nov", 611], ["2 dic", 607], ["5 dic", 629], ["8 dic", 618], ["11 dic", 636], ["Hoy", 642]];
+  const x = (i) => 6 + (i * 748) / (P.length - 1), y = (v) => 118 - ((v - 590) / 60) * 100;
+  return `<div class="head"><div><h1>Historial de Data (D:)</h1><p class="meta">Se guarda solo en este equipo</p></div><button class="btn" type="button">Exportar registro…</button></div>
+  <section class="bloque" style="margin-top:22px"><h2>Limpiezas</h2><div class="lineas">
+    ${L.map(([c, q, r, pap]) => `<div class="linea"><div><b>${c}</b><p>${q}</p><p>${r}</p></div><div class="fin">${pap ? `<button class="btn" type="button">Abrir la Papelera</button>` : ""}<button class="enlace" type="button">Ver elementos</button></div></div>`).join("")}</div></section>
+  <section class="bloque"><h2>Cuánto se ha llenado</h2><p class="intro">Espacio usado, un punto por día con análisis.</p>
+    <svg class="curva" viewBox="0 0 760 146" role="img" aria-label="De 598 GB el 24 de noviembre a 642 GB hoy"><path class="eje" d="M0 124H760"/><path class="trazo" d="M${P.map(([, v], i) => `${x(i)},${y(v)}`).join("L")}"/>
+      ${P.map(([d, v], i) => { const a = i === 0 ? "start" : i === P.length - 1 ? "end" : "middle", tx = i === 0 ? 0 : i === P.length - 1 ? 760 : x(i); return `<circle cx="${x(i)}" cy="${y(v)}" r="3"/><text x="${tx}" y="140" text-anchor="${a}">${d}</text><text x="${tx}" y="${y(v) - 9}" text-anchor="${a}" style="font-weight:600">${v} GB</text>`; }).join("")}</svg></section>
+  <section class="bloque"><h2>Qué ha crecido</h2><p class="intro">Desde el análisis del 11 de diciembre. Pulsa una carpeta para verla en el mapa.</p><div class="lineas">
+    ${[["SteamLibrary\\common\\Baldur's Gate 3", "+6,1 GB", true], ["Proyectos\\motor\\target", "+2,8 GB", true], ["Grabaciones\\sesiones", "−2,9 GB", true], ["Descargas\\antiguo", "−1,4 GB", false]].map(([r, v, h]) => `<div class="linea"><p style="color:var(--ink)">${h ? `<a class="mapa" href="anillos.html">D:\\${r}</a>` : `D:\\${r} <span class="muted">· ya no existe</span>`}</p><span class="num">${v}</span></div>`).join("")}</div></section>`;
+}
+
+const G = {
+  general: ["General", () => fila("Idioma", "", sel("Español", "English")) + fila("Tema", "Sistema sigue el modo de Windows.", sel("Sistema", "Claro", "Oscuro")) + fila("Patrones además del color", "Añade rayas y puntos a las barras y al mapa.", chk(false)) + fila("Buscar actualizaciones al abrir", "Es la única conexión que hace la app. Nunca instala nada sin preguntarte.", chk(true) + `<button class="btn" type="button">Buscar ahora</button>`)],
+  limpia: ["Qué se limpia", () => fila("Carpetas que no se tocan", "Se miden, pero Spacewise nunca las propone.", `<button class="btn" type="button">Añadir…</button>`) + fila("", "<code>D:\\Proyectos\\cliente\\**</code>", `<button class="enlace" type="button">Quitar</button>`) + fila("Herramientas permitidas", "Programas que Spacewise no conocía y a los que diste permiso. Vale solo para ese archivo exacto.", "") + fila("", "pnpm 10.33.0 · permitido el 14 dic<br><code>C:\\Programas\\pnpm\\pnpm.exe</code>", `<button class="enlace" type="button">Retirar permiso</button>`) + fila("Limpieza programada", "Ahora se configura desde Limpieza.", `<a class="btn" style="text-decoration:none" href="limpieza.html">Ir a Limpieza</a>`)],
+  avanzado: ["Avanzado", () => fila("Tamaño que se muestra", "En disco es lo que ocupa de verdad; lógico, la suma de los archivos.", sel("En disco", "Lógico")) + fila("Modo experto", "Permite mandar a la Papelera carpetas que no están en la lista.", chk(false)) + fila("Análisis guardados", "2 discos, ocupan 84 MB.", `<button class="btn" type="button">Borrar análisis…</button>`) + fila("Datos locales", "Preferencias, historial, permisos y análisis guardados.", `<button class="btn" type="button">Borrar datos locales…</button>`)],
+};
+const sel = (...o) => `<select>${o.map((v) => `<option>${v}</option>`).join("")}</select>`;
+const chk = (v) => `<input type="checkbox" ${v ? "checked" : ""} aria-label="Activado">`;
+const fila = (t, p, c) => `<div class="linea"><div>${t ? `<b>${t}</b>` : ""}${p ? `<p>${p}</p>` : ""}</div><div class="fin">${c}</div></div>`;
+function ajustes() {
+  return `<div class="head"><h1>Ajustes</h1></div><div class="ajustes"><nav class="indice" aria-label="Grupos de ajustes">${Object.entries(G).map(([k, [n]]) => `<button type="button" data-grupo="${k}" ${k === grupo ? 'aria-current="true"' : ""}>${n}</button>`).join("")}</nav><section class="lineas" aria-label="${G[grupo][0]}">${G[grupo][1]()}</section></div>`;
+}
+
+function nube() {
+  return `<div class="head"><div><h1>Google Drive (G:)</h1><p class="meta">Nube<span class="sep">/</span>Sus archivos viven en internet, no en un disco de este equipo</p></div></div>
+  <section class="recupera"><p class="gordo">Ocupa 5,8 GB en este equipo</p><p class="fino">4,6 GB de archivos que abriste hace poco y 1,2 GB que pediste tener sin conexión. Están en Windows (C:).</p></section>
+  <section class="bloque" style="margin-top:0">
+    ${fila("Liberar espacio en este equipo", "Quita las copias locales. Los archivos siguen en la nube y se descargan al abrirlos.", `<button class="btn" type="button">Ver qué se puede liberar…</button>`)}
+    ${fila("Almacenamiento de tu cuenta", "Para ver lo que ocupa en internet y borrar allí. Se abre en el navegador.", `<button class="btn" type="button">Abrir en Google</button>`)}
+    ${mapaNube ? fila("Mapa de la unidad", "Muestra carpetas por tamaño leyendo solo nombres y tamaños: no descarga nada. Desde él no se puede limpiar.", `<button class="btn" type="button">Ver el mapa</button>`)
+      : fila("Mapa de la unidad", "No se ofrece: recorrer esta unidad haría que Google Drive descargara archivos.", "")}</section>`;
+}
+
+const VISTAS = { resumen, historial, ajustes, nube };
+function pintar() {
+  const v = VISTAS[location.hash.slice(1)] ? location.hash.slice(1) : "resumen";
+  app.innerHTML = VISTAS[v]();
+  document.getElementById("op-analisis").hidden = v !== "resumen";
+  document.getElementById("op-nube").hidden = v !== "nube";
+  marcar(v);
+}
+app.addEventListener("click", (ev) => {
+  const b = ev.target.closest("button"), abierto = menu;
+  menu = !!b && "menu" in b.dataset && !menu;
+  if (b?.dataset.grupo) grupo = b.dataset.grupo;
+  if (menu !== abierto || b?.dataset.grupo) pintar();
+});
+app.addEventListener("click", (ev) => { const a = ev.target.closest("a[href$='.html']"); if (a) a.search = `?tema=${raiz.dataset.tema}`; });
+document.querySelector(".maqueta").addEventListener("change", ({ target: t }) => {
+  if (t.name === "an") viejo = t.value === "viejo";
+  if (t.name === "nb") mapaNube = t.value === "si";
+  pintar();
+});
+addEventListener("hashchange", () => { menu = false; pintar(); app.scrollTop = 0; });
+ventana("resumen");
+opcionTema();
+pintar();
+</script>
+</body>
+</html>

@@ -13,12 +13,13 @@ import type {
   UpdateInfoDto,
 } from '../../ipc/types';
 import { UntrustedText } from '../../lib/UntrustedText';
-import { useColorPatterns } from '../../lib/color-patterns';
+import { useColorPatterns, usePatternsShown } from '../../lib/color-patterns';
 import { ExpertModeSection } from '../expert/ExpertModeSection';
-import { SchedulePanel } from '../schedule';
 import { UpdateDialog } from '../update/UpdateDialog';
 import { reasonOf } from './errors';
+import { ApprovedToolsSection } from './ApprovedToolsSection';
 import { ExclusionsSection } from './ExclusionsSection';
+import { SettingRow } from './SettingRow';
 import { ModalDialog } from '../../components/ModalDialog';
 import './settings.css';
 
@@ -31,15 +32,27 @@ const THEME_LABEL: Record<ThemeChoice, MessageKey> = {
 const LANGUAGES: readonly Language[] = ['es', 'en'];
 const SIZE_MODES: readonly SizeMode[] = ['disk', 'logical'];
 
+type Group = 'general' | 'cleaning' | 'advanced';
+const GROUPS: readonly Group[] = ['general', 'cleaning', 'advanced'];
+const GROUP_LABEL: Record<Group, MessageKey> = {
+  general: 'settings.group.general',
+  cleaning: 'settings.group.cleaning',
+  advanced: 'settings.group.advanced',
+};
+
 type Load = { status: 'loading' } | { status: 'error' } | { status: 'ready'; dto: SettingsDto };
 type CheckResult = 'idle' | 'checking' | 'upToDate' | 'disabled' | 'failed';
 
+/** Ajustes en tres grupos (REQ-026): General, Qué se limpia y Avanzado. */
 export function SettingsScreen() {
-  const { api, state, setSizeMode, setTheme, forgetSaved } = useApp();
+  const { api, state, setSizeMode, setTheme, setView, forgetSaved } = useApp();
+  const [group, setGroup] = useState<Group>('general');
   // Se relee el tamaño de los escaneos guardados tras borrar los datos locales.
   const [savedEpoch, setSavedEpoch] = useState(0);
   const { t, lang, setLang } = useI18n();
   const [patterns, setPatterns] = useColorPatterns();
+  // Con el contraste alto de Windows salen siempre: la casilla lo enseña y no se puede quitar.
+  const patternsForced = usePatternsShown() && !patterns;
   const [load, setLoad] = useState<Load>({ status: 'loading' });
   const [attempt, setAttempt] = useState(0);
   const [saveError, setSaveError] = useState<string | null>(null);
@@ -140,7 +153,7 @@ export function SettingsScreen() {
       />
     );
   }
-  const { settings, read_only, rejected, portable, keeps_scheduled, scheduling } = load.dto;
+  const { settings, read_only, rejected, keeps_scheduled } = load.dto;
   const checkMessage: Partial<Record<CheckResult, MessageKey>> = {
     checking: 'settings.updates.checking',
     upToDate: 'settings.updates.upToDate',
@@ -169,108 +182,159 @@ export function SettingsScreen() {
         </p>
       )}
 
-      <section className="settings-section" aria-labelledby="settings-language">
-        <h2 id="settings-language">{t('settings.language.heading')}</h2>
-        <Segmented
-          label={t('language.label')}
-          value={lang}
-          onChange={setLang}
-          options={LANGUAGES.map((code) => ({
-            value: code,
-            lang: code,
-            label: t(code === 'es' ? 'language.es' : 'language.en'),
-          }))}
-        />
-      </section>
+      <div className="settings-groups">
+        <nav className="settings-index" aria-label={t('settings.group.label')}>
+          {GROUPS.map((key) => (
+            <button
+              key={key}
+              type="button"
+              aria-current={key === group ? 'true' : undefined}
+              onClick={() => setGroup(key)}
+            >
+              {t(GROUP_LABEL[key])}
+            </button>
+          ))}
+        </nav>
+        <div className="settings-lines" role="group" aria-label={t(GROUP_LABEL[group])}>
+          {group === 'general' && (
+            <>
+              <SettingRow
+                id="settings-language"
+                title={t('settings.language.heading')}
+                control={
+                  <Segmented
+                    label={t('language.label')}
+                    value={lang}
+                    onChange={setLang}
+                    options={LANGUAGES.map((code) => ({
+                      value: code,
+                      lang: code,
+                      label: t(code === 'es' ? 'language.es' : 'language.en'),
+                    }))}
+                  />
+                }
+              />
+              <SettingRow
+                id="settings-theme"
+                title={t('settings.theme.heading')}
+                hint={t('settings.theme.hint')}
+                control={
+                  <Segmented
+                    labelledBy="settings-theme"
+                    value={state.theme}
+                    disabled={read_only}
+                    onChange={(choice) => void chooseTheme(choice)}
+                    options={THEMES.map((choice) => ({
+                      value: choice,
+                      label: t(THEME_LABEL[choice]),
+                    }))}
+                  />
+                }
+              />
+              <SettingRow
+                id="settings-patterns"
+                title={t('settings.patterns.heading')}
+                hint={t(patternsForced ? 'settings.patterns.forced' : 'settings.patterns.hint')}
+                control={
+                  <input
+                    type="checkbox"
+                    aria-labelledby="settings-patterns"
+                    checked={patterns || patternsForced}
+                    disabled={patternsForced}
+                    onChange={(event) => setPatterns(event.target.checked)}
+                  />
+                }
+              />
+              <SettingRow
+                id="settings-updates"
+                title={t('settings.updates.toggle')}
+                hint={t('settings.updates.hint')}
+                control={
+                  <>
+                    <input
+                      type="checkbox"
+                      aria-labelledby="settings-updates"
+                      checked={settings.updates_enabled}
+                      disabled={read_only}
+                      onChange={(event) =>
+                        void save({ ...settings, updates_enabled: event.target.checked })
+                      }
+                    />
+                    <button type="button" disabled={check === 'checking'} onClick={checkNow}>
+                      {t('settings.updates.checkNow')}
+                    </button>
+                  </>
+                }
+              >
+                {checkMessage[check] !== undefined && (
+                  <p role="status">{t(checkMessage[check] as MessageKey)}</p>
+                )}
+              </SettingRow>
+            </>
+          )}
 
-      <section className="settings-section" aria-labelledby="settings-theme">
-        <h2 id="settings-theme">{t('settings.theme.heading')}</h2>
-        <p className="settings-hint">{t('settings.theme.hint')}</p>
-        <Segmented
-          labelledBy="settings-theme"
-          value={state.theme}
-          disabled={read_only}
-          onChange={(choice) => void chooseTheme(choice)}
-          options={THEMES.map((choice) => ({ value: choice, label: t(THEME_LABEL[choice]) }))}
-        />
-      </section>
+          {group === 'cleaning' && (
+            <>
+              <ExclusionsSection settings={settings} readOnly={read_only} save={save} />
+              <ApprovedToolsSection api={api} />
+              <SettingRow
+                id="settings-schedule"
+                title={t('schedule.title')}
+                hint={t('settings.schedule.hint')}
+                control={
+                  <button type="button" onClick={() => setView('cleanup')}>
+                    {t('settings.schedule.go')}
+                  </button>
+                }
+              />
+            </>
+          )}
 
-      <section className="settings-section" aria-labelledby="settings-size">
-        <h2 id="settings-size">{t('settings.size.heading')}</h2>
-        <p className="settings-hint">{t('settings.size.hint')}</p>
-        <Segmented
-          labelledBy="settings-size"
-          value={state.sizeMode}
-          onChange={setSizeMode}
-          options={SIZE_MODES.map((mode) => ({
-            value: mode,
-            label: t(mode === 'disk' ? 'settings.size.disk' : 'settings.size.logical'),
-          }))}
-        />
-      </section>
-
-      <section className="settings-section" aria-labelledby="settings-patterns">
-        <h2 id="settings-patterns">{t('settings.patterns.heading')}</h2>
-        <label className="settings-check">
-          <input
-            type="checkbox"
-            checked={patterns}
-            onChange={(event) => setPatterns(event.target.checked)}
-          />
-          {t('settings.patterns.label')}
-        </label>
-        <p className="settings-hint">{t('settings.patterns.hint')}</p>
-      </section>
-
-      <ExclusionsSection settings={settings} readOnly={read_only} save={save} />
-
-      <section className="settings-section" aria-labelledby="settings-updates">
-        <h2 id="settings-updates">{t('settings.updates.heading')}</h2>
-        <label className="settings-check">
-          <input
-            type="checkbox"
-            checked={settings.updates_enabled}
-            disabled={read_only}
-            onChange={(event) => void save({ ...settings, updates_enabled: event.target.checked })}
-          />
-          {t('settings.updates.toggle')}
-        </label>
-        <p className="settings-hint">{t('settings.updates.hint')}</p>
-        <div className="settings-row">
-          <button
-            type="button"
-            className="settings-button"
-            disabled={check === 'checking'}
-            onClick={checkNow}
-          >
-            {t('settings.updates.checkNow')}
-          </button>
-          {checkMessage[check] !== undefined && (
-            <span role="status">{t(checkMessage[check] as MessageKey)}</span>
+          {group === 'advanced' && (
+            <>
+              <SettingRow
+                id="settings-size"
+                title={t('settings.size.heading')}
+                hint={t('settings.size.hint')}
+                control={
+                  <Segmented
+                    labelledBy="settings-size"
+                    value={state.sizeMode}
+                    onChange={setSizeMode}
+                    options={SIZE_MODES.map((mode) => ({
+                      value: mode,
+                      label: t(mode === 'disk' ? 'settings.size.disk' : 'settings.size.logical'),
+                    }))}
+                  />
+                }
+              />
+              <ExpertModeSection />
+              <SavedScansSection
+                api={api}
+                epoch={savedEpoch}
+                onDeleted={forgetSaved}
+                busy={deleting}
+              />
+              <SettingRow
+                id="settings-data"
+                title={t('settings.data.heading')}
+                hint={t('settings.data.hint')}
+                control={
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setDeleteError(null);
+                      setConfirming(true);
+                    }}
+                  >
+                    {t('settings.data.delete')}
+                  </button>
+                }
+              />
+            </>
           )}
         </div>
-      </section>
-
-      <SavedScansSection api={api} epoch={savedEpoch} onDeleted={forgetSaved} busy={deleting} />
-
-      <ExpertModeSection />
-
-      <section className="settings-section" aria-labelledby="settings-data">
-        <h2 id="settings-data">{t('settings.data.heading')}</h2>
-        <p className="settings-hint">{t('settings.data.hint')}</p>
-        <div className="settings-row">
-          <button
-            type="button"
-            className="settings-button settings-button-danger"
-            onClick={() => {
-              setDeleteError(null);
-              setConfirming(true);
-            }}
-          >
-            {t('settings.data.delete')}
-          </button>
-        </div>
-      </section>
+      </div>
 
       {confirming && (
         <ModalDialog
@@ -278,20 +342,10 @@ export function SettingsScreen() {
           onDismiss={deleting ? undefined : () => setConfirming(false)}
           actions={
             <>
-              <button
-                type="button"
-                className="settings-button"
-                disabled={deleting}
-                onClick={() => setConfirming(false)}
-              >
+              <button type="button" disabled={deleting} onClick={() => setConfirming(false)}>
                 {t('settings.data.cancel')}
               </button>
-              <button
-                type="button"
-                className="settings-button settings-button-danger"
-                disabled={deleting}
-                onClick={deleteData}
-              >
+              <button type="button" className="btn-danger" disabled={deleting} onClick={deleteData}>
                 {deleting ? t('settings.data.working') : t('settings.data.confirm')}
               </button>
             </>
@@ -314,7 +368,7 @@ export function SettingsScreen() {
           title={t('settings.data.resultHeading')}
           onDismiss={() => setDeleted(null)}
           actions={
-            <button type="button" className="settings-button" onClick={() => setDeleted(null)}>
+            <button type="button" onClick={() => setDeleted(null)}>
               {t('settings.data.close')}
             </button>
           }
@@ -339,14 +393,6 @@ export function SettingsScreen() {
             />
           )}
         </ModalDialog>
-      )}
-
-      {(!portable || scheduling) && (
-        <SchedulePanel
-          api={api}
-          drive={state.drive}
-          scanId={state.readOnly?.scanId === state.scanId ? null : state.scanId}
-        />
       )}
 
       {update !== null && <UpdateDialog info={update} onClose={() => setUpdate(null)} />}
@@ -375,6 +421,7 @@ function SavedScansSection({
   const [working, setWorking] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [done, setDone] = useState(false);
+  const [asking, setAsking] = useState(false);
 
   useEffect(() => {
     let alive = true;
@@ -398,6 +445,7 @@ function SavedScansSection({
     api.deleteSavedScans().then(
       () => {
         setWorking(false);
+        setAsking(false);
         setDone(true);
         setSize({ files: 0, bytes: 0 });
         onDeleted();
@@ -413,35 +461,58 @@ function SavedScansSection({
 
   const empty = size !== null && size !== 'error' && size.files === 0;
   return (
-    <section className="settings-section" aria-labelledby="settings-saved">
-      <h2 id="settings-saved">{t('settings.saved.heading')}</h2>
-      <p className="settings-hint">{t('settings.saved.hint')}</p>
-      <div className="settings-row">
-        <p className="settings-hint" role="status">
-          {size === null
+    <SettingRow
+      id="settings-saved"
+      title={t('settings.saved.heading')}
+      hint={t('settings.saved.hint')}
+      control={
+        <button
+          type="button"
+          disabled={working || busy || empty}
+          onClick={() => {
+            setError(null);
+            setAsking(true);
+          }}
+        >
+          {t('settings.saved.delete')}
+        </button>
+      }
+    >
+      <p role="status">
+        {done
+          ? t('settings.saved.deleted')
+          : size === null
             ? t('settings.saved.reading')
             : size === 'error'
               ? t('settings.saved.readError')
-              : size.files === 0
+              : empty
                 ? t('settings.saved.none')
                 : t('settings.saved.size', { count: size.files, size: bytes(size.bytes) })}
-        </p>
-        <button
-          type="button"
-          className="settings-button settings-button-danger"
-          disabled={working || busy || empty}
-          onClick={remove}
+      </p>
+      {asking && (
+        <ModalDialog
+          title={t('settings.saved.confirmTitle')}
+          onDismiss={working ? undefined : () => setAsking(false)}
+          actions={
+            <>
+              <button type="button" disabled={working} onClick={() => setAsking(false)}>
+                {t('settings.data.cancel')}
+              </button>
+              <button type="button" className="btn-danger" disabled={working} onClick={remove}>
+                {working ? t('settings.saved.working') : t('settings.saved.confirm')}
+              </button>
+            </>
+          }
         >
-          {working ? t('settings.saved.working') : t('settings.saved.delete')}
-        </button>
-      </div>
-      {done && <p role="status">{t('settings.saved.deleted')}</p>}
-      {error !== null && (
-        <p role="alert" className="settings-error">
-          <UntrustedText value={t('settings.saved.error', { reason: error })} />
-        </p>
+          <p>{t('settings.saved.confirmBody')}</p>
+          {error !== null && (
+            <p role="alert" className="settings-error">
+              <UntrustedText value={t('settings.saved.error', { reason: error })} />
+            </p>
+          )}
+        </ModalDialog>
       )}
-    </section>
+    </SettingRow>
   );
 }
 

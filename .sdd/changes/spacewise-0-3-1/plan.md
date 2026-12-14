@@ -45,7 +45,7 @@ operaciones que ya existe (registros posteriores al fin del análisis), sin form
     `src-tauri/src/ipc/clean.rs`, `docs/rules/disk-rules-seed.json`.
   - Verificación: pruebas de Rust y limpieza real.
 
-- [ ] T8 — Versión, notas, PR, release y comprobación (REQ-009)
+- [x] T8 — Versión, notas, PR, release y comprobación (REQ-009)
   - Files or modules: `Cargo.toml`, `package.json`, `tauri.conf.json`, `CHANGELOG.md`
   - Verification: CI en verde, sumas y firmas de lo publicado
   - Depends on: T1, T2, T3, T4, T5, T6, T7

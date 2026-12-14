@@ -106,9 +106,9 @@ describe('teclado', () => {
     await user.keyboard('{Alt>}2{/Alt}');
     expect(screen.getByRole('heading', { level: 1, name: 'Explore' })).toBeTruthy();
     await user.keyboard('{Alt>}3{/Alt}');
-    expect(screen.getByRole('heading', { level: 1, name: 'Cleanup' })).toBeTruthy();
+    expect(screen.getByRole('heading', { level: 1, name: /^Clean / })).toBeTruthy();
     await user.keyboard('{Alt>}0{/Alt}');
-    expect(screen.getByRole('heading', { level: 1, name: 'Cleanup' })).toBeTruthy();
+    expect(screen.getByRole('heading', { level: 1, name: /^Clean / })).toBeTruthy();
   });
 
   it('shortcutView ignora Ctrl y Meta', () => {

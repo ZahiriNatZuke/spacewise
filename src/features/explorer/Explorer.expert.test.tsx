@@ -104,7 +104,9 @@ const detail = () => screen.getByRole('complementary', { name: 'Detalle de la se
 const sendButton = () => within(detail()).queryByRole('button', { name: 'Enviar a la Papelera' });
 
 async function point(user: ReturnType<typeof userEvent.setup>, name: RegExp) {
-  await user.hover(await screen.findByRole('button', { name }));
+  await screen.findAllByRole('button', { name });
+  const map = within(document.querySelector<HTMLElement>('.explorer-frame')!);
+  await user.click(map.getByRole('button', { name }));
   await waitFor(() => expect(detail().textContent).toMatch(name));
 }
 
@@ -140,7 +142,7 @@ describe('Explorer: modo experto (REQ-091)', () => {
     const { user } = setup({ expertMode: true });
     await point(user, /Fotos/);
     expect(sendButton()).toBeNull();
-    expect(detail().textContent).toContain('Excluida en Ajustes');
+    expect(detail().textContent).toContain('Está entre las carpetas que no se tocan');
   });
 
   it('manda solo el id del nodo y, enviado, deja de ofrecerlo', async () => {
@@ -207,7 +209,7 @@ describe('Explorer: buscar duplicados (REQ-095)', () => {
 
   it('sin la función (mapa guardado) no aparece', async () => {
     setup();
-    await screen.findByRole('button', { name: /Juegos/ });
+    await screen.findAllByRole('button', { name: /Juegos/ });
     expect(screen.queryByRole('button', { name: 'Buscar duplicados' })).toBeNull();
   });
 });

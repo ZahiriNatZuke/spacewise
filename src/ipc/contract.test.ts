@@ -12,7 +12,9 @@ import type {
   CandidateDto,
   CategoryBytes,
   CleanItemDto,
+  ApprovedToolDto,
   CleanReportDto,
+  CleanupProgressEvent,
   CloudStorageDto,
   DeleteLocalDataDto,
   DisabledRuleDto,
@@ -24,6 +26,8 @@ import type {
   DuplicatesProgressEvent,
   DuplicatesSkippedDto,
   EmptiedBinDto,
+  GainDto,
+  RecycleBinDto,
   ExplorerView,
   ExportDto,
   FinalizingDto,
@@ -40,9 +44,13 @@ import type {
   ManualReportDto,
   NodeView,
   OplogPage,
+  OplogRun,
   OthersView,
   PreviewCommandDto,
+  PreviewContainedDto,
   ReasonDto,
+  PlanFileDto,
+  PlanFilesPage,
   PreviewDto,
   PreviewItemDto,
   PreviewSkippedDto,
@@ -231,6 +239,7 @@ const nodeShape: Shape<NodeView> = {
   excluded: opt(bool),
   tier: opt(en(TIER)),
   contains_system: opt(bool),
+  inside: opt(arr(en(CATEGORY))),
 };
 
 const candidate = obj<CandidateDto>({
@@ -274,7 +283,18 @@ const settings = obj<Settings>({
   exclusions: arr(str),
 });
 
-const folderDelta = obj<FolderDeltaDto>({ path: str, before: num, after: num });
+const folderDelta = obj<FolderDeltaDto>({
+  path: str,
+  before: num,
+  after: num,
+  nodes: opt(arr(num)),
+});
+
+const gain = obj<GainDto>({
+  kind: en(['none', 'measured', 'estimated', 'unknown'] as const),
+  bytes: num,
+  incomplete: bool,
+});
 
 const cleanItem = obj<CleanItemDto>({
   id: num,
@@ -288,6 +308,7 @@ const cleanItem = obj<CleanItemDto>({
   contents_recycled: opt(num),
   contents_kept: opt(num),
   contents_failed: opt(num),
+  contents_bytes: opt(num),
   reasons: opt(arr(obj<ReasonDto>({ code: str, params: any }))),
   detail: opt(str),
 });
@@ -303,6 +324,8 @@ const previewItem = obj<PreviewItemDto>({
   command: opt(
     obj<PreviewCommandDto>({
       command_line: str,
+      tool: str,
+      exe: str,
       verification: en(VERIFICATION),
       reason: opt(str),
       reasons: opt(arr(obj<ReasonDto>({ code: str, params: record(str) }))),
@@ -316,6 +339,7 @@ const SHAPES: Record<string, Req> = {
     volumes: arr(
       obj<VolumeHistoryDto>({
         letter: str,
+        scan_id: opt(num),
         points: arr(
           obj<HistoryPointDto>({
             taken_at_ms: num,
@@ -442,6 +466,7 @@ const SHAPES: Record<string, Req> = {
         }),
       ),
     ),
+    contained: opt(arr(obj<PreviewContainedDto>({ candidate_id: num, inside: num }))),
   }),
   clean_report: obj<CleanReportDto>({
     plan_id: str,
@@ -452,8 +477,38 @@ const SHAPES: Record<string, Req> = {
     log_errors: num,
     freed_bytes: num,
     moved_to_recycle_bin_bytes: num,
+    gain,
   }),
-  emptied_bin: obj<EmptiedBinDto>({ bytes: num, items: num }),
+  cleanup_progress_event: obj<CleanupProgressEvent>({
+    plan_id: str,
+    done: num,
+    total: num,
+    id: num,
+    rule_id: str,
+  }),
+  plan_files_page: obj<PlanFilesPage>({
+    scanned_at_ms: num,
+    total: num,
+    bytes: num,
+    unreadable: num,
+    matched: num,
+    matched_bytes: num,
+    offset: num,
+    items: arr(
+      obj<PlanFileDto>({
+        folder: str,
+        name: str,
+        dir: bool,
+        bytes: num,
+        why: opt(
+          en(['protected', 'excluded', 'cloud', 'unreadable', 'shared', 'same_file'] as const),
+        ),
+      }),
+    ),
+  }),
+  approved_tool: obj<ApprovedToolDto>({ id: str, path: opt(str), approved_at_ms: opt(num) }),
+  recycle_bin: nullable(obj<RecycleBinDto>({ bytes: num, items: num })),
+  emptied_bin: obj<EmptiedBinDto>({ bytes: num, items: num, gain }),
   manual_report: obj<ManualReportDto>({
     items: arr(
       obj<ManualItemDto>({
@@ -513,7 +568,12 @@ const SHAPES: Record<string, Req> = {
     bytes_done: num,
     bytes_total: num,
   }),
-  oplog_page: obj<OplogPage>({ total: num, offset: num, items: arr(any) }),
+  oplog_page: obj<OplogPage>({
+    total: num,
+    offset: num,
+    next: opt(num),
+    runs: arr(obj<OplogRun>({ id: str, day: bool, records: arr(any), omitted: opt(num) })),
+  }),
   export: obj<ExportDto>({ exported: bool, lines: num }),
   progress_event: obj<ProgressEvent>({
     scan_id: num,

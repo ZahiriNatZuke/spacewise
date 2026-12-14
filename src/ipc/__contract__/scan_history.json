@@ -8,6 +8,10 @@
             {
               "after": 300,
               "before": 100,
+              "nodes": [
+                3,
+                7
+              ],
               "path": "Users\\user\\Downloads"
             }
           ],
@@ -15,6 +19,9 @@
             {
               "after": 0,
               "before": 500,
+              "nodes": [
+                8
+              ],
               "path": "Games"
             }
           ],
@@ -38,6 +45,7 @@
             "used": 600000
           }
         ],
+        "scan_id": 1,
         "unreadable": true
       }
     ]

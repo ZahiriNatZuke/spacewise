@@ -230,23 +230,18 @@ pub fn confirm_removable_cleanup(
     bytes: u64,
 ) -> bool {
     let size = format_bytes(bytes);
-    let label = untrusted_text(label.trim());
-    let drive = if label.is_empty() {
-        format!("{letter}:")
-    } else {
-        format!("{letter}: ({label})")
-    };
+    let drive = drive_name(letter, label);
     let answer = dialog.show(&DialogSpec {
         title: TITLE.to_owned(),
         instruction: tr(
             language,
-            &format!("Limpiar en la unidad extraíble {drive}"),
+            &format!("Limpiar en el disco extraíble {drive}"),
             &format!("Clean up on the removable drive {drive}"),
         ),
         content: tr(
             language,
             &format!(
-                "Se enviarán a la Papelera de {drive} {items} elemento(s), {size}. Si la unidad se desconecta o se cambia por otra antes de terminar, no se tocará nada más."
+                "Se enviarán a la Papelera de {drive} {items} elemento(s), {size}. Si el disco se desconecta o se cambia por otro antes de terminar, no se tocará nada más."
             ),
             &format!(
                 "{items} item(s), {size}, will go to the Recycle Bin of {drive}. If the drive is unplugged or swapped for another before the end, nothing else is touched."
@@ -431,34 +426,53 @@ pub fn confirm_elevated(
     answer.primary && (answer.checked || !needs_box)
 }
 
-/// Emptying the Recycle Bin has its own confirmation (REQ-029). The figures are `None` when the
-/// bin could not be queried.
+/// `D: (Datos)`, or only `D:` when the drive has no label.
+fn drive_name(letter: char, label: &str) -> String {
+    let label = untrusted_text(label.trim());
+    if label.is_empty() {
+        format!("{letter}:")
+    } else {
+        format!("{letter}: ({label})")
+    }
+}
+
+/// Emptying the Recycle Bin of a drive has its own confirmation, which names it (REQ-029;
+/// REQ-012 of 0.4).
 #[must_use]
 pub fn confirm_empty_bin(
     dialog: &dyn NativeDialog,
     language: Language,
-    items: Option<u64>,
-    bytes: Option<u64>,
+    letter: char,
+    label: &str,
+    items: u64,
+    bytes: u64,
 ) -> bool {
-    let what = match (items, bytes) {
-        (Some(items), Some(bytes)) => format!("{items} elemento(s), {}", format_bytes(bytes)),
-        _ => "todo su contenido".to_owned(),
-    };
-    let what_en = match (items, bytes) {
-        (Some(items), Some(bytes)) => format!("{items} item(s), {}", format_bytes(bytes)),
-        _ => "all of its contents".to_owned(),
-    };
+    let drive = drive_name(letter, label);
+    let what = format!("{items} elemento(s), {}", format_bytes(bytes));
+    let what_en = format!("{items} item(s), {}", format_bytes(bytes));
     let answer = dialog.show(&DialogSpec {
         title: TITLE.to_owned(),
-        instruction: tr(language, "Vaciar la Papelera", "Empty the Recycle Bin"),
+        instruction: tr(
+            language,
+            &format!("Vaciar la Papelera de {drive}"),
+            &format!("Empty the Recycle Bin of {drive}"),
+        ),
         content: tr(
             language,
-            &format!("Se borrará para siempre {what}. No se podrá recuperar."),
-            &format!("{what_en} will be deleted forever. It cannot be recovered."),
+            &format!(
+                "Se borrará para siempre lo que hay en la Papelera de {drive}: {what}. No se podrá recuperar. Las Papeleras de otros discos no se tocan."
+            ),
+            &format!(
+                "What is in the Recycle Bin of {drive} will be deleted forever: {what_en}. It cannot be recovered. The bins of other drives are not touched."
+            ),
         ),
         details: None,
         checkbox: None,
-        primary: tr(language, "Vaciar la Papelera", "Empty the Recycle Bin"),
+        primary: tr(
+            language,
+            &format!("Vaciar la de {letter}:"),
+            &format!("Empty the one on {letter}:"),
+        ),
         cancel: cancel(language),
     });
     answer.primary
@@ -833,12 +847,17 @@ mod tests {
     #[test]
     fn emptying_the_bin_is_a_yes_only_with_the_button() {
         let yes = ScriptedDialog::new(vec![BUTTON_ONLY]);
-        assert!(confirm_empty_bin(&yes, Language::En, Some(3), Some(2048)));
+        assert!(confirm_empty_bin(&yes, Language::En, 'D', "Datos", 3, 2048));
+        let shown = yes.shown.lock().unwrap();
+        assert!(shown[0].instruction.contains("D: (Datos)"), "{shown:?}");
+        assert!(shown[0].content.contains("D: (Datos)"), "{shown:?}");
         assert!(!confirm_empty_bin(
             &ScriptedDialog::new(vec![]),
             Language::Es,
-            None,
-            None
+            'D',
+            "",
+            0,
+            0
         ));
     }
 
@@ -914,7 +933,7 @@ mod tests {
         let dialog = ScriptedDialog::new(vec![YES, BUTTON_ONLY, BUTTON_ONLY]);
         for language in [Language::Es, Language::En] {
             let _ = confirm_permanent_delete(&dialog, language, 1, 10);
-            let _ = confirm_empty_bin(&dialog, language, None, None);
+            let _ = confirm_empty_bin(&dialog, language, 'D', "", 0, 0);
             let _ = confirm_update(&dialog, language, "1.0.0", "notes");
         }
         for spec in dialog.shown.lock().unwrap().iter() {
@@ -1013,7 +1032,7 @@ mod tests {
     fn the_other_dialogs_follow_the_language_too() {
         let dialog = ScriptedDialog::new(vec![YES, BUTTON_ONLY, BUTTON_ONLY]);
         assert!(confirm_permanent_delete(&dialog, Language::En, 1, 10));
-        assert!(confirm_empty_bin(&dialog, Language::En, None, None));
+        assert!(confirm_empty_bin(&dialog, Language::En, 'D', "", 0, 0));
         assert!(confirm_update(&dialog, Language::En, "1.0.0", ""));
         for spec in dialog.shown.lock().unwrap().iter() {
             let all = format!(

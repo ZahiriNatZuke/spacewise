@@ -95,11 +95,11 @@ fn locate(state: &AppState, letter: char) -> IpcResult<(Volume, u64, std::path::
         .volumes()
         .into_iter()
         .find(|v| v.letter == letter)
-        .ok_or_else(|| IpcError::not_found(format!("la unidad {letter}: no está disponible")))?;
+        .ok_or_else(|| IpcError::not_found(format!("el disco {letter}: no está disponible")))?;
     let serial = state
         .platform
         .volume_serial(&volume)
-        .ok_or_else(|| IpcError::not_found("no hay un escaneo guardado de esta unidad"))?;
+        .ok_or_else(|| IpcError::not_found("no hay un análisis guardado de este disco"))?;
     let path = state.data_dir.scans_dir().join(persist::file_name(serial));
     Ok((volume, serial, path))
 }
@@ -109,15 +109,15 @@ fn discard(path: &Path, error: &PersistError) {
     match error {
         PersistError::Io(e) if e.kind() == std::io::ErrorKind::NotFound => {}
         PersistError::NewerVersion(_) => {
-            tracing::info!(%error, "escaneo guardado de una versión más nueva; se ignora");
+            tracing::info!(%error, "análisis guardado de una versión más nueva; se ignora");
         }
         PersistError::Invalid(_) => {
-            tracing::warn!(%error, "escaneo guardado no válido; se descarta");
+            tracing::warn!(%error, "análisis guardado no válido; se descarta");
             if let Err(e) = fs::remove_file(path) {
-                tracing::warn!(error = %e, "no se pudo borrar el escaneo guardado no válido");
+                tracing::warn!(error = %e, "no se pudo borrar el análisis guardado no válido");
             }
         }
-        _ => tracing::warn!(%error, "no se pudo leer el escaneo guardado"),
+        _ => tracing::warn!(%error, "no se pudo leer el análisis guardado"),
     }
 }
 
@@ -164,7 +164,7 @@ pub fn load_saved_scan(state: &AppState, letter: &str) -> IpcResult<LoadedScanDt
     let letter = validate::drive_letter(letter)?;
     let (volume, serial, path) = locate(state, letter)?;
     let header = header_for(&volume, serial, &path)
-        .ok_or_else(|| IpcError::not_found("no hay un escaneo guardado de esta unidad"))?;
+        .ok_or_else(|| IpcError::not_found("no hay un análisis guardado de este disco"))?;
     let finished = header.meta.finished_at_ms;
     let same = |l: &Loaded| {
         l.volume_serial == Some(serial) && l.letter == Some(letter) && l.finished_at_ms == finished
@@ -175,15 +175,15 @@ pub fn load_saved_scan(state: &AppState, letter: &str) -> IpcResult<LoadedScanDt
             discard(&path, &error);
             match error {
                 PersistError::Io(e) if e.kind() != std::io::ErrorKind::NotFound => {
-                    IpcError::failed(format!("no se pudo leer el escaneo guardado: {e}"))
+                    IpcError::failed(format!("no se pudo leer el análisis guardado: {e}"))
                 }
-                _ => IpcError::not_found("no hay un escaneo guardado válido de esta unidad"),
+                _ => IpcError::not_found("no hay un análisis guardado válido de este disco"),
             }
         })?;
         tracing::info!(
             nodes = tree.len(),
             ms = u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX),
-            "escaneo guardado cargado"
+            "análisis guardado cargado"
         );
         let settings = state.lock_settings().settings.clone();
         let rule_env = state.platform.rule_env();
@@ -297,7 +297,7 @@ pub fn delete_saved_scans(state: &AppState) -> IpcResult<SavedScansSizeDto> {
                 }
                 Err(error) => {
                     failed += 1;
-                    tracing::warn!(%error, "no se pudo borrar un escaneo guardado");
+                    tracing::warn!(%error, "no se pudo borrar un análisis guardado");
                 }
             }
         }

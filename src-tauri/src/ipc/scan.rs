@@ -288,9 +288,13 @@ pub enum ScanSource {
     Live,
     /// Read from a saved scan (REQ-083): explore only, never clean.
     Saved,
+    /// Names and sizes of a cloud virtual drive (REQ-029 of 0.4): a map to look at. It has its
+    /// own place in memory, so it is never the scan a cleanup starts from.
+    Cloud,
 }
 
-/// The tree in memory, live or saved: one at a time (REQ-041, REQ-080).
+/// The tree in memory, live or saved: one at a time (REQ-041, REQ-080). The map of a cloud drive
+/// is kept apart from it.
 pub struct Loaded {
     pub scan_id: u64,
     pub source: ScanSource,
@@ -417,6 +421,19 @@ struct CurrentReport {
 }
 
 impl ScanReport {
+    /// No candidates at all: nothing of a cloud drive is offered to clean.
+    fn none(settings: &Settings) -> Self {
+        Self {
+            base: CandidateReport::default(),
+            base_note: None,
+            current: Mutex::new(CurrentReport {
+                exclusions: settings.exclusions.clone(),
+                report: Arc::new(CandidateReport::default()),
+                note: None,
+            }),
+        }
+    }
+
     fn lock(&self) -> MutexGuard<'_, CurrentReport> {
         self.current
             .lock()
@@ -509,6 +526,8 @@ struct HubState {
     /// A saved scan is being read into memory (`load_saved`).
     loading: bool,
     loaded: Option<Arc<Loaded>>,
+    /// The map of the cloud drive ([`ScanSource::Cloud`]); [`ScanHub::loaded`] reads it by its id.
+    cloud: Option<Arc<Loaded>>,
     /// Completed scans whose files are still being written in the background.
     saving: u32,
 }
@@ -553,6 +572,9 @@ pub(super) struct PendingSave {
 pub enum ScanMethod {
     /// Walking the folders, without admin.
     Walk,
+    /// The walk of a cloud virtual drive: names and sizes from the folder lists, nothing else. It
+    /// gives a [`ScanSource::Cloud`].
+    Cloud,
     /// The helper: the MFT, or the changes since a saved scan (REQ-094).
     Elevated(Box<dyn ElevatedSession>),
 }
@@ -755,10 +777,16 @@ impl ScanHub {
                     let mut state = hub.lock();
                     state.running = None;
                     if let Some((loaded, _)) = &done {
-                        state.loaded = Some(Arc::clone(loaded));
-                        state.saving += 1;
+                        if loaded.source == ScanSource::Cloud {
+                            state.cloud = Some(Arc::clone(loaded));
+                        } else {
+                            state.loaded = Some(Arc::clone(loaded));
+                            state.saving += 1;
+                        }
                     }
                 }
+                // The map of a cloud drive has no candidates to filter and is never written.
+                let done = done.filter(|(loaded, _)| loaded.source != ScanSource::Cloud);
                 // REQ-097: exclusions saved while the scan ran count before the result is shown.
                 // A save that comes from here on applies them to this tree itself.
                 if let Some((loaded, _)) = &done {
@@ -811,7 +839,7 @@ impl ScanHub {
                     .get(&serial)
                     .is_some_and(|&last| last > meta.finished_at_ms);
                 if newer_saved {
-                    tracing::info!("ya se guardó un análisis más reciente de esta unidad");
+                    tracing::info!("ya se guardó un análisis más reciente de este disco");
                 } else {
                     save_error = save_scan(dir, meta, tree);
                     if save_error.is_none() {
@@ -846,16 +874,26 @@ impl ScanHub {
         }
     }
 
-    /// The finished scan `id`.
+    /// The finished scan `id`, live, saved or the map of the cloud drive. Only to read it.
     ///
     /// # Errors
     /// `NoScan` when nothing has finished, `NotFound` when `id` is an older scan.
     pub fn loaded(&self, id: u64) -> IpcResult<Arc<Loaded>> {
-        match &self.lock().loaded {
+        let state = self.lock();
+        if let Some(map) = state.cloud.as_ref().filter(|l| l.scan_id == id) {
+            return Ok(Arc::clone(map));
+        }
+        match &state.loaded {
             None => Err(IpcError::no_scan()),
             Some(l) if l.scan_id == id => Ok(Arc::clone(l)),
             Some(_) => Err(IpcError::not_found("ese análisis ya no está disponible")),
         }
+    }
+
+    /// The scan in memory, live or saved, if there is one. Only to read it.
+    #[must_use]
+    pub fn in_memory(&self) -> Option<Arc<Loaded>> {
+        self.lock().loaded.clone()
     }
 
     /// The scan `id`, only if it is the live scan of this session: the guard of every cleanup
@@ -970,7 +1008,11 @@ fn run_scan(
         finalizing.walk(ProgressEvent::from_progress(id, p));
     };
     // Before reading anything: what changes from here on is for the next rescan.
-    let mut journal = request.letter.and_then(|l| platform.journal(l));
+    let cloud = matches!(request.method, ScanMethod::Cloud);
+    let mut journal = request
+        .letter
+        .filter(|_| !cloud)
+        .and_then(|l| platform.journal(l));
     // False again if the helper cannot read this drive and the normal scan stands in.
     let mut elevated = matches!(request.method, ScanMethod::Elevated(_));
     let walked = || {
@@ -985,7 +1027,7 @@ fn run_scan(
         .map_err(|e| e.to_string())
     };
     let read = match request.method {
-        ScanMethod::Walk => walked(),
+        ScanMethod::Walk | ScanMethod::Cloud => walked(),
         ScanMethod::Elevated(mut session) => {
             let letter = request.letter.unwrap_or('C');
             let scans_dir = request.scans_dir.as_deref();
@@ -1028,7 +1070,7 @@ fn run_scan(
                 Err(error) => {
                     tracing::warn!(%error, "el análisis con permisos de administrador falló");
                     Err(
-                        "el ayudante con permisos de administrador no pudo leer la unidad"
+                        "el ayudante con permisos de administrador no pudo leer el disco"
                             .to_owned(),
                     )
                 }
@@ -1058,14 +1100,18 @@ fn run_scan(
         };
         finalizing.step(step, done as u64, total as u64, entries, listed_files);
     };
-    let report = build_report(
-        &rule_env,
-        &tree,
-        request.volume,
-        &request.settings,
-        &is_cancelled,
-        &stage,
-    );
+    let report = if cloud {
+        ScanReport::none(&request.settings)
+    } else {
+        build_report(
+            &rule_env,
+            &tree,
+            request.volume,
+            &request.settings,
+            &is_cancelled,
+            &stage,
+        )
+    };
     // The phases after the walk poll the token too: a cancel answers in about a second.
     if cancel.is_cancelled() {
         return (ended(Outcome::Cancelled, None), None);
@@ -1102,12 +1148,20 @@ fn run_scan(
         capacity: request.capacity,
         finished_at_ms: event.finished_at_ms,
     };
-    let zones = zones::measure(&tree, &rule_env.protected);
+    let zones = if cloud {
+        Vec::new()
+    } else {
+        zones::measure(&tree, &rule_env.protected)
+    };
     let exclusion_env = ExclusionEnv::from_rule_env(&rule_env);
     let loaded = Loaded {
         exclusion_env,
         scan_id: id,
-        source: ScanSource::Live,
+        source: if cloud {
+            ScanSource::Cloud
+        } else {
+            ScanSource::Live
+        },
         letter: request.letter,
         volume_serial,
         finished_at_ms: event.finished_at_ms,
@@ -1132,7 +1186,7 @@ fn save_scan(dir: &Path, meta: &ScanMeta, tree: &Tree) -> Option<&'static str> {
             tracing::info!(
                 bytes,
                 ms = u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX),
-                "escaneo guardado"
+                "análisis guardado"
             );
             None
         }
@@ -1250,14 +1304,14 @@ fn saved_base_on_disk(dir: &Path, letter: char, serial: u64) -> Option<SavedBase
         Ok(header) if usable(&header.meta).is_some() => {}
         Ok(_) => return None,
         Err(error) => {
-            tracing::info!(%error, "el escaneo guardado no sirve de base: análisis completo");
+            tracing::info!(%error, "el análisis guardado no sirve de base: análisis completo");
             return None;
         }
     }
     match persist::load(&path) {
         Ok((header, tree)) => usable(&header.meta).map(|journal| SavedBase { tree, journal }),
         Err(error) => {
-            tracing::info!(%error, "el escaneo guardado no sirve de base: análisis completo");
+            tracing::info!(%error, "el análisis guardado no sirve de base: análisis completo");
             None
         }
     }

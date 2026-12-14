@@ -6,11 +6,13 @@
 //! to stdout: the result goes to `scheduled\results\` and the summary to the notifier.
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::path::PathBuf;
 
 use spacewise_cleaner::dry_run::ItemResult;
 use spacewise_cleaner::engine::{CancelToken, Cleaner, ConfirmError, ConfirmRequest};
 use spacewise_cleaner::language::Language;
 use spacewise_cleaner::lock::{CleanupGuard, TryAcquire};
+use spacewise_cleaner::manual::scan_bytes_at;
 use spacewise_cleaner::oplog::{OpRecord, utc_now};
 use spacewise_cleaner::scheduled_store::{
     Outcome, RuleBytes, ScheduledStore, ScheduledTask, StoreError, TaskMode, TaskResult,
@@ -22,6 +24,7 @@ use spacewise_cleaner::unattended::{
 };
 use spacewise_rules::load::load_embedded;
 use spacewise_rules::model::Risk;
+use spacewise_rules::normalize::{ShortNames, UpCase};
 
 use crate::clean::done_bytes;
 use crate::notify::{human_bytes, summary};
@@ -285,6 +288,17 @@ fn execute(
     }
 
     let cleaner = Cleaner::new(svc.lock, svc.log, svc.executor);
+    // A folder in use goes in part: what went is measured with the scan of this run.
+    let (upcase, short) = ((svc.rules.upcase)(), (svc.rules.short_names)());
+    let sizer = |id: u32, sent: &[PathBuf]| {
+        let names: (&dyn UpCase, &dyn ShortNames) = (upcase.as_ref(), short.as_ref());
+        Some(scan_bytes_at(
+            names,
+            &scanned.tree,
+            *built.nodes.get(&id)?,
+            sent,
+        ))
+    };
     let plan_id = cleaner.plans.insert(built.items);
     let request = ConfirmRequest {
         plan_id: plan_id.as_str(),
@@ -296,7 +310,7 @@ fn execute(
         unattended: true,
     };
     let report = cleaner
-        .confirm(&request, &CancelToken::new())
+        .confirm_observed(&request, &CancelToken::new(), None, Some(&sizer))
         .map_err(|e| match e {
             ConfirmError::Busy => BUSY_REASON.to_owned(),
             ConfirmError::Lock(e) => e.to_string(),
@@ -320,7 +334,7 @@ fn execute(
         } else {
             result.items_skipped += 1;
         }
-        let bytes = done_bytes(&item.result, item.size_on_disk);
+        let bytes = done_bytes(item);
         if bytes > 0 {
             *moved_per_rule.entry(item.rule_id.clone()).or_default() += bytes;
         }

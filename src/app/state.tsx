@@ -3,6 +3,7 @@ import {
   useCallback,
   useContext,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useReducer,
   useRef,
@@ -10,13 +11,31 @@ import {
 } from 'react';
 import type { ReactNode } from 'react';
 
+import { progressId } from '../features/cleanup/session';
+import type {
+  BinOutcome,
+  CleanupNotice,
+  CleanupPlan,
+  CleanupRun,
+} from '../features/cleanup/session';
+import {
+  useCleanup,
+  type CleanupAction,
+  type CleanupActions,
+} from '../features/cleanup/useCleanup';
 import { scanLiveOf, type ScanLive } from '../features/summary/scan-model';
-import { isScanActive, useScan, type ScanControls } from '../features/summary/useScan';
+import {
+  isScanActive,
+  useScan,
+  type ScanControls,
+  type StartScan,
+} from '../features/summary/useScan';
 import type {
   CleanedSinceDto,
   DriveDto,
   IpcApi,
   LoadedScanDto,
+  RecycleBinDto,
   SavedScanDto,
   Settings,
 } from '../ipc/types';
@@ -41,6 +60,8 @@ export interface ScanStats {
   files: number;
   elapsedMs: number;
   finishedAtMs: number;
+  /** Espacio usado del disco al terminar: con él se compara el mapa, y no con el de ahora. */
+  usedBytes?: number;
 }
 
 /**
@@ -58,6 +79,12 @@ export interface AppState {
   /** Letra del disco elegido (`C`), o `null` si no hay ninguno. */
   drive: string | null;
   drives: DrivesState;
+  /** Unidades virtuales de la nube: van aparte, no son discos (REQ-028). */
+  clouds: readonly DriveDto[];
+  /** Unidad de la nube que se está mirando, o `null` si se mira un disco. `drive` no cambia. */
+  cloud: string | null;
+  /** Mapa de la unidad de la nube: solo se mira, y el análisis del disco sigue aparte (REQ-029). */
+  cloudMap: { letter: string; scanId: number } | null;
   sizeMode: SizeMode;
   theme: ThemeChoice;
   /** Id del último escaneo completado de la unidad elegida, o `null` si no hay. */
@@ -82,10 +109,22 @@ export interface AppState {
   queued: readonly number[];
   /** Candidato que Limpieza debe mostrar desplegado al entrar; `null` si ninguno. */
   focusCandidate: number | null;
-  /** Recomendaciones que el usuario marcó en el Resumen; `null` si no ha tocado nada (vale la preselección). */
+  /** Lo marcado en Limpieza; `null` si no se ha tocado nada (vale la preselección). */
   picked: readonly number[] | null;
-  /** Selección del Resumen que Limpieza debe abrir directamente en la revisión; `null` si ninguna. */
-  reviewIds: readonly number[] | null;
+  /** Plan preparado que se está confirmando, del análisis que se mira; `null` si se está eligiendo. */
+  plan: CleanupPlan | null;
+  /** Se está preparando el plan. */
+  preparing: boolean;
+  /** Lo último que hay que decir de la limpieza; `null` si nada. */
+  notice: CleanupNotice | null;
+  /** Limpieza en marcha o su resultado, del disco que sea: sigue a la vista hasta que se cierra. */
+  run: CleanupRun | null;
+  /** Lo que hay en la Papelera de cada disco; `null` si no tiene o no se pudo leer. */
+  bins: Readonly<Record<string, RecycleBinDto | null>>;
+  /** Disco cuya Papelera se está vaciando. */
+  emptying: string | null;
+  /** Cómo acabó el último vaciado. */
+  binOutcome: BinOutcome | null;
   /**
    * Lo que ya se limpió sobre el último análisis de la unidad elegida: esos candidatos dejan de
    * ofrecerse y el Resumen avisa de que el reparto es de antes de limpiar. `null` si nada.
@@ -108,8 +147,11 @@ export interface CleanedSinceScan {
 }
 
 type Action =
+  | CleanupAction
   | { type: 'view'; view: View }
   | { type: 'drive'; letter: string }
+  | { type: 'cloud'; letter: string }
+  | { type: 'cloud-mapped'; letter: string; scanId: number }
   | { type: 'drives-loaded'; drives: DriveDto[] }
   | { type: 'drives-failed' }
   | { type: 'scan-done'; letter: string; scanId: number; stats?: ScanStats }
@@ -118,8 +160,6 @@ type Action =
   | { type: 'queue-candidate'; id: number }
   | { type: 'focus-handled' }
   | { type: 'pick'; ids: readonly number[] }
-  | { type: 'review-selection'; ids: readonly number[] }
-  | { type: 'review-handled' }
   | { type: 'cleaned'; scanId: number; ids: readonly number[]; bytes: number }
   | { type: 'cleaned-known'; since: CleanedSinceDto }
   | { type: 'saved-listed'; scans: readonly SavedScanDto[] }
@@ -134,9 +174,15 @@ const FRESH_SELECTION = {
   queued: [],
   focusCandidate: null,
   picked: null,
-  reviewIds: null,
+  plan: null,
+  preparing: false,
   cleaned: null,
 } as const;
+
+/** El análisis o la lista cambiaron con un plan abierto: se vuelve a elegir y se dice (REQ-001). */
+function planLost(state: AppState): CleanupNotice | null {
+  return state.plan !== null || state.preparing ? { kind: 'changed' } : state.notice;
+}
 
 /**
  * Lleva los ids de candidatos al recálculo: `ids[viejo]` es el nuevo, `null` si salió de la lista
@@ -165,7 +211,10 @@ export function reducer(state: AppState, action: Action): AppState {
   const next = reduce(state, action);
   return {
     ...next,
-    view: next.drive === action.letter && next.view === 'summary' ? 'explorer' : next.view,
+    view:
+      next.drive === action.letter && next.view === 'summary' && next.cloud === null
+        ? 'explorer'
+        : next.view,
     loadingSaved: next.loadingSaved === action.letter ? null : next.loadingSaved,
   };
 }
@@ -173,44 +222,43 @@ export function reducer(state: AppState, action: Action): AppState {
 function reduce(state: AppState, action: Action): AppState {
   switch (action.type) {
     case 'view':
-      return { ...state, view: action.view };
+      return { ...state, view: action.view, cloud: null };
+    case 'cloud':
+      return { ...state, cloud: action.letter };
+    case 'cloud-mapped':
+      return { ...state, cloudMap: { letter: action.letter, scanId: action.scanId } };
     case 'drive':
       // Pulsar un disco del riel lleva siempre a su Resumen, también desde Ajustes y aunque sea el ya elegido.
       return action.letter === state.drive
-        ? state.view === 'summary'
+        ? state.view === 'summary' && state.cloud === null
           ? state
-          : { ...state, view: 'summary' }
+          : { ...state, view: 'summary', cloud: null }
         : {
             ...state,
             view: 'summary',
+            cloud: null,
             drive: action.letter,
             scanId:
               state.results[action.letter]?.scanId ??
               (state.readOnly?.letter === action.letter ? state.readOnly.scanId : null),
-            queued: [],
-            focusCandidate: null,
-            picked: null,
-            reviewIds: null,
             scanStats: state.results[action.letter] ?? null,
-            cleaned: null,
+            ...FRESH_SELECTION,
+            notice: null,
           };
     case 'drives-loaded': {
       // La unidad virtual de la nube no es un disco: no se analiza ni se limpia, y su caché local ya
       // sale en la unidad que la guarda.
       const drives = action.drives.filter((d) => d.cloud === undefined);
+      const clouds = action.drives.filter((d) => d.cloud !== undefined);
       const keep = drives.some((d) => d.letter === state.drive);
       const first = drives[0]?.letter ?? null;
       return {
         ...state,
         drives: { status: 'ready', drives },
+        clouds,
+        cloud: clouds.some((d) => d.letter === state.cloud) ? state.cloud : null,
         drive: keep ? state.drive : first,
-        scanId: keep ? state.scanId : null,
-        queued: keep ? state.queued : [],
-        focusCandidate: keep ? state.focusCandidate : null,
-        picked: keep ? state.picked : null,
-        reviewIds: keep ? state.reviewIds : null,
-        scanStats: keep ? state.scanStats : null,
-        cleaned: keep ? state.cleaned : null,
+        ...(keep ? {} : { scanId: null, scanStats: null, ...FRESH_SELECTION, notice: null }),
       };
     }
     case 'drives-failed':
@@ -218,14 +266,27 @@ function reduce(state: AppState, action: Action): AppState {
     case 'scan-done': {
       // El motor conserva un solo árbol: el resto de unidades (y un guardado cargado) sale de
       // memoria; su último escaneo sigue guardado en disco.
+      const scanned =
+        state.drives.status === 'ready'
+          ? state.drives.drives.find((d) => d.letter === action.letter)
+          : undefined;
+      const before = state.results[action.letter];
       const results: Record<string, ScanStats> = {
-        [action.letter]: action.stats ?? {
-          scanId: action.scanId,
-          files: 0,
-          elapsedMs: 0,
-          finishedAtMs: 0,
+        [action.letter]: {
+          ...(action.stats ?? {
+            scanId: action.scanId,
+            files: 0,
+            elapsedMs: 0,
+            finishedAtMs: 0,
+          }),
+          ...(before?.scanId === action.scanId
+            ? { usedBytes: before.usedBytes }
+            : scanned !== undefined && {
+                usedBytes: scanned.total_bytes - scanned.free_bytes,
+              }),
         },
       };
+      const stats = results[action.letter]!;
       const base = {
         ...state,
         results,
@@ -240,24 +301,18 @@ function reduce(state: AppState, action: Action): AppState {
               ...base,
               scanId: null,
               scanStats: null,
-              queued: [],
-              focusCandidate: null,
-              picked: null,
-              reviewIds: null,
-              cleaned: null,
+              ...FRESH_SELECTION,
+              notice: planLost(state),
             };
       }
       return action.scanId === state.scanId
-        ? { ...base, scanStats: action.stats ?? state.scanStats }
+        ? { ...base, scanStats: action.stats === undefined ? state.scanStats : stats }
         : {
             ...base,
             scanId: action.scanId,
-            scanStats: action.stats ?? null,
-            queued: [],
-            focusCandidate: null,
-            picked: null,
-            reviewIds: null,
-            cleaned: null,
+            scanStats: action.stats === undefined ? null : stats,
+            ...FRESH_SELECTION,
+            notice: planLost(state),
           };
     }
     case 'cleaned': {
@@ -326,7 +381,12 @@ function reduce(state: AppState, action: Action): AppState {
           results: { [letter]: stats },
           readOnly: null,
           ...(state.drive === letter
-            ? { scanId: loaded.scan_id, scanStats: stats, ...FRESH_SELECTION }
+            ? {
+                scanId: loaded.scan_id,
+                scanStats: stats,
+                ...FRESH_SELECTION,
+                notice: planLost(state),
+              }
             : {}),
         };
       }
@@ -343,12 +403,20 @@ function reduce(state: AppState, action: Action): AppState {
         scanId: state.drive === letter ? loaded.scan_id : null,
         scanStats: null,
         ...FRESH_SELECTION,
+        notice: planLost(state),
       };
     }
     case 'saved-forgotten':
       if (state.readOnly === null) return state;
       return state.scanId === state.readOnly.scanId
-        ? { ...state, readOnly: null, scanId: null, scanStats: null, ...FRESH_SELECTION }
+        ? {
+            ...state,
+            readOnly: null,
+            scanId: null,
+            scanStats: null,
+            ...FRESH_SELECTION,
+            notice: planLost(state),
+          }
         : { ...state, readOnly: null };
     case 'recommendations-changed': {
       const revision = state.recommendationsRevision + 1;
@@ -362,7 +430,10 @@ function reduce(state: AppState, action: Action): AppState {
         queued: remapIds(state.queued, ids),
         focusCandidate: focus,
         picked: state.picked === null ? null : remapIds(state.picked, ids),
-        reviewIds: state.reviewIds === null ? null : remapIds(state.reviewIds, ids),
+        // Los ids y las cifras del plan eran de la lista anterior: el motor ya lo anuló.
+        plan: null,
+        preparing: false,
+        notice: planLost(state),
         cleaned:
           state.cleaned === null || state.cleaned.scanId !== action.scanId
             ? state.cleaned
@@ -370,18 +441,100 @@ function reduce(state: AppState, action: Action): AppState {
       };
     }
     case 'pick':
-      return { ...state, picked: action.ids };
-    case 'review-selection':
-      return { ...state, view: 'cleanup', picked: action.ids, reviewIds: action.ids };
-    case 'review-handled':
-      return state.reviewIds === null ? state : { ...state, reviewIds: null };
+      // Lo que se desmarca deja de estar añadido desde Explorar.
+      return {
+        ...state,
+        picked: action.ids,
+        queued: state.queued.filter((id) => action.ids.includes(id)),
+        notice: null,
+      };
     case 'queue-candidate':
       return {
         ...state,
         view: 'cleanup',
+        cloud: null,
         queued: state.queued.includes(action.id) ? state.queued : [...state.queued, action.id],
         focusCandidate: action.id,
+        // Se añade a la lista: un plan ya preparado no la llevaba.
+        plan: null,
       };
+    case 'plan-preparing':
+      return { ...state, preparing: true, notice: null };
+    case 'plan-ready':
+      // Mientras se preparaba, el análisis o las exclusiones pudieron cambiar.
+      return action.plan.scanId === state.scanId &&
+        action.revision === state.recommendationsRevision
+        ? {
+            ...state,
+            plan: action.plan,
+            preparing: false,
+            notice: action.notice,
+            run: null,
+            binOutcome: null,
+          }
+        : { ...state, preparing: false };
+    case 'plan-failed':
+      return { ...state, preparing: false, notice: action.notice };
+    case 'plan-permanent': {
+      if (state.plan === null) return state;
+      const ids = new Set(state.plan.permanent);
+      for (const id of action.ids) {
+        if (action.on) ids.add(id);
+        else ids.delete(id);
+      }
+      return { ...state, plan: { ...state.plan, permanent: [...ids] } };
+    }
+    case 'plan-closed':
+      return { ...state, plan: null, preparing: false, notice: null };
+    case 'run-started':
+      return {
+        ...state,
+        run: action.run,
+        plan: null,
+        preparing: false,
+        notice: null,
+        binOutcome: null,
+      };
+    case 'run-progress': {
+      const { run } = state;
+      if (run === null || progressId(run) !== action.event.plan_id) return state;
+      const rule = action.event.rule_id;
+      return {
+        ...state,
+        run: {
+          ...run,
+          progress: action.event,
+          started: run.started.includes(rule) ? run.started : [...run.started, rule],
+        },
+      };
+    }
+    case 'run-stopping':
+      return state.run === null ? state : { ...state, run: { ...state.run, stopping: true } };
+    case 'run-finished':
+      return { ...state, run: action.run };
+    case 'run-failed': {
+      const { run } = state;
+      // Cancelar el diálogo de Windows, o que hubiera otra limpieza, deja el plan como estaba.
+      const back =
+        run?.kind === 'plan' &&
+        run.plan.scanId === state.scanId &&
+        run.plan.revision === state.recommendationsRevision &&
+        (action.notice.kind === 'cancelled' || action.notice.kind === 'busy');
+      return {
+        ...state,
+        run: null,
+        plan: back ? run.plan : state.plan,
+        notice: action.notice,
+      };
+    }
+    case 'run-dismissed':
+      return { ...state, run: null, binOutcome: null };
+    case 'bin-read':
+      return { ...state, bins: { ...state.bins, [action.letter]: action.bin } };
+    case 'bin-emptying':
+      return { ...state, emptying: action.letter, binOutcome: null };
+    case 'bin-done':
+      return { ...state, emptying: null, binOutcome: action.outcome };
     case 'focus-handled':
       return state.focusCandidate === null ? state : { ...state, focusCandidate: null };
     case 'size-mode':
@@ -395,6 +548,9 @@ export const INITIAL_STATE: AppState = {
   view: 'summary',
   drive: null,
   drives: { status: 'loading' },
+  clouds: [],
+  cloud: null,
+  cloudMap: null,
   sizeMode: 'disk',
   theme: 'system',
   scanId: null,
@@ -407,7 +563,13 @@ export const INITIAL_STATE: AppState = {
   queued: [],
   focusCandidate: null,
   picked: null,
-  reviewIds: null,
+  plan: null,
+  preparing: false,
+  notice: null,
+  run: null,
+  bins: {},
+  emptying: null,
+  binOutcome: null,
   cleaned: null,
   recommendationsRevision: 0,
 };
@@ -427,6 +589,10 @@ interface AppContextValue {
   state: AppState;
   setView: (view: View) => void;
   selectDrive: (letter: string) => void;
+  /** Mira una unidad de la nube; elegir un disco o una sección vuelve a lo de antes. */
+  selectCloud: (letter: string) => void;
+  /** Lectura de nombres y tamaños de la unidad de la nube, aparte del análisis del disco. */
+  cloudScan: ScanControls;
   setSizeMode: (mode: SizeMode) => void;
   /** Cambia el tema al momento; Ajustes lo guarda en el backend. */
   setTheme: (theme: ThemeChoice) => void;
@@ -440,12 +606,10 @@ interface AppContextValue {
   queueCandidate: (id: number) => void;
   /** Limpieza ya mostró la fila pedida. */
   focusHandled: () => void;
-  /** El Resumen guarda lo que el usuario marcó. */
+  /** Guarda lo marcado en Limpieza. */
   setPicked: (ids: readonly number[]) => void;
-  /** «Revisar limpieza» desde el Resumen: abre la revisión con esta selección. */
-  reviewSelection: (ids: readonly number[]) => void;
-  /** Limpieza ya abrió la revisión pedida. */
-  reviewHandled: () => void;
+  /** Órdenes de la limpieza: preparar, limpiar, detener, vaciar la Papelera. */
+  cleanup: CleanupActions;
   /** Una limpieza real terminó: se apartan los candidatos limpiados y se relee el espacio libre. */
   markCleaned: (scanId: number, ids: readonly number[], bytes: number) => void;
   /** Vuelve a pedir la lista de discos (espacio libre al día) sin perder la unidad elegida. */
@@ -461,6 +625,8 @@ interface AppContextValue {
   /** Los escaneos guardados se borraron (Ajustes): un guardado en memoria se fue con ellos. */
   forgetSaved: () => void;
 }
+
+const startCloudScan: StartScan = (api, letter) => api.startCloudScan(letter);
 
 const AppContext = createContext<AppContextValue | null>(null);
 
@@ -494,6 +660,13 @@ export function AppProvider({ api, children }: { api: IpcApi; children: ReactNod
         },
       });
     }, []),
+  );
+  const cloudScan = useScan(
+    api,
+    useCallback((letter, event) => {
+      dispatch({ type: 'cloud-mapped', letter, scanId: event.scan_id });
+    }, []),
+    startCloudScan,
   );
   // El guardado va en segundo plano tras avisar del fin: la lista se pone al día cuando acaba.
   useEffect(() => {
@@ -653,17 +826,13 @@ export function AppProvider({ api, children }: { api: IpcApi; children: ReactNod
   const setTheme = useCallback((theme: ThemeChoice) => dispatch({ type: 'theme', theme }), []);
   const setView = useCallback((view: View) => dispatch({ type: 'view', view }), []);
   const selectDrive = useCallback((letter: string) => dispatch({ type: 'drive', letter }), []);
+  const selectCloud = useCallback((letter: string) => dispatch({ type: 'cloud', letter }), []);
   const setScanId = useCallback(
     (letter: string, scanId: number, stats?: ScanStats) =>
       dispatch({ type: 'scan-done', letter, scanId, stats }),
     [],
   );
   const setPicked = useCallback((ids: readonly number[]) => dispatch({ type: 'pick', ids }), []);
-  const reviewSelection = useCallback(
-    (ids: readonly number[]) => dispatch({ type: 'review-selection', ids }),
-    [],
-  );
-  const reviewHandled = useCallback(() => dispatch({ type: 'review-handled' }), []);
   const markCleaned = useCallback(
     (scanId: number, ids: readonly number[], bytes: number) => {
       dispatch({ type: 'cleaned', scanId, ids, bytes });
@@ -673,6 +842,37 @@ export function AppProvider({ api, children }: { api: IpcApi; children: ReactNod
     },
     [refreshDrives, refreshSaved],
   );
+  const revision = useRef(state.recommendationsRevision);
+  useLayoutEffect(() => {
+    revision.current = state.recommendationsRevision;
+  }, [state.recommendationsRevision]);
+  const currentRevision = useCallback(() => revision.current, []);
+  const cleanup = useCleanup(api, dispatch, markCleaned, refreshDrives, currentRevision);
+  // La Papelera del disco elegido se lee al elegirlo y cada vez que se releen los discos.
+  const binDrive =
+    state.drives.status === 'ready'
+      ? state.drives.drives.find((d) => d.letter === state.drive)
+      : undefined;
+  useEffect(() => {
+    if (binDrive === undefined || binDrive.class === 'network') return undefined;
+    const { letter } = binDrive;
+    let alive = true;
+    try {
+      api.getRecycleBin(letter).then(
+        (bin) => {
+          if (alive) dispatch({ type: 'bin-read', letter, bin });
+        },
+        () => {
+          if (alive) dispatch({ type: 'bin-read', letter, bin: null });
+        },
+      );
+    } catch {
+      // Sin respuesta no se enseña la fila: nunca un «0 B» falso.
+    }
+    return () => {
+      alive = false;
+    };
+  }, [api, binDrive]);
   const openingSaved = useRef<Promise<void>>(Promise.resolve());
   const loadSaved = useCallback(
     (letter: string) => {
@@ -711,6 +911,8 @@ export function AppProvider({ api, children }: { api: IpcApi; children: ReactNod
       state,
       setView,
       selectDrive,
+      selectCloud,
+      cloudScan,
       setSizeMode,
       setTheme,
       setScanId,
@@ -719,8 +921,7 @@ export function AppProvider({ api, children }: { api: IpcApi; children: ReactNod
       queueCandidate,
       focusHandled,
       setPicked,
-      reviewSelection,
-      reviewHandled,
+      cleanup,
       markCleaned,
       refreshDrives,
       refreshSaved,
@@ -734,14 +935,15 @@ export function AppProvider({ api, children }: { api: IpcApi; children: ReactNod
       scanLive,
       setView,
       selectDrive,
+      selectCloud,
+      cloudScan,
       setSizeMode,
       setTheme,
       setScanId,
       queueCandidate,
       focusHandled,
       setPicked,
-      reviewSelection,
-      reviewHandled,
+      cleanup,
       markCleaned,
       refreshDrives,
       refreshSaved,

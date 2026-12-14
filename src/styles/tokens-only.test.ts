@@ -15,6 +15,8 @@ describe('CSS sin literales', () => {
 
   it('hay hojas de estilo que revisar', () => {
     expect(others.length).toBeGreaterThan(0);
+    // Vacías pasarían todas sin mirar nada.
+    for (const [path, css] of Object.entries(files)) expect(css.length, path).toBeGreaterThan(0);
   });
 
   it.each(others)('%s solo usa variables de tokens.css', (path, css) => {

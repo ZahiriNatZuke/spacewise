@@ -269,6 +269,14 @@ impl PlanBuilder {
         Ok(id)
     }
 
+    /// Sets the bytes an item adds to the plan: less than its own size when another item of the
+    /// plan already counts part of it (REQ-031 of 0.4). Ignores an unknown id.
+    pub fn set_size(&mut self, id: u32, bytes: u64) {
+        if let Some(item) = self.items.get_mut(id as usize) {
+            item.size_on_disk = bytes;
+        }
+    }
+
     /// Items added so far.
     #[must_use]
     pub fn len(&self) -> usize {
@@ -293,6 +301,8 @@ impl PlanBuilder {
 #[derive(Debug, Default)]
 pub struct PlanStore {
     plans: Mutex<Vec<CleanupPlan>>,
+    /// Goes up with every [`PlanStore::clear`], under the lock of `plans`.
+    generation: AtomicU64,
 }
 
 fn new_plan_id() -> PlanId {
@@ -330,15 +340,34 @@ impl PlanStore {
     /// Stores the items as a new plan and returns its id.
     pub fn insert(&self, items: Vec<PlannedItem>) -> PlanId {
         let id = new_plan_id();
-        let mut plans = self.lock();
+        Self::push(&mut self.lock(), id.clone(), items);
+        id
+    }
+
+    fn push(plans: &mut Vec<CleanupPlan>, id: PlanId, items: Vec<PlannedItem>) {
         if plans.len() >= MAX_STORED_PLANS {
             plans.remove(0);
         }
-        plans.push(CleanupPlan {
-            id: id.clone(),
-            items,
-        });
-        id
+        plans.push(CleanupPlan { id, items });
+    }
+
+    /// How many times the store was cleared: read it before what the plan is built from.
+    #[must_use]
+    pub fn generation(&self) -> u64 {
+        let _plans = self.lock();
+        self.generation.load(Ordering::Relaxed)
+    }
+
+    /// Like [`PlanStore::insert`], unless the store was cleared after `generation` was read: then
+    /// the plan was built from what is no longer true and it is not stored.
+    pub fn insert_if_current(&self, generation: u64, items: Vec<PlannedItem>) -> Option<PlanId> {
+        let id = new_plan_id();
+        let mut plans = self.lock();
+        if self.generation.load(Ordering::Relaxed) != generation {
+            return None;
+        }
+        Self::push(&mut plans, id.clone(), items);
+        Some(id)
     }
 
     /// A copy of the plan, if it exists. It does not consume it.
@@ -362,7 +391,9 @@ impl PlanStore {
 
     /// Drops every stored plan: what they were built from changed, so none may run any more.
     pub fn clear(&self) {
-        self.lock().clear();
+        let mut plans = self.lock();
+        plans.clear();
+        self.generation.fetch_add(1, Ordering::Relaxed);
     }
 
     /// Number of stored plans.

@@ -1,11 +1,18 @@
 {
   "full": {
+    "contained": [
+      {
+        "candidate_id": 5,
+        "inside": 3
+      }
+    ],
     "items": [
       {
         "action": "command",
         "candidate_id": 3,
         "command": {
           "command_line": "npm cache clean --force",
+          "exe": "C:\\tools\\npm.cmd",
           "reason": "first time",
           "reasons": [
             {
@@ -16,6 +23,7 @@
             }
           ],
           "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+          "tool": "npm",
           "verification": "unknown"
         },
         "id": 1,

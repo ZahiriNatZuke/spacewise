@@ -153,6 +153,12 @@ pub struct Volume {
     pub cloud: Option<CloudDrive>,
 }
 
+/// Free bytes of the drive `letter` now; `None` when it cannot be read.
+#[must_use]
+pub fn free_bytes(letter: char) -> Option<u64> {
+    sys::disk_space(&format!("{letter}:\\")).map(|(_, free)| free)
+}
+
 /// Serial of the volume that holds `root` (`FILE_ID_INFO.VolumeSerialNumber`): the value a scan
 /// of that root records, which names its saved scan (REQ-082). `None` when the root cannot be
 /// opened or the file system does not report it.

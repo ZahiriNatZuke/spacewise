@@ -9,6 +9,7 @@ use std::path::Path;
 
 use serde::Serialize;
 use spacewise_scanner::digest::{self, Digest, FolderDelta};
+use spacewise_scanner::tree::{NodeId, ROOT, Tree};
 
 use super::error::IpcResult;
 use crate::state::AppState;
@@ -33,6 +34,9 @@ pub struct FolderDeltaDto {
     pub path: String,
     pub before: u64,
     pub after: u64,
+    /// That folder in the scan in memory ([`VolumeHistoryDto::scan_id`]), if it is still there.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub nodes: Option<Vec<NodeId>>,
 }
 
 impl From<FolderDelta> for FolderDeltaDto {
@@ -41,6 +45,7 @@ impl From<FolderDelta> for FolderDeltaDto {
             path: d.path,
             before: d.before,
             after: d.after,
+            nodes: None,
         }
     }
 }
@@ -59,6 +64,9 @@ pub struct GrowthDto {
 pub struct VolumeHistoryDto {
     /// Drive letter, upper case.
     pub letter: String,
+    /// The scan in memory, when it is of this drive: the one the `nodes` of each folder are of.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub scan_id: Option<u64>,
     /// Oldest first.
     pub points: Vec<HistoryPointDto>,
     /// `None` with fewer than two scans.
@@ -81,7 +89,42 @@ pub struct ScanHistoryDto {
 /// # Errors
 /// None today: a missing folder is an empty history and a bad file is marked `unreadable`.
 pub fn get_scan_history(state: &AppState) -> IpcResult<ScanHistoryDto> {
-    Ok(read_dir(&state.data_dir.history_dir()))
+    let mut history = read_dir(&state.data_dir.history_dir());
+    if let Some(loaded) = state.hub.in_memory() {
+        let letter = loaded.letter.map(|l| l.to_ascii_uppercase().to_string());
+        for volume in &mut history.volumes {
+            if Some(&volume.letter) == letter.as_ref() {
+                link(volume, loaded.scan_id, &loaded.tree);
+            }
+        }
+    }
+    Ok(history)
+}
+
+/// Says where the folders that changed are in the tree, so the window can open them in the map
+/// without sending a path.
+fn link(volume: &mut VolumeHistoryDto, scan_id: u64, tree: &Tree) {
+    volume.scan_id = Some(scan_id);
+    let Some(growth) = &mut volume.growth else {
+        return;
+    };
+    for folder in growth.grew.iter_mut().chain(&mut growth.shrank) {
+        folder.nodes = folders_to(tree, &folder.path);
+    }
+}
+
+/// The folders from the root of the scan down to `path`, which is relative to it. The digest took
+/// its names from a tree of this drive, so they compare as they are.
+pub(super) fn folders_to(tree: &Tree, path: &str) -> Option<Vec<NodeId>> {
+    let mut parent = ROOT;
+    path.split('\\')
+        .map(|name| {
+            parent = tree
+                .children(parent)
+                .find(|&child| tree.is_dir(child) && tree.name_lossy(child) == name)?;
+            Some(parent)
+        })
+        .collect()
 }
 
 /// Reads every `<LETTER>.json` in `dir`. Other names are ignored.
@@ -114,6 +157,7 @@ pub fn read_dir(dir: &Path) -> ScanHistoryDto {
 fn unreadable(letter: char) -> VolumeHistoryDto {
     VolumeHistoryDto {
         letter: letter.to_string(),
+        scan_id: None,
         points: Vec::new(),
         growth: None,
         unreadable: true,
@@ -144,6 +188,7 @@ fn volume(letter: char, digests: &[Digest]) -> VolumeHistoryDto {
     };
     VolumeHistoryDto {
         letter: letter.to_string(),
+        scan_id: None,
         points,
         growth,
         unreadable: false,

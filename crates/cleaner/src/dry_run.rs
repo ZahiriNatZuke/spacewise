@@ -33,6 +33,8 @@ pub enum ItemResult {
         kept: u64,
         /// Entries the Recycle Bin did not take, or not verifiably.
         failed: u64,
+        /// Paths of the entries sent, to size what went.
+        sent_paths: Vec<PathBuf>,
         /// Paths of the entries left in place on purpose, to size what stayed.
         kept_paths: Vec<PathBuf>,
         /// Paths of the entries that stayed or are not verifiably in the bin.
@@ -136,6 +138,7 @@ impl ItemResult {
                     recycled: r.recycled.len() as u64,
                     kept: r.kept_protected + r.kept_cloud,
                     failed: r.not_recycled + r.unverified,
+                    sent_paths: r.sent_paths,
                     kept_paths: r.kept_paths,
                     failed_paths: r.failed_paths,
                 }
@@ -247,6 +250,11 @@ impl ItemResult {
     }
 }
 
+/// The log detail of a folder sent entry by entry, with the bytes that went.
+pub(crate) fn with_sent(detail: &str, sent: u64) -> String {
+    format!("{detail} sent={sent}")
+}
+
 /// One line of the report (and, for a real run, of the log).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ItemReport {
@@ -264,9 +272,31 @@ pub struct ItemReport {
     pub command_line: Option<String>,
     /// Result.
     pub result: ItemResult,
+    /// Bytes of the scan that went from a folder sent entry by entry. `None` when nobody could
+    /// measure it (the scan is gone).
+    pub measured_bytes: Option<u64>,
 }
 
 impl ItemReport {
+    /// Bytes of this item now in the Recycle Bin. Of a folder sent entry by entry, what went this
+    /// time: a second pass over what stayed the first time does not count the folder again.
+    #[must_use]
+    pub fn sent_bytes(&self) -> u64 {
+        match self.result {
+            ItemResult::MovedToRecycleBin { .. } => self.size_on_disk,
+            ItemResult::ContentsMovedToRecycleBin {
+                recycled, failed, ..
+            } => self
+                .measured_bytes
+                .unwrap_or(if recycled > 0 && failed == 0 {
+                    self.size_on_disk
+                } else {
+                    0
+                }),
+            _ => 0,
+        }
+    }
+
     pub(crate) fn new(item: &PlannedItem, action: PlannedAction, result: ItemResult) -> Self {
         Self {
             candidate_id: item.id,
@@ -276,6 +306,7 @@ impl ItemReport {
             action,
             command_line: item.command.as_ref().map(|c| c.command_line.clone()),
             result,
+            measured_bytes: None,
         }
     }
 
@@ -295,10 +326,16 @@ impl ItemReport {
             (Some(line), None) => Some(line.clone()),
             (None, d) => d,
         };
+        let (size, detail) = match (&self.result, self.measured_bytes) {
+            (ItemResult::ContentsMovedToRecycleBin { .. }, Some(sent)) => {
+                (sent, detail.map(|d| with_sent(&d, sent)))
+            }
+            _ => (self.size_on_disk, detail),
+        };
         OpRecord {
             rule_id: self.rule_id.clone(),
             path: self.path.clone(),
-            size: self.size_on_disk,
+            size,
             action: match self.action {
                 PlannedAction::Recycle => OpAction::Recycle,
                 PlannedAction::PermanentDelete => OpAction::PermanentDelete,
@@ -337,15 +374,8 @@ impl CleanReport {
     pub fn moved_to_recycle_bin_bytes(&self) -> u64 {
         self.items
             .iter()
-            .filter(|i| {
-                matches!(
-                    i.result,
-                    ItemResult::MovedToRecycleBin { .. }
-                        | ItemResult::ContentsMovedToRecycleBin { failed: 0, .. }
-                )
-            })
-            .map(|i| i.size_on_disk)
-            .sum()
+            .map(ItemReport::sent_bytes)
+            .fold(0, u64::saturating_add)
     }
 
     /// Bytes deleted for good: free now.

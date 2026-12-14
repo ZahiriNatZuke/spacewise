@@ -8,21 +8,26 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs::File;
 use std::io::Write;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use serde::Serialize;
-use spacewise_cleaner::command::{Preview, VerificationStatus, tool_name};
+use spacewise_cleaner::command::{LaunchPlan, Preview, VerificationStatus, tool_name};
 use spacewise_cleaner::dry_run::{CleanReport, CommandNotRun, ItemReport, ItemResult};
 use spacewise_cleaner::engine::{
-    CancelToken, Cleaner, ConfirmError, ConfirmRequest, EmptyBinError, RejectedRequest,
+    CancelToken, Cleaner, ConfirmError, ConfirmRequest, EmptyBinError, ItemStart, RejectedRequest,
 };
 use spacewise_cleaner::lock::{CleanupGuard, TryAcquire};
+use spacewise_cleaner::manual::scan_bytes_at;
 use spacewise_cleaner::oplog::{MAX_FILES, OpRecord};
 use spacewise_cleaner::plan::{CleanupPlan, PlanBuilder, PlanError, PlanId, PlannedAction};
 use spacewise_cleaner::pnpm_store::{argv_for, missing};
+use spacewise_cleaner::recycle_bin::BinRoot;
 use spacewise_cleaner::revalidate::RemovableGrant;
-use spacewise_cleaner::verify::hash::parse_hex;
+use spacewise_cleaner::verify::approvals::ApprovalInfo;
+use spacewise_cleaner::verify::hash::{hex, parse_hex};
+use spacewise_rules::candidates::Candidate;
+use spacewise_rules::ffi::system::{SystemShortNames, SystemUpCase};
 use spacewise_rules::load::load_embedded;
 use spacewise_rules::model::Rule;
 use spacewise_rules::normalize::normalize;
@@ -31,6 +36,7 @@ use spacewise_rules::resolve::Resolver;
 use spacewise_scanner::volumes::VolumeClass;
 
 use super::error::{IpcError, IpcResult};
+use super::plan_files::PlanSource;
 use super::scan::{Loaded, with_rule_resolver};
 use super::validate;
 use crate::cleanup::NoExecutor;
@@ -48,6 +54,10 @@ const MAX_LOG_FILE_BYTES: u64 = 12 * 1024 * 1024;
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct PreviewCommandDto {
     pub command_line: String,
+    /// Name of the tool (`pnpm`, `npm`...), for the sentences of the screen.
+    pub tool: String,
+    /// Path of the executable that would run.
+    pub exe: String,
     /// `verified`, `unknown`, `untrusted`, `not_verified` or `blocked` (a configuration file would
     /// stop the launch: `reasons` names it).
     pub verification: &'static str,
@@ -113,6 +123,16 @@ pub struct PreviewSkippedDto {
     pub tool: String,
 }
 
+/// A chosen candidate that does not run apart because it is inside the folder of another one of
+/// the plan: if that one is not cleaned, neither is this one.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+pub struct PreviewContainedDto {
+    /// Id of the candidate in `get_recommendations`.
+    pub candidate_id: u32,
+    /// Id of the candidate of the plan whose folder holds it.
+    pub inside: u32,
+}
+
 /// Answer of `build_preview`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct PreviewDto {
@@ -122,6 +142,9 @@ pub struct PreviewDto {
     /// Chosen candidates left out of the plan (their tool was not found).
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub skipped: Vec<PreviewSkippedDto>,
+    /// Chosen candidates that go with the folder of another one, so they count once.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub contained: Vec<PreviewContainedDto>,
 }
 
 /// What happened to one item of a cleanup.
@@ -144,6 +167,9 @@ pub struct CleanItemDto {
     /// Only for `contents_moved_to_recycle_bin`: entries sent to the Recycle Bin.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub contents_recycled: Option<u64>,
+    /// Only for `contents_moved_to_recycle_bin`, when the scan could measure it: bytes sent.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub contents_bytes: Option<u64>,
     /// Only for `contents_moved_to_recycle_bin`: protected entries and cloud files left in place.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub contents_kept: Option<u64>,
@@ -159,6 +185,92 @@ pub struct CleanItemDto {
     pub detail: Option<String>,
 }
 
+/// Event: an item of the running cleanup starts (REQ-009 of 0.4).
+pub const CLEANUP_PROGRESS_EVENT: &str = "cleanup://progress";
+
+/// Payload of [`CLEANUP_PROGRESS_EVENT`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct CleanupProgressEvent {
+    pub plan_id: String,
+    /// Items already finished: the one that starts is number `done + 1`.
+    pub done: u32,
+    pub total: u32,
+    /// Id inside the plan of the item that starts.
+    pub id: u32,
+    pub rule_id: String,
+}
+
+/// What the drive won, measured on it before and after (REQ-010 of 0.4).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+pub struct GainDto {
+    /// - `none`: nothing was deleted for good, so nothing was won (all to the Recycle Bin, a
+    ///   simulation, or nothing ran);
+    /// - `measured`: `bytes` is how much the free space of the drive grew;
+    /// - `estimated`: it could not be measured; `bytes` is the size of what was deleted for good;
+    /// - `unknown`: it could not be measured, and what was freed has no known size (a tool, or a
+    ///   folder deleted only in part).
+    pub kind: &'static str,
+    pub bytes: u64,
+    /// It could not be measured, and something freed more than `bytes` says: a tool, or a folder
+    /// deleted only in part.
+    pub incomplete: bool,
+}
+
+impl GainDto {
+    const NONE: Self = Self {
+        kind: "none",
+        bytes: 0,
+        incomplete: false,
+    };
+
+    /// `deleted`: bytes deleted for good, when something was. `unsized_too`: something else freed
+    /// space and its size is not known.
+    pub(super) fn of(
+        before: Option<u64>,
+        after: Option<u64>,
+        deleted: Option<u64>,
+        unsized_too: bool,
+    ) -> Self {
+        if deleted.is_none() && !unsized_too {
+            return Self::NONE;
+        }
+        if let Some(bytes) = before.zip(after).and_then(|(b, a)| a.checked_sub(b)) {
+            return Self {
+                kind: "measured",
+                bytes,
+                incomplete: false,
+            };
+        }
+        Self {
+            kind: if deleted.is_some() {
+                "estimated"
+            } else {
+                "unknown"
+            },
+            bytes: deleted.unwrap_or(0),
+            incomplete: unsized_too,
+        }
+    }
+}
+
+/// The drive of the items at `ids`, when all of them are on the same one.
+fn single_drive(plan: &CleanupPlan, ids: &[u32]) -> Option<char> {
+    let mut found = None;
+    for id in ids {
+        let path = &plan.items.get(*id as usize)?.path;
+        let letter = path
+            .strip_prefix(r"\\?\")
+            .unwrap_or(path)
+            .chars()
+            .next()?
+            .to_ascii_uppercase();
+        if *found.get_or_insert(letter) != letter {
+            return None;
+        }
+    }
+    found
+}
+
 /// Report of `dry_run` and `run_cleanup`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct CleanReportDto {
@@ -172,22 +284,22 @@ pub struct CleanReportDto {
     pub freed_bytes: u64,
     /// Bytes now in the Recycle Bin: not free until the bin is emptied (REQ-029).
     pub moved_to_recycle_bin_bytes: u64,
+    pub gain: GainDto,
 }
 
-/// Answer of `empty_recycle_bin`.
+/// Answer of `get_recycle_bin`: what the Recycle Bin of a drive holds.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
-pub struct EmptiedBinDto {
+pub struct RecycleBinDto {
     pub bytes: u64,
     pub items: u64,
 }
 
-/// One page of the operations log, newest first (REQ-034).
-#[derive(Debug, Clone, PartialEq, Serialize)]
-pub struct OplogPage {
-    pub total: u64,
-    pub offset: u32,
-    /// The JSON Lines records as written.
-    pub items: Vec<serde_json::Value>,
+/// Answer of `empty_recycle_bin`: what left the bin, and what the drive won.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+pub struct EmptiedBinDto {
+    pub bytes: u64,
+    pub items: u64,
+    pub gain: GainDto,
 }
 
 /// Answer of `export_oplog`.
@@ -226,7 +338,7 @@ fn not_run_reasons(result: &ItemResult) -> Vec<ReasonDto> {
     }
 }
 
-fn clean_report_dto(report: &CleanReport) -> CleanReportDto {
+fn clean_report_dto(report: &CleanReport, gain: GainDto) -> CleanReportDto {
     let item = |i: &ItemReport| {
         let (untrusted_after, contents) = match &i.result {
             ItemResult::CommandRan {
@@ -256,6 +368,7 @@ fn clean_report_dto(report: &CleanReport) -> CleanReportDto {
             contents_recycled: contents.map(|c| c.0),
             contents_kept: contents.map(|c| c.1),
             contents_failed: left,
+            contents_bytes: i.measured_bytes,
             reasons: not_run_reasons(&i.result),
             detail: match &i.result {
                 ItemResult::Skipped(_)
@@ -275,6 +388,7 @@ fn clean_report_dto(report: &CleanReport) -> CleanReportDto {
         log_errors: report.log_errors,
         freed_bytes: report.freed_bytes(),
         moved_to_recycle_bin_bytes: report.moved_to_recycle_bin_bytes(),
+        gain,
     }
 }
 
@@ -305,12 +419,12 @@ fn confirm_error(error: ConfirmError) -> IpcError {
     }
 }
 
-fn plan_id_arg(value: &str) -> IpcResult<PlanId> {
+pub(super) fn plan_id_arg(value: &str) -> IpcResult<PlanId> {
     let text = validate::text("plan_id", value, validate::MAX_PLAN_ID_CHARS)?;
     Ok(PlanId::from_ui(text))
 }
 
-fn stored_plan(state: &AppState, plan_id: &PlanId) -> IpcResult<CleanupPlan> {
+pub(super) fn stored_plan(state: &AppState, plan_id: &PlanId) -> IpcResult<CleanupPlan> {
     state
         .plans
         .get(plan_id)
@@ -446,7 +560,8 @@ fn plan_error(error: &PlanError) -> IpcError {
 /// # Errors
 /// `InvalidArgument` (empty, repeated or too many ids), `Rejected` (not the live scan, REQ-084),
 /// `NotFound` (unknown candidate), `Rejected` (not executable), `Failed`. A candidate whose tool
-/// is missing is not an error: it is left out and listed in `skipped`.
+/// is missing is not an error: it is left out and listed in `skipped`. One inside the folder of
+/// another one of the plan is listed in `contained` and counts once (REQ-031 of 0.4).
 pub fn build_preview(
     state: &AppState,
     scan_id: u64,
@@ -461,6 +576,8 @@ pub fn build_preview(
     }
     // REQ-084: only the live scan of this session can originate a cleanup.
     let loaded: Arc<Loaded> = super::scan::require_live_scan(state, scan_id)?;
+    // Read before the list and the exclusions: a plan built while they change is not stored.
+    let generation = state.plans.generation();
     let report = loaded.report();
     // REQ-097: a candidate under an exclusion saved after the scan leaves the preview.
     let patterns = state.lock_settings().settings.exclusions.clone();
@@ -489,12 +606,17 @@ pub fn build_preview(
     // Candidate id of each item the builder takes, in order: a skipped candidate adds none.
     let mut planned: Vec<u32> = Vec::with_capacity(ids.len());
     let mut skipped: Vec<PreviewSkippedDto> = Vec::new();
+    let mut contained: Vec<PreviewContainedDto> = Vec::new();
+    let mut source: Option<PlanSource> = None;
     // Commands a configuration file would stop now: shown as blocked, with the reason.
     let mut blocked: BTreeMap<u32, String> = BTreeMap::new();
     let outcome = with_rule_resolver(
         state.platform.as_ref(),
         &loaded.settings,
         |resolver, rule_env| -> IpcResult<()> {
+            // First what can enter: a tool that is not here neither runs nor holds anything.
+            let mut entering: BTreeMap<usize, (u32, &Rule, Option<LaunchPlan>)> = BTreeMap::new();
+            let mut order: Vec<usize> = Vec::with_capacity(ids.len());
             for &id in ids {
                 let candidate = report
                     .candidates
@@ -509,21 +631,14 @@ pub fn build_preview(
                     .active()
                     .find(|r| r.id == candidate.rule_id)
                     .ok_or_else(|| IpcError::rejected("la regla del candidato no está activa"))?;
-                if let Some(tool) = rule.program {
+                let launch = if let Some(tool) = rule.program {
                     let argv = argv_for(rule, &candidate.path);
                     let preview = state
                         .backend
                         .preview_command(tool_name(tool), &argv)
                         .map_err(|e| IpcError::rejected(e.to_string()))?;
                     match preview {
-                        Preview::Ready(launch) => {
-                            builder
-                                .add_command(candidate, &launch)
-                                .map_err(|e| plan_error(&e))?;
-                            if let Some(b) = &launch.blocked {
-                                blocked.insert(id, b.to_string());
-                            }
-                        }
+                        Preview::Ready(launch) => Some(launch),
                         // The tool is not on this computer: this rule is left out, with its reason,
                         // and the rest of the review still opens.
                         Preview::Guide(reason) => {
@@ -537,24 +652,77 @@ pub fn build_preview(
                             });
                             continue;
                         }
-                    };
+                    }
+                } else {
+                    None
+                };
+                entering.insert(id as usize, (id, rule, launch));
+                order.push(id as usize);
+            }
+            let layout = report.plan_layout(&order);
+            let candidates: Vec<&Candidate> = layout
+                .run
+                .iter()
+                .filter_map(|&i| report.candidates.get(i))
+                .collect();
+            let (files, sizes) = PlanSource::new(
+                scan_id,
+                &loaded.tree,
+                rule_env.links.as_ref(),
+                layout.estimate_inputs(&report.candidates),
+                &candidates,
+            );
+            source = Some(files);
+            for (&index, size) in layout.run.iter().zip(sizes) {
+                let (Some(candidate), Some((id, rule, launch))) =
+                    (report.candidates.get(index), entering.get(&index))
+                else {
+                    return Err(IpcError::internal());
+                };
+                let item = if let Some(launch) = launch {
+                    if let Some(b) = &launch.blocked {
+                        blocked.insert(*id, b.to_string());
+                    }
+                    builder.add_command(candidate, launch)
                 } else {
                     let root =
                         rule_root(resolver, rule, &candidate.path, rule_env).ok_or_else(|| {
                             IpcError::rejected("la ruta del candidato no cuadra con su regla")
                         })?;
-                    builder
-                        .add_file_probing(candidate, &root)
-                        .map_err(|e| plan_error(&e))?;
+                    builder.add_file_probing(candidate, &root)
                 }
-                planned.push(id);
+                .map_err(|e| plan_error(&e))?;
+                builder.set_size(item, size.on_disk);
+                planned.push(*id);
             }
+            let id_of = |index: usize| entering.get(&index).map(|(id, ..)| *id);
+            contained = layout
+                .contained
+                .iter()
+                .filter_map(|&(inner, outer)| {
+                    Some(PreviewContainedDto {
+                        candidate_id: id_of(inner)?,
+                        inside: id_of(outer)?,
+                    })
+                })
+                .collect();
             Ok(())
         },
     );
     outcome?;
 
-    let items = builder.build();
+    let mut items = builder.build();
+    // REQ-050: what goes inside another cleanup keeps its own limit. If its rule does not offer
+    // permanent delete, the folder that holds it only goes to the Recycle Bin.
+    for (item, id) in items.iter_mut().zip(&planned) {
+        item.permanent_allowed &= !contained.iter().any(|c| {
+            c.inside == *id
+                && report
+                    .candidates
+                    .get(c.candidate_id as usize)
+                    .is_none_or(|inner| !inner.permanent_delete_allowed)
+        });
+    }
     let dto_items: Vec<PreviewItemDto> = items
         .iter()
         .zip(&planned)
@@ -573,6 +741,8 @@ pub fn build_preview(
                 };
                 PreviewCommandDto {
                     command_line: c.command_line.clone(),
+                    tool: c.program.clone(),
+                    exe: c.exe.clone(),
                     verification,
                     reasons: reasons_dto(reason.as_deref()),
                     reason,
@@ -587,13 +757,23 @@ pub fn build_preview(
     let plan_id = if items.is_empty() {
         String::new()
     } else {
-        state.plans.insert(items).to_string()
+        let id = state
+            .plans
+            .insert_if_current(generation, items)
+            .ok_or_else(|| {
+                IpcError::rejected("las carpetas excluidas cambiaron mientras se preparaba")
+            })?;
+        if let Some(source) = source {
+            state.plan_files.remember(id.clone(), source);
+        }
+        id.to_string()
     };
     Ok(PreviewDto {
         plan_id,
         items: dto_items,
         total_bytes,
         skipped,
+        contained,
     })
 }
 
@@ -628,22 +808,35 @@ pub fn dry_run(state: &AppState, plan_id: &str) -> IpcResult<CleanReportDto> {
         )
     })?
     .map_err(confirm_error)?;
-    Ok(clean_report_dto(&report))
+    Ok(clean_report_dto(&report, GainDto::NONE))
 }
 
-/// `run_cleanup(plan_id, candidate_ids, permanent_ids)`: runs the chosen candidates of a stored
-/// plan. With a non-empty `permanent_ids` it opens the native second confirmation of REQ-050
-/// first (number and size from the plan); without the ticked box and the primary button nothing
-/// runs. The permanent flag reaches the engine only after that dialog.
-///
-/// # Errors
-/// `InvalidArgument` (sizes), `Rejected` (the order does not match the plan), `Busy` (another
-/// cleanup holds the mutex, REQ-078), `Cancelled` (the dialog was cancelled), `Failed`.
+/// [`run_cleanup_notify`] without the progress.
+#[cfg(test)]
 pub fn run_cleanup(
     state: &AppState,
     plan_id: &str,
     candidate_ids: &[u32],
     permanent_ids: &[u32],
+) -> IpcResult<CleanReportDto> {
+    run_cleanup_notify(state, plan_id, candidate_ids, permanent_ids, &|_| {})
+}
+
+/// `run_cleanup(plan_id, candidate_ids, permanent_ids)`: runs the chosen candidates of a stored
+/// plan. With a non-empty `permanent_ids` it opens the native second confirmation of REQ-050
+/// first (number and size from the plan); without the ticked box and the primary button nothing
+/// runs. The permanent flag reaches the engine only after that dialog. `progress` hears each item
+/// before it starts; the free space of the drive is read before and after the run.
+///
+/// # Errors
+/// `InvalidArgument` (sizes), `Rejected` (the order does not match the plan), `Busy` (another
+/// cleanup holds the mutex, REQ-078), `Cancelled` (the dialog was cancelled), `Failed`.
+pub fn run_cleanup_notify(
+    state: &AppState,
+    plan_id: &str,
+    candidate_ids: &[u32],
+    permanent_ids: &[u32],
+    progress: &dyn Fn(&CleanupProgressEvent),
 ) -> IpcResult<CleanReportDto> {
     let id = plan_id_arg(plan_id)?;
     let chosen_ids = validate::id_list("candidate_ids", candidate_ids, validate::MAX_PREVIEW_IDS)?;
@@ -683,8 +876,34 @@ pub fn run_cleanup(
 
     let cancel = CancelToken::new();
     let _slot = RunSlot::take(state, &cancel)?;
+    let drive = single_drive(&plan, chosen_ids);
+    let free = || drive.and_then(|letter| state.platform.free_bytes(letter));
+    let count = |n: usize| u32::try_from(n).unwrap_or(u32::MAX);
+    let observer = |start: &ItemStart<'_>| {
+        progress(&CleanupProgressEvent {
+            plan_id: id.as_str().to_owned(),
+            done: count(start.done),
+            total: count(start.total),
+            id: start.item.id,
+            rule_id: start.item.rule_id.clone(),
+        });
+    };
+    // A folder in use goes in part: what went is measured with the scan of the plan, if it is
+    // still the live one (REQ-010).
+    let origin = state.plan_files.origin(state, &id);
+    let sizer = |item: u32, sent: &[PathBuf]| {
+        let (loaded, node_of) = origin.as_ref()?;
+        let node = node_of(item)?;
+        Some(scan_bytes_at(
+            (&SystemUpCase, &SystemShortNames),
+            &loaded.tree,
+            node,
+            sent,
+        ))
+    };
+    let before = free();
     let report = with_cleaner_on(state, grant, |cleaner| {
-        cleaner.confirm(
+        cleaner.confirm_observed(
             &ConfirmRequest {
                 plan_id: id.as_str(),
                 candidate_ids: chosen_ids,
@@ -694,10 +913,26 @@ pub fn run_cleanup(
                 unattended: false,
             },
             &cancel,
+            Some(&observer),
+            Some(&sizer),
         )
     })?
     .map_err(confirm_error)?;
-    Ok(clean_report_dto(&report))
+    let ran = |matches: fn(&ItemResult) -> bool| report.items.iter().any(|i| matches(&i.result));
+    let deleted = ran(|r| matches!(r, ItemResult::Freed { .. }));
+    let unsized_too = ran(|r| {
+        matches!(
+            r,
+            ItemResult::CommandRan { .. } | ItemResult::PartiallyFreed { .. }
+        )
+    });
+    let gain = GainDto::of(
+        before,
+        free(),
+        deleted.then(|| report.freed_bytes()),
+        unsized_too,
+    );
+    Ok(clean_report_dto(&report, gain))
 }
 
 /// The drive of the chosen file items when it is removable: asks the native confirmation that
@@ -730,7 +965,7 @@ fn removable_grant(
         }
         if volume.class != VolumeClass::RemovableWithBin {
             return Err(IpcError::rejected(format!(
-                "la unidad {letter}: es extraíble y no tiene una Papelera activa; no se limpia"
+                "el disco {letter}: es extraíble y no tiene una Papelera activa; no se limpia"
             )));
         }
         let this = RemovableGrant {
@@ -742,7 +977,7 @@ fn removable_grant(
             Some(g) if g == this => {}
             Some(_) => {
                 return Err(IpcError::rejected(
-                    "los elementos están en más de una unidad extraíble",
+                    "los elementos están en más de un disco extraíble",
                 ));
             }
         }
@@ -769,7 +1004,7 @@ fn removable_grant(
         bytes,
     ) {
         return Err(IpcError::cancelled(format!(
-            "se canceló la confirmación de la unidad {}:; no se limpió nada",
+            "se canceló la confirmación del disco {}:; no se limpió nada",
             grant.letter
         )));
     }
@@ -879,27 +1114,129 @@ pub fn confirm_unknown_tool(state: &AppState, plan_id: &str, tool_id: u32) -> Ip
     state
         .backend
         .approvals()
-        .approve(&digest)
+        .approve(
+            &digest,
+            Some(ApprovalInfo {
+                path: command.exe.clone(),
+                approved_at_ms: super::cleaned::now_ms(),
+            }),
+        )
         .map_err(|e| IpcError::failed(format!("no se pudo guardar la aprobación: {e}")))
+}
+
+/// A tool the user allowed, as Settings lists it (REQ-013 of 0.4).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct ApprovedToolDto {
+    /// Names the permission: the one `revoke_approved_tool` accepts.
+    pub id: String,
+    /// Where the tool was when it was allowed; absent for permissions given before the 0.4.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub path: Option<String>,
+    /// When, in milliseconds since the Unix epoch.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub approved_at_ms: Option<u64>,
+}
+
+/// `list_approved_tools`: the tools the user allowed.
+///
+/// # Errors
+/// `Failed`: the list is there and cannot be read. It is never shown as empty.
+pub fn list_approved_tools(state: &AppState) -> IpcResult<Vec<ApprovedToolDto>> {
+    let list = state
+        .backend
+        .approvals()
+        .list()
+        .map_err(|e| IpcError::failed(format!("no se pudieron leer los permisos: {e}")))?;
+    Ok(list
+        .into_iter()
+        .map(|approval| {
+            let (path, approved_at_ms) = approval
+                .info
+                .map_or((None, None), |i| (Some(i.path), Some(i.approved_at_ms)));
+            ApprovedToolDto {
+                id: hex(&approval.digest),
+                path,
+                approved_at_ms,
+            }
+        })
+        .collect())
+}
+
+/// `revoke_approved_tool(approval_id)`: withdraws a permission of the list. It can only take
+/// permissions away, so it needs no native confirmation. A stored plan does not keep it: the
+/// permission is read again when the tool is launched.
+///
+/// # Errors
+/// `InvalidArgument` (not an id of the list), `NotFound` (already withdrawn), `Failed` (the list
+/// cannot be read or written; it stays as it was).
+pub fn revoke_approved_tool(state: &AppState, approval_id: &str) -> IpcResult<()> {
+    let text = validate::text("approval_id", approval_id, 64)?;
+    let digest =
+        parse_hex(text).ok_or_else(|| IpcError::invalid("ese permiso no es un identificador"))?;
+    match state.backend.approvals().revoke(&digest) {
+        Ok(true) => Ok(()),
+        Ok(false) => Err(IpcError::not_found("ese permiso ya no está")),
+        Err(e) => Err(IpcError::failed(format!(
+            "no se pudo retirar el permiso: {e}"
+        ))),
+    }
 }
 
 // ---- Recycle Bin ------------------------------------------------------------------------------
 
-/// `empty_recycle_bin`: its own step with its own native confirmation (REQ-029).
+/// The bin of a listed local drive with its label; `None` when it has none of its own.
+fn bin_root(state: &AppState, letter: &str) -> IpcResult<Option<(BinRoot, String)>> {
+    let letter = validate::drive_letter(letter)?;
+    let volumes = state.platform.volumes();
+    let Some(volume) = volumes.iter().find(|v| v.letter == letter) else {
+        return Ok(None);
+    };
+    let serial = state.backend.recycle_bin().serial(letter);
+    Ok(serial
+        .and_then(|serial| BinRoot::of(volume, serial))
+        .map(|root| (root, volume.label.clone())))
+}
+
+/// `get_recycle_bin(letter)`: size of the Recycle Bin of a drive; `None` when the drive has none
+/// or it cannot be read, so the screen never shows a false 0.
 ///
 /// # Errors
-/// `Busy`, `Cancelled` (dialog), `Failed`.
-pub fn empty_recycle_bin(state: &AppState) -> IpcResult<EmptiedBinDto> {
+/// `InvalidArgument` (not a drive letter).
+pub fn get_recycle_bin(state: &AppState, letter: &str) -> IpcResult<Option<RecycleBinDto>> {
+    Ok(bin_root(state, letter)?.and_then(|(root, _)| {
+        let info = state.backend.recycle_bin().query(&root).ok()?;
+        Some(RecycleBinDto {
+            bytes: info.bytes,
+            items: info.items,
+        })
+    }))
+}
+
+/// `empty_recycle_bin(letter)`: the bin of that drive and no other, as its own step with its own
+/// native confirmation, which names the drive (REQ-029; REQ-012 of 0.4). The serial of the drive
+/// is read before asking and checked again with the cleanup mutex held, and the bin must hold no
+/// more than the dialog said.
+///
+/// # Errors
+/// `InvalidArgument` (not a drive letter), `Rejected` (no bin of its own, the letter passed to
+/// another disk or the bin grew meanwhile), `Busy`, `Cancelled` (dialog), `Failed`.
+pub fn empty_recycle_bin(state: &AppState, letter: &str) -> IpcResult<EmptiedBinDto> {
+    let (root, label) = bin_root(state, letter)?
+        .ok_or_else(|| IpcError::rejected("ese disco no tiene una Papelera propia"))?;
     if is_busy(state)? {
         return Err(IpcError::busy("hay otra limpieza en curso"));
     }
     let bin = state.backend.recycle_bin();
-    let info = bin.query().ok();
+    let shown = bin
+        .query(&root)
+        .map_err(|e| IpcError::failed(format!("no se pudo leer la Papelera: {e}")))?;
     if !native_confirm::confirm_empty_bin(
         state.dialog.as_ref(),
         state.lock_settings().settings.language,
-        info.map(|i| i.items),
-        info.map(|i| i.bytes),
+        root.letter(),
+        &label,
+        shown.items,
+        shown.bytes,
     ) {
         return Err(IpcError::cancelled(
             "se canceló la confirmación; la Papelera no se vació",
@@ -912,11 +1249,26 @@ pub fn empty_recycle_bin(state: &AppState) -> IpcResult<EmptiedBinDto> {
         &NoExecutor,
         Arc::clone(&state.plans),
     );
-    match cleaner.empty_recycle_bin(bin, true) {
+    let free = || state.platform.free_bytes(root.letter());
+    let before = free();
+    match cleaner.empty_recycle_bin(bin, &root, Some(shown)) {
         Ok(done) => Ok(EmptiedBinDto {
             bytes: done.bytes,
             items: done.items,
+            gain: GainDto::of(
+                before,
+                free(),
+                (done.items > 0).then_some(done.bytes),
+                false,
+            ),
         }),
+        Err(EmptyBinError::DriveChanged) => Err(IpcError::rejected(format!(
+            "el disco {}: ya no es el mismo; no se borró nada",
+            root.letter()
+        ))),
+        Err(EmptyBinError::Grew) => Err(IpcError::rejected(
+            "la Papelera cambió desde la pregunta; no se borró nada",
+        )),
         Err(EmptyBinError::Busy) => Err(IpcError::busy("hay otra limpieza en curso")),
         Err(EmptyBinError::NotConfirmed) => Err(IpcError::internal()),
         Err(EmptyBinError::Lock(e)) => Err(IpcError::failed(e.to_string())),
@@ -934,41 +1286,6 @@ pub(super) fn read_log_file(path: &Path) -> Option<String> {
         return None;
     }
     std::fs::read_to_string(path).ok()
-}
-
-/// `get_oplog(offset, limit)`: a page of the operations log, newest first. Reads under the
-/// cleanup mutex (REQ-078).
-///
-/// # Errors
-/// `InvalidArgument` (page bounds), `Busy`, `Failed`.
-pub fn get_oplog(state: &AppState, offset: u32, limit: u32) -> IpcResult<OplogPage> {
-    let limit = validate::in_range("limit", limit, 1, validate::MAX_OPLOG_LIMIT)?;
-    let offset = validate::in_range("offset", offset, 0, validate::MAX_PAGE_OFFSET)?;
-    with_mutex(state, |_guard| {
-        let log = state.backend.oplog();
-        let (from, to) = (u64::from(offset), u64::from(offset) + u64::from(limit));
-        let mut total = 0_u64;
-        let mut items = Vec::new();
-        for n in 0..MAX_FILES {
-            let Some(text) = read_log_file(&log.file_path(n)) else {
-                continue;
-            };
-            for line in text.lines().rev().filter(|l| !l.trim().is_empty()) {
-                if total >= from
-                    && total < to
-                    && let Ok(value) = serde_json::from_str(line)
-                {
-                    items.push(value);
-                }
-                total += 1;
-            }
-        }
-        Ok(OplogPage {
-            total,
-            offset,
-            items,
-        })
-    })
 }
 
 /// `export_oplog`: no arguments. Rust opens the native «Guardar como» and writes the log, oldest
@@ -1041,6 +1358,7 @@ mod item_dto_tests {
                 action: PlannedAction::Command,
                 command_line: None,
                 result,
+                measured_bytes: None,
             })
             .collect();
         CleanReport {
@@ -1056,7 +1374,7 @@ mod item_dto_tests {
     // REQ-074: the late untrusted flag and the recycle counts are fields of their own.
     #[test]
     fn req074_untrusted_after_and_recycle_counts_are_their_own_fields() {
-        let dto = clean_report_dto(&report_of(vec![
+        let report = report_of(vec![
             ItemResult::CommandRan {
                 exit_code: Some(0),
                 timed_out: false,
@@ -1068,11 +1386,13 @@ mod item_dto_tests {
                 recycled: 4,
                 kept: 2,
                 failed: 1,
+                sent_paths: Vec::new(),
                 kept_paths: Vec::new(),
                 failed_paths: Vec::new(),
             },
             ItemResult::DryRun,
-        ]));
+        ]);
+        let dto = clean_report_dto(&report, GainDto::NONE);
         assert_eq!(
             dto.items[0].untrusted_after.as_deref(),
             Some("hash changed")

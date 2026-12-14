@@ -58,8 +58,44 @@ impl Estimate {
     }
 }
 
+/// What a file adds to the figure of its root, or why it adds nothing.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FileNote {
+    /// Its bytes are in the figure.
+    Counted,
+    /// Only in the cloud: it takes no space here (REQ-010).
+    Cloud,
+    /// It could not be opened, so nothing is promised for it.
+    Unreadable,
+    /// Another name of the same file stays outside what is cleaned: deleting this one frees
+    /// nothing.
+    Shared,
+    /// Another name of the same file already has its bytes.
+    SameFile,
+}
+
+/// A file of a plan, as [`estimate_plan`] tells it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct FileShare {
+    /// Index of the root it counts for.
+    pub root: usize,
+    pub node: NodeId,
+    /// Bytes it adds to the figure of that root.
+    pub bytes: u64,
+    pub note: FileNote,
+}
+
+/// A cleanup of a plan.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct PlanRoot {
+    pub node: NodeId,
+    /// A tool cleans it: it runs after what is inside, and what it frees is only an upper bound.
+    pub tool: bool,
+}
+
 struct FileItem {
     root: usize,
+    node: NodeId,
     path: String,
     on_disk: u64,
     logical: u64,
@@ -122,14 +158,25 @@ fn absorb(
     (index, id): (usize, NodeId),
     path: String,
     info: Option<LinkInfo>,
+    tell: &mut dyn FnMut(FileShare),
 ) {
     let est = &mut out[index];
+    let mut tell = |bytes, note| {
+        tell(FileShare {
+            root: index,
+            node: id,
+            bytes,
+            note,
+        });
+    };
     let Some(info) = info else {
         est.unreadable_files += 1;
+        tell(0, FileNote::Unreadable);
         return;
     };
     let item = FileItem {
         root: index,
+        node: id,
         path,
         on_disk: tree.on_disk(id),
         logical: tree.logical(id),
@@ -138,6 +185,7 @@ fn absorb(
         est.files += 1;
         est.on_disk = est.on_disk.saturating_add(item.on_disk);
         est.logical = est.logical.saturating_add(item.logical);
+        tell(item.on_disk, FileNote::Counted);
     } else {
         linked
             .entry((info.volume_serial, info.file_index))
@@ -162,6 +210,62 @@ pub fn estimate_selection_cancellable(
     excluded: &HashSet<NodeId>,
     cancelled: &(dyn Fn() -> bool + Sync),
 ) -> Vec<Estimate> {
+    // Shallower roots first, so a file below two nested roots is attributed to the outer one no
+    // matter the order of `roots` (the total never depends on it).
+    let mut order: Vec<usize> = (0..roots.len()).collect();
+    order.sort_by_key(|&i| (depth(tree, roots[i]), i));
+    walk(
+        tree,
+        roots,
+        (&order, &|_| false),
+        source,
+        excluded,
+        cancelled,
+        &mut |_| {},
+    )
+}
+
+/// The figures of a plan, one per root and in their order, so that a file counts once and each
+/// figure is the sum of what `tell` hears of its files (REQ-008 and REQ-031 of 0.4).
+///
+/// What is inside a tool counts for itself, not for the tool. A file with several names counts
+/// when all of them are in the plan; if one of them is in what a tool cleans, it counts for the
+/// tool, so the figure of a folder never depends on a tool that may not run.
+#[must_use]
+pub fn estimate_plan(
+    tree: &Tree,
+    roots: &[PlanRoot],
+    source: &dyn LinkSource,
+    excluded: &HashSet<NodeId>,
+    tell: &mut dyn FnMut(FileShare),
+) -> Vec<Estimate> {
+    let nodes: Vec<NodeId> = roots.iter().map(|r| r.node).collect();
+    // Deeper roots first, and a folder before a tool over that same folder.
+    let mut order: Vec<usize> = (0..roots.len()).collect();
+    order.sort_by_key(|&i| (std::cmp::Reverse(depth(tree, nodes[i])), roots[i].tool, i));
+    walk(
+        tree,
+        &nodes,
+        (&order, &|i| roots[i].tool),
+        source,
+        excluded,
+        &|| false,
+        tell,
+    )
+}
+
+/// The walk behind every figure. A file below two roots counts for the first one of `order`; a
+/// complete hardlink group counts for the root that `last` picks, if it has one, and otherwise
+/// for its first path.
+fn walk(
+    tree: &Tree,
+    roots: &[NodeId],
+    (order, last): (&[usize], &dyn Fn(usize) -> bool),
+    source: &dyn LinkSource,
+    excluded: &HashSet<NodeId>,
+    cancelled: &(dyn Fn() -> bool + Sync),
+    tell: &mut dyn FnMut(FileShare),
+) -> Vec<Estimate> {
     let mut out = vec![Estimate::default(); roots.len()];
     // An excluded node is treated as already seen, so its subtree is never walked.
     let mut seen: HashSet<NodeId> = excluded.clone();
@@ -169,12 +273,10 @@ pub fn estimate_selection_cancellable(
     let skip_io = tree.links_known() && whole_volume(tree);
     let mut batch: Vec<(usize, NodeId)> = Vec::with_capacity(IO_BATCH);
 
-    // Shallower roots first, so a file below two nested roots is attributed to the outer one no
-    // matter the order of `roots` (the total never depends on it).
-    let mut order: Vec<usize> = (0..roots.len()).collect();
-    order.sort_by_key(|&i| (depth(tree, roots[i]), i));
-
-    let flush = |batch: &mut Vec<(usize, NodeId)>, out: &mut [Estimate], linked: &mut Linked| {
+    let flush = |batch: &mut Vec<(usize, NodeId)>,
+                 out: &mut [Estimate],
+                 linked: &mut Linked,
+                 tell: &mut dyn FnMut(FileShare)| {
         let read: Vec<(String, Option<LinkInfo>)> = batch
             .par_iter()
             .map(|&(_, id)| {
@@ -187,12 +289,12 @@ pub fn estimate_selection_cancellable(
             })
             .collect();
         for (&key, (path, info)) in batch.iter().zip(read) {
-            absorb(out, linked, tree, key, path, info);
+            absorb(out, linked, tree, key, path, info, tell);
         }
         batch.clear();
     };
 
-    'roots: for index in order {
+    'roots: for &index in order {
         let root = roots[index];
         let mut stack = vec![root];
         let mut visited = 0u32;
@@ -212,6 +314,12 @@ pub fn estimate_selection_cancellable(
             let est = &mut out[index];
             if flags.contains(NodeFlags::CLOUD_ONLY) {
                 est.cloud_files += 1;
+                tell(FileShare {
+                    root: index,
+                    node: id,
+                    bytes: 0,
+                    note: FileNote::Cloud,
+                });
                 continue;
             }
             if skip_io {
@@ -221,6 +329,12 @@ pub fn estimate_selection_cancellable(
                         est.files += 1;
                         est.on_disk = est.on_disk.saturating_add(tree.on_disk(id));
                         est.logical = est.logical.saturating_add(tree.logical(id));
+                        tell(FileShare {
+                            root: index,
+                            node: id,
+                            bytes: tree.on_disk(id),
+                            note: FileNote::Counted,
+                        });
                         continue;
                     }
                     // A hardlink group: the links are the paths of the group in the scan.
@@ -231,6 +345,7 @@ pub fn estimate_selection_cancellable(
                             .1
                             .push(FileItem {
                                 root: index,
+                                node: id,
                                 path: tree.path(id),
                                 on_disk: tree.on_disk(id),
                                 logical: tree.logical(id),
@@ -242,11 +357,11 @@ pub fn estimate_selection_cancellable(
             }
             batch.push((index, id));
             if batch.len() >= IO_BATCH {
-                flush(&mut batch, &mut out, &mut linked);
+                flush(&mut batch, &mut out, &mut linked, tell);
             }
         }
     }
-    flush(&mut batch, &mut out, &mut linked);
+    flush(&mut batch, &mut out, &mut linked, tell);
     if cancelled() {
         return out;
     }
@@ -256,11 +371,26 @@ pub fn estimate_selection_cancellable(
         // The tree keeps the size on one link only; the others hold 0.
         let on_disk = members.iter().map(|m| m.on_disk).max().unwrap_or(0);
         let logical = members.iter().map(|m| m.logical).max().unwrap_or(0);
-        let Some(first) = members.first() else {
+        let chosen = members.iter().position(|m| last(m.root)).unwrap_or(0);
+        let Some(first) = members.get(chosen) else {
             continue;
         };
         let est = &mut out[first.root];
-        if usize::try_from(links).is_ok_and(|l| l == members.len()) {
+        let complete = usize::try_from(links).is_ok_and(|l| l == members.len());
+        for (i, member) in members.iter().enumerate() {
+            let (bytes, note) = match (complete, i == chosen) {
+                (true, true) => (on_disk, FileNote::Counted),
+                (true, false) => (0, FileNote::SameFile),
+                (false, _) => (0, FileNote::Shared),
+            };
+            tell(FileShare {
+                root: member.root,
+                node: member.node,
+                bytes,
+                note,
+            });
+        }
+        if complete {
             est.files += 1;
             est.on_disk = est.on_disk.saturating_add(on_disk);
             est.logical = est.logical.saturating_add(logical);

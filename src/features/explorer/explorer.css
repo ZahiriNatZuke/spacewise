@@ -69,92 +69,186 @@
   background: var(--color-surface);
   box-shadow: 0 0 0 var(--stroke-rule) var(--color-rule);
 }
-@media (prefers-reduced-motion: no-preference) {
-  .explorer-svg {
-    animation: explorer-zoom var(--duration-level-change) var(--ease-out);
-  }
-}
-@keyframes explorer-zoom {
-  from {
-    opacity: 0.4;
-    transform: scale(0.985);
-  }
-  to {
-    opacity: 1;
-    transform: none;
-  }
-}
-.explorer-block {
+/* Pintura de las piezas: `--piece*` las pone MapChart, una por tema. */
+.explorer-block,
+.explorer-ghost {
+  fill: var(--piece, var(--color-surface-2));
   stroke: var(--color-surface);
   stroke-width: var(--stroke-rule);
+  stroke-linejoin: round;
+}
+.explorer-block {
+  outline: none;
+  transition:
+    fill var(--duration-hover) var(--ease-out),
+    opacity var(--duration-dialog-in) var(--ease-out);
+}
+.explorer-block[data-enter='true'] {
   cursor: pointer;
 }
-.explorer-block[data-active='true'] {
+.explorer-block[data-hover='true'] {
+  fill: var(--piece-hover, var(--color-track));
+}
+.explorer-ghost,
+.explorer-overlay,
+.explorer-labels,
+.explorer-marks {
+  pointer-events: none;
+}
+.explorer-label,
+.explorer-lock,
+.explorer-overlay {
+  transition: opacity var(--duration-hover) var(--ease-out);
+}
+.explorer-svg[data-dimming='true'] [data-off='true'] {
+  opacity: var(--map-dim-opacity);
+}
+/* Durante el cambio de nivel manda MapChart: ni rótulos ni transiciones propias. */
+.explorer-svg[data-moving='true'] .explorer-labels {
+  visibility: hidden;
+}
+.explorer-svg[data-moving='true'] :is(.explorer-block, .explorer-overlay) {
+  transition: none;
+}
+/* Lo seleccionado y el foco van encima de todas las piezas y siguen su contorno. */
+.explorer-marks path {
+  fill: none;
+  stroke-linejoin: round;
+}
+.explorer-chosen {
   stroke: var(--color-ink);
   stroke-width: var(--stroke-icon);
 }
-.explorer-block[aria-disabled='true'] {
-  cursor: default;
+.explorer-focus-halo {
+  stroke: var(--color-surface);
+  stroke-width: var(--stroke-focus-halo);
 }
-/* El contorno del navegador es un rectángulo alrededor de la pieza, también de una curva: el foco
-   se marca en el borde de la propia pieza. */
-.explorer-block:focus {
-  outline: none;
-}
-.explorer-block:focus-visible {
+.explorer-focus {
   stroke: var(--color-focus);
   stroke-width: var(--stroke-focus);
 }
-.explorer-svg .explorer-block[data-others='true'] {
-  fill: var(--color-ink-3);
-  fill-opacity: 0.5;
-}
-.explorer-overlay {
-  pointer-events: none;
-}
 .explorer-hatch {
-  stroke: var(--color-ink-2);
+  stroke: var(--color-ink);
   stroke-width: var(--stroke-rule);
+  stroke-opacity: var(--map-hatch-locked);
+}
+.explorer-hatch[data-soft='true'] {
+  stroke-opacity: var(--map-hatch-small);
 }
 .explorer-pattern-line {
+  fill: none;
   stroke: var(--color-ink);
   stroke-width: var(--stroke-rule);
   stroke-opacity: var(--pattern-opacity);
+}
+.explorer-pattern-line[data-thick='true'] {
+  stroke-width: var(--stroke-focus);
 }
 .explorer-pattern-dot {
   fill: var(--color-ink);
   fill-opacity: var(--pattern-opacity);
 }
+.explorer-label text {
+  fill: var(--piece-ink, var(--color-ink));
+  font-size: var(--font-size-caps);
+  font-weight: var(--font-weight-semibold);
+  font-stretch: var(--font-width-map-label);
+}
+/* Sobre un patrón, el nombre lleva un contorno del color de su pieza. */
+:root[data-patterns='on'] .explorer-label text {
+  paint-order: stroke;
+  stroke: var(--piece, var(--color-surface-2));
+  stroke-width: var(--space-1);
+  stroke-linejoin: round;
+}
+.explorer-label text[data-kind='size'] {
+  font-weight: var(--font-weight-medium);
+  font-variant-numeric: tabular-nums;
+}
 .explorer-lock rect {
-  fill: var(--color-ink);
+  fill: var(--piece-ink, var(--color-ink));
 }
 .explorer-lock path {
-  stroke: var(--color-ink);
+  stroke: var(--piece-ink, var(--color-ink));
   stroke-width: var(--stroke-icon);
 }
-.explorer-label {
-  fill: currentColor;
-  font-size: var(--font-size-xs);
-  font-weight: var(--font-weight-semibold);
-  pointer-events: none;
+
+/* El centro de los anillos: lo que se señala o la carpeta que se mira, y el botón para subir. */
+.explorer-center {
+  position: absolute;
+  inset-block-start: 50%;
+  inset-inline-start: 50%;
+  transform: translate(-50%, -50%);
+  flex-direction: column;
+  gap: 0;
+  min-height: 0;
+  padding: var(--space-2);
+  border: 0;
+  border-radius: var(--radius-dot);
+  background: none;
+  color: var(--color-ink);
+  line-height: var(--line-height-snug);
 }
-.explorer-label-head {
-  font-size: var(--font-size-sm);
-  font-weight: var(--font-weight-bold);
-  font-stretch: var(--font-width-heading);
+.explorer-center:hover:not(:disabled) {
+  background: var(--color-surface-2);
 }
-.explorer-label-sub {
-  font-size: 11px;
-  /* Sin opacidad: sobre el relleno de cada categoría bajaba el contraste por debajo de 4,5:1. */
+/* Desactivado solo porque no hay nada más arriba: las cifras se leen igual. */
+.explorer-center:disabled {
+  opacity: 1;
+  color: var(--color-ink);
+  cursor: default;
+}
+.explorer-center svg {
+  inline-size: var(--size-swatch);
+  block-size: var(--size-swatch);
+  fill: none;
+  stroke: var(--color-ink-3);
+  stroke-width: var(--stroke-icon);
+  stroke-linecap: round;
+  stroke-linejoin: round;
 }
 .explorer-center-size {
-  fill: var(--color-ink);
   font-size: var(--font-size-lg);
-  font-weight: var(--font-weight-semibold);
+  font-weight: var(--font-weight-bold);
+  font-stretch: var(--font-width-narrow-figure);
+  font-variant-numeric: tabular-nums;
 }
-.explorer-center-name {
-  fill: var(--color-ink-2);
+.explorer-center-name,
+.explorer-center-share {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   font-size: var(--font-size-xs);
+  font-weight: var(--font-weight-regular);
+  color: var(--color-ink-2);
+}
+
+.explorer-tip {
+  position: absolute;
+  inset-block-start: 0;
+  inset-inline-start: 0;
+  z-index: 3;
+  display: grid;
+  max-width: var(--size-tooltip);
+  padding: var(--space-2) var(--space-3);
+  background: var(--color-surface);
+  border: var(--stroke-rule) solid var(--color-rule-strong);
+  border-radius: var(--radius-control);
+  box-shadow: var(--shadow-float);
+  font-size: var(--font-size-xs);
+  color: var(--color-ink-2);
+  pointer-events: none;
+  animation: explorer-tip var(--duration-press) var(--duration-hover) backwards;
+}
+.explorer-tip b {
+  color: var(--color-ink);
+  overflow-wrap: anywhere;
+}
+@keyframes explorer-tip {
+  from {
+    opacity: 0;
+  }
 }
 .explorer-swatch {
   display: inline-block;
@@ -166,11 +260,8 @@
 
 /* Gráfico a la izquierda y panel de detalle a la derecha (maqueta explorar.html). */
 .explorer-main {
-  --explorer-aside: calc(
-    var(--size-rail) + var(--space-8) * 2
-  ); /* candidato a token: ancho del panel */
   display: grid;
-  grid-template-columns: minmax(0, 1fr) var(--explorer-aside);
+  grid-template-columns: minmax(0, 1fr) var(--size-map-panel);
   gap: 0;
   min-height: 0;
 }
@@ -198,68 +289,121 @@
   align-items: center;
   gap: var(--space-2);
 }
+/* Sin color propio: se distinguen por su trama, la misma que llevan en el mapa. */
+.explorer-swatch[data-small='true'],
+.explorer-swatch[data-locked='true'] {
+  background: repeating-linear-gradient(
+    135deg,
+    var(--color-ink-3) 0 var(--stroke-rule),
+    var(--color-track) var(--stroke-rule) var(--space-1)
+  );
+}
+.explorer-swatch[data-locked='true'] {
+  background: repeating-linear-gradient(
+    45deg,
+    var(--color-ink) 0 var(--stroke-rule),
+    var(--color-track) var(--stroke-rule) var(--space-1)
+  );
+}
 .explorer-detail {
   display: flex;
   flex-direction: column;
+  gap: var(--space-3);
   min-height: 0;
-  background: var(--color-surface);
+  padding-inline-start: var(--space-5);
   border-inline-start: var(--stroke-rule) solid var(--color-rule);
 }
-.explorer-detail-path {
-  font-size: var(--font-size-xs);
-  font-stretch: var(--font-width-narrow-label);
-  color: var(--color-ink-2);
-  word-break: break-all;
+.explorer-detail p,
+.explorer-detail h2,
+.explorer-detail h3 {
+  margin: 0;
 }
-.explorer-detail-actions {
+.explorer-detail-head {
+  display: grid;
+  gap: var(--space-1);
+}
+.explorer-detail .explorer-detail-name {
+  font-size: var(--font-size-md);
+  font-weight: var(--font-weight-bold);
+  overflow-wrap: anywhere;
+}
+.explorer-detail-size {
+  font-size: var(--font-size-xl);
+  font-weight: var(--font-weight-bold);
+  font-stretch: var(--font-width-narrow-figure);
+  font-variant-numeric: tabular-nums;
+  line-height: var(--line-height-tight);
+}
+.explorer-detail-note {
+  font-size: var(--font-size-sm);
+  color: var(--color-ink-2);
+}
+.explorer-detail-path {
+  overflow-wrap: anywhere;
+}
+.explorer-detail-cat {
   display: flex;
-  flex-wrap: wrap;
+  align-items: baseline;
   gap: var(--space-2);
 }
-.explorer-detail-actions .explorer-detail-note {
-  align-self: center;
+.explorer-detail-actions {
+  display: grid;
+  gap: var(--space-2);
 }
-.explorer-detail-body {
+.explorer-detail .explorer-detail-heading {
+  font-size: var(--font-size-sm);
+  font-weight: var(--font-weight-semibold);
+}
+.explorer-detail-list {
   flex: 1;
   min-height: 0;
+  margin: 0;
+  margin-block-start: calc(-1 * var(--space-2));
+  padding: 0;
   overflow: auto;
+  list-style: none;
 }
-.explorer-detail-heading {
-  margin: var(--space-4) var(--space-4) var(--space-2);
-  font-size: var(--font-size-xs);
-  font-weight: var(--font-weight-bold);
-  letter-spacing: 0.05em;
-  text-transform: uppercase;
-  color: var(--color-ink-2);
+.explorer-detail-list button {
+  justify-content: flex-start;
+  gap: var(--space-2);
+  width: 100%;
+  min-height: var(--size-hit-min);
+  padding: var(--space-1) var(--space-2);
+  border: 0;
+  background: none;
+  font-size: var(--font-size-sm);
+  font-weight: var(--font-weight-regular);
+  text-align: start;
+}
+.explorer-detail-list button:hover,
+.explorer-detail-list button[data-on='true'] {
+  background: var(--color-track);
+}
+.explorer-detail-child {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .explorer-detail-lock {
-  display: inline-block;
-  inline-size: 12px;
-  block-size: 12px;
-  margin-inline-start: var(--space-1);
-  vertical-align: -1px;
+  flex: none;
+  inline-size: var(--size-swatch);
+  block-size: var(--size-swatch);
   fill: var(--color-ink);
   stroke: var(--color-ink);
   stroke-width: var(--stroke-icon);
 }
-.explorer-detail-hint {
-  margin: 0;
-  padding: var(--space-3) var(--space-4);
-  border-top: var(--stroke-rule) solid var(--color-rule);
+.explorer-detail .explorer-detail-hint {
+  margin-block-start: auto;
   font-size: var(--font-size-xs);
-  font-stretch: var(--font-width-narrow-label);
-  white-space: nowrap;
   color: var(--color-ink-3);
 }
 .explorer-detail-hint kbd {
-  font: inherit;
-  font-size: 11px;
-  font-weight: var(--font-weight-semibold);
-  padding: 1px 5px;
+  padding: 0 var(--space-1);
   border: var(--stroke-rule) solid var(--color-rule-strong);
-  border-bottom-width: 2px;
-  border-radius: 3px;
-  background: var(--color-surface);
+  border-radius: var(--radius-check);
+  font: inherit;
   color: var(--color-ink-2);
 }
 .explorer-up {
@@ -268,193 +412,43 @@
   margin-inline-end: var(--space-1);
 }
 .explorer-up svg {
-  inline-size: 12px;
-  block-size: 12px;
+  inline-size: var(--size-swatch);
+  block-size: var(--size-swatch);
   fill: none;
   stroke: currentColor;
-  stroke-width: 1.4;
+  stroke-width: var(--stroke-icon);
   stroke-linecap: round;
   stroke-linejoin: round;
 }
-.explorer-up:disabled {
+.explorer-crumbs .explorer-up:disabled {
   opacity: 0.4;
 }
-.explorer-detail-head {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-2);
-  padding: var(--space-4);
-  border-bottom: var(--stroke-rule) solid var(--color-rule);
-}
-.explorer-detail-head p {
-  margin: 0;
-}
-.explorer-detail-cat {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-  font-size: var(--font-size-xs);
-  color: var(--color-ink-2);
-}
-.explorer-detail-name {
-  font-size: var(--font-size-lg);
-  font-weight: var(--font-weight-bold);
-  font-stretch: var(--font-width-heading);
-}
-.explorer-detail-figures {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: var(--space-2);
-  margin: 0;
-}
-.explorer-detail-figures dt {
-  font-size: var(--font-size-xs);
-  color: var(--color-ink-2);
-}
-.explorer-detail-figures dd {
-  margin: 0;
-  font-size: var(--font-size-md);
-}
-.explorer-detail-meter {
-  display: block;
-  height: var(--size-mini-bar);
-  background: var(--color-track);
-}
-.explorer-detail-meter .explorer-meter-fill {
-  display: block;
-  width: auto;
-  height: 100%;
-}
-.explorer-detail-note {
-  font-size: var(--font-size-sm);
-  color: var(--color-ink-2);
-}
-.explorer-detail-list {
-  margin: 0;
-  padding: var(--space-2);
-  list-style: none;
-  font-size: var(--font-size-sm);
-}
-.explorer-detail-list li {
-  display: grid;
-  grid-template-columns: var(--size-swatch) minmax(0, 1fr) auto auto;
-  align-items: center;
-  gap: var(--space-2);
-  padding: var(--space-1) var(--space-2);
-  border-radius: var(--radius-control);
-}
-.explorer-detail-list li[data-on='true'] {
-  background: var(--color-surface-2);
-}
-.explorer-detail-child {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.explorer-detail-pct {
-  min-width: calc(var(--space-8) + var(--space-4));
-  text-align: right;
-  font-variant-numeric: tabular-nums;
-  color: var(--color-ink-2);
-}
 
-/* Color por categoría (design/dataviz.md §1); el texto va en la tinta de su categoría. */
-.explorer-block[data-category='games'],
+/* Muestras de categoría (design/dataviz.md §1). */
 .explorer-swatch[data-category='games'] {
-  fill: var(--color-cat-games);
   background: var(--color-cat-games);
 }
-.explorer-block[data-category='apps'],
 .explorer-swatch[data-category='apps'] {
-  fill: var(--color-cat-apps);
   background: var(--color-cat-apps);
 }
-.explorer-block[data-category='system'],
 .explorer-swatch[data-category='system'] {
-  fill: var(--color-cat-system);
   background: var(--color-cat-system);
 }
-.explorer-block[data-category='dev'],
 .explorer-swatch[data-category='dev'] {
-  fill: var(--color-cat-dev);
   background: var(--color-cat-dev);
 }
-.explorer-block[data-category='other'],
 .explorer-swatch[data-category='other'] {
-  fill: var(--color-cat-other);
   background: var(--color-cat-other);
 }
-.explorer-block[data-category='cache'],
 .explorer-swatch[data-category='cache'] {
-  fill: var(--color-cat-cache);
   background: var(--color-cat-cache);
 }
-.explorer-block[data-category='personal'],
 .explorer-swatch[data-category='personal'] {
-  fill: var(--color-cat-personal);
   background: var(--color-cat-personal);
 }
-.explorer-block[data-category='cloud'],
 .explorer-swatch[data-category='cloud'] {
-  fill: var(--color-cat-cloud);
   background: var(--color-cat-cloud);
 }
-.explorer-block[data-category='unaccounted'],
-.explorer-block[data-category='free'] {
-  fill: var(--color-surface-2);
-}
-.explorer-label[data-category='games'] {
-  color: var(--color-cat-games-ink);
-}
-.explorer-label[data-category='apps'] {
-  color: var(--color-cat-apps-ink);
-}
-.explorer-label[data-category='system'] {
-  color: var(--color-cat-system-ink);
-}
-.explorer-label[data-category='dev'] {
-  color: var(--color-cat-dev-ink);
-}
-.explorer-label[data-category='other'] {
-  color: var(--color-cat-other-ink);
-}
-.explorer-label[data-category='cache'] {
-  color: var(--color-cat-cache-ink);
-}
-.explorer-label[data-category='personal'] {
-  color: var(--color-cat-personal-ink);
-}
-.explorer-label[data-category='cloud'] {
-  color: var(--color-cat-cloud-ink);
-}
-.explorer-label[data-category='unaccounted'],
-.explorer-label[data-category='free'] {
-  color: var(--color-ink);
-}
-
-.explorer-detail-add {
-  gap: var(--space-2);
-}
-.explorer-detail-add-icon {
-  inline-size: 16px;
-  block-size: 16px;
-  fill: none;
-  stroke: currentColor;
-  stroke-width: 1.25;
-  stroke-linecap: round;
-  stroke-linejoin: round;
-}
-.explorer-detail-link {
-  min-height: 0;
-  padding: 0;
-  border: 0;
-  background: none;
-  color: inherit;
-  font: inherit;
-  text-decoration: underline;
-  cursor: pointer;
-}
-
 /* Ruta excluida por el usuario (REQ-097): marca de texto, sin color de serie. */
 .explorer-excluded-mark {
   display: inline-block;
@@ -467,9 +461,5 @@
   font-weight: var(--font-weight-semibold);
   letter-spacing: var(--tracking-caps);
   text-transform: uppercase;
-  vertical-align: 1px;
-}
-
-.explorer-detail-excluded {
-  color: var(--color-ink-2);
+  vertical-align: var(--stroke-rule);
 }

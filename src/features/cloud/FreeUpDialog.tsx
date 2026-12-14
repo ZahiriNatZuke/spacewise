@@ -78,7 +78,7 @@ export function FreeUpDialog({ scanId, onClose }: { scanId: number; onClose: () 
         title={t('cloud.reportTitle')}
         onDismiss={onClose}
         actions={
-          <button type="button" className="settings-button" onClick={onClose}>
+          <button type="button" onClick={onClose}>
             {t('cloud.close')}
           </button>
         }
@@ -114,12 +114,12 @@ export function FreeUpDialog({ scanId, onClose }: { scanId: number; onClose: () 
       }
       actions={
         <>
-          <button type="button" className="settings-button" disabled={busy} onClick={onClose}>
+          <button type="button" disabled={busy} onClick={onClose}>
             {t('cloud.cancel')}
           </button>
           <button
             type="button"
-            className="settings-button settings-button-primary"
+            className="btn-primary"
             disabled={busy || picked.length === 0}
             onClick={run}
           >

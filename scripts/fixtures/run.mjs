@@ -15,6 +15,7 @@ const cases = [
   ['check-exact-versions.mjs', 'exact-versions/bad-cargo', 1],
   ['check-i18n-keys.mjs', 'i18n/good', 0],
   ['check-i18n-keys.mjs', 'i18n/bad', 1],
+  ['check-i18n-keys.mjs', 'i18n/bad-retired-word', 1],
   ['check-personal-paths.mjs', 'personal-paths/good', 0],
   ['check-personal-paths.mjs', 'personal-paths/bad', 1],
   ['check-workflows.mjs', 'workflows/good', 0],

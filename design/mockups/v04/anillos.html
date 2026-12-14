@@ -1,0 +1,529 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Spacewise 0.4 · Maqueta de Explorar</title>
+<link rel="stylesheet" href="comun.css">
+<style>
+.main { overflow: hidden; }
+.migas { display: flex; align-items: center; gap: 4px; margin: 4px 0 0; padding: 0; list-style: none; font-size: 13px; color: var(--ink-2); min-height: 24px; }
+.migas button { border: 0; background: none; padding: 2px 4px; margin-left: -4px; border-radius: 4px; color: var(--ink-2); }
+.migas button:hover { background: var(--track); color: var(--ink); }
+.migas [aria-current] { color: var(--ink); font-weight: 600; }
+.migas svg { width: 12px; height: 12px; color: var(--ink-3); }
+.zona { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr) 272px; gap: 24px; padding: 14px 32px 14px; }
+.lienzo { position: relative; min-height: 0; min-width: 0; }
+.lienzo svg.g { position: absolute; inset: 0; width: 100%; height: 100%; display: block; user-select: none; }
+.g path.arco { stroke: var(--bg); stroke-width: 1; stroke-linejoin: round; outline: none; transition: fill 120ms var(--ease-out), opacity 160ms var(--ease-out); }
+.g .encima { pointer-events: none; }
+.g .rotulo { font-size: 11px; font-weight: 600; font-stretch: 88%; pointer-events: none; transition: opacity 120ms var(--ease-out); }
+.g .rotulo .t { font-weight: 500; }
+.animando .rotulo { opacity: 0; transition: none; }
+.animando path.arco { transition: none; }
+.g .foco-halo { fill: none; stroke: var(--bg); stroke-width: 5; }
+.g .foco { fill: none; stroke: var(--focus); stroke-width: 2; }
+.g .elegido { fill: none; stroke: var(--ink); stroke-width: 1.5; stroke-linejoin: round; }
+.centro { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); border: 0; border-radius: 50%; background: transparent; color: var(--ink);
+  display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; padding: 10px; line-height: 1.25; transition: background 120ms var(--ease-out); }
+.centro:not([disabled]):hover { background: var(--surface-2); }
+.centro .peso { font-size: 18px; font-weight: 650; font-stretch: 86%; font-variant-numeric: tabular-nums; }
+.centro .nom { font-size: 12px; color: var(--ink-2); max-width: 118px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.centro .pct { font-size: 12px; color: var(--ink-2); font-variant-numeric: tabular-nums; }
+.centro svg { width: 14px; height: 14px; color: var(--ink-3); margin-bottom: 2px; }
+.ayuda { position: absolute; z-index: 5; pointer-events: none; background: var(--surface); border: 1px solid var(--rule-strong); border-radius: 4px; box-shadow: var(--shadow); padding: 6px 10px; font-size: 12px; max-width: 240px; opacity: 0; transition: opacity 80ms; }
+.ayuda.ve { opacity: 1; }
+.ayuda b { display: block; }
+
+.panel { display: flex; flex-direction: column; min-height: 0; border-left: 1px solid var(--rule-strong); padding-left: 20px; }
+.panel h2 { margin: 0; font-size: 16px; font-weight: 650; font-stretch: 94%; overflow-wrap: anywhere; line-height: 1.3; }
+.panel .grande { font-size: 22px; font-weight: 650; font-stretch: 86%; font-variant-numeric: tabular-nums; margin: 6px 0 0; line-height: 1.2; }
+.panel .dato { margin: 2px 0 0; font-size: 13px; color: var(--ink-2); overflow-wrap: anywhere; }
+.panel .dato.cat { display: flex; align-items: center; gap: 8px; margin-top: 8px; }
+.panel .acciones { display: grid; gap: 8px; margin: 16px 0 18px; }
+.panel .acciones .btn { justify-content: center; }
+.panel h3 { margin: 0 0 4px; font-size: 13px; font-weight: 600; }
+.panel ul { list-style: none; margin: 0; padding: 0; overflow: auto; }
+.panel li button { display: grid; grid-template-columns: 10px 1fr auto; gap: 8px; align-items: center; width: 100%; padding: 5px 6px; margin-left: -6px; border: 0; border-radius: 4px; background: none; text-align: left; font-size: 13px; }
+.panel li button:hover, .panel li button.sobre { background: var(--track); }
+.panel li span:nth-child(2) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cuadro { width: 10px; height: 10px; flex: none; }
+.leyenda { min-height: 54px; align-content: flex-start; display: flex; flex-wrap: wrap; gap: 4px 16px; padding: 0 32px 14px; margin: 0; list-style: none; font-size: 12px; color: var(--ink-2); }
+.leyenda li { display: flex; gap: 6px; align-items: center; }
+.modo { display: flex; align-self: flex-start; border: 1px solid var(--rule-strong); border-radius: 4px; overflow: hidden; font-size: 13px; }
+.modo button { border: 0; background: none; padding: 5px 14px; color: var(--ink-2); }
+.modo button:hover { color: var(--ink); }
+.modo button[aria-pressed="true"] { background: var(--surface); color: var(--ink); font-weight: 600; }
+@media (prefers-reduced-motion: reduce) { .g path.arco, .g .rotulo { transition-duration: 80ms; } }
+</style>
+</head>
+<body>
+<div class="window"><main class="main">
+  <div class="head"><div><h1>Explorar Data (D:)</h1><ol class="migas" id="migas" aria-label="Dónde estás"></ol></div>
+    <div class="modo" id="forma" role="group" aria-label="Forma del mapa"><button type="button" data-f="mosaico">Mosaico</button><button type="button" data-f="anillos">Anillos</button></div></div>
+  <div class="zona">
+    <div class="lienzo" id="lienzo">
+      <svg class="g" id="g" role="tree" aria-label="Carpetas de Data (D:) por tamaño"></svg>
+      <button class="centro" id="centro" type="button"></button>
+      <div class="ayuda" id="ayuda" aria-hidden="true"></div>
+    </div>
+    <aside class="panel" id="panel" aria-label="Lo seleccionado"></aside>
+  </div>
+  <ul class="leyenda" id="leyenda"></ul>
+</main></div>
+<div class="maqueta">
+  <fieldset><legend>Un clic</legend>
+    <label><input type="radio" name="clic" value="elige" checked>lo selecciona (doble clic entra)</label>
+    <label><input type="radio" name="clic" value="entra">entra directamente</label></fieldset>
+  <fieldset><legend>Transición</legend>
+    <label><input type="radio" name="vel" value="1" checked>normal</label>
+    <label><input type="radio" name="vel" value="6">lenta, para mirarla</label></fieldset>
+</div>
+<div class="sr" aria-live="polite" id="voz"></div>
+
+<script src="comun.js"></script>
+<script>
+const CAT = { juegos: "Juegos", docs: "Archivos personales", dev: "Desarrollo", otros: "Otros", cache: "Temporales y cachés", apps: "Aplicaciones" };
+// [nombre, categoría | null (hereda), GB | hijos, opciones]
+const mas = (n, t) => [`${n} elementos pequeños`, null, t, { mas: n }];
+const ARBOL = ["Data (D:)", "otros", [
+  ["SteamLibrary", "juegos", [
+    ["common", null, [
+      ["Baldur's Gate 3", null, [["Data", null, [["Packs", null, 98.4], ["Video", null, 21.2], mas(34, 6.1)]], ["bin", null, 9.8], mas(12, 5.1)]],
+      ["Cyberpunk 2077", null, [["archive", null, [["pc", null, 71.2], mas(8, 2.4)]], ["engine", null, 6.6], mas(20, 1.9)]],
+      ["Dota 2", null, [["game", null, 44.8], ["content", null, 9.2], mas(9, 1.2)]],
+      ["Hades II", null, 12.3], mas(17, 24.6)]],
+    ["shadercache", "cache", [["1091500", null, 8.8], ["570", null, 5.1], mas(22, 4.9)]],
+    ["workshop", null, [["content", null, 13.2], mas(6, 1.4)]], mas(5, 2.8)]],
+  ["Grabaciones", "docs", [
+    ["clips", null, [["War Dogs", null, 17.3], ["Dota 2", null, 9.4], mas(41, 3.7)]],
+    ["sesiones", null, 11.7], ["exportado", null, [["reels", null, 8.2], ["borradores", null, 5.9]]]]],
+  ["Proyectos", "dev", [
+    ["motor", null, [["target", null, [["debug", null, 13.8], ["release", null, 5.2]]], [".git", null, 2.1, { prot: true }], ["assets", null, 3.4], mas(14, 0.8)]],
+    ["tienda", null, [["node_modules", null, 2.9], [".git", null, 1.2, { prot: true }], ["public", null, 4.1], mas(11, 0.6)]],
+    ["panel", null, [["node_modules", null, 2.4], ["datos", null, 6.7], [".git", null, 0.8, { prot: true }], mas(9, 0.5)]],
+    ["laboratorio", null, [["experimentos", null, 9.7], ["conjuntos", null, 11.9]]],
+    ["web", null, [["src", null, 1.1], ["dist", null, 0.5], ["medios", null, 3.3]]], mas(13, 7.4)]],
+  ["Modelos", "otros", [
+    ["lenguaje", null, [["31B-Q4", null, 18.9], ["14B-Q6", null, 12.1], ["8B-Q8", null, 8.5], mas(3, 2.1)]],
+    ["imagen", null, [["base", null, 6.9], ["ajustes", null, 4.7]]]]],
+  ["Fotos", "docs", [["2026", null, 14.6], ["2025", null, 11.8], ["2024", null, 7.7], mas(6, 3.1)]],
+  ["Copias", "docs", [["equipo", null, 19.4], ["móvil", null, 8.6]], { prot: true }],
+  ["Programas", "apps", [["Edición", null, 9.9], ["Herramientas", null, 6.2], mas(8, 2.2)]],
+  ["Cachés", "cache", [["pnpm", null, 5.4], ["npm", null, 2.9], ["Temp", null, 1.2]]],
+  mas(23, 6.3)]];
+
+/* ---------- Árbol ---------- */
+const TODO = [];
+(function monta([n, c, v, o = {}], padre) {
+  const d = { id: TODO.length, n, cat: c ?? padre.cat, padre, prof: padre ? padre.prof + 1 : 0, prot: o.prot || padre?.prot, mas: o.mas, hijos: [] };
+  d.catPropia = c;
+  TODO.push(d);
+  d.hijos = Array.isArray(v) ? v.map((h) => monta(h, d)) : [];
+  d.t = Array.isArray(v) ? d.hijos.reduce((a, h) => a + h.t, 0) : v;
+  // De mayor a menor; lo pequeño agrupado, siempre al final.
+  d.hijos.sort((a, b) => !!a.mas - !!b.mas || b.t - a.t);
+  return d;
+})(ARBOL, null);
+const RAIZ = TODO[0], VUELTA = Math.PI * 2;
+RAIZ.x0 = 0; RAIZ.x1 = VUELTA;
+for (const d of TODO.slice().sort((a, b) => a.prof - b.prof)) {
+  let x = d.x0;
+  for (const h of d.hijos) { h.x0 = x; x += ((d.x1 - d.x0) * h.t) / d.t; h.x1 = x; }
+}
+const ruta = (d) => (d.padre ? ruta(d.padre).replace(/\\?$/, "\\") + d.n : "D:\\");
+const dentro = (d, a) => { for (let p = d; p; p = p.padre) if (p === a) return true; return false; };
+const entra = (d) => d.hijos.length > 0;
+
+/* ---------- Color: mezcla en oklab ---------- */
+const aLin = (c) => (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4), deLin = (c) => (c <= 0.0031308 ? 12.92 * c : 1.055 * c ** (1 / 2.4) - 0.055);
+const lin = (h) => [1, 3, 5].map((i) => aLin(parseInt(h.slice(i, i + 2), 16) / 255));
+function oklab(h) {
+  const [r, g, b] = lin(h);
+  const l = Math.cbrt(0.4122214708 * r + 0.5363325363 * g + 0.0514459929 * b), m = Math.cbrt(0.2119034982 * r + 0.6806995451 * g + 0.1073969566 * b), s = Math.cbrt(0.0883024619 * r + 0.2817188376 * g + 0.6299787005 * b);
+  return [0.2104542553 * l + 0.793617785 * m - 0.0040720468 * s, 1.9779984951 * l - 2.428592205 * m + 0.4505937099 * s, 0.0259040371 * l + 0.7827717662 * m - 0.808675766 * s];
+}
+function hex([L, a, b]) {
+  const l = (L + 0.3963377774 * a + 0.2158037573 * b) ** 3, m = (L - 0.1055613458 * a - 0.0638541728 * b) ** 3, s = (L - 0.0894841775 * a - 1.291485548 * b) ** 3;
+  return "#" + [4.0767416621 * l - 3.3077115913 * m + 0.2309699292 * s, -1.2684380046 * l + 2.6097574011 * m - 0.3413193965 * s, -0.0041960863 * l - 0.7034186147 * m + 1.707614701 * s]
+    .map((c) => Math.round(255 * Math.min(1, Math.max(0, deLin(Math.max(0, c))))).toString(16).padStart(2, "0")).join("");
+}
+const mezcla = (a, b, t) => { const A = oklab(a), B = oklab(b); return hex(A.map((v, i) => v + (B[i] - v) * t)); };
+const lum = (h) => { const [r, g, b] = lin(h); return 0.2126 * r + 0.7152 * g + 0.0722 * b; };
+const contraste = (a, b) => { const [x, y] = [lum(a), lum(b)].sort((p, q) => q - p); return (x + 0.05) / (y + 0.05); };
+const token = (n) => getComputedStyle(raiz).getPropertyValue(n).trim();
+
+// Nivel: 0/7/13 %. Hermanos de la misma categoría: un paso más cada uno, para que no se fundan.
+function colorear() {
+  const fondo = token("--surface"), tinta = token("--ink");
+  const claros = raiz.dataset.tema === "oscuro" ? ["#121617", "#e6eae8"] : ["#161b1d", "#ffffff"];
+  for (const d of TODO) {
+    const base = token(`--c-${d.cat}`), nivel = Math.max(0, d.prof - vista.prof - 1);
+    let paso = 0;
+    for (let p = d; p && p !== vista && p.padre; p = p.padre) {
+      if (p.mas) continue;
+      const iguales = p.padre.hijos.filter((h) => h.cat === p.cat && !h.mas);
+      paso += (p.padre === vista ? 0.09 : 0.035) * (iguales.indexOf(p) % 5);
+    }
+    let T = d.mas ? 0.55 : Math.min(0.38, [0, 0.07, 0.13][Math.min(2, nivel)] + paso);
+    const legible = () => Math.max(...claros.map((c) => contraste(c, d.color)));
+    d.color = mezcla(base, fondo, T);
+    while (!d.mas && T > 0 && legible() < 4.5) d.color = mezcla(base, fondo, (T = Math.max(0, T - 0.02)));
+    d.colorHover = mezcla(d.color, tinta, 0.14);
+    // La tinta oscura manda mientras se lea bien, para que no salte entre hermanos.
+    const osc = contraste(claros[0], d.color);
+    d.tinta = osc >= 4.5 || osc >= contraste(claros[1], d.color) ? claros[0] : claros[1];
+  }
+}
+
+/* ---------- Geometría ---------- */
+const NS = "http://www.w3.org/2000/svg", svg = document.getElementById("g"), lienzo = document.getElementById("lienzo");
+const el = (n, a = {}, p) => { const x = document.createElementNS(NS, n); for (const k in a) x.setAttribute(k, a[k]); p?.append(x); return x; };
+let vista = RAIZ, radios = [78, 138, 194, 244], elegido = null, sobre = null, conFoco = null, animacion = 0, animando = false, vel = 1, modo = "elige";
+const pt = (r, a) => `${(r * Math.sin(a)).toFixed(2)},${(-r * Math.cos(a)).toFixed(2)}`;
+function arco(x0, x1, r0, r1) {
+  const f = Math.min(x1, x0 + VUELTA - 0.0001), L = f - x0 > Math.PI ? 1 : 0;
+  return `M${pt(r1, x0)}A${r1},${r1} 0 ${L} 1 ${pt(r1, f)}L${pt(r0, f)}A${r0},${r0} 0 ${L} 0 ${pt(r0, x0)}Z`;
+}
+const radio = (k) => { // k = 0 es el borde del centro; admite valores intermedios durante la animación
+  const c = Math.min(3, Math.max(0, k)), i = Math.min(2, Math.floor(c));
+  return radios[i] + (radios[i + 1] - radios[i]) * (c - i);
+};
+const LIM = (v) => Math.min(1, Math.max(0, v));
+function destino(d, v) {
+  const u = VUELTA / (v.x1 - v.x0), p = d.prof - v.prof;
+  return { a: LIM((d.x0 - v.x0) * u / VUELTA) * VUELTA, b: LIM((d.x1 - v.x0) * u / VUELTA) * VUELTA, k: p - 1, o: p >= 1 && p <= 3 && dentro(d, v) ? 1 : 0 };
+}
+/* Mosaico: dos niveles, con la franja del rótulo en el primero. */
+let mosaico = Q.get("forma") === "mosaico", caja = { x: 0, y: 0, w: 600, h: 400 };
+function cuadrar(hijos, r, sale) {
+  let resto = hijos.filter((h) => h.t > 0), { x, y, w, h } = r, total = resto.reduce((a, d) => a + d.t, 0);
+  while (resto.length && w > 0 && h > 0) {
+    const lado = Math.min(w, h), k = (w * h) / total;
+    let n = 1, s = resto[0].t, peor = Infinity;
+    const mide = (c, sum) => Math.max((lado * lado * resto[0].t * k) / (sum * k) ** 2, (sum * k) ** 2 / (lado * lado * resto[c - 1].t * k));
+    peor = mide(1, s);
+    while (n < resto.length && mide(n + 1, s + resto[n].t) <= peor) { s += resto[n].t; n++; peor = mide(n, s); }
+    const g = (s * k) / lado;
+    let p = 0;
+    for (const d of resto.slice(0, n)) {
+      const l = (d.t / s) * lado;
+      sale(d, w >= h ? { x, y: y + p, w: g, h: l } : { x: x + p, y, w: l, h: g });
+      p += l;
+    }
+    if (w >= h) { x += g; w -= g; } else { y += g; h -= g; }
+    total -= s;
+    resto = resto.slice(n);
+  }
+}
+function planoDe(v) {
+  const m = new Map();
+  cuadrar(v.hijos, caja, (d, r) => {
+    m.set(d, { ...r, o: 1 });
+    if (d.hijos.length && r.w > 8 && r.h > 34) cuadrar(d.hijos, { x: r.x, y: r.y + 26, w: r.w, h: r.h - 26 }, (h, q) => m.set(h, { ...q, o: 1 }));
+  });
+  return m;
+}
+const llevar = (r, de, a) => ({ x: a.x + ((r.x - de.x) * a.w) / de.w, y: a.y + ((r.y - de.y) * a.h) / de.h, w: (r.w * a.w) / de.w, h: (r.h * a.h) / de.h });
+const NADA = { x: 0, y: 0, w: 0, h: 0, o: 0 };
+function metasMosaico(previa, v) {
+  const m = planoDe(v);
+  // Todo el plano se acerca o se aleja con la carpeta a la que se entra o de la que se sale.
+  let de = null, a = null;
+  if (previa !== v && dentro(v, previa) && v.act?.o) { de = { ...v.act }; a = caja; }
+  else if (previa !== v && m.get(previa)) { de = caja; a = m.get(previa); }
+  for (const d of TODO.slice(1)) {
+    const f = m.get(d), hoy = d.act ?? NADA;
+    d.des = { ...hoy };
+    if (f) { d.meta = f; if (!hoy.o) d.des = { ...(de ? llevar(f, a, de) : f), o: 0 }; }
+    else d.meta = { ...(de && hoy.o ? llevar(hoy, de, a) : hoy), o: 0 };
+  }
+}
+const defs = el("defs", {}, svg), capa = el("g", {}, svg), capaR = el("g", { class: "encima" }, svg), capaT = el("g", { class: "encima" }, svg), capaF = el("g", { class: "encima" }, svg);
+defs.innerHTML = `<pattern id="ray" width="8" height="8" patternUnits="userSpaceOnUse" patternTransform="rotate(135)"><path d="M0 0V8" stroke="var(--ink)" stroke-opacity=".35"/></pattern>
+  <pattern id="ray-mas" width="8" height="8" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><path d="M0 0V8" stroke="var(--ink)" stroke-opacity=".18"/></pattern>`;
+for (const d of TODO.slice(1)) {
+  d.el = el("path", { class: "arco", role: "treeitem", tabindex: -1, "data-id": d.id, "aria-label": `${d.n}, ${gb(d.t)}${d.prot ? ", protegido" : ""}` }, capa);
+  if (d.prot || d.mas) d.ray = el("path", { fill: `url(#${d.prot ? "ray" : "ray-mas"})` }, capaR);
+}
+
+function dibujaArcos() {
+  for (const d of TODO.slice(1)) {
+    const c = d.act, r0 = mosaico ? 0 : radio(c.k), r1 = mosaico ? 0 : radio(c.k + 1) + (!animando && d === sobre ? 3 : 0);
+    const ve = c.o > 0.01 && (mosaico ? c.w > 0.5 && c.h > 0.5 : c.b - c.a > 0.0005 && r1 - r0 > 0.5);
+    d.el.style.display = ve ? "" : "none";
+    if (d.ray) d.ray.style.display = ve ? "" : "none";
+    if (!ve) continue;
+    const p = mosaico ? `M${c.x.toFixed(1)},${c.y.toFixed(1)}h${c.w.toFixed(1)}v${c.h.toFixed(1)}h${(-c.w).toFixed(1)}Z` : arco(c.a, c.b, r0, r1);
+    d.el.setAttribute("d", p);
+    d.ray?.setAttribute("d", p);
+  }
+}
+function pintaEstado() {
+  const foco = sobre;
+  for (const d of TODO.slice(1)) {
+    const rel = !foco || dentro(d, foco) || dentro(foco, d);
+    const o = (d.act?.o ?? 0) * (atenuar && !rel ? 0.35 : 1);
+    d.el.style.fill = d === foco ? d.colorHover : d.color;
+    d.el.style.opacity = o;
+    d.el.style.cursor = entra(d) ? "pointer" : "default";
+    d.el.style.pointerEvents = d.act?.o > 0.5 ? "" : "none";
+    if (d.ray) d.ray.style.opacity = o;
+    d.rot?.forEach((t) => { t.style.opacity = atenuar && !rel ? 0.35 : ""; });
+  }
+  capaF.replaceChildren();
+  if (animando) return;
+  const visible = (d) => d && d !== vista && d.act.o === 1;
+  if (visible(elegido)) el("path", { class: "elegido", d: elegido.el.getAttribute("d") }, capaF);
+  if (visible(conFoco)) for (const c of ["foco-halo", "foco"]) el("path", { class: c, d: conFoco.el.getAttribute("d") }, capaF);
+}
+
+/* ---------- Rótulos ---------- */
+const regla = document.createElement("canvas").getContext("2d");
+function recorta(t, w, fuente) {
+  regla.font = fuente;
+  const ancho = (s) => regla.measureText(s).width * 0.93; // la letra va estrechada al 88 %
+  if (ancho(t) <= w) return t;
+  let s = t;
+  while (s.length > 2 && ancho(s + "…") > w) s = s.slice(0, -1);
+  return s.length > 2 ? s.trimEnd() + "…" : "";
+}
+function rotular() {
+  capaT.replaceChildren();
+  defs.querySelectorAll("path[id^=via]").forEach((p) => p.remove());
+  for (const d of TODO.slice(1)) {
+    const c = d.act;
+    d.rot = [];
+    if (c.o !== 1) continue;
+    if (mosaico) { rotularPieza(d, c); continue; }
+    const r0 = radio(c.k), r1 = radio(c.k + 1), m = (r0 + r1) / 2, largo = (c.b - c.a) * m;
+    if (largo < 56 || d.mas) {
+      if (d.prot && largo >= 24) candado(d, m, (c.a + c.b) / 2);
+      continue;
+    }
+    const medio = (c.a + c.b) / 2, abajo = medio > Math.PI / 2 && medio < Math.PI * 1.5, dos = largo >= 110;
+    const texto = (cad, r, cl, extra = "") => {
+      const w = (c.b - c.a) * r - 9, s = recorta(cad, w, "600 11px Archivo");
+      if (!s) return;
+      const id = `via-${d.id}-${cl}`, a = c.a + 0.0001, b = Math.min(c.b, c.a + VUELTA - 0.001), L = b - a > Math.PI ? 1 : 0;
+      el("path", { id, fill: "none", d: abajo ? `M${pt(r, b)}A${r},${r} 0 ${L} 0 ${pt(r, a)}` : `M${pt(r, a)}A${r},${r} 0 ${L} 1 ${pt(r, b)}` }, defs);
+      const t = el("text", { class: `rotulo ${extra}`, fill: d.tinta, "text-anchor": "middle" }, capaT), tp = el("textPath", { href: `#${id}`, startOffset: "50%" }, t);
+      tp.textContent = s;
+      d.rot.push(t);
+    };
+    const base = abajo ? 4 : -4; // la línea base cae hacia fuera o hacia dentro según el sentido
+    if (dos) {
+      texto(d.n, m + base + (abajo ? -7 : 7), "n");
+      texto(gb(d.t), m + base + (abajo ? 7 : -7), "t", "t");
+    } else texto(d.n, m + base, "n");
+  }
+}
+function rotularPieza(d, c) {
+  if (c.w < 72 || c.h < 28 || d.mas) {
+    if (d.prot && c.w >= 24 && c.h >= 24) candadoEn(d, c.x + c.w / 2, c.y + c.h / 2);
+    return;
+  }
+  const pon = (t, x, y, w, cl = "", ancla = "start") => {
+    const s = recorta(t, w, "600 11px Archivo");
+    if (!s) return;
+    const e = el("text", { class: `rotulo ${cl}`, x, y, fill: d.tinta, "text-anchor": ancla }, capaT);
+    e.textContent = s;
+    d.rot.push(e);
+  };
+  const tam = gb(d.t), franja = d.padre === vista, aLado = franja && c.w >= 130;
+  pon(d.n, c.x + 8, c.y + 17, c.w - (aLado ? 76 : 16), "pieza");
+  if (aLado) pon(tam, c.x + c.w - 8, c.y + 17, 66, "t pieza", "end");
+  else if (c.h >= 42 && !(franja && d.hijos.length)) pon(tam, c.x + 8, c.y + 32, c.w - 16, "t");
+  if (d.prot && c.h >= 60 && !(franja && d.hijos.length)) candadoEn(d, c.x + 15, c.y + c.h - 14);
+}
+function candadoEn(d, x, y) {
+  const g = el("g", { class: "rotulo", transform: `translate(${x - 7},${y - 7}) scale(.875)`, fill: "none", stroke: d.tinta, "stroke-width": 1.6, "stroke-linecap": "round" }, capaT);
+  g.innerHTML = ICONO.candado;
+  d.rot.push(g);
+}
+function candado(d, r, a) {
+  const g = el("g", { class: "rotulo", transform: `translate(${(r * Math.sin(a) - 7).toFixed(1)},${(-r * Math.cos(a) - 7).toFixed(1)}) scale(.875)`, fill: "none", stroke: d.tinta, "stroke-width": 1.6, "stroke-linecap": "round" }, capaT);
+  g.innerHTML = ICONO.candado;
+  d.rot.push(g);
+}
+
+/* ---------- Navegar ---------- */
+const suave = (t) => 1 - (1 - t) ** 4;
+const quieto = matchMedia("(prefers-reduced-motion: reduce)");
+function ir(v, alFoco) {
+  if (v === vista && TODO[1].act) return;
+  const teclado = alFoco || svg.contains(document.activeElement);
+  const previa = vista, baja = dentro(v, previa);
+  cancelAnimationFrame(animacion);
+  sobre = null; atenuar = false; ocultaAyuda();
+  vista = v;
+  elegido = null;
+  conFoco = teclado ? (baja ? v.hijos[0] : TODO.find((d) => d.padre === v && dentro(previa, d)) ?? v.hijos[0]) : null;
+  colorear();
+  if (mosaico) metasMosaico(previa, v);
+  else for (const d of TODO.slice(1)) { d.des = { ...d.act }; d.meta = destino(d, v); }
+  animando = true;
+  lienzo.classList.add("animando");
+  const dur = (quieto.matches ? 0 : 360) * vel, t0 = performance.now();
+  pintaTodo();
+  const paso = (ahora) => {
+    const t = dur ? Math.min(1, (ahora - t0) / dur) : 1, s = suave(t);
+    for (const d of TODO.slice(1)) {
+      const i = d.des, f = d.meta, q = (x, y) => x + (y - x) * s;
+      // Lo que sale se va pronto; lo que entra espera a que haya sitio.
+      const o = f.o > i.o ? LIM((t - 0.3) / 0.5) : f.o < i.o ? 1 - LIM(t / 0.4) : f.o;
+      d.act = mosaico ? { x: q(i.x, f.x), y: q(i.y, f.y), w: q(i.w, f.w), h: q(i.h, f.h), o } : { a: q(i.a, f.a), b: q(i.b, f.b), k: q(i.k, f.k), o };
+    }
+    if (t === 1) {
+      animando = false;
+      medir(); // por si la ventana cambió de tamaño durante la transición
+      requestAnimationFrame(() => lienzo.classList.remove("animando"));
+      if (conFoco) conFoco.el.focus({ preventScroll: true });
+      return;
+    }
+    dibujaArcos(); pintaEstado();
+    animacion = requestAnimationFrame(paso);
+  };
+  animacion = requestAnimationFrame(paso);
+  document.getElementById("voz").textContent = `Dentro de ${v.n}, ${gb(v.t)}`;
+}
+const sube = () => vista.padre && ir(vista.padre);
+function seleccionar(d) { elegido = d; pintaEstado(); panel(); }
+
+/* ---------- Centro, panel, migas ---------- */
+const pctDe = (d) => `${f1.format((d.t / d.padre.t) * 100)} % de ${d.padre.n}`;
+const centro = document.getElementById("centro");
+function pintaCentro() {
+  const d = sobre ?? conFoco;
+  const ver = d ?? vista, sub = vista.padre;
+  centro.disabled = !sub;
+  centro.setAttribute("aria-label", sub ? `Subir a ${sub.n}` : `${vista.n}, ${gb(vista.t)}`);
+  centro.innerHTML = `${sub && !d ? icono("subir") : ""}<span class="peso">${gb(ver.t)}</span><span class="nom">${ver.n}</span>${d ? `<span class="pct">${f1.format((d.t / d.padre.t) * 100)} %</span>` : ""}`;
+}
+function panel() {
+  const d = elegido ?? vista, p = document.getElementById("panel"), cats = new Set();
+  (function junta(x) { x.hijos.length ? x.hijos.forEach(junta) : cats.add(x.cat); })(d);
+  const limpia = !d.prot && !d.mas && d !== RAIZ;
+  p.innerHTML = `<h2>${d.n}</h2><p class="grande">${gb(d.t)}</p>${d.padre ? `<p class="dato">${pctDe(d)}</p>` : ""}
+    ${d.mas ? `<p class="dato">${gb(d.t / d.mas)} de media. Son demasiado pequeños para dibujarlos uno a uno.</p>` : `<p class="dato">${ruta(d)}</p>`}
+    <p class="dato cat">${cats.size > 1 ? `Contiene ${cats.size} categorías` : `<i class="cuadro" style="background:var(--c-${d.cat})"></i>${CAT[d.cat]}`}</p>
+    ${d.prot ? `<p class="dato cat">${icono("candado")}Protegido: Spacewise no lo toca.</p>` : ""}
+    <div class="acciones">${entra(d) && d !== vista ? `<button class="btn" type="button" data-entra>Entrar</button>` : ""}
+      ${limpia ? `<button class="btn" type="button" data-anade>Añadir a la limpieza</button>` : ""}
+      ${d.mas ? "" : `<button class="btn" type="button">Abrir en el Explorador</button>`}</div>
+    ${d.hijos.length ? `<h3>Lo más grande dentro</h3><ul>${d.hijos.slice(0, 9).map((h) => `<li><button type="button" data-id="${h.id}"><i class="cuadro" style="background:${h.color}"></i><span>${h.n}</span><span class="num">${gb(h.t)}</span></button></li>`).join("")}</ul>` : ""}`;
+}
+function migas() {
+  const c = [];
+  for (let p = vista; p; p = p.padre) c.unshift(p);
+  document.getElementById("migas").innerHTML = c.map((p, i) => `<li style="display:flex;align-items:center;gap:8px">${i ? icono("chev") : ""}${p === vista ? `<span aria-current="true">${p.n}</span>` : `<button type="button" data-id="${p.id}">${p.n}</button>`}</li>`).join("");
+}
+function pintaTodo() { pintaCentro(); panel(); migas(); leyenda(); }
+function leyenda() {
+  const s = new Set(); let prot = false, peq = false;
+  for (const d of TODO) if (dentro(d, vista) && d !== vista && d.prof - vista.prof <= 3) { s.add(d.cat); prot ||= d.prot; peq ||= d.mas; }
+  const raya = (a, o) => `background:repeating-linear-gradient(${a}deg,color-mix(in srgb,var(--ink) ${o}%,var(--track)) 0 1px,var(--track) 1px 4px)`;
+  const falta = vista === RAIZ ? `<li style="margin-left:auto">Faltan 4,2 GB del sistema que no se ven sin permisos de administrador</li>` : "";
+  document.getElementById("leyenda").innerHTML = Object.keys(CAT).filter((c) => s.has(c)).map((c) => `<li><i class="cuadro" style="background:var(--c-${c})"></i>${CAT[c]}</li>`).join("")
+    + (peq ? `<li><i class="cuadro" style="${raya(45, 40)}"></i>Elementos pequeños, juntos</li>` : "") + (prot ? `<li><i class="cuadro" style="${raya(135, 75)}"></i>Protegido</li>` : "") + falta;
+}
+
+/* ---------- Ratón ---------- */
+let atenuar = false, relojA = 0, relojT = 0;
+const ayuda = document.getElementById("ayuda"), porId = (n) => TODO[+n];
+const ocultaAyuda = () => { clearTimeout(relojT); ayuda.classList.remove("ve"); };
+function señala(d) {
+  if (animando || d === sobre) return;
+  sobre = d;
+  clearTimeout(relojA);
+  if (!d) atenuar = false; else if (!atenuar) relojA = setTimeout(() => { atenuar = true; pintaEstado(); }, 80);
+  dibujaArcos(); pintaEstado(); pintaCentro();
+  document.querySelectorAll("#panel li button").forEach((b) => b.classList.toggle("sobre", !!d && +b.dataset.id === d.id));
+}
+svg.addEventListener("pointermove", (ev) => {
+  const p = ev.target.closest?.("path.arco"), d = p ? porId(p.dataset.id) : null;
+  if (animando) return;
+  const otro = d !== sobre;
+  señala(d);
+  if (!d) return ocultaAyuda();
+  const r = lienzo.getBoundingClientRect(), x = ev.clientX - r.left, y = ev.clientY - r.top;
+  if (otro) ayuda.innerHTML = `<b>${d.n}</b>${gb(d.t)} · ${pctDe(d)}${d.mas ? `<br>${gb(d.t / d.mas)} de media` : ""}`;
+  ayuda.style.left = `${Math.min(x + 14, r.width - ayuda.offsetWidth)}px`;
+  ayuda.style.top = `${Math.min(y + 16, r.height - ayuda.offsetHeight)}px`;
+  if (otro && !ayuda.classList.contains("ve")) { clearTimeout(relojT); relojT = setTimeout(() => ayuda.classList.add("ve"), 120); }
+});
+svg.addEventListener("pointerleave", () => { señala(null); ocultaAyuda(); });
+svg.addEventListener("pointerdown", (ev) => ev.preventDefault()); // el ratón no deja anillo de foco
+svg.addEventListener("click", (ev) => {
+  const p = ev.target.closest("path.arco");
+  if (!p) { elegido = null; pintaEstado(); panel(); return; }
+  const d = porId(p.dataset.id);
+  if (modo === "entra" && entra(d)) ir(d); else seleccionar(d);
+});
+svg.addEventListener("dblclick", (ev) => {
+  const p = ev.target.closest("path.arco");
+  if (p && modo === "elige" && entra(porId(p.dataset.id))) ir(porId(p.dataset.id));
+});
+centro.addEventListener("click", sube);
+document.getElementById("migas").addEventListener("click", (ev) => { const b = ev.target.closest("button"); if (b) ir(porId(b.dataset.id)); });
+const pan = document.getElementById("panel");
+pan.addEventListener("click", (ev) => {
+  const b = ev.target.closest("button");
+  if (!b) return;
+  if ("entra" in b.dataset) ir(elegido);
+  else if ("anade" in b.dataset) b.textContent = b.textContent.startsWith("Añadir") ? "En la limpieza · Quitar" : "Añadir a la limpieza";
+  else if (b.dataset.id) { const d = porId(b.dataset.id); d.act.o === 1 ? seleccionar(d) : ir(d.padre); }
+});
+pan.addEventListener("pointerover", (ev) => { const b = ev.target.closest("li button"), d = b && porId(b.dataset.id); señala(d && d.act.o === 1 ? d : null); });
+pan.addEventListener("pointerleave", () => señala(null));
+
+/* ---------- Teclado ---------- */
+svg.setAttribute("tabindex", 0);
+const enfoca = (d) => { if (d) { conFoco = d; d.el.focus({ preventScroll: true }); pintaEstado(); pintaCentro(); } };
+svg.addEventListener("focus", () => { if (!animando) enfoca(conFoco ?? vista.hijos[0]); });
+svg.addEventListener("focusin", (ev) => { if (ev.target !== svg) svg.setAttribute("tabindex", -1); });
+svg.addEventListener("focusout", (ev) => { if (!svg.contains(ev.relatedTarget) && !animando) { svg.setAttribute("tabindex", 0); conFoco = null; pintaEstado(); pintaCentro(); } });
+svg.addEventListener("keydown", (ev) => {
+  const d = conFoco, k = ev.key;
+  if (!d) return;
+  const her = d.padre.hijos, i = her.indexOf(d);
+  const hace = { ArrowRight: () => enfoca(her[(i + 1) % her.length]), ArrowLeft: () => enfoca(her[(i - 1 + her.length) % her.length]),
+    ArrowDown: () => d.hijos[0]?.act.o === 1 && enfoca(d.hijos[0]), ArrowUp: () => d.padre !== vista && enfoca(d.padre),
+    Home: () => enfoca(her[0]), End: () => enfoca(her[her.length - 1]), Enter: () => (entra(d) ? ir(d, true) : seleccionar(d)), " ": () => seleccionar(d),
+    Backspace: () => vista.padre && ir(vista.padre, true), Escape: () => vista.padre && ir(vista.padre, true) }[k];
+  if (hace) { ev.preventDefault(); hace(); }
+});
+
+/* ---------- Arranque ---------- */
+function medir() {
+  const { width: w, height: h } = lienzo.getBoundingClientRect(), R = Math.max(150, Math.min(w, h) / 2 - 6);
+  radios = [0.31, 0.565, 0.795, 1].map((f) => f * R);
+  svg.setAttribute("viewBox", mosaico ? `0 0 ${w} ${h}` : `${-w / 2} ${-h / 2} ${w} ${h}`);
+  caja = { x: 0.5, y: 0.5, w: w - 1, h: h - 1 };
+  centro.hidden = mosaico;
+  const lado = `${Math.round(radios[0] * 2 - 8)}px`;
+  centro.style.width = centro.style.height = lado;
+  if (animando) return;
+  if (mosaico) { const m = planoDe(vista); for (const d of TODO.slice(1)) d.act = m.get(d) ?? NADA; }
+  else for (const d of TODO.slice(1)) d.act = destino(d, vista);
+  dibujaArcos(); pintaEstado(); rotular();
+}
+const forma = document.getElementById("forma");
+function ponForma(m) {
+  if (animando) return;
+  mosaico = m;
+  forma.querySelectorAll("button").forEach((b) => b.setAttribute("aria-pressed", (b.dataset.f === "mosaico") === m));
+  medir();
+}
+forma.addEventListener("click", (ev) => { const b = ev.target.closest("button"); if (b) ponForma(b.dataset.f === "mosaico"); });
+ventana("explorar");
+opcionTema(() => { colorear(); pintaEstado(); rotular(); pintaTodo(); });
+document.querySelector(".maqueta").addEventListener("change", ({ target: t }) => { if (t.name === "clic") modo = t.value; if (t.name === "vel") vel = +t.value; });
+for (const d of TODO.slice(1)) d.act = mosaico ? NADA : destino(d, vista);
+ponForma(mosaico);
+colorear();
+pintaTodo();
+document.fonts.load("600 11px Archivo").finally(() => new ResizeObserver(medir).observe(lienzo));
+</script>
+</body>
+</html>

@@ -24,7 +24,7 @@ for example "Judges: result-reviewer-1, result-reviewer-2". -->
 | REQ-006 | sí | sí | Descuenta también lo del ayudante de administrador. |
 | REQ-007 | sí | sí | Estado único en la app: no se pierde al cambiar de vista. |
 | REQ-008 | sí | sí | Las tareas de la 0.3.0 pierden solo esa regla. |
-| REQ-009 | sí | tras publicar | Se comprueba en la release. |
+| REQ-009 | sí | sí | Comprobada tras la descarga. |
 | REQ-010 | sí | sí | |
 | REQ-011 | sí | sí | Capturas de la app real. |
 | REQ-012 | sí | sí | La juzgó solo la revisión de seguridad; la corrección, con pruebas y pnpm 10 y 11 reales. |
@@ -54,5 +54,4 @@ decides and the decision goes in Resolution). -->
 
 ## Required follow-up
 
-- Publicar y comprobar la release (REQ-009).
 - El rediseño de los gráficos de Explorar y del flujo de limpieza va en `spacewise-0-4`.

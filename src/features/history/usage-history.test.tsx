@@ -1,12 +1,12 @@
 import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import { I18nProvider, type Language } from '../../i18n';
 import { createMockIpc, mockHistory } from '../../ipc/mock';
 import type { HistoryPointDto, IpcApi, ScanHistoryDto } from '../../ipc/types';
 import { HistoryScreen } from './HistoryScreen';
-import { CHART, plotUsage, signedDelta } from './usage-model';
+import { CHART, dailyPoints, plotUsage, signedDelta } from './usage-model';
 
 const GIB = 1024 ** 3;
 const DAY = 24 * 60 * 60 * 1000;
@@ -20,21 +20,26 @@ function point(day: number, usedGib: number, capacityGib = 100): HistoryPointDto
   };
 }
 
-function setup(history: ScanHistoryDto | 'fail', language: Language = 'es') {
+function setup(
+  history: ScanHistoryDto | 'fail',
+  language: Language = 'es',
+  mapId: number | null = null,
+) {
+  const onOpenFolder = vi.fn();
   const mock = createMockIpc();
   const api: IpcApi = {
     ...mock.api,
-    getOplog: (offset) => Promise.resolve({ total: 0, offset, items: [] }),
+    getOplog: (_letter, offset) => Promise.resolve({ total: 0, offset, runs: [] }),
     getScanHistory: () =>
       history === 'fail' ? Promise.reject(new Error('no')) : Promise.resolve(history),
   };
   const user = userEvent.setup();
   render(
     <I18nProvider initial={language}>
-      <HistoryScreen api={api} scanId={null} />
+      <HistoryScreen api={api} scanId={null} mapId={mapId} onOpenFolder={onOpenFolder} />
     </I18nProvider>,
   );
-  return { user };
+  return { user, onOpenFolder };
 }
 
 describe('plotUsage', () => {
@@ -61,36 +66,80 @@ describe('plotUsage', () => {
     expect(plotUsage([]).path).toBe('');
   });
 
+  it('deja un punto por día, el del último análisis', () => {
+    const at = (hour: number, used: number) => ({
+      ...point(0, used),
+      taken_at_ms: new Date(2026, 10, 3, hour).getTime(),
+    });
+    const days = dailyPoints([point(0, 40), at(9, 50), at(12, 52), at(18, 51), point(6, 60)]);
+    expect(days.map((p) => p.used / GIB)).toEqual([40, 51, 60]);
+  });
+
   it('da el signo y el tamaño de un cambio', () => {
     expect(signedDelta(10, 25)).toEqual({ sign: '+', size: 15 });
     expect(signedDelta(25, 10)).toEqual({ sign: '−', size: 15 });
   });
 });
 
-describe('Historial: espacio usado por unidad (REQ-086)', () => {
-  it('pinta un gráfico por unidad con el último valor y lo que más creció y menguó', async () => {
+const filled = (letter: string) =>
+  screen.findByRole('region', { name: `Cuánto se ha llenado (${letter}:)` });
+
+describe('Historial: cuánto se ha llenado y qué ha cambiado (REQ-086, REQ-025)', () => {
+  it('pinta un gráfico por disco con el valor de ahora y lo que creció y menguó', async () => {
     setup(mockHistory());
-    const c = await screen.findByRole('article', { name: 'Unidad C:' });
+    const c = await filled('C');
     expect(
-      within(c).getByRole('img', { name: 'Espacio usado en C: escaneo a escaneo' }),
+      within(c).getByRole('group', { name: 'Espacio usado en C: análisis a análisis' }),
     ).toBeTruthy();
-    expect(within(c).getByText('356 GB de 476 GB')).toBeTruthy();
-    expect(within(c).getByText('Lo que más creció')).toBeTruthy();
-    const grew = within(c).getAllByRole('list')[0];
-    expect(grew).toBeDefined();
-    const rows = within(grew as HTMLElement).getAllByRole('listitem');
-    expect(rows[0]?.textContent).toContain('Juegos\\carpeta-00');
+    expect(c.textContent).toMatch(/El .+\d{4}, 356 GB de 476 GB\./);
+    const changes = screen.getByRole('region', { name: 'Qué ha cambiado (C:)' });
+    const rows = within(changes).getAllByRole('listitem');
+    expect(rows).toHaveLength(5);
+    expect(rows[0]?.textContent).toContain('C:\\Juegos\\carpeta-00');
     expect(rows[0]?.textContent).toContain('+11 GB');
-    expect(within(c).getByText('Lo que más se redujo')).toBeTruthy();
-    expect(c.textContent).toContain('−4 GB');
-    expect(await screen.findByRole('article', { name: 'Unidad D:' })).toBeTruthy();
+    expect(rows[3]?.textContent).toContain('−4 GB');
+    // Sin ese análisis en memoria no hay a dónde ir, ni se sabe qué sigue existiendo.
+    expect(within(changes).queryAllByRole('button')).toHaveLength(0);
+    expect(changes.textContent).not.toContain('ya no existe');
+    expect(await filled('D')).toBeTruthy();
+  });
+
+  it('una carpeta que sigue en el análisis cargado lleva al mapa; la que no, lo dice', async () => {
+    const history = mockHistory();
+    const c = history.volumes[0]!;
+    c.scan_id = 7;
+    c.growth!.grew[1]!.nodes = [2, 30, 31];
+    const { user, onOpenFolder } = setup(history, 'es', 7);
+    const changes = await screen.findByRole('region', { name: 'Qué ha cambiado (C:)' });
+    const links = within(changes).getAllByRole('button');
+    expect(links.map((b) => b.textContent)).toEqual(['C:\\Users\\usuario\\Downloads']);
+    expect(within(changes).getAllByText(/ya no existe/)).toHaveLength(4);
+    await user.click(links[0]!);
+    expect(onOpenFolder).toHaveBeenCalledWith({
+      scanId: 7,
+      letter: 'C',
+      folders: [
+        { id: 2, name: 'Users' },
+        { id: 30, name: 'usuario' },
+        { id: 31, name: 'Downloads' },
+      ],
+    });
+  });
+
+  it('los enlaces de otro análisis no se ofrecen', async () => {
+    const history = mockHistory();
+    history.volumes[0]!.scan_id = 7;
+    history.volumes[0]!.growth!.grew[0]!.nodes = [2, 3];
+    setup(history, 'es', 8);
+    const changes = await screen.findByRole('region', { name: 'Qué ha cambiado (C:)' });
+    expect(within(changes).queryAllByRole('button')).toHaveLength(0);
   });
 
   it('enseña el valor de un punto al enfocarlo y ofrece la vista de tabla', async () => {
     const { user } = setup({
       volumes: [{ letter: 'E', points: [point(0, 40), point(7, 55)] }],
     });
-    const card = await screen.findByRole('article', { name: 'Unidad E:' });
+    const card = await filled('E');
     const dots = within(card).getAllByRole('button', { name: /usados$/ });
     expect(dots).toHaveLength(2);
     dots[1]?.focus();
@@ -99,31 +148,30 @@ describe('Historial: espacio usado por unidad (REQ-086)', () => {
     await user.click(within(card).getByRole('button', { name: 'Ver como tabla' }));
     const table = within(card).getByRole('table');
     const body = within(table).getAllByRole('row').slice(1);
-    // El escaneo más reciente arriba.
+    // El análisis más reciente arriba.
     expect(body.map((r) => r.textContent)).toEqual([
       expect.stringContaining('55 GB'),
       expect.stringContaining('40 GB'),
     ]);
-    expect(within(card).queryByRole('img')).toBeNull();
+    expect(within(card).queryByRole('group')).toBeNull();
   });
 
-  it('con un solo escaneo avisa de que falta el segundo para comparar', async () => {
+  it('con un solo análisis avisa de que falta el segundo para comparar', async () => {
     setup({ volumes: [{ letter: 'C', points: [point(0, 40)] }] });
-    const card = await screen.findByRole('article', { name: 'Unidad C:' });
-    expect(within(card).getByText(/segundo escaneo/)).toBeTruthy();
-    expect(within(card).queryByText('Lo que más creció')).toBeNull();
+    expect(within(await filled('C')).getByText(/segundo análisis/)).toBeTruthy();
+    expect(screen.queryByText(/Qué ha cambiado/)).toBeNull();
   });
 
-  it('marca la unidad cuyo archivo no era válido sin pintar datos', async () => {
+  it('marca el disco cuyo archivo no era válido sin pintar datos', async () => {
     setup({ volumes: [{ letter: 'C', points: [], unreadable: true }] });
-    const card = await screen.findByRole('article', { name: 'Unidad C:' });
+    const card = await filled('C');
     expect(within(card).getByRole('status').textContent).toContain('no era válido');
-    expect(within(card).queryByRole('img')).toBeNull();
+    expect(within(card).queryByRole('group')).toBeNull();
   });
 
-  it('sin escaneos guardados lo dice, y un fallo de lectura no tapa las limpiezas', async () => {
+  it('sin análisis guardados lo dice, y un fallo de lectura no tapa las limpiezas', async () => {
     setup({ volumes: [] });
-    expect(await screen.findByText(/Todavía no hay escaneos guardados/)).toBeTruthy();
+    expect(await screen.findByText(/Todavía no hay análisis guardados/)).toBeTruthy();
     setup('fail', 'en');
     expect(await screen.findByText('The saved scans could not be read.')).toBeTruthy();
     expect(screen.getAllByRole('heading', { name: /Limpiezas|Cleanups/ }).length).toBe(2);

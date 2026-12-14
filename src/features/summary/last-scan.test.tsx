@@ -1,5 +1,5 @@
 // Último análisis guardado por unidad (0.2.0): al abrir la app se ve cómo estaba el disco.
-import { render, screen, within } from '@testing-library/react';
+import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -17,7 +17,7 @@ beforeEach(() => {
 });
 
 const SAVED: SavedScan = {
-  version: 1,
+  version: 2,
   letter: 'C',
   finishedAtMs: Date.UTC(2026, 11, 10, 15, 30),
   elapsedMs: 38_000,
@@ -42,7 +42,7 @@ describe('loadLastScan', () => {
   it('ignora lo que no tiene la forma esperada', () => {
     const put = (value: unknown) =>
       window.localStorage.setItem('spacewise.lastScan.C', JSON.stringify(value));
-    put({ ...SAVED, version: 2 });
+    put({ ...SAVED, version: 1 });
     expect(loadLastScan('C')).toBeNull();
     put({ ...SAVED, letter: 'D' });
     expect(loadLastScan('C')).toBeNull();
@@ -66,39 +66,48 @@ describe('al abrir la app', () => {
     saveLastScan(SAVED);
     const mock = createMockIpc();
     render(<App api={mock.api} language="es" />);
-    expect(
-      await screen.findByText(/Es el último análisis guardado, no el estado de ahora\./),
-    ).toBeTruthy();
-    expect(screen.getByText(/Analizado el .+ a las .+, en 38 s/)).toBeTruthy();
+    expect(await screen.findByText(/^Analizado .+ hace falta un análisis nuevo\.$/)).toBeTruthy();
     expect(screen.getByRole('group', { name: 'En qué se usa el disco' })).toBeTruthy();
-    expect(
-      screen.getByRole('heading', { name: 'Así estaba el disco en el último análisis' }),
-    ).toBeTruthy();
-    expect(screen.getByText(/Entonces se podían recuperar 5 GB\./)).toBeTruthy();
-    // Sin recomendaciones: limpiar exige un análisis de ahora.
-    expect(screen.queryByRole('table', { name: 'Qué puedes recuperar' })).toBeNull();
-    await userEvent.click(screen.getByRole('button', { name: 'Volver a analizar' }));
-    await screen.findByRole('table', { name: 'Qué puedes recuperar' });
-    expect(screen.queryByText(/Es el último análisis guardado/)).toBeNull();
+    // Cada cifra de entonces lleva su fecha (REQ-023).
+    expect(screen.getByText(/^libres el /)).toBeTruthy();
+    expect(screen.getByText('Entonces se podían recuperar hasta 5 GB')).toBeTruthy();
+    // Limpiar exige un análisis de ahora: la acción principal es analizar.
+    expect(screen.queryByRole('button', { name: 'Elegir qué limpiar' })).toBeNull();
+    const scan = screen.getByRole('button', { name: 'Analizar ahora' });
+    expect(scan.classList.contains('btn-primary')).toBe(true);
+    await userEvent.click(scan);
+    await screen.findByRole('button', { name: 'Elegir qué limpiar' });
+    expect(screen.queryByText(/hace falta un análisis nuevo/)).toBeNull();
+    expect(screen.queryByText(/^libres el /)).toBeNull();
   });
 
   it('un análisis nuevo queda guardado, y también lo que se limpie después', async () => {
     const mock = createMockIpc();
     const view = render(<App api={mock.api} language="es" />);
-    await userEvent.click(await screen.findByRole('button', { name: /Escanear este disco/ }));
-    await screen.findByRole('table', { name: 'Qué puedes recuperar' });
+    await userEvent.click(await screen.findByRole('button', { name: /Analizar ahora/ }));
+    await screen.findByRole('button', { name: 'Elegir qué limpiar' });
     const saved = loadLastScan('C');
     expect(saved).not.toBeNull();
     expect(saved!.segments.length).toBeGreaterThan(0);
     expect(saved!.cleanedBytes).toBe(0);
+    // La misma cuenta que enseñan Resumen y Limpieza, no todo lo que encontró el motor: lo que hay
+    // que hacer a mano no se ofrece como recuperable.
+    const shown = screen.getByRole('heading', { name: /^Puedes recuperar/ }).parentElement!;
+    const gib = [...shown.textContent!.matchAll(/([\d,]+) GB/g)]
+      .map((m) => Number(m[1]!.replace(',', '.')))
+      .reduce((a, b) => a + b, 0);
+    expect(saved!.freeableBytes / 1024 ** 3).toBeCloseTo(gib, 0);
+    const page = await mock.api.getRecommendations(1, 0, 1);
+    expect(saved!.freeableBytes).toBeLessThan(page.total_freeable_bytes);
 
-    const dock = document.querySelector('.summary-dock') as HTMLElement;
-    await userEvent.click(within(dock).getByRole('button', { name: /Revisar limpieza/ }));
-    const panel = await screen.findByRole('complementary', { name: 'Se limpiarán' });
-    await userEvent.click(within(panel).getByRole('button', { name: /^Limpiar/ }));
-    await screen.findByText('Resultado');
-    await userEvent.click(screen.getByRole('button', { name: 'Volver al resumen' }));
-    await screen.findByRole('table', { name: 'Qué puedes recuperar' });
+    await userEvent.click(screen.getByRole('button', { name: 'Elegir qué limpiar' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Continuar' }));
+    await userEvent.click(await screen.findByRole('button', { name: /^Limpiar \d/ }));
+    await waitFor(() =>
+      expect(document.querySelector('.cleanup')!.getAttribute('data-step')).toBe('result'),
+    );
+    await userEvent.keyboard('{Alt>}1{/Alt}');
+    await screen.findByText(/^Ya limpiaste /);
     expect(loadLastScan('C')!.cleanedBytes).toBeGreaterThan(0);
 
     // La próxima vez que se abra la app, lo limpiado sale en el texto.

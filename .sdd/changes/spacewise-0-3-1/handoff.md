@@ -2,9 +2,9 @@
 
 ## Current state
 
-- SDD status: listo para publicar
-- Last completed gate: conformance
-- Current revision: PR 17, rama `fix/0.3.1-cleanup-honesty`
+- SDD status: publicada y comprobada
+- Last completed gate: memory
+- Current revision: 9c02bd4 (PR 17), etiqueta `v0.3.1`
 
 ## What changed
 
@@ -20,7 +20,7 @@
 
 ## Next action
 
-- Publicar la 0.3.1, comprobar lo publicado y seguir con `spacewise-0-4`.
+- Seguir con `spacewise-0-4`.
 
 ## Memory
 

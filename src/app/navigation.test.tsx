@@ -20,7 +20,7 @@ afterEach(() => {
 });
 
 const rail = () => within(screen.getByRole('navigation', { name: 'Drives and sections' }));
-const heading = (name: string) => screen.findByRole('heading', { level: 1, name });
+const heading = (name: string | RegExp) => screen.findByRole('heading', { level: 1, name });
 
 describe('recorrido por las cinco vistas con el simulador', () => {
   it('sin escaneo, Explorar y Limpieza piden escanear antes', async () => {
@@ -31,15 +31,15 @@ describe('recorrido por las cinco vistas con el simulador', () => {
     await heading('Explore');
     expect(screen.getByText('Scan a drive in Summary to explore it.')).toBeTruthy();
     await user.keyboard('{Alt>}3{/Alt}');
-    await heading('Cleanup');
-    expect(screen.getByText('Scan a drive to see what can be cleaned.')).toBeTruthy();
+    await heading(/^Clean /);
+    expect(screen.getByText('Scan this drive to see what can be cleaned.')).toBeTruthy();
   });
 
   it('tras escanear, Alt+1..5 pintan resumen, explorador, limpieza, historial y ajustes', async () => {
     const user = userEvent.setup();
     render(<App api={createMockIpc().api} language="en" />);
     await heading('Summary');
-    await user.click(await screen.findByRole('button', { name: /Scan this drive/ }));
+    await user.click(await screen.findByRole('button', { name: /Scan now/ }));
     await screen.findByRole('group', { name: 'What the drive is used for' });
 
     await user.keyboard('{Alt>}2{/Alt}');
@@ -49,11 +49,11 @@ describe('recorrido por las cinco vistas con el simulador', () => {
     expect(screen.getByRole('navigation', { name: 'Path' }).textContent).toContain('C:');
 
     await user.keyboard('{Alt>}3{/Alt}');
-    await heading('Cleanup');
-    expect(await screen.findByRole('button', { name: 'Review cleanup' })).toBeTruthy();
+    await heading(/^Clean /);
+    expect(await screen.findByRole('button', { name: 'Continue' })).toBeTruthy();
 
     await user.keyboard('{Alt>}4{/Alt}');
-    await heading('History');
+    await heading(/^History of /);
     expect(screen.getByRole('button', { name: 'History', current: 'page' })).toBeTruthy();
 
     await user.keyboard('{Alt>}5{/Alt}');
@@ -66,6 +66,23 @@ describe('recorrido por las cinco vistas con el simulador', () => {
   });
 });
 
+describe('Programar (REQ-026)', () => {
+  it('se abre desde Limpieza, lleva el foco al título y vuelve a la lista', async () => {
+    const user = userEvent.setup();
+    const mock = createMockIpc();
+    render(<App api={mock.api} language="en" />);
+    await heading('Summary');
+    await user.keyboard('{Alt>}3{/Alt}');
+    await heading(/^Clean /);
+    await user.click(screen.getByRole('button', { name: 'Schedule…' }));
+    const title = await heading('Scheduled cleanup');
+    expect(document.activeElement).toBe(title);
+    expect(await screen.findByRole('button', { name: 'New task' })).toBeTruthy();
+    await user.click(screen.getByRole('button', { name: 'Back to the list' }));
+    expect(document.activeElement).toBe(await heading(/^Clean /));
+  });
+});
+
 describe('Explorar después de cerrar la app', () => {
   it('carga el último escaneo guardado del disco, solo para mirar', async () => {
     const user = userEvent.setup();
@@ -75,10 +92,8 @@ describe('Explorar después de cerrar la app', () => {
     await heading('Summary');
     await user.keyboard('{Alt>}2{/Alt}');
     await heading('Explore');
-    expect(await screen.findByText(/^Last scan of /)).toBeTruthy();
     expect(screen.queryByText('Scan a drive in Summary to explore it.')).toBeNull();
-    const main = screen.getByRole('main');
-    await user.click(within(main).getByRole('button', { name: 'Explore' }));
+    // Sin pedir otro clic (REQ-023).
     expect(await screen.findByText(/^Saved scan of /)).toBeTruthy();
     expect(await screen.findByRole('group', { name: /^Space usage, / })).toBeTruthy();
     expect(screen.getByRole('navigation', { name: 'Path' }).textContent).toContain('C:');
@@ -110,8 +125,6 @@ describe('Explorar después de cerrar la app', () => {
     await heading('Summary');
     await user.keyboard('{Alt>}2{/Alt}');
     await heading('Explore');
-    const main = screen.getByRole('main');
-    await user.click(within(main).getByRole('button', { name: 'Explore' }));
     expect(await screen.findByText(/^Saved scan of /)).toBeTruthy();
     await screen.findByRole('group', { name: /^Space usage, / });
     expect(await screen.findByText('OneDrive - Personal')).toBeTruthy();
@@ -119,13 +132,38 @@ describe('Explorar después de cerrar la app', () => {
     expect((freeUp as HTMLButtonElement).disabled).toBe(true);
     expect(screen.queryByRole('button', { name: 'Find duplicates' })).toBeNull();
     // A folder that expert mode would offer on a live scan.
-    await user.hover((await screen.findAllByRole('button', { name: /^Juegos/ }))[0]!);
+    await user.click((await screen.findAllByRole('button', { name: /^Juegos/ }))[0]!);
     await waitFor(() =>
-      expect(screen.getByRole('complementary', { name: 'Selection details' }).textContent).toMatch(
-        /Juegos/,
-      ),
+      expect(document.querySelector('.explorer-detail-name')!.textContent).toBe('Juegos'),
     );
     expect(screen.queryByRole('button', { name: 'Send to Recycle Bin' })).toBeNull();
+  });
+});
+
+describe('del Historial al mapa (REQ-025)', () => {
+  it('una carpeta que creció se abre en Explorar, con su ruta entera; después se olvida', async () => {
+    const user = userEvent.setup();
+    render(<App api={createMockIpc().api} language="en" />);
+    await heading('Summary');
+    await user.click(await screen.findByRole('button', { name: /Scan now/ }));
+    await screen.findByRole('group', { name: 'What the drive is used for' });
+    await user.keyboard('{Alt>}4{/Alt}');
+    await user.click(await screen.findByRole('button', { name: 'C:\\Juegos\\carpeta-00' }));
+    await heading('Explore');
+    const crumbs = () =>
+      [...document.querySelectorAll('.explorer-crumbs button:not(.explorer-up)')].map(
+        (b) => b.textContent,
+      );
+    await waitFor(() => expect(crumbs()).toEqual(['C:\\', 'Juegos', 'carpeta-00']));
+    expect(document.querySelector('.explorer-detail-name')!.textContent).toBe('carpeta-00');
+    // Subir lleva a la carpeta que la contiene.
+    await user.click(screen.getByRole('button', { name: 'Go up one level' }));
+    await waitFor(() => expect(crumbs()).toEqual(['C:\\', 'Juegos']));
+    await user.keyboard('{Alt>}1{/Alt}');
+    await heading('Summary');
+    await user.keyboard('{Alt>}2{/Alt}');
+    await heading('Explore');
+    await waitFor(() => expect(crumbs()).toEqual(['C:\\']));
   });
 });
 
@@ -144,22 +182,22 @@ describe('migración de la 0.2.1', () => {
 
 describe('pulsar un disco del riel lleva a su Resumen desde cualquier pantalla', () => {
   const VIEW_KEYS = [
-    ['Explore', '2'],
-    ['Cleanup', '3'],
-    ['History', '4'],
-    ['Settings', '5'],
+    ['Explore', '2', 'Explore'],
+    ['Cleanup', '3', /^Clean /],
+    ['History', '4', /^History of /],
+    ['Settings', '5', 'Settings'],
   ] as const;
 
-  for (const [name, key] of VIEW_KEYS) {
+  for (const [name, key, title] of VIEW_KEYS) {
     it(`desde ${name}, el disco ya elegido abre su Resumen`, async () => {
       const user = userEvent.setup();
       render(<App api={createMockIpc().api} language="en" />);
       await heading('Summary');
-      await user.click(await screen.findByRole('button', { name: /Scan this drive/ }));
+      await user.click(await screen.findByRole('button', { name: /Scan now/ }));
       await screen.findByRole('group', { name: 'What the drive is used for' });
 
       await user.keyboard(`{Alt>}${key}{/Alt}`);
-      await heading(name);
+      await heading(title);
       await user.click(rail().getByRole('button', { name: /(^|\()C:/ }));
 
       await heading('Summary');
@@ -175,7 +213,7 @@ describe('pulsar un disco del riel lleva a su Resumen desde cualquier pantalla',
       render(<App api={createMockIpc().api} language="en" />);
       await heading('Summary');
       await user.keyboard(`{Alt>}${key}{/Alt}`);
-      await heading(name);
+      await heading(title);
       const others = rail().getAllByRole('button', { name: /(^|\()[A-Z]:/ });
       expect(others.length).toBeGreaterThan(1);
       await user.click(others[1] as HTMLElement);
@@ -192,9 +230,9 @@ describe('marco', () => {
     render(<App api={createMockIpc().api} language="en" />);
     const summary = await heading('Summary');
     expect(summary.closest('header')?.getAttribute('data-hidden')).toBe('true');
-    await user.keyboard('{Alt>}4{/Alt}');
-    const history = await heading('History');
-    expect(history.closest('header')?.getAttribute('data-hidden')).toBe('false');
+    await user.keyboard('{Alt>}5{/Alt}');
+    const settings = await heading('Settings');
+    expect(settings.closest('header')?.getAttribute('data-hidden')).toBe('false');
   });
 
   it('tras escanear, la minibarra del disco va por categorías', async () => {
@@ -203,7 +241,7 @@ describe('marco', () => {
     await heading('Summary');
     const disk = rail().getByRole('button', { name: /(^|\()C:/ });
     expect(disk.querySelectorAll('.rail-mini i[data-category]')).toHaveLength(0);
-    await user.click(await screen.findByRole('button', { name: /Scan this drive/ }));
+    await user.click(await screen.findByRole('button', { name: /Scan now/ }));
     await screen.findByRole('group', { name: 'What the drive is used for' });
     await vi.waitFor(() =>
       expect(

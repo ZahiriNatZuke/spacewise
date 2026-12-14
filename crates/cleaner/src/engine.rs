@@ -8,6 +8,7 @@
 //! revalidated by T14/T15 right before it acts.
 
 use std::collections::BTreeSet;
+use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -19,7 +20,7 @@ use crate::lock::{CleanupGuard, CleanupLock, LockError, TryAcquire};
 use crate::oplog::{OpAction, OpLog, OpRecord};
 use crate::plan::{PlanId, PlanStore, PlannedAction, PlannedCommand, PlannedItem};
 use crate::recycle::Recycler;
-use crate::recycle_bin::RecycleBin;
+use crate::recycle_bin::{BinInfo, BinRoot, RecycleBin};
 use crate::revalidate::{Context, Expected};
 
 /// Cooperative cancellation: the item in progress finishes, the rest does not start.
@@ -44,6 +45,21 @@ impl CancelToken {
         self.0.load(Ordering::SeqCst)
     }
 }
+
+/// An item is about to start: what an observer of [`Cleaner::confirm_observed`] receives.
+#[derive(Debug, Clone, Copy)]
+pub struct ItemStart<'a> {
+    /// Chosen items already finished.
+    pub done: usize,
+    /// Chosen items of the run.
+    pub total: usize,
+    /// The one that starts now.
+    pub item: &'a PlannedItem,
+}
+
+/// Bytes of the scan of the entries an item sent, from its id and their paths; `None` when the
+/// scan is gone.
+pub type SentSizer<'a> = dyn Fn(u32, &[PathBuf]) -> Option<u64> + 'a;
 
 /// What does the work on one item. Production: [`SystemExecutor`]; tests use doubles.
 pub trait Executor {
@@ -153,6 +169,11 @@ pub enum EmptyBinError {
     NotConfirmed,
     /// Another cleanup holds the mutex.
     Busy,
+    /// The letter is no longer the drive the user was asked about. Nothing was deleted.
+    DriveChanged,
+    /// The bin holds more than the user was shown, or it can no longer be read. Nothing was
+    /// deleted.
+    Grew,
     /// The mutex could not be used.
     Lock(LockError),
     /// The shell failed; `HRESULT`.
@@ -162,9 +183,9 @@ pub enum EmptyBinError {
 /// What emptying the bin freed.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct EmptiedBin {
-    /// Bytes the bin held before.
+    /// Bytes that left the bin.
     pub bytes: u64,
-    /// Items the bin held before.
+    /// Items that left the bin.
     pub items: u64,
 }
 
@@ -243,6 +264,21 @@ impl<'a> Cleaner<'a> {
         request: &ConfirmRequest<'_>,
         cancel: &CancelToken,
     ) -> Result<CleanReport, ConfirmError> {
+        self.confirm_observed(request, cancel, None, None)
+    }
+
+    /// [`Cleaner::confirm`], telling `observer` each item before it starts. The observer only
+    /// looks: it cannot change the order, and an item that does not start is not told.
+    ///
+    /// # Errors
+    /// As [`Cleaner::confirm`].
+    pub fn confirm_observed(
+        &self,
+        request: &ConfirmRequest<'_>,
+        cancel: &CancelToken,
+        observer: Option<&dyn Fn(&ItemStart<'_>)>,
+        sizer: Option<&SentSizer<'_>>,
+    ) -> Result<CleanReport, ConfirmError> {
         let id = PlanId::from_ui(request.plan_id);
         let plan = self
             .plans
@@ -296,12 +332,25 @@ impl<'a> Cleaner<'a> {
                     .push(ItemReport::new(item, action, ItemResult::NotStarted));
                 continue;
             }
+            if let Some(observer) = observer {
+                observer(&ItemStart {
+                    done: report.items.len(),
+                    total: chosen.len(),
+                    item,
+                });
+            }
             let result = if request.dry_run {
                 ItemResult::DryRun
             } else {
                 self.execute(item, wants_permanent, request)
             };
-            let line = ItemReport::new(item, action, result);
+            let mut line = ItemReport::new(item, action, result);
+            // Before the log line: the log, the result and the history say the same figure.
+            if let ItemResult::ContentsMovedToRecycleBin { sent_paths, .. } = &line.result {
+                line.measured_bytes = sizer
+                    .and_then(|size| size(item.id, sent_paths))
+                    .map(|sent| sent.min(item.size_on_disk));
+            }
             self.write(
                 &guard,
                 &line.to_record(request.dry_run),
@@ -353,32 +402,61 @@ impl<'a> Cleaner<'a> {
         }
     }
 
-    /// Empties the Recycle Bin as its own step with its own confirmation (REQ-029). It takes
-    /// the cleanup mutex like any cleanup and logs the operation.
+    /// Empties the Recycle Bin of one drive as its own step with its own confirmation (REQ-029).
+    /// It takes the cleanup mutex like any cleanup and logs the operation with its drive. With
+    /// the mutex held, the drive must still be the one of `root` and hold no more than
+    /// `confirmed`, the figures the user was shown and accepted (`None`: it was not confirmed).
+    /// If the letter passed to another disk or something else went to the bin since the user was
+    /// asked, nothing is deleted.
     ///
     /// # Errors
     /// [`EmptyBinError`].
     pub fn empty_recycle_bin(
         &self,
         bin: &dyn RecycleBin,
-        confirmed: bool,
+        root: &BinRoot,
+        confirmed: Option<BinInfo>,
     ) -> Result<EmptiedBin, EmptyBinError> {
-        if !confirmed {
+        let Some(shown) = confirmed else {
             return Err(EmptyBinError::NotConfirmed);
-        }
+        };
         let guard = match self.lock.try_acquire().map_err(EmptyBinError::Lock)? {
             TryAcquire::Acquired(g) => g,
             TryAcquire::Busy => return Err(EmptyBinError::Busy),
         };
-        let before = bin.query().ok();
-        let (bytes, items) = before.map_or((0, 0), |b| (b.bytes, b.items));
+        let same_drive = || bin.serial(root.letter()) == Some(root.serial());
+        if !same_drive() {
+            return Err(EmptyBinError::DriveChanged);
+        }
+        let before = match bin.query(root) {
+            Ok(now) if now.items <= shown.items && now.bytes <= shown.bytes => now,
+            _ => return Err(EmptyBinError::Grew),
+        };
+        // The shell answers with an error when there is nothing to empty.
+        if before.items == 0 {
+            return Ok(EmptiedBin { bytes: 0, items: 0 });
+        }
+        // Reading a big bin takes a while: the drive is checked again right before.
+        if !same_drive() {
+            return Err(EmptyBinError::DriveChanged);
+        }
+        let outcome = bin.empty(root);
+        // What is still there (a file in use) was not deleted.
+        let left = bin.query(root).ok();
+        let gone =
+            |of: fn(&BinInfo) -> u64| of(&before).saturating_sub(left.as_ref().map_or(0, of));
+        let (bytes, items) = match (&outcome, left) {
+            // It failed and what is left is not known: nothing can be said to be gone.
+            (Err(_), None) => (0, 0),
+            _ => (gone(|b| b.bytes), gone(|b| b.items)),
+        };
         let mut record = OpRecord::note("emptied", Some(format!("items={items}")));
         record.action = OpAction::EmptyRecycleBin;
+        record.path = root.path();
         record.size = bytes;
-        let outcome = bin.empty();
         if let Err(code) = outcome {
             record.result = "failed".to_owned();
-            record.detail = Some(format!("hresult={code}"));
+            record.detail = Some(format!("items={items} hresult={code}"));
         }
         let mut ignored = 0;
         self.write(&guard, &record, &mut ignored);

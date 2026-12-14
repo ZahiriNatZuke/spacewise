@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Paridad de claves i18n (REQ-037): src/i18n/es.json y src/i18n/en.json deben tener las mismas
-// claves (con valor no vacío). Si todavía no existe ninguno de los dos (T28), no hay nada que comparar.
+// claves (con valor no vacío), y ninguna palabra retirada del vocabulario (REQ-027 de la 0.4). Si todavía no existe ninguno de los dos (T28), no hay nada que comparar.
 // Uso: node scripts/check-i18n-keys.mjs [directorioRaiz]
 // Salida: 0 si hay paridad, 1 si falta alguna clave, 2 si el uso es incorrecto.
 
@@ -33,14 +33,14 @@ function readJson(path) {
   }
 }
 
-// Aplana el objeto en claves con punto; cada hoja queda como [clave, valorVacio].
+// Aplana el objeto en claves con punto.
 function flatten(obj, prefix = '', out = new Map()) {
   for (const [k, v] of Object.entries(obj)) {
     const key = prefix ? `${prefix}.${k}` : k;
     if (v !== null && typeof v === 'object' && !Array.isArray(v)) {
       flatten(v, key, out);
     } else {
-      out.set(key, typeof v !== 'string' || v.trim() === '');
+      out.set(key, v);
     }
   }
   return out;
@@ -56,8 +56,40 @@ for (const key of es.keys()) {
 for (const key of en.keys()) {
   if (!es.has(key)) problems.push(`falta en es.json: ${key}`);
 }
-for (const [key, empty] of [...es, ...en]) {
-  if (empty) problems.push(`valor vacío o no textual: ${key}`);
+for (const [key, value] of [...es, ...en]) {
+  if (typeof value !== 'string' || value.trim() === '')
+    problems.push(`valor vacío o no textual: ${key}`);
+}
+
+// Un solo vocabulario (REQ-027): estas palabras ya tienen sustituta y no vuelven a la interfaz.
+const RETIRED = {
+  es: [
+    [/\bescane\w*/iu, '«analizar» o «análisis»'],
+    [/\bunidad(es)?\b/iu, '«disco»'],
+    [/\bvol[uú]men(es)?\b/iu, '«disco»'],
+    [/\bfichero(s)?\b/iu, '«archivo»'],
+    [/\bspacewise\b(?!-)/u, '«Spacewise»'],
+  ],
+  en: [
+    [/\banaly[sz]\w*/iu, '«scan»'],
+    [/\bvolumes?\b/iu, '«drive»'],
+    [/\bspacewise\b(?!-)/u, '«Spacewise»'],
+  ],
+};
+/** La marca va en minúscula solo en la barra de título. */
+const BRAND = 'app.name';
+for (const [lang, entries] of [
+  ['es', es],
+  ['en', en],
+]) {
+  for (const [key, text] of entries) {
+    if (key === BRAND || typeof text !== 'string') continue;
+    for (const [word, instead] of RETIRED[lang]) {
+      const found = text.match(word);
+      if (found)
+        problems.push(`palabra retirada en ${lang}.json: ${key}: «${found[0]}» → ${instead}`);
+    }
+  }
 }
 
 if (problems.length > 0) {

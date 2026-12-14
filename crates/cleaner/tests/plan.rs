@@ -10,6 +10,7 @@
 mod support;
 
 use std::cell::{Cell, RefCell};
+use std::collections::BTreeMap;
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
@@ -25,14 +26,14 @@ use spacewise_cleaner::decide::{Order, RejectReason, Requested};
 use spacewise_cleaner::delete::{CleanOutcome, DeleteOutcome};
 use spacewise_cleaner::dry_run::{CommandNotRun, ItemResult};
 use spacewise_cleaner::engine::{
-    CancelToken, Cleaner, ConfirmError, ConfirmRequest, EmptyBinError, Executor, RejectedRequest,
-    SystemExecutor,
+    CancelToken, Cleaner, ConfirmError, ConfirmRequest, EmptyBinError, Executor, ItemStart,
+    RejectedRequest, SystemExecutor,
 };
 use spacewise_cleaner::lock::{CleanupLock, TryAcquire};
 use spacewise_cleaner::oplog::{OpAction, OpLog, OpRecord};
 use spacewise_cleaner::plan::{PlanBuilder, PlanId, PlannedAction, PlannedCommand, PlannedItem};
 use spacewise_cleaner::recycle::{RecycleOutcome, Recycler};
-use spacewise_cleaner::recycle_bin::{BinInfo, RecycleBin};
+use spacewise_cleaner::recycle_bin::{BinInfo, BinRoot, RecycleBin};
 use spacewise_cleaner::revalidate::{Context, FileIdentity, SystemVolumes};
 use spacewise_rules::candidates::Candidate;
 use spacewise_rules::estimate::Estimate;
@@ -40,6 +41,7 @@ use spacewise_rules::ffi::system::{SystemShortNames, SystemUpCase};
 use spacewise_rules::model::{Method, Risk};
 use spacewise_rules::policy::Actionability;
 use spacewise_rules::protected::{FixedSyncRoots, MapEnv, ProtectedSet};
+use spacewise_scanner::volumes::{Volume, VolumeClass, VolumeMedia};
 use spacewise_testkit::tree::SyntheticTree;
 use support::{Machine, runner, s};
 
@@ -77,6 +79,7 @@ fn candidate(rule: &str, path: &Path, size: u64, method: Method, permanent: bool
         contents_only: false,
         protected_inside: false,
         protected_entries: Vec::new(),
+        excluded_entries: Vec::new(),
         nested_in: None,
     }
 }
@@ -509,23 +512,74 @@ fn results_tell_moved_to_the_bin_from_freed_and_every_item_gets_one_valid_log_li
     assert_eq!(logged[2]["approved_by_user"], false);
 }
 
+/// A bin per drive: `D:` is the one of the tests and `E:` is there to stay as it was.
 struct BinDouble {
+    serial: Cell<u64>,
+    held: RefCell<BTreeMap<char, BinInfo>>,
     emptied: Cell<u32>,
     fail: bool,
+    /// What cannot be deleted stays in the bin.
+    in_use: Option<BinInfo>,
+    /// Another disk takes the letter while the bin is read.
+    swaps_on_query: Cell<bool>,
+}
+
+/// What `D:` holds, as the dialog showed it.
+const SHOWN: Option<BinInfo> = Some(BinInfo {
+    bytes: 5000,
+    items: 7,
+});
+
+impl BinDouble {
+    fn new() -> Self {
+        let held = |bytes, items| BinInfo { bytes, items };
+        Self {
+            serial: Cell::new(77),
+            held: RefCell::new(BTreeMap::from([('D', held(5000, 7)), ('E', held(900, 2))])),
+            emptied: Cell::new(0),
+            fail: false,
+            in_use: None,
+            swaps_on_query: Cell::new(false),
+        }
+    }
 }
 
 impl RecycleBin for BinDouble {
-    fn query(&self) -> io::Result<BinInfo> {
-        Ok(BinInfo {
-            bytes: 5000,
-            items: 7,
-        })
+    fn serial(&self, _letter: char) -> Option<u64> {
+        Some(self.serial.get())
     }
 
-    fn empty(&self) -> Result<(), i32> {
-        self.emptied.set(self.emptied.get() + 1);
-        if self.fail { Err(-2) } else { Ok(()) }
+    fn query(&self, root: &BinRoot) -> io::Result<BinInfo> {
+        if self.swaps_on_query.get() {
+            self.serial.set(78);
+        }
+        Ok(self.held.borrow()[&root.letter()])
     }
+
+    fn empty(&self, root: &BinRoot) -> Result<(), i32> {
+        self.emptied.set(self.emptied.get() + 1);
+        if self.fail {
+            return Err(-2);
+        }
+        let left = self.in_use.unwrap_or(BinInfo { bytes: 0, items: 0 });
+        self.held.borrow_mut().insert(root.letter(), left);
+        Ok(())
+    }
+}
+
+fn bin_root() -> BinRoot {
+    let volume = Volume {
+        letter: 'D',
+        root: r"D:\".to_owned(),
+        class: VolumeClass::Fixed,
+        total_bytes: 1,
+        free_bytes: 1,
+        label: String::new(),
+        filesystem: "NTFS".to_owned(),
+        media: VolumeMedia::Unknown,
+        cloud: None,
+    };
+    BinRoot::of(&volume, 77).unwrap()
 }
 
 #[test]
@@ -533,10 +587,7 @@ fn emptying_the_recycle_bin_is_its_own_step_with_its_own_confirmation() {
     let e = env();
     let fake = Fake::new();
     let cleaner = Cleaner::new(&e.lock, &e.log, &fake);
-    let bin = BinDouble {
-        emptied: Cell::new(0),
-        fail: false,
-    };
+    let bin = BinDouble::new();
     // A cleanup does not touch the bin.
     let id = cleaner.plans.insert(three_item_plan(&e));
     cleaner
@@ -544,32 +595,149 @@ fn emptying_the_recycle_bin_is_its_own_step_with_its_own_confirmation() {
         .unwrap();
     assert_eq!(bin.emptied.get(), 0);
     // Without confirmation the double is not called.
+    let root = bin_root();
     assert!(matches!(
-        cleaner.empty_recycle_bin(&bin, false),
+        cleaner.empty_recycle_bin(&bin, &root, None),
         Err(EmptyBinError::NotConfirmed)
     ));
     assert_eq!(bin.emptied.get(), 0);
-    let done = cleaner.empty_recycle_bin(&bin, true).unwrap();
+    let done = cleaner.empty_recycle_bin(&bin, &root, SHOWN).unwrap();
     assert_eq!((done.bytes, done.items), (5000, 7));
     assert_eq!(bin.emptied.get(), 1);
+    assert_eq!(
+        bin.held.borrow()[&'E'].items,
+        2,
+        "the bin of another drive is not touched"
+    );
     let logged = lines_of(&e.log.file_path(0));
     let last = logged.last().unwrap();
     assert_eq!(last["action"], OpAction::EmptyRecycleBin.token());
     assert_eq!(last["result"], "emptied");
     assert_eq!(last["size"], 5000);
+    assert_eq!(last["path"], r"D:\", "the log says which drive");
 
-    let failing = BinDouble {
-        emptied: Cell::new(0),
-        fail: true,
-    };
+    // Empty already: nothing to do, and the shell is not asked (it would answer an error).
+    let done = cleaner.empty_recycle_bin(&bin, &root, SHOWN).unwrap();
+    assert_eq!((done.bytes, done.items, bin.emptied.get()), (0, 0, 1));
+
+    let mut failing = BinDouble::new();
+    failing.fail = true;
     assert!(matches!(
-        cleaner.empty_recycle_bin(&failing, true),
+        cleaner.empty_recycle_bin(&failing, &root, SHOWN),
         Err(EmptyBinError::Failed(-2))
     ));
+    let logged = lines_of(&e.log.file_path(0));
+    let last = logged.last().unwrap();
     assert_eq!(
-        lines_of(&e.log.file_path(0)).last().unwrap()["result"],
-        "failed"
+        (&last["result"], &last["size"]),
+        (&"failed".into(), &0.into())
     );
+
+    // What is still in the bin is not counted as deleted.
+    let mut partial = BinDouble::new();
+    partial.in_use = Some(BinInfo {
+        bytes: 1000,
+        items: 1,
+    });
+    let done = cleaner.empty_recycle_bin(&partial, &root, SHOWN).unwrap();
+    assert_eq!((done.bytes, done.items), (4000, 6));
+}
+
+#[test]
+fn a_bin_is_not_emptied_when_the_letter_passed_to_another_disk() {
+    let e = env();
+    let fake = Fake::new();
+    let cleaner = Cleaner::new(&e.lock, &e.log, &fake);
+    let bin = BinDouble::new();
+    bin.serial.set(78);
+    assert!(matches!(
+        cleaner.empty_recycle_bin(&bin, &bin_root(), SHOWN),
+        Err(EmptyBinError::DriveChanged)
+    ));
+    // It passes while the bin is being read.
+    bin.serial.set(77);
+    bin.swaps_on_query.set(true);
+    assert!(matches!(
+        cleaner.empty_recycle_bin(&bin, &bin_root(), SHOWN),
+        Err(EmptyBinError::DriveChanged)
+    ));
+    assert_eq!(bin.emptied.get(), 0);
+    assert!(!e.log.file_path(0).exists(), "nothing done, nothing logged");
+}
+
+#[test]
+fn a_bin_that_grew_since_the_user_was_asked_is_not_emptied() {
+    let e = env();
+    let fake = Fake::new();
+    let cleaner = Cleaner::new(&e.lock, &e.log, &fake);
+    let bin = BinDouble::new();
+    for (bytes, items) in [(5000, 6), (4999, 7)] {
+        let shown = Some(BinInfo { bytes, items });
+        assert!(matches!(
+            cleaner.empty_recycle_bin(&bin, &bin_root(), shown),
+            Err(EmptyBinError::Grew)
+        ));
+    }
+    assert_eq!(bin.emptied.get(), 0);
+    assert!(!e.log.file_path(0).exists(), "nothing done, nothing logged");
+    // Less than shown is fine: something was restored meanwhile.
+    let shown = Some(BinInfo {
+        bytes: 6000,
+        items: 8,
+    });
+    let done = cleaner.empty_recycle_bin(&bin, &bin_root(), shown).unwrap();
+    assert_eq!((done.bytes, done.items), (5000, 7));
+}
+
+#[test]
+fn a_plan_built_before_the_store_was_cleared_is_not_stored() {
+    let e = env();
+    let store = spacewise_cleaner::plan::PlanStore::new();
+    let before = store.generation();
+    store.clear();
+    assert!(
+        store
+            .insert_if_current(before, three_item_plan(&e))
+            .is_none()
+    );
+    assert!(store.is_empty());
+    let now = store.generation();
+    let id = store.insert_if_current(now, three_item_plan(&e)).unwrap();
+    assert!(store.get(&id).is_some());
+}
+
+#[test]
+fn an_observer_hears_each_item_before_it_starts_and_none_that_does_not() {
+    let e = env();
+    let token = CancelToken::new();
+    let mut fake = Fake::new();
+    fake.token = Some(&token);
+    fake.cancel_on_call = 2;
+    let cleaner = Cleaner::new(&e.lock, &e.log, &fake);
+    let mut items = three_item_plan(&e);
+    let extra = items[1].clone();
+    items.push(PlannedItem { id: 3, ..extra });
+    items.swap(2, 3);
+    items[2].id = 2;
+    items[3].id = 3;
+    let id = cleaner.plans.insert(items);
+    let heard = RefCell::new(Vec::new());
+    let observer = |start: &ItemStart<'_>| {
+        // It is told before the item runs.
+        let ran = fake.files.borrow().len();
+        heard
+            .borrow_mut()
+            .push((start.done, start.total, start.item.id, ran));
+    };
+    cleaner
+        .confirm_observed(
+            &request(&id, &[0, 1, 3], &[]),
+            &token,
+            Some(&observer),
+            None,
+        )
+        .unwrap();
+    assert_eq!(*heard.borrow(), [(0, 3, 0, 0), (1, 3, 1, 1)]);
 }
 
 // --- cancellation ---
@@ -655,13 +823,7 @@ fn with_the_mutex_held_by_another_thread_confirm_is_busy_and_touches_nothing() {
         Err(ConfirmError::Busy)
     ));
     assert!(matches!(
-        cleaner.empty_recycle_bin(
-            &BinDouble {
-                emptied: Cell::new(0),
-                fail: false
-            },
-            true
-        ),
+        cleaner.empty_recycle_bin(&BinDouble::new(), &bin_root(), SHOWN),
         Err(EmptyBinError::Busy)
     ));
     assert_eq!(snapshot(e.tree.root()), before);
@@ -1045,4 +1207,24 @@ fn permanent_delete_through_the_engine_needs_the_confirmation_and_deletes_on_the
     let logged = lines_of(&e.log.file_path(0));
     assert_eq!(logged.last().unwrap()["action"], "permanent_delete");
     assert_eq!(logged.last().unwrap()["result"], "freed");
+}
+
+/// REQ-025 of 0.4: the lines written under one guard are one cleanup; another guard, another one.
+#[test]
+fn req025_every_line_carries_the_id_of_its_run() {
+    let e = env();
+    for _ in 0..2 {
+        let TryAcquire::Acquired(guard) = e.lock.try_acquire().unwrap() else {
+            panic!("free mutex");
+        };
+        for n in 0..2 {
+            e.log.append(&guard, &guard_record(n)).unwrap();
+        }
+    }
+    let ids: Vec<String> = lines_of(&e.log.file_path(0))
+        .iter()
+        .map(|l| l["run_id"].as_str().expect("run_id").to_owned())
+        .collect();
+    assert_eq!(ids.len(), 4);
+    assert!(ids[0] == ids[1] && ids[2] == ids[3] && ids[1] != ids[2]);
 }

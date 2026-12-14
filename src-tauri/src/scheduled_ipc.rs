@@ -410,7 +410,7 @@ pub fn portable_cli_with(
     let folder = without_verbatim(&running)?;
     let cli = folder.join(CLI_FILE_NAME);
     if let Err(error) = validate_portable_cli_path(&cli, drive_is_fixed) {
-        tracing::info!(%error, "portable fuera de una unidad fija: sin tareas programadas");
+        tracing::info!(%error, "portable fuera de un disco fijo: sin tareas programadas");
         return None;
     }
     if !probe.is_file(&cli) {
@@ -602,7 +602,7 @@ fn approve(
     }
     if items.iter().any(|i| drive_of(&i.path) != drive) {
         return Err(IpcError::rejected(
-            "la vista previa es de otra unidad que la de la tarea",
+            "la vista previa es de otro disco que el de la tarea",
         ));
     }
     let mut per_rule: BTreeMap<String, u64> = BTreeMap::new();

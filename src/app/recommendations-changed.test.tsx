@@ -1,7 +1,8 @@
 // REQ-097: al guardar otras exclusiones en Ajustes, el motor recalcula las recomendaciones del
 // árbol en memoria sin volver a escanear y avisa con `scan://recommendations`. La interfaz lleva lo
-// marcado a los ids nuevos, vuelve a pedir la lista y cierra la revisión abierta (su plan ya no vale).
-import { act, render, screen, waitFor, within } from '@testing-library/react';
+// marcado a los ids nuevos y vuelve a pedir la lista. La lista para confirmar que deja de valer se
+// prueba en `features/cleanup/cleanup-flow.test.tsx`.
+import { act, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -26,7 +27,6 @@ describe('recomendaciones recalculadas por las exclusiones', () => {
       scanId: 3,
       picked: [0, 2],
       queued: [2],
-      reviewIds: [0, 1],
       focusCandidate: 2,
       cleaned: { scanId: 3, ids: [1, 2], bytes: 10 },
     };
@@ -34,7 +34,6 @@ describe('recomendaciones recalculadas por las exclusiones', () => {
     const next = reducer(base, { type: 'recommendations-changed', scanId: 3, ids: [1, null, 0] });
     expect(next.picked).toEqual([1, 0]);
     expect(next.queued).toEqual([0]);
-    expect(next.reviewIds).toEqual([1]);
     expect(next.focusCandidate).toBe(0);
     expect(next.cleaned).toEqual({ scanId: 3, ids: [0], bytes: 10 });
     expect(next.recommendationsRevision).toBe(base.recommendationsRevision + 1);
@@ -55,11 +54,25 @@ describe('recomendaciones recalculadas por las exclusiones', () => {
     expect(next.recommendationsRevision).toBe(base.recommendationsRevision + 1);
   });
 
+  it('al terminar un análisis, lo usado del disco queda con el resultado que se mira (REQ-021)', async () => {
+    const mock = createMockIpc();
+    const drives = (await mock.api.listDrives()).filter((d) => d.letter === 'C');
+    const base = { ...INITIAL_STATE, drive: 'C', drives: { status: 'ready' as const, drives } };
+    const next = reducer(base, {
+      type: 'scan-done',
+      letter: 'C',
+      scanId: 3,
+      stats: { scanId: 3, files: 10, elapsedMs: 5, finishedAtMs: 7 },
+    });
+    expect(next.scanStats?.usedBytes).toBe(drives[0]!.total_bytes - drives[0]!.free_bytes);
+    expect(next.scanStats).toEqual(next.results['C']);
+  });
+
   it('el Resumen vuelve a pedir las recomendaciones en cuanto cambian las exclusiones', async () => {
     const mock = createMockIpc();
     render(<App api={mock.api} language="es" />);
-    await userEvent.click(await screen.findByRole('button', { name: /Escanear este disco/ }));
-    await screen.findByRole('table', { name: 'Qué puedes recuperar' });
+    await userEvent.click(await screen.findByRole('button', { name: /Analizar ahora/ }));
+    await screen.findByRole('button', { name: 'Elegir qué limpiar' });
     const fetches = () =>
       mock.controls.calls().filter((c) => c.command === 'get_recommendations').length;
     const before = fetches();
@@ -78,31 +91,6 @@ describe('recomendaciones recalculadas por las exclusiones', () => {
       await mock.api.setSettings(same);
     });
     expect(fetches()).toBe(after);
-    expect(screen.getByRole('table', { name: 'Qué puedes recuperar' })).toBeTruthy();
-  });
-
-  it('una revisión abierta se cierra: su vista previa ya no se puede ejecutar', async () => {
-    const mock = createMockIpc();
-    render(<App api={mock.api} language="es" />);
-    await userEvent.click(await screen.findByRole('button', { name: /Escanear este disco/ }));
-    await screen.findByRole('table', { name: 'Qué puedes recuperar' });
-    const dock = document.querySelector('.summary-dock') as HTMLElement;
-    await userEvent.click(within(dock).getByRole('button', { name: /Revisar limpieza/ }));
-    await screen.findByRole('heading', { level: 1, name: 'Revisar limpieza' });
-    const previews = () =>
-      mock.controls.calls().filter((c) => c.command === 'build_preview').length;
-    expect(previews()).toBe(1);
-
-    const settings = (await mock.api.getSettings()).settings;
-    await act(async () => {
-      await mock.api.setSettings({ ...settings, exclusions: ['D:\\Fotos'] });
-    });
-    // La vista de Limpieza empieza de nuevo con la lista recalculada, sin la revisión vieja.
-    await waitFor(() =>
-      expect(screen.queryByRole('heading', { level: 1, name: 'Revisar limpieza' })).toBeNull(),
-    );
-    expect(previews()).toBe(1);
-    // El plan de la revisión vieja ya no existe.
-    await expect(mock.api.dryRun('plan-1')).rejects.toMatchObject({ code: 'Rejected' });
+    expect(screen.getByRole('button', { name: 'Elegir qué limpiar' })).toBeTruthy();
   });
 });

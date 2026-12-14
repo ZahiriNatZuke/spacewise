@@ -51,24 +51,28 @@ El estado va en celda fija como marca más texto (dirección: «estado como marc
 - Etiquetas dentro del segmento solo si mide ≥ 96 px (nombre y cifra, 12 px, peso 600, ancho 80). No hay etiquetas directas fuera: las sustituye la leyenda (excepción de la barra segmentada alta en la skill).
 - Leyenda siempre presente (10 entradas): muestra de 12×12 px (con el rayado en las dos especiales), nombre, tamaño y porcentaje, en tinta normal, en el orden de la barra. Cada entrada es un botón enfocable; pasar el ratón o enfocar atenúa el resto al 35 %.
 - Vista de tabla: la lista de la leyenda es la tabla equivalente; el botón «Ver como tabla» alterna.
-- Categoría vacía: la entrada de leyenda aparece con «0 B» y la muestra sin relleno; no se omite (test de REQ-014).
+- Categoría vacía: no sale en la leyenda. Las demás conservan su orden y su color.
 
 ## 4. Explorador: anillos (sunburst) y mosaico (treemap)
 
 - **Color por categoría repartido por subcarpetas** (corrección obligatoria de APPROVED): cada bloque lleva el color de su categoría; una carpeta mixta se divide en sus hijos y no se pinta entera. Las carpetas sin categoría propia heredan la del padre.
 - **Profundidad** (corrección obligatoria de APPROVED): el anillo exterior y el mosaico muestran al menos 3 niveles bajo la raíz visible. La poda agrupa lo pequeño en un bloque «N más» (acero rayado suave, no es categoría) y nunca recorta carpetas grandes. Umbral de detalle: bloque o arco ≥ 0,5 % del padre y, además, ≥ `max(1 % de la capacidad de la unidad, 64 MiB)` (relativo al disco, decisión del 2026-12-02; sustituye al 1,5 GB fijo).
-- Marcas: filete de 2 px de superficie entre bloques, radio 0; en los anillos, arcos separados 2 px y anillos de 28 px de grosor; sin sombras.
-- Profundidad sin tocar el tono: no se aclara ni oscurece por nivel (rompería la validación); el nivel se lee por posición y filete. Al enfocar, lo que no pertenece al foco baja al 35 % de opacidad.
-- Etiquetas dentro del bloque solo si caben (mosaico ≥ 72×28 px; anillo, arco ≥ 56 px de longitud): nombre truncado con elipsis y tamaño, con la tinta de la categoría. Nunca un número en cada arco.
+- Marcas (enmienda de la 0.4): separación de 1 px de superficie entre bloques y entre arcos, radio 0, sin sombras. Los anillos reparten el radio disponible en partes fijas (centro hasta 0,31; luego 0,565, 0,795 y 1): el de dentro es el más ancho, porque lleva los nombres.
+- Profundidad y hermanos (enmienda de la 0.4): el tono de la categoría no cambia; cada pieza se mezcla hacia el fondo según su nivel (0 %, 7 %, 13 %) y su puesto entre hermanos, en ciclos de 5 y con tope del 38 %. La tinta del rótulo se elige para llegar a 4,5:1 sobre cada mezcla. La validación de §7 es la de los tonos sin mezclar. Las mezclas también la pasan en los dos temas, salvo Otros y Nube en el tercer nivel en claro (croma 0,096 y 0,095, con el listón en 0,1); por eso los nombres, el panel y la leyenda acompañan siempre al color.
+- Al señalar, la pieza cambia de relleno (14 %) y lo que ni la contiene ni está dentro baja al 35 % de opacidad tras 80 ms.
+- Rótulos (enmienda de la 0.4): 11 px, medidos con la letra de verdad y solo donde caben (mosaico desde 72×28 px; en los anillos, nombre desde 56 px de arco y también tamaño desde 110 px). El nombre se corta con elipsis; en el mosaico, el tamaño va si queda sitio.
 - Protegidas: rayado a 135° y candado de 14 px; sin menú de acciones.
 - Distinción sin color: los bloques vecinos pueden ser de cualquier par de categorías y ningún juego de 8 tonos supera el listón en todos los pares (§7). Por eso nunca se depende solo del color: nombre en el bloque cuando cabe, migas de pan, tooltip con la categoría, leyenda siempre visible y patrones opcionales (§5).
-- Foco: anillo de 2 px por fuera del bloque (no cambia el relleno) más halo; flechas para moverse por la jerarquía, Enter baja un nivel, Esc sube.
+- Señalar, enfocar y elegir son tres cosas (enmienda de la 0.4): el ratón solo señala; las flechas solo mueven el foco, un contorno de 2 px que no cambia el relleno; un clic o Espacio elige y el panel fijo habla de lo elegido; doble clic o Intro entra; Retroceso o Esc sube. El centro de los anillos también sube un nivel.
+- Entre niveles: 360 ms con la geometría anterior retenida hasta que llega la nueva; con reducir animaciones, fundido de 80 ms.
 
 ## 5. Patrones (daltonismo, impresión, contraste forzado)
 
-Con `forced-colors: active` o «Patrones» activado en Ajustes, cada categoría suma un patrón sobre su color: Juegos puntos, Aplicaciones rayas verticales, Sistema rayas horizontales, Desarrollo cuadrícula, Otros diagonal fina a 135°, Temporales y cachés onda, Archivos personales cruces, Nube diagonal gruesa a 45°. Con patrones activos, «no contabilizado» pasa a acero liso con filete doble para no chocar con el rayado de la Nube.
+Con `forced-colors: active` o «Patrones» activado en Ajustes, cada categoría suma un patrón sobre su color: Juegos puntos, Aplicaciones rayas verticales, Sistema rayas horizontales, Desarrollo cuadrícula, Otros diagonal fina «/», Temporales y cachés rombos, Archivos personales puntos separados, Nube diagonal gruesa «/» (reparto de la 0.4, igual en el mapa, la barra y la leyenda; la diagonal «\» queda para lo protegido). Con patrones activos, «no contabilizado» pasa a acero liso con filete doble para no chocar con el rayado de la Nube.
 
 ## 6. Tooltip
+
+> Enmienda de la 0.4, solo para Explorar: la etiqueta es corta (nombre, tamaño y porcentaje de la carpeta que la contiene, y si está protegida), sale al señalar con el ratón y no con el teclado. El resto está en el panel fijo, que no sigue al puntero.
 
 - Aparece a los 120 ms del puntero o al enfocar con teclado; sigue al puntero a 12 px, se mantiene dentro de la ventana y no tapa el segmento. Superficie del gráfico, filete de 1 px, sombra solo de menú (8 px / 24 px), radio 4 px.
 - Contenido: muestra de color y nombre de la categoría (14 px, tinta); nombre o ruta del bloque; tamaño (Archivo estrecho 600, cifras tabulares); porcentaje del padre y de la unidad; marca de estado si es protegido o se regenera. Texto siempre en tinta.

@@ -58,6 +58,32 @@ pub fn open_releases_page(state: &AppState) -> IpcResult<()> {
     })
 }
 
+/// `open_recycle_bin`: opens the Recycle Bin in Windows Explorer, to restore from there (REQ-025 of
+/// 0.4). No argument: the target is a constant of the program.
+///
+/// # Errors
+/// `Failed` when the shell fails.
+pub fn open_recycle_bin(state: &AppState) -> IpcResult<()> {
+    shell_open::open_recycle_bin(state.shell.as_ref()).map_err(|error| {
+        tracing::warn!(%error, "no se pudo abrir la Papelera");
+        IpcError::failed("no se pudo abrir la Papelera")
+    })
+}
+
+/// `open_cloud_storage(letter)`: opens the page where the provider of that cloud virtual drive says
+/// what takes up the account's space (REQ-028 of 0.4). The page comes from a closed list of the
+/// program; the UI only names the drive.
+///
+/// # Errors
+/// `InvalidArgument`, `NotFound`, `Rejected` (not a cloud drive) and `Failed` when the shell fails.
+pub fn open_cloud_storage(state: &AppState, letter: &str) -> IpcResult<()> {
+    let (_, cloud) = super::read::cloud_volume(state, letter)?;
+    shell_open::open_cloud_storage(state.shell.as_ref(), cloud).map_err(|error| {
+        tracing::warn!(%error, "no se pudo abrir la página de almacenamiento de la nube");
+        IpcError::failed("no se pudo abrir la página de almacenamiento")
+    })
+}
+
 /// `open_in_explorer(scan_id, node_id)`: shows a folder or file of the scan in Windows Explorer,
 /// selected in its parent folder (REQ-057: a command of our own, no `opener` plugin).
 ///

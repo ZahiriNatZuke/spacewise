@@ -1,0 +1,9 @@
+{
+  "full": {
+    "done": 1,
+    "id": 2,
+    "plan_id": "plan1",
+    "rule_id": "uv-cache",
+    "total": 4
+  }
+}

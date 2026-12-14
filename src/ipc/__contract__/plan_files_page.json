@@ -1,0 +1,20 @@
+{
+  "full": {
+    "bytes": 4096,
+    "items": [
+      {
+        "bytes": 0,
+        "dir": true,
+        "folder": "",
+        "name": ".git",
+        "why": "protected"
+      }
+    ],
+    "matched": 2,
+    "matched_bytes": 4096,
+    "offset": 0,
+    "scanned_at_ms": 1,
+    "total": 2,
+    "unreadable": 1
+  }
+}

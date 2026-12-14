@@ -19,6 +19,16 @@ async function pickApi(): Promise<IpcApi> {
     const { api, controls } = createMockIpc({
       autoFinishScan: !params.has('holdscan'),
       permanentDeleteCandidate: true,
+      approvedTools: params.has('tools')
+        ? [
+            {
+              id: 'a1'.repeat(32),
+              path: 'C:\\Programas\\pnpm\\pnpm.exe',
+              approved_at_ms: Date.UTC(2026, 11, 14, 15),
+            },
+            { id: 'b2'.repeat(32) },
+          ]
+        : undefined,
     });
     // Solo en `pnpm dev`: las pruebas de navegador (T34) leen qué comandos llegaron al simulador.
     Object.assign(window, {
@@ -30,6 +40,26 @@ async function pickApi(): Promise<IpcApi> {
     if (update !== null) controls.setAvailableUpdate(update);
     // Solo para las pruebas de navegador: `?portable=1` simula la versión portable.
     if (params.has('portable')) controls.setPortable(true);
+    // Solo para las pruebas de navegador: `?cloud=1` añade una unidad virtual de Google Drive.
+    if (params.has('cloud')) {
+      const disks = await api.listDrives();
+      const base = disks[0];
+      if (base !== undefined) {
+        controls.setDrives([
+          ...disks,
+          { ...base, letter: 'G', root: 'G:\\', label: 'Google Drive', cloud: 'google_drive' },
+        ]);
+        controls.setCloudStorage({
+          roots: [],
+          drivefs: {
+            drive: 'C',
+            content_cache_bytes: 4.6 * 1024 ** 3,
+            total_bytes: 5.8 * 1024 ** 3,
+            accounts: 1,
+          },
+        });
+      }
+    }
     // Solo para las pruebas de navegador de T34 (REQ-056): `?hostile=1` carga nombres hostiles.
     if (params.has('hostile')) {
       const { hostileApi } = await import('./ipc/hostile');

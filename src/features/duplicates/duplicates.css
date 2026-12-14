@@ -32,6 +32,7 @@
 
 .duplicates-progress progress {
   inline-size: 100%;
+  accent-color: var(--color-ok);
 }
 
 .duplicates-summary {
@@ -40,7 +41,7 @@
 }
 
 .duplicates-error {
-  color: var(--color-danger-ink);
+  color: var(--color-danger);
 }
 
 .duplicates-groups {

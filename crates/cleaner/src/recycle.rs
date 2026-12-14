@@ -80,6 +80,9 @@ pub enum RecycleOutcome {
 pub struct ContentsReport {
     /// Where each entry sent landed in the Recycle Bin (a folder sent whole counts once).
     pub recycled: Vec<PathBuf>,
+    /// Paths those entries had before, as the walk saw them: what the report sizes from the scan
+    /// to tell how much went.
+    pub sent_paths: Vec<PathBuf>,
     /// Protected entries left in place, with everything inside them (REQ-030).
     pub kept_protected: u64,
     /// Cloud files left in place (REQ-033).
@@ -128,7 +131,10 @@ impl ContentsReport {
     /// Counts what happened to the entry at `path`.
     fn tally(&mut self, path: PathBuf, outcome: RecycleOutcome) {
         match outcome {
-            RecycleOutcome::Recycled { bin_path } => self.recycled.push(bin_path),
+            RecycleOutcome::Recycled { bin_path } => {
+                self.recycled.push(bin_path);
+                self.sent_paths.push(path);
+            }
             RecycleOutcome::NotRecycled(reason) => self.fail(path, reason_code(reason)),
             RecycleOutcome::Unverified { shell } => {
                 self.unverified += 1;
@@ -140,6 +146,7 @@ impl ContentsReport {
             RecycleOutcome::Rejected => self.fail(path, -1),
             RecycleOutcome::Contents(inner) => {
                 self.recycled.extend(inner.recycled);
+                self.sent_paths.extend(inner.sent_paths);
                 self.kept_protected += inner.kept_protected;
                 self.kept_cloud += inner.kept_cloud;
                 self.not_recycled += inner.not_recycled;

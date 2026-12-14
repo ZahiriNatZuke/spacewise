@@ -11,10 +11,12 @@ use spacewise_rules::candidates::{
 };
 use spacewise_rules::detect::Probe;
 use spacewise_rules::estimate::{
-    LinkSource, estimate_one, estimate_selection, estimate_selection_total,
+    FileNote, FileShare, LinkSource, PlanRoot, estimate_one, estimate_plan, estimate_selection,
+    estimate_selection_total,
 };
 use spacewise_rules::ffi::links::LinkInfo;
 use spacewise_rules::load::{load_embedded, load_seed_str};
+use spacewise_rules::model::Method;
 use spacewise_rules::normalize::{UnicodeUpCase, normalize_basic};
 use spacewise_rules::policy::{Actionability, InformativeReason};
 use spacewise_rules::protected::{FixedSyncRoots, MapEnv, ProtectedSet};
@@ -920,6 +922,54 @@ fn req021_a_file_in_two_selected_candidates_counts_once() {
     assert_eq!(report.total_freeable_bytes(), 40 * MIB);
 }
 
+/// A report where `chain[i]` is `(method, nested_in)`.
+fn chain(items: &[(Method, Option<usize>)]) -> CandidateReport {
+    let sample = run(&nested_tree(), VolumeClass::Fixed).candidates[0].clone();
+    CandidateReport {
+        candidates: items
+            .iter()
+            .map(|&(method, nested_in)| {
+                let mut candidate = sample.clone();
+                candidate.method = method;
+                candidate.nested_in = nested_in;
+                candidate
+            })
+            .collect(),
+        disabled: Vec::new(),
+    }
+}
+
+#[test]
+fn req031_a_plan_runs_each_folder_once_and_tools_go_after_what_they_hold() {
+    use Method::{Command, Delete, Recycle};
+    // A tool in a tool, with two folders.
+    let tools = chain(&[
+        (Command, None),
+        (Command, Some(0)),
+        (Delete, Some(1)),
+        (Recycle, Some(0)),
+    ]);
+    let layout = tools.plan_layout(&[0, 1, 2, 3]);
+    assert_eq!(layout.run, [2, 1, 3, 0]);
+    assert!(layout.contained.is_empty());
+    assert_eq!(tools.plan_layout(&[0, 2]).run, [2, 0]);
+
+    // Folder > tool > folder: all of it goes with the outermost folder, the tool as well.
+    let mixed = chain(&[(Delete, None), (Command, Some(0)), (Delete, Some(1))]);
+    let layout = mixed.plan_layout(&[2, 1, 0]);
+    assert_eq!(layout.run, [0]);
+    assert_eq!(layout.contained, [(2, 0), (1, 0)]);
+
+    // Tool > folder > folder: the folder holds the inner one and runs before the tool.
+    let under = chain(&[(Command, None), (Delete, Some(0)), (Delete, Some(1))]);
+    let layout = under.plan_layout(&[0, 1, 2]);
+    assert_eq!(layout.run, [1, 0]);
+    assert_eq!(layout.contained, [(2, 1)]);
+
+    // Repeated and unknown ids add nothing.
+    assert_eq!(under.plan_layout(&[1, 1, 99]).run, [1]);
+}
+
 #[test]
 fn req021_estimate_selection_counts_nested_roots_once_in_any_order() {
     let tree = nested_tree();
@@ -1187,4 +1237,81 @@ fn req097_each_way_an_excluded_and_a_protected_entry_meet_frees_only_the_rest() 
     let temp = &report.candidates[index_of(&report, "user-temp")];
     assert_eq!(temp.freeable_bytes(), (17 + 300) * MIB);
     assert_eq!(temp.protected_entries.len(), 2, "`.git` and `.env`");
+}
+
+// ---- 0.4 REQ-008 and REQ-031: the figures of a plan, file by file ----------------------------
+
+#[test]
+fn req008_the_files_of_a_plan_add_up_to_its_figures_and_say_why_they_are_zero() {
+    let mut b = Builder::new(r"C:\");
+    let alone = b.file(r"tool\own.bin", 100);
+    let inner = b.file(r"tool\web\a.js", 10);
+    let with_tool = b.file(r"tool\web\linked.js", 7);
+    let in_tool = b.file(r"tool\linked.js", 7);
+    let outside = b.file(r"tool\web\outside.js", 5);
+    b.file(r"keep\outside.js", 5);
+    let twin_a = b.file(r"cache\1.bin", 3);
+    let twin_b = b.file(r"cache\2.bin", 3);
+    let cloud = b.file_with(r"cache\cloud.bin", 9, NodeFlags::CLOUD_ONLY);
+    b.file(r"cache\.git\kept", 50);
+    let (tool, web, cache, git) = (
+        b.dir("tool"),
+        b.dir(r"tool\web"),
+        b.dir("cache"),
+        b.dir(r"cache\.git"),
+    );
+    let tree = b.finish();
+    let mut links = FakeLinks::default();
+    for (index, files) in [
+        (1, [r"C:\tool\web\linked.js", r"C:\tool\linked.js"]),
+        (2, [r"C:\tool\web\outside.js", r"C:\keep\outside.js"]),
+        (3, [r"C:\cache\1.bin", r"C:\cache\2.bin"]),
+    ] {
+        for file in files {
+            links.set(file, index, 2);
+        }
+    }
+    let figures = |roots: &[PlanRoot]| {
+        let mut heard: Vec<FileShare> = Vec::new();
+        let est = estimate_plan(&tree, roots, &links, &HashSet::from([git]), &mut |s| {
+            heard.push(s);
+        });
+        for (i, e) in est.iter().enumerate() {
+            let sum: u64 = heard.iter().filter(|s| s.root == i).map(|s| s.bytes).sum();
+            assert_eq!(sum, e.on_disk, "root {i}");
+        }
+        let notes: HashMap<NodeId, (usize, u64, FileNote)> = heard
+            .iter()
+            .map(|s| (s.node, (s.root, s.bytes, s.note)))
+            .collect();
+        assert_eq!(notes.len(), heard.len(), "each file once");
+        (est.iter().map(|e| e.on_disk).collect::<Vec<_>>(), notes)
+    };
+    let root = |node, tool| PlanRoot { node, tool };
+    // The order of the roots changes nothing: what is inside the tool counts for itself.
+    for roots in [
+        [root(tool, true), root(web, false), root(cache, false)],
+        [root(web, false), root(tool, true), root(cache, false)],
+    ] {
+        let at = |node| roots.iter().position(|r| r.node == node).unwrap();
+        let (sizes, notes) = figures(&roots);
+        assert_eq!(
+            (sizes[at(tool)], sizes[at(web)], sizes[at(cache)]),
+            (107, 10, 3)
+        );
+        assert_eq!(notes[&alone], (at(tool), 100, FileNote::Counted));
+        assert_eq!(notes[&inner], (at(web), 10, FileNote::Counted));
+        // Both names are in the plan: it counts for the tool, which may not run.
+        assert_eq!(notes[&with_tool], (at(web), 0, FileNote::SameFile));
+        assert_eq!(notes[&in_tool], (at(tool), 7, FileNote::Counted));
+        assert_eq!(notes[&outside], (at(web), 0, FileNote::Shared));
+        assert_eq!(notes[&twin_a], (at(cache), 3, FileNote::Counted));
+        assert_eq!(notes[&twin_b], (at(cache), 0, FileNote::SameFile));
+        assert_eq!(notes[&cloud], (at(cache), 0, FileNote::Cloud));
+        assert_eq!(notes.len(), 8, "what is protected is not walked");
+    }
+    // Without the tool, the folder promises the same, and never what the tool would free.
+    let (sizes, notes) = figures(&[root(web, false)]);
+    assert_eq!(sizes, [10]);
+    assert_eq!(notes[&with_tool], (0, 0, FileNote::Shared));
 }

@@ -1,6 +1,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
-import type { FinishedEvent, IpcApi, ProgressEvent, SavedEvent } from '../../ipc/types';
+import type {
+  FinishedEvent,
+  IpcApi,
+  ProgressEvent,
+  SavedEvent,
+  ScanStarted,
+} from '../../ipc/types';
 
 export type ScanState =
   | { status: 'idle' }
@@ -25,6 +31,12 @@ export type ScanState =
     }
   | { status: 'cancelled' }
   | { status: 'failed'; busy: boolean };
+
+/** Cómo se pide el escaneo; por defecto, el del disco. */
+export type StartScan = (api: IpcApi, letter: string, elevated: boolean) => Promise<ScanStarted>;
+
+const startDisk: StartScan = (api, letter, elevated) =>
+  elevated ? api.startScanElevated(letter) : api.startScan(letter);
 
 const IDLE: ScanState = { status: 'idle' };
 
@@ -55,6 +67,7 @@ export function isScanActive(state: ScanState): boolean {
 export function useScan(
   api: IpcApi,
   onDone?: (letter: string, event: FinishedEvent) => void,
+  begin: StartScan = startDisk,
 ): ScanControls {
   const onDoneRef = useRef(onDone);
   useEffect(() => {
@@ -133,7 +146,7 @@ export function useScan(
       scanId.current = null;
       const startedAt = Date.now();
       setState({ status: 'starting', startedAt });
-      (elevated ? api.startScanElevated(letter) : api.startScan(letter)).then(
+      begin(api, letter, elevated).then(
         ({ scan_id }) => {
           scanId.current = scan_id;
           const done = early.current.get(scan_id);
@@ -169,7 +182,7 @@ export function useScan(
         },
       );
     },
-    [api, finish, saved, setState],
+    [api, begin, finish, saved, setState],
   );
 
   const cancel = useCallback(() => {

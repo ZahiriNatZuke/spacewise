@@ -7,7 +7,7 @@ import { I18nProvider } from '../../i18n';
 import { createMockIpc } from '../../ipc/mock';
 import type { DriveDto, NodeView } from '../../ipc/types';
 import { buildSegments, othersThreshold, SEGMENT_ORDER } from './model';
-import { Recommendations } from './Recommendations';
+import { StowBar } from './StowBar';
 import { formatElapsed, liveSegments, scanPercent } from './scan-model';
 
 const GIB = 1024 ** 3;
@@ -149,20 +149,20 @@ describe('resumen de una unidad', () => {
   async function scanned(autoFinishScan = true) {
     const mock = createMockIpc({ autoFinishScan });
     render(<App api={mock.api} language="es" />);
-    await screen.findByRole('button', { name: /Escanear este disco/ });
-    await userEvent.click(screen.getByRole('button', { name: /Escanear este disco/ }));
+    await screen.findByRole('button', { name: /Analizar ahora/ });
+    await userEvent.click(screen.getByRole('button', { name: /Analizar ahora/ }));
     return mock;
   }
 
-  it('sin analizar, la cabecera lleva nombre, tipo y sistema de archivos y «Escanear» es la acción principal', async () => {
+  it('sin analizar, la cabecera lleva nombre, tipo y sistema de archivos y «Analizar ahora» es la acción principal', async () => {
     render(<App api={createMockIpc().api} language="es" />);
     const title = await screen.findByRole('heading', { level: 2, name: 'Windows (C:)' });
     const head = title.closest('header')!;
     expect(head.textContent).toContain('SSD NVMe · NTFS');
     expect(within(head).queryByText(/Analizado/)).toBeNull();
     // El botón va bajo el mensaje, en un bloque ordenado, no en la cabecera.
-    expect(within(head).queryByRole('button', { name: /Escanear este disco/ })).toBeNull();
-    const scan = screen.getByRole('button', { name: /Escanear este disco/ });
+    expect(within(head).queryByRole('button', { name: /Analizar ahora/ })).toBeNull();
+    const scan = screen.getByRole('button', { name: /Analizar ahora/ });
     expect(scan.classList.contains('btn-primary')).toBe(true);
     expect((scan as HTMLButtonElement).disabled).toBe(false);
     // Estado vacío: barra sin segmentos, con lo usado y lo libre, y un aviso de qué pasará.
@@ -171,7 +171,7 @@ describe('resumen de una unidad', () => {
     expect(screen.getAllByText('libres').length).toBeGreaterThan(0);
   });
 
-  it('tras analizar, la cabecera añade hora, duración y archivos y ofrece «Volver a analizar»', async () => {
+  it('tras analizar, la cabecera añade hora, duración y archivos y ofrece «Analizar ahora»', async () => {
     await scanned();
     const title = await screen.findByRole('heading', { level: 2, name: 'Windows (C:)' });
     const head = title.closest('header')!;
@@ -179,7 +179,7 @@ describe('resumen de una unidad', () => {
       expect(within(head).getByText(/Analizado hoy a las .+, en 38 s/)).toBeTruthy(),
     );
     expect(within(head).getByText(/archivos/)).toBeTruthy();
-    expect(within(head).getByRole('button', { name: /Volver a analizar/ })).toBeTruthy();
+    expect(within(head).getByRole('button', { name: /Analizar ahora/ })).toBeTruthy();
   });
 
   it('el progreso se actualiza con eventos y «Cancelar análisis» llama a cancel_scan', async () => {
@@ -199,14 +199,14 @@ describe('resumen de una unidad', () => {
     });
     expect(await screen.findByText(/1200 archivos/)).toBeTruthy();
     // El riel enseña el avance del disco que se escanea.
-    expect(screen.getByText(/Escaneando… 3 %/)).toBeTruthy();
+    expect(screen.getByText(/Analizando… 3 %/)).toBeTruthy();
 
     await userEvent.click(screen.getByRole('button', { name: 'Cancelar análisis' }));
     expect(mock.controls.calls().some((c) => c.command === 'cancel_scan')).toBe(true);
     act(() => {
       mock.controls.finishScan('cancelled');
     });
-    expect(await screen.findByText(/Escaneo cancelado/)).toBeTruthy();
+    expect(await screen.findByText(/Análisis cancelado/)).toBeTruthy();
     expect(screen.queryByRole('group', { name: 'En qué se usa el disco' })).toBeNull();
   });
 
@@ -216,16 +216,16 @@ describe('resumen de una unidad', () => {
     const rail = () => document.querySelector('.rail-mini[data-scan]');
     // Antes del primer progreso no hay porcentaje fiable: barra indeterminada.
     expect(rail()?.getAttribute('data-indeterminate')).toBe('true');
-    expect(screen.getByText('Escaneando…')).toBeTruthy();
+    expect(screen.getByText('Analizando…')).toBeTruthy();
     act(() => {
       mock.controls.emitProgress({ allocated_bytes: 11 * GIB, entries: 1200, directories: 200 });
     });
-    expect(await screen.findByText(/Escaneando… 3 %/)).toBeTruthy();
+    expect(await screen.findByText(/Analizando… 3 %/)).toBeTruthy();
     expect(rail()?.getAttribute('data-indeterminate')).toBeNull();
     // Se mira otra unidad: C: sigue escaneando en el riel.
     await userEvent.click(screen.getByRole('button', { name: /Datos/ }));
     await screen.findByRole('heading', { level: 2, name: 'Datos (D:)' });
-    expect(screen.getByText(/Escaneando… 3 %/)).toBeTruthy();
+    expect(screen.getByText(/Analizando… 3 %/)).toBeTruthy();
     expect(rail()).not.toBeNull();
     // Y al volver a C: el progreso sigue ahí, sin pedir otro escaneo.
     await userEvent.click(screen.getByRole('button', { name: /Windows/ }));
@@ -245,7 +245,7 @@ describe('resumen de una unidad', () => {
       const flush = () => act(async () => void (await vi.advanceTimersByTimeAsync(0)));
       await flush();
       await flush();
-      fireEvent.click(screen.getByRole('button', { name: /Escanear este disco/ }));
+      fireEvent.click(screen.getByRole('button', { name: /Analizar ahora/ }));
       await flush();
       expect(screen.getByText('Lleva 0:00')).toBeTruthy();
       await act(async () => void (await vi.advanceTimersByTimeAsync(3000)));
@@ -269,14 +269,14 @@ describe('resumen de una unidad', () => {
     }
   });
 
-  it('con otro disco escaneando, uno sin analizar desactiva «Escanear» y dice por qué, con enlace', async () => {
+  it('con otro disco en análisis, uno sin analizar desactiva «Analizar ahora» y dice por qué, con enlace', async () => {
     const mock = await scanned(false);
     await screen.findAllByText('Esperando los primeros resultados…');
     await userEvent.click(screen.getByRole('button', { name: /Datos/ }));
     await screen.findByRole('heading', { level: 2, name: 'Datos (D:)' });
-    const scan = screen.getByRole('button', { name: /Escanear este disco/ }) as HTMLButtonElement;
+    const scan = screen.getByRole('button', { name: /Analizar ahora/ }) as HTMLButtonElement;
     expect(scan.disabled).toBe(true);
-    expect(screen.getByText(/Espera a que termine el escaneo de/)).toBeTruthy();
+    expect(screen.getByText(/Espera a que termine el análisis de/)).toBeTruthy();
     // Sin bloque de error en mitad de la pantalla.
     expect(screen.queryByRole('alert')).toBeNull();
     await userEvent.click(screen.getByRole('button', { name: 'C:' }));
@@ -357,7 +357,7 @@ describe('resumen de una unidad', () => {
     await scanned();
     const bar = await screen.findByRole('group', { name: 'En qué se usa el disco' });
     const legend = bar.closest('section')!.querySelector('.stow-legend')! as HTMLElement;
-    const entries = within(legend).getAllByRole('button');
+    const entries = Array.from(legend.querySelectorAll('.stow-legend-item'));
     expect(entries.length).toBeGreaterThan(1);
     expect(entries.length).toBeLessThan(SEGMENT_ORDER.length);
     const empty = entries.filter(
@@ -380,60 +380,30 @@ describe('resumen de una unidad', () => {
     expect(segs.map((e) => e.style.getPropertyValue('--i'))).toEqual(segs.map((_, i) => String(i)));
   });
 
-  it('señalar un segmento atenúa el resto de la barra, las filas de otras categorías y las zonas protegidas', async () => {
+  it('señalar un segmento atenúa el resto de la barra y al soltarlo vuelve', async () => {
     await scanned();
     const bar = await screen.findByRole('group', { name: 'En qué se usa el disco' });
-    await screen.findByRole('table', { name: 'Qué puedes recuperar' });
     const segs = Array.from(bar.children) as HTMLElement[];
     expect(segs.every((e) => e.dataset.dim === 'false')).toBe(true);
     await userEvent.hover(segs[0]!);
     expect(segs[0]!.dataset.dim).toBe('false');
     expect(segs.slice(1).every((e) => e.dataset.dim === 'true')).toBe(true);
-    const rows = Array.from(document.querySelectorAll<HTMLElement>('tr.cand-row:not(.cand-zone)'));
-    const key = segs[0]!.dataset.category;
-    for (const row of rows) {
-      const own = row.querySelector('.cand-sw')!.getAttribute('data-category');
-      const mapped = own !== null && own !== 'unaccounted' ? own : 'other';
-      expect(row.dataset.dim === 'true').toBe(mapped !== key);
-    }
-    // Las zonas protegidas, al final de la tabla, no tienen categoría: también se atenúan.
-    const zones = Array.from(document.querySelectorAll<HTMLElement>('tr.cand-zone'));
-    expect(zones.length).toBeGreaterThan(0);
-    expect(zones.every((z) => z.dataset.dim === 'true')).toBe(true);
     await userEvent.unhover(segs[0]!);
     expect(segs.every((e) => e.dataset.dim === 'false')).toBe(true);
-    expect(zones.every((z) => z.dataset.dim === undefined)).toBe(true);
   });
 
-  it('muestra las recomendaciones en el orden de la barra con sus campos (REQ-103)', async () => {
+  it('lo recuperable sale en dos cifras y lleva a Limpieza; la lista está solo allí (REQ-022)', async () => {
     await scanned();
-    const section = (await screen.findByRole('heading', { name: 'Qué puedes recuperar' })).closest(
-      'section',
-    )!;
-    const table = within(section).getByRole('table', { name: 'Qué puedes recuperar' });
-    const items = Array.from(
-      table.querySelectorAll<HTMLElement>('tbody tr.cand-row:not(.cand-zone)'),
+    const go = await screen.findByRole('button', { name: 'Elegir qué limpiar' });
+    const box = go.closest('section')!;
+    expect(box.textContent).toMatch(
+      /Puedes recuperar hasta .+ que se vuelven a crear solos.*Y .+ más si los revisas antes/,
     );
-    expect(items.length).toBeGreaterThanOrEqual(6);
-    // Por categoría en el orden de los segmentos de la barra.
-    const ranks = items.map((row) =>
-      SEGMENT_ORDER.indexOf(row.querySelector('.cand-sw')!.getAttribute('data-category') as never),
-    );
-    expect(ranks).toEqual([...ranks].sort((a, b) => a - b));
-    // La primera de Sistema es la más grande de su categoría.
-    expect(items[0]!.querySelector('.cand-size')!.textContent).toBe('6 GB');
-    expect(within(items[0]!).getByText('Archivo de hibernación')).toBeTruthy();
-    expect(within(items[0]!).getByText('Peligroso')).toBeTruthy();
-    const byName = (name: string) => items.find((r) => within(r).queryByText(name) !== null)!;
-    expect(byName('Imágenes y contenedores de Docker')).toBeTruthy();
-    const temp = byName('Archivos temporales del usuario');
-    expect(within(temp).getByText('Sí')).toBeTruthy();
-    // Qué se pierde va en el detalle desplegable de la fila.
-    const expand = within(temp).getByRole('button', { expanded: false });
-    await userEvent.click(expand);
-    const detail = document.getElementById(expand.getAttribute('aria-controls')!)!;
-    expect(detail.hidden).toBe(false);
-    expect(within(detail).getByText(/Se pierden archivos temporales sin usar/)).toBeTruthy();
+    expect(screen.queryAllByRole('checkbox')).toHaveLength(0);
+    // Una sola acción principal en la pantalla: con datos de ahora, es limpiar.
+    expect(document.querySelectorAll('main .btn-primary')).toHaveLength(1);
+    await userEvent.click(go);
+    expect(await screen.findByRole('heading', { level: 1, name: /^Limpiar/ })).toBeTruthy();
   });
 
   it('«Ver como tabla» cambia la leyenda por una tabla con porcentajes', async () => {
@@ -450,7 +420,7 @@ describe('un resultado por disco', () => {
   async function scanC() {
     const mock = createMockIpc({ autoFinishScan: false });
     render(<App api={mock.api} language="es" />);
-    await userEvent.click(await screen.findByRole('button', { name: /Escanear este disco/ }));
+    await userEvent.click(await screen.findByRole('button', { name: /Analizar ahora/ }));
     await screen.findAllByText('Esperando los primeros resultados…');
     act(() => {
       mock.controls.finishScan('completed');
@@ -463,26 +433,26 @@ describe('un resultado por disco', () => {
     const mock = await scanC();
     await userEvent.click(screen.getByRole('button', { name: /Datos/ }));
     await screen.findByRole('heading', { level: 2, name: 'Datos (D:)' });
-    await userEvent.click(screen.getByRole('button', { name: /Escanear este disco/ }));
+    await userEvent.click(screen.getByRole('button', { name: /Analizar ahora/ }));
     await screen.findByRole('button', { name: 'Cancelar análisis' });
     await userEvent.click(screen.getByRole('button', { name: 'Cancelar análisis' }));
     act(() => {
       mock.controls.finishScan('cancelled');
     });
-    await screen.findByText(/Escaneo cancelado/);
+    await screen.findByText(/Análisis cancelado/);
     await userEvent.click(screen.getAllByRole('button', { name: /Windows/ })[0]!);
     expect(await screen.findByRole('group', { name: 'En qué se usa el disco' })).toBeTruthy();
     expect(screen.queryByText('Este disco aún no se ha analizado')).toBeNull();
     // Explorar sigue usando el escaneo de C:.
     await userEvent.click(screen.getByRole('button', { name: /Explorar/ }));
-    expect(screen.queryByText(/Escanea un disco en Resumen/)).toBeNull();
+    expect(screen.queryByText(/Analiza un disco en Resumen/)).toBeNull();
   });
 
   it('cancelar un nuevo análisis del mismo disco conserva el resultado anterior', async () => {
     const mock = await scanC();
     const head = screen.getByRole('heading', { level: 2, name: 'Windows (C:)' }).closest('header')!;
     await waitFor(() => expect(within(head).getByText(/Analizado hoy a las/)).toBeTruthy());
-    await userEvent.click(within(head).getByRole('button', { name: /Volver a analizar/ }));
+    await userEvent.click(within(head).getByRole('button', { name: /Analizar ahora/ }));
     await screen.findByRole('button', { name: 'Cancelar análisis' });
     await userEvent.click(screen.getByRole('button', { name: 'Cancelar análisis' }));
     act(() => {
@@ -498,18 +468,15 @@ describe('un resultado por disco', () => {
   it('si D: termina bien, C: enseña su último escaneo guardado y no un aviso de descarte', async () => {
     const mock = await scanC();
     await userEvent.click(screen.getByRole('button', { name: /Datos/ }));
-    await userEvent.click(await screen.findByRole('button', { name: /Escanear este disco/ }));
+    await userEvent.click(await screen.findByRole('button', { name: /Analizar ahora/ }));
     await screen.findByRole('button', { name: 'Cancelar análisis' });
     act(() => {
       mock.controls.finishScan('completed');
     });
     await screen.findByRole('group', { name: 'En qué se usa el disco' });
     await userEvent.click(screen.getAllByRole('button', { name: /Windows/ })[0]!);
-    // C: conserva en disco su último escaneo completo (REQ-080): «Último escaneo del …».
-    expect(
-      await screen.findByRole('heading', { level: 2, name: /^Último escaneo del / }),
-    ).toBeTruthy();
-    expect(within(savedSection()).getByRole('button', { name: 'Explorar' })).toBeTruthy();
+    // C: conserva en disco su último análisis completo (REQ-080), con su fecha.
+    expect(await screen.findByText(OLD)).toBeTruthy();
     expect(screen.queryByText(/descart/)).toBeNull();
     expect(screen.queryByText('Este disco aún no se ha analizado')).toBeNull();
     // Y al volver a D: su resultado sigue ahí.
@@ -518,69 +485,112 @@ describe('un resultado por disco', () => {
   });
 });
 
-/** El bloque del Resumen con el último escaneo guardado del disco elegido. */
-function savedSection(): HTMLElement {
-  return screen
-    .getByRole('heading', { level: 2, name: /^Último escaneo del / })
-    .closest('section')!;
-}
+/** La franja de los datos de otro día. */
+const OLD = /^Analizado .+ hace falta un análisis nuevo\.$/;
 
-async function findSavedSection(): Promise<HTMLElement> {
-  return (await screen.findByRole('heading', { level: 2, name: /^Último escaneo del / })).closest(
-    'section',
-  )!;
-}
+describe('análisis como administrador (REQ-024)', () => {
+  const menu = () => screen.queryByRole('button', { name: 'Más formas de analizar' });
+  const started = (mock: ReturnType<typeof createMockIpc>) =>
+    mock.controls.calls().filter((c) => c.command === 'start_scan_elevated').length;
 
-describe('escaneos guardados (REQ-083, REQ-084)', () => {
-  it('cada disco con escaneo guardado enseña su reparto, su fecha y «Explorar»', async () => {
+  it('está en el menú junto a «Analizar ahora», que se cierra con Escape', async () => {
+    const mock = createMockIpc({ autoFinishScan: false });
+    render(<App api={mock.api} language="es" />);
+    const toggle = await screen.findByRole('button', { name: 'Más formas de analizar' });
+    expect(toggle.getAttribute('aria-expanded')).toBe('false');
+    await userEvent.click(toggle);
+    const admin = screen.getByRole('button', { name: /^Analizar como administrador/ });
+    expect(admin.textContent).toContain('Windows pedirá permiso.');
+    await userEvent.keyboard('{Escape}');
+    expect(screen.queryByRole('button', { name: /^Analizar como administrador/ })).toBeNull();
+    expect(document.activeElement).toBe(toggle);
+    expect(started(mock)).toBe(0);
+    await userEvent.click(toggle);
+    await userEvent.click(screen.getByRole('button', { name: /^Analizar como administrador/ }));
+    await waitFor(() => expect(started(mock)).toBe(1));
+  });
+
+  it('también en «Sistema y no contabilizado», que es lo que aclara', async () => {
+    const onElevated = vi.fn();
+    const segments = [
+      { key: 'games' as const, bytes: 60, fraction: 0.6 },
+      { key: 'unaccounted' as const, bytes: 10, fraction: 0.1 },
+      { key: 'free' as const, bytes: 30, fraction: 0.3 },
+    ];
+    render(
+      <I18nProvider initial="es">
+        <StowBar segments={segments} capacity={100} onElevated={onElevated} />
+      </I18nProvider>,
+    );
+    const more = screen.getByRole('button', { name: 'Ver más como administrador…' });
+    expect(more.closest('li')!.querySelector('[data-category="unaccounted"]')).not.toBeNull();
+    await userEvent.click(more);
+    expect(onElevated).toHaveBeenCalledTimes(1);
+  });
+
+  it('sin ayudante no se ofrece', async () => {
+    render(<App api={createMockIpc({ elevationAvailable: false }).api} language="es" />);
+    await userEvent.click(await screen.findByRole('button', { name: 'Analizar ahora' }));
+    await screen.findByRole('button', { name: 'Elegir qué limpiar' });
+    expect(menu()).toBeNull();
+    expect(screen.queryByRole('button', { name: /como administrador/ })).toBeNull();
+  });
+});
+
+describe('análisis guardados (REQ-023, y REQ-083 y REQ-084 de la 0.3)', () => {
+  const loads = (mock: ReturnType<typeof createMockIpc>) =>
+    mock.controls.calls().filter((c) => c.command === 'load_saved_scan').length;
+
+  it('cada disco enseña su reparto con la fecha, y la acción principal es analizar', async () => {
     const mock = createMockIpc({ savedScans: ['C', 'D'] });
     render(<App api={mock.api} language="es" />);
     for (const name of [/Windows/, /Datos/]) {
       await userEvent.click((await screen.findAllByRole('button', { name }))[0]!);
-      expect(
-        await screen.findByRole('heading', { level: 2, name: /^Último escaneo del / }),
-      ).toBeTruthy();
+      expect(await screen.findByText(OLD)).toBeTruthy();
       expect(screen.getByRole('group', { name: 'En qué se usa el disco' })).toBeTruthy();
-      expect(within(savedSection()).getByRole('button', { name: 'Explorar' })).toBeTruthy();
-      expect(
-        within(savedSection()).getByRole('button', { name: /Volver a analizar/ }),
-      ).toBeTruthy();
+      expect(screen.getByText(/^libres el /)).toBeTruthy();
+      const scan = screen.getByRole('button', { name: 'Analizar ahora' });
+      expect(scan.classList.contains('btn-primary')).toBe(true);
     }
-    // Nada se carga hasta pulsar «Explorar»: el árbol en memoria no cambia por mirar.
-    expect(mock.controls.calls().some((c) => c.command === 'load_saved_scan')).toBe(false);
+    // El Resumen no carga nada: el árbol en memoria no cambia por mirar.
+    expect(loads(mock)).toBe(0);
   });
 
-  it('«Explorar» carga el guardado: se navega, pero no se limpia nada', async () => {
+  it('Explorar lo abre sin otro clic: se navega, pero no se limpia nada', async () => {
     const mock = createMockIpc({ savedScans: ['C'] });
     render(<App api={mock.api} language="es" />);
-    await userEvent.click(
-      within(await findSavedSection()).getByRole('button', { name: 'Explorar' }),
-    );
-    expect(await screen.findByText(/^Escaneo guardado del /)).toBeTruthy();
+    await screen.findByText(OLD);
+    await userEvent.keyboard('{Alt>}2{/Alt}');
+    expect(await screen.findByText(/^Análisis guardado del /)).toBeTruthy();
     expect(await screen.findByRole('group', { name: /^Uso del espacio, / })).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Añadir a la limpieza' })).toBeNull();
-    expect(mock.controls.calls().filter((c) => c.command === 'load_saved_scan')).toHaveLength(1);
+    expect(loads(mock)).toBe(1);
 
-    // El Resumen marca las recomendaciones como estimadas y no deja elegir.
+    // El Resumen dice qué se podía recuperar entonces, sin ofrecer limpiarlo.
     await userEvent.keyboard('{Alt>}1{/Alt}');
-    expect(
-      await screen.findByText(/^Recomendaciones estimadas a partir del análisis del /),
-    ).toBeTruthy();
-    expect(screen.queryAllByRole('checkbox')).toHaveLength(0);
-    expect(document.querySelector('.summary-dock')).toBeNull();
+    expect(await screen.findByText(/^Entonces se podían recuperar /)).toBeTruthy();
+    expect(screen.getByText(OLD)).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Elegir qué limpiar' })).toBeNull();
 
-    // Limpieza: el aviso y «Analizar ahora», sin vista previa.
+    // Limpieza pide un análisis de ahora, sin vista previa.
     await userEvent.keyboard('{Alt>}3{/Alt}');
-    expect(
-      await screen.findByText(/^Estos datos son del .* y pueden haber cambiado\.$/),
-    ).toBeTruthy();
-    expect(screen.getByText('Vuelve a analizar para limpiar.')).toBeTruthy();
-    expect(screen.queryByRole('button', { name: /Revisar limpieza/ })).toBeNull();
-    await userEvent.click(screen.getByRole('button', { name: 'Analizar ahora' }));
+    expect(await screen.findByText(/hace falta un análisis de ahora/)).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Continuar' })).toBeNull();
+    await userEvent.click(screen.getAllByRole('button', { name: 'Analizar ahora' })[0]!);
     await waitFor(() =>
       expect(mock.controls.calls().some((c) => c.command === 'start_scan')).toBe(true),
     );
     expect(mock.controls.calls().some((c) => c.command === 'build_preview')).toBe(false);
+  });
+
+  it('desde el mapa guardado, «Analizar ahora» analiza y enseña el avance', async () => {
+    const mock = createMockIpc({ savedScans: ['C'], autoFinishScan: false });
+    render(<App api={mock.api} language="es" />);
+    await screen.findByText(OLD);
+    await userEvent.keyboard('{Alt>}2{/Alt}');
+    const strip = (await screen.findByText(/^Análisis guardado del /)).closest('div')!;
+    await userEvent.click(within(strip).getByRole('button', { name: 'Analizar ahora' }));
+    expect(await screen.findByRole('button', { name: 'Cancelar análisis' })).toBeTruthy();
   });
 
   it('con el guardado cargado, «Liberar espacio» de la nube no se ofrece (REQ-084)', async () => {
@@ -603,51 +613,16 @@ describe('escaneos guardados (REQ-083, REQ-084)', () => {
       ],
     });
     render(<App api={mock.api} language="es" />);
-    await userEvent.click(
-      within(await findSavedSection()).getByRole('button', { name: 'Explorar' }),
-    );
-    expect(await screen.findByText(/^Escaneo guardado del /)).toBeTruthy();
+    await screen.findByText(OLD);
+    await userEvent.keyboard('{Alt>}2{/Alt}');
+    expect(await screen.findByText(/^Análisis guardado del /)).toBeTruthy();
     await userEvent.keyboard('{Alt>}1{/Alt}');
-    expect(
-      await screen.findByText(/^Recomendaciones estimadas a partir del análisis del /),
-    ).toBeTruthy();
     expect(await screen.findByText('OneDrive - Personal')).toBeTruthy();
     const freeUp = screen.getByRole('button', { name: 'Liberar espacio (sigue en la nube)' });
     expect((freeUp as HTMLButtonElement).disabled).toBe(true);
   });
 
-  it('mientras se abre el guardado se ve que está cargando, también desde Explorar', async () => {
-    for (const from of ['summary', 'explorer'] as const) {
-      const mock = createMockIpc({ savedScans: ['C'] });
-      let open: () => void = () => undefined;
-      const wait = new Promise<void>((resolve) => {
-        open = resolve;
-      });
-      const api = {
-        ...mock.api,
-        loadSavedScan: (letter: string) => wait.then(() => mock.api.loadSavedScan(letter)),
-      };
-      const { unmount } = render(<App api={api} language="es" />);
-      const section = await findSavedSection();
-      if (from === 'explorer') await userEvent.keyboard('{Alt>}2{/Alt}');
-      await userEvent.click(
-        from === 'summary'
-          ? within(section).getByRole('button', { name: 'Explorar' })
-          : within(screen.getByRole('main')).getByRole('button', { name: 'Explorar' }),
-      );
-      const status = (await screen.findByText(/puede tardar unos segundos/)).closest(
-        '[role="status"]',
-      );
-      expect(status).not.toBeNull();
-      expect(screen.getAllByText('Abriendo el último análisis…').length).toBeGreaterThan(0);
-      open();
-      expect(await screen.findByText(/^Escaneo guardado del /)).toBeTruthy();
-      expect(screen.queryByText(/puede tardar unos segundos/)).toBeNull();
-      unmount();
-    }
-  });
-
-  it('la carga del guardado se sigue viendo al cambiar de vista y no mueve de disco', async () => {
+  it('la carga del guardado se ve, también al cambiar de vista, y no mueve de disco', async () => {
     const mock = createMockIpc({ savedScans: ['C'] });
     let open: () => void = () => undefined;
     const wait = new Promise<void>((resolve) => {
@@ -657,20 +632,32 @@ describe('escaneos guardados (REQ-083, REQ-084)', () => {
       wait.then(() => mock.api.loadSavedScan(letter)),
     );
     render(<App api={{ ...mock.api, loadSavedScan }} language="es" />);
-    await userEvent.click(
-      within(await findSavedSection()).getByRole('button', { name: 'Explorar' }),
-    );
+    await screen.findByText(OLD);
     await userEvent.keyboard('{Alt>}2{/Alt}');
-    expect(await screen.findByText('Abriendo el último análisis…')).toBeTruthy();
-    expect(within(screen.getByRole('main')).queryByRole('button', { name: 'Explorar' })).toBeNull();
+    const status = (await screen.findByText(/puede tardar unos segundos/)).closest(
+      '[role="status"]',
+    );
+    expect(status).not.toBeNull();
+    await userEvent.keyboard('{Alt>}1{/Alt}');
+    expect(await screen.findByText(/puede tardar unos segundos/)).toBeTruthy();
     // En otro disco no se ve la carga ni se salta a Explorar cuando termina.
     await userEvent.click(screen.getByRole('button', { name: /^D:|\(D:\)/ }));
-    expect(screen.queryByText('Abriendo el último análisis…')).toBeNull();
+    expect(screen.queryByText(/puede tardar unos segundos/)).toBeNull();
     open();
-    await waitFor(() => expect(loadSavedScan).toHaveBeenCalledTimes(1));
     await new Promise((resolve) => setTimeout(resolve, 50));
-    expect(screen.queryByText(/^Escaneo guardado del /)).toBeNull();
+    expect(loadSavedScan).toHaveBeenCalledTimes(1);
+    expect(screen.queryByText(/^Análisis guardado del /)).toBeNull();
     expect(screen.getByRole('heading', { name: /D:/ })).toBeTruthy();
+  });
+
+  it('con un análisis en marcha, Explorar no toca el guardado hasta que termine', async () => {
+    const mock = createMockIpc({ savedScans: ['C'], autoFinishScan: false });
+    render(<App api={mock.api} language="es" />);
+    await userEvent.click(await screen.findByRole('button', { name: 'Analizar ahora' }));
+    await screen.findByRole('button', { name: 'Cancelar análisis' });
+    await userEvent.keyboard('{Alt>}2{/Alt}');
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(loads(mock)).toBe(0);
   });
 
   it('si solo limpió una herramienta, el guardado lo dice aunque no se sepa cuánto liberó', async () => {
@@ -680,175 +667,27 @@ describe('escaneos guardados (REQ-083, REQ-084)', () => {
         .listSavedScans()
         .then((scans) => scans.map((scan) => ({ ...scan, cleaned_items: 1 })));
     render(<App api={{ ...mock.api, listSavedScans }} language="es" />);
-    expect(within(await findSavedSection()).getByText(/no se sabe cuánto liberaron/)).toBeTruthy();
+    expect(await screen.findByText(/no se sabe cuánto liberaron/)).toBeTruthy();
   });
 
-  it('un guardado que no se puede leer se aparta con un aviso', async () => {
+  it('un guardado que no se puede leer se aparta con un aviso, y no se insiste', async () => {
     const mock = createMockIpc({ savedScans: ['C'] });
     mock.controls.failNext('load_saved_scan', 'NotFound');
     render(<App api={mock.api} language="es" />);
-    await userEvent.click(
-      within(await findSavedSection()).getByRole('button', { name: 'Explorar' }),
-    );
+    await screen.findByText(OLD);
+    await userEvent.keyboard('{Alt>}2{/Alt}');
     expect(
-      await screen.findByText(/No se pudo leer el escaneo guardado de este disco/),
+      await screen.findByText(/No se pudo leer el análisis guardado de este disco/),
     ).toBeTruthy();
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(loads(mock)).toBe(1);
   });
 
   it('si el análisis no se pudo guardar por falta de espacio, lo dice', async () => {
     const mock = createMockIpc();
     mock.controls.failNextSave('disk_full');
     render(<App api={mock.api} language="es" />);
-    await userEvent.click(await screen.findByRole('button', { name: /Escanear este disco/ }));
+    await userEvent.click(await screen.findByRole('button', { name: /Analizar ahora/ }));
     expect(await screen.findByText(/no se pudo guardar porque el disco está lleno/)).toBeTruthy();
-  });
-});
-
-describe('selección y barra de acción', () => {
-  async function scannedWithRecs() {
-    const mock = createMockIpc();
-    render(<App api={mock.api} language="es" />);
-    await userEvent.click(await screen.findByRole('button', { name: /Escanear este disco/ }));
-    await screen.findByRole('table', { name: 'Qué puedes recuperar' });
-    return mock;
-  }
-
-  it('las recomendaciones ejecutables llevan casilla, con lo seguro marcado, y la barra suma lo elegido', async () => {
-    await scannedWithRecs();
-    const boxes = screen.getAllByRole('checkbox') as HTMLInputElement[];
-    expect(boxes.length).toBeGreaterThan(0);
-    const dock = document.querySelector('.summary-dock') as HTMLElement;
-    const review = within(dock).getByRole('button', { name: /Revisar limpieza/ });
-    expect(review.classList.contains('btn-primary')).toBe(true);
-    const marked = boxes.filter((b) => b.checked).length;
-    expect(marked).toBeGreaterThan(0);
-    expect(within(dock).getByText(/seleccionados en/)).toBeTruthy();
-    // Desmarcar todo deja la barra sin acción.
-    for (const box of boxes.filter((b) => b.checked)) await userEvent.click(box);
-    expect(within(dock).getByText('Nada seleccionado. Marca lo que quieras limpiar.')).toBeTruthy();
-    expect((review as HTMLButtonElement).disabled).toBe(true);
-  });
-
-  it('«Revisar limpieza» abre la revisión con lo marcado en el Resumen', async () => {
-    await scannedWithRecs();
-    const boxes = screen.getAllByRole('checkbox') as HTMLInputElement[];
-    const marked = boxes.filter((b) => b.checked);
-    const dock = document.querySelector('.summary-dock') as HTMLElement;
-    await userEvent.click(within(dock).getByRole('button', { name: /Revisar limpieza/ }));
-    await screen.findByRole('heading', { level: 1, name: 'Revisar limpieza' });
-    const rows = document.querySelectorAll('.review-list > li');
-    expect(rows.length).toBe(marked.length);
-  });
-
-  it('desde la revisión abierta en el Resumen, «Volver al resumen» vuelve al Resumen', async () => {
-    await scannedWithRecs();
-    const dock = document.querySelector('.summary-dock') as HTMLElement;
-    await userEvent.click(within(dock).getByRole('button', { name: /Revisar limpieza/ }));
-    await screen.findByRole('heading', { level: 1, name: 'Revisar limpieza' });
-    expect(screen.getAllByRole('checkbox').some((b) => !(b as HTMLInputElement).disabled)).toBe(
-      true,
-    );
-    await userEvent.click(screen.getByRole('button', { name: /Volver al resumen/ }));
-    expect(await screen.findByRole('button', { name: /Revisar limpieza/ })).toBeTruthy();
-  });
-});
-
-describe('recomendaciones protegidas', () => {
-  it('una recomendación protegida lleva candado y no ofrece ningún botón', () => {
-    render(
-      <I18nProvider initial="es">
-        <Recommendations
-          items={[
-            {
-              id: 1,
-              rule_id: 'temp-usuario',
-              has_settings_action: false,
-              node_id: 2,
-              path: 'C:\\Windows\\Temp',
-              risk: 'revisar',
-              method: 'recycle',
-              regenerates: false,
-              actionability: { kind: 'informative', reason: 'dangerous' },
-              preselected: false,
-              permanent_delete_allowed: false,
-              freeable_bytes: 5 * MIB,
-              logical_bytes: 5 * MIB,
-              files: 1,
-              shared_files: 0,
-              cloud_files: 0,
-              unreadable_files: 0,
-              from_tree_only: false,
-              protected: true,
-            },
-          ]}
-        />
-      </I18nProvider>,
-    );
-    expect(screen.getByRole('img', { name: 'Zona protegida' })).toBeTruthy();
-    // Solo los botones de ordenar de la cabecera; la fila no tiene ninguno.
-    const body = document.querySelector('.cand-table tbody') as HTMLElement;
-    expect(within(body).queryAllByRole('button')).toHaveLength(0);
-  });
-});
-
-describe('recomendaciones con el mismo nombre', () => {
-  const base = {
-    rule_id: 'temp-usuario',
-    name_es: 'Grabaciones y clips de Steam',
-    name_en: 'Steam recordings and clips',
-    desc_es: 'Clips grabados por Steam.',
-    desc_en: 'Clips recorded by Steam.',
-    has_settings_action: false,
-    risk: 'revisar' as const,
-    method: 'recycle' as const,
-    regenerates: false,
-    actionability: { kind: 'executable' as const },
-    preselected: false,
-    permanent_delete_allowed: false,
-    logical_bytes: 1,
-    files: 1,
-    shared_files: 0,
-    cloud_files: 0,
-    unreadable_files: 0,
-    from_tree_only: false,
-    protected: false,
-  };
-
-  it('una por carpeta: cada fila dice dónde está, sin agruparlas', () => {
-    render(
-      <I18nProvider initial="es">
-        <Recommendations
-          items={[
-            {
-              ...base,
-              id: 1,
-              node_id: 2,
-              path: 'D:\\SteamLibrary\\userdata\\1\\gamerecordings',
-              freeable_bytes: 33 * MIB,
-            },
-            {
-              ...base,
-              id: 2,
-              node_id: 3,
-              path: 'C:\\Program Files (x86)\\Steam\\userdata\\2\\clips',
-              freeable_bytes: 16 * MIB,
-            },
-            {
-              ...base,
-              id: 3,
-              node_id: 4,
-              rule_id: 'cache-npm',
-              name_es: 'Caché de npm',
-              name_en: 'npm cache',
-              path: 'C:\\Cache\\npm-cache',
-              freeable_bytes: MIB,
-            },
-          ]}
-        />
-      </I18nProvider>,
-    );
-    expect(screen.getAllByText('Grabaciones y clips de Steam')).toHaveLength(2);
-    expect(screen.getByText(/Clips grabados por Steam\. · D:\\…\\1\\gamerecordings/)).toBeTruthy();
-    expect(screen.getByText(/Clips grabados por Steam\. · C:\\…\\2\\clips/)).toBeTruthy();
   });
 });

@@ -176,7 +176,7 @@ pub fn get_free_up(state: &AppState, scan_id: u64) -> IpcResult<FreeUpDto> {
     // REQ-084: only the live scan of this session; a saved scan is read-only.
     let loaded = require_live_scan(state, scan_id)?;
     let drive = scan_drive(&loaded.tree.path(0))
-        .ok_or_else(|| IpcError::rejected("el análisis no es de una unidad con letra"))?;
+        .ok_or_else(|| IpcError::rejected("el análisis no es de un disco con letra"))?;
     let cancel = CancelToken::new();
     let mut groups: Vec<(SyncRoot, FolderGroup)> = Vec::new();
     for root in state.cloud.sync_roots() {

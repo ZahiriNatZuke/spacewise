@@ -10,7 +10,10 @@ use spacewise_scanner::view::ExplorerView;
 use tauri::{AppHandle, Emitter, Runtime, State};
 
 use super::app::{self, DeleteLocalDataDto, PickedFolderDto, SettingsDto};
-use super::clean::{self, CleanReportDto, EmptiedBinDto, ExportDto, OplogPage, PreviewDto};
+use super::clean::{
+    self, ApprovedToolDto, CLEANUP_PROGRESS_EVENT, CleanReportDto, EmptiedBinDto, ExportDto,
+    PreviewDto, RecycleBinDto,
+};
 use super::cleaned::{self, CleanedSinceDto};
 use super::cloud::{self, CloudStorageDto, FreeUpDto, FreeUpReportDto};
 use super::elevated::{self, ElevatedReportDto};
@@ -22,6 +25,8 @@ use super::manual::{
     DuplicatesSink, ManualReportDto,
 };
 use super::open;
+use super::oplog::{self, OplogPage};
+use super::plan_files::{self, PlanFilesPage};
 use super::read::{self, DriveDto, RecommendationsPage, ScanStarted};
 use super::saved::{self, LoadedScanDto, SavedScanDto, SavedScansSizeDto};
 use super::scan::{
@@ -66,6 +71,16 @@ pub fn start_scan<R: Runtime>(
     letter: String,
 ) -> IpcResult<ScanStarted> {
     guard::run(|| read::start_scan(&state, Arc::new(TauriSink(app)), &letter))
+}
+
+/// Map of a cloud virtual drive: names and sizes only.
+#[tauri::command]
+pub fn start_cloud_scan<R: Runtime>(
+    app: AppHandle<R>,
+    state: State<'_, AppState>,
+    letter: String,
+) -> IpcResult<ScanStarted> {
+    guard::run(|| read::start_cloud_scan(&state, Arc::new(TauriSink(app)), &letter))
 }
 
 #[tauri::command]
@@ -164,7 +179,8 @@ fn emit_recommendations<R: Runtime>(app: &AppHandle<R>, event: &RecommendationsC
     }
 }
 
-#[tauri::command]
+/// Walks the chosen folders of the tree in memory for the exact figures: async pool.
+#[tauri::command(async)]
 pub fn build_preview(
     state: State<'_, AppState>,
     scan_id: u64,
@@ -173,19 +189,39 @@ pub fn build_preview(
     guard::run(|| clean::build_preview(&state, scan_id, &candidate_ids))
 }
 
+/// The files of an item of the plan (walks the tree in memory: async pool).
+#[tauri::command(async)]
+pub fn get_plan_files(
+    state: State<'_, AppState>,
+    plan_id: String,
+    item_id: u32,
+    query: String,
+    offset: u32,
+    limit: u32,
+) -> IpcResult<PlanFilesPage> {
+    guard::run(|| plan_files::get_plan_files(&state, &plan_id, item_id, &query, offset, limit))
+}
+
 #[tauri::command(async)]
 pub fn dry_run(state: State<'_, AppState>, plan_id: String) -> IpcResult<CleanReportDto> {
     guard::run(|| clean::dry_run(&state, &plan_id))
 }
 
 #[tauri::command(async)]
-pub fn run_cleanup(
+pub fn run_cleanup<R: Runtime>(
+    app: AppHandle<R>,
     state: State<'_, AppState>,
     plan_id: String,
     candidate_ids: Vec<u32>,
     permanent_ids: Vec<u32>,
 ) -> IpcResult<CleanReportDto> {
-    guard::run(|| clean::run_cleanup(&state, &plan_id, &candidate_ids, &permanent_ids))
+    guard::run(|| {
+        clean::run_cleanup_notify(&state, &plan_id, &candidate_ids, &permanent_ids, &|event| {
+            if let Err(error) = app.emit(CLEANUP_PROGRESS_EVENT, event) {
+                tracing::warn!(%error, "no se pudo emitir el progreso de la limpieza");
+            }
+        })
+    })
 }
 
 #[tauri::command]
@@ -203,13 +239,37 @@ pub fn confirm_unknown_tool(
 }
 
 #[tauri::command(async)]
-pub fn empty_recycle_bin(state: State<'_, AppState>) -> IpcResult<EmptiedBinDto> {
-    guard::run(|| clean::empty_recycle_bin(&state))
+pub fn list_approved_tools(state: State<'_, AppState>) -> IpcResult<Vec<ApprovedToolDto>> {
+    guard::run(|| clean::list_approved_tools(&state))
 }
 
 #[tauri::command(async)]
-pub fn get_oplog(state: State<'_, AppState>, offset: u32, limit: u32) -> IpcResult<OplogPage> {
-    guard::run(|| clean::get_oplog(&state, offset, limit))
+pub fn revoke_approved_tool(state: State<'_, AppState>, approval_id: String) -> IpcResult<()> {
+    guard::run(|| clean::revoke_approved_tool(&state, &approval_id))
+}
+
+/// Size of the Recycle Bin of a drive (the shell walks it: async pool).
+#[tauri::command(async)]
+pub fn get_recycle_bin(
+    state: State<'_, AppState>,
+    letter: String,
+) -> IpcResult<Option<RecycleBinDto>> {
+    guard::run(|| clean::get_recycle_bin(&state, &letter))
+}
+
+#[tauri::command(async)]
+pub fn empty_recycle_bin(state: State<'_, AppState>, letter: String) -> IpcResult<EmptiedBinDto> {
+    guard::run(|| clean::empty_recycle_bin(&state, &letter))
+}
+
+#[tauri::command(async)]
+pub fn get_oplog(
+    state: State<'_, AppState>,
+    letter: Option<String>,
+    offset: u32,
+    limit: u32,
+) -> IpcResult<OplogPage> {
+    guard::run(|| oplog::get_oplog(&state, letter.as_deref(), offset, limit))
 }
 
 /// Digests of the completed scans per drive (REQ-086); reads files: async pool.
@@ -236,6 +296,18 @@ pub fn open_settings(state: State<'_, AppState>, candidate_id: u32) -> IpcResult
 #[tauri::command]
 pub fn open_releases_page(state: State<'_, AppState>) -> IpcResult<()> {
     guard::run(|| open::open_releases_page(&state))
+}
+
+/// The Recycle Bin, in Windows Explorer (async pool, like the other shell calls).
+#[tauri::command(async)]
+pub fn open_recycle_bin(state: State<'_, AppState>) -> IpcResult<()> {
+    guard::run(|| open::open_recycle_bin(&state))
+}
+
+/// The provider's storage page, in the default browser (async pool, like the other shell calls).
+#[tauri::command(async)]
+pub fn open_cloud_storage(state: State<'_, AppState>, letter: String) -> IpcResult<()> {
+    guard::run(|| open::open_cloud_storage(&state, &letter))
 }
 
 #[tauri::command]
@@ -308,12 +380,19 @@ pub fn elevation_available(state: State<'_, AppState>) -> IpcResult<bool> {
 
 /// Opens the native confirmation and the UAC prompt, and waits for the helper (async pool).
 #[tauri::command(async)]
-pub fn run_elevated_rules(
+pub fn run_elevated_rules<R: Runtime>(
+    app: AppHandle<R>,
     state: State<'_, AppState>,
     scan_id: u64,
     candidate_ids: Vec<u32>,
 ) -> IpcResult<ElevatedReportDto> {
-    guard::run(|| elevated::run_elevated_rules(&state, scan_id, &candidate_ids))
+    guard::run(|| {
+        elevated::run_elevated_rules(&state, scan_id, &candidate_ids, &|event| {
+            if let Err(error) = app.emit(CLEANUP_PROGRESS_EVENT, event) {
+                tracing::warn!(%error, "no se pudo emitir el progreso de la limpieza");
+            }
+        })
+    })
 }
 
 /// Opens the UAC prompt and, once accepted, scans like `start_scan` (async pool).
@@ -369,6 +448,7 @@ pub fn run_free_up(
 pub const COMMAND_NAMES: &[&str] = &[
     "list_drives",
     "start_scan",
+    "start_cloud_scan",
     "cancel_scan",
     "get_node",
     "get_recommendations",
@@ -382,16 +462,22 @@ pub const COMMAND_NAMES: &[&str] = &[
     "pick_marker_folder",
     "delete_local_data",
     "build_preview",
+    "get_plan_files",
     "dry_run",
     "run_cleanup",
     "cancel_cleanup",
     "confirm_unknown_tool",
+    "list_approved_tools",
+    "revoke_approved_tool",
+    "get_recycle_bin",
     "empty_recycle_bin",
     "get_oplog",
     "export_oplog",
     "get_cleanup_busy",
     "open_settings",
     "open_releases_page",
+    "open_recycle_bin",
+    "open_cloud_storage",
     "open_in_explorer",
     "app_ready",
     "splash_painted",

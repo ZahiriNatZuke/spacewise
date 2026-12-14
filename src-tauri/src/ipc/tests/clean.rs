@@ -22,8 +22,8 @@ use spacewise_cleaner::engine::{Executor, SystemExecutor};
 use spacewise_cleaner::lock::{CleanupLock, TryAcquire};
 use spacewise_cleaner::oplog::OpLog;
 use spacewise_cleaner::plan::{PlannedCommand, PlannedItem};
-use spacewise_cleaner::recycle::{RecycleOutcome, Recycler};
-use spacewise_cleaner::recycle_bin::{BinInfo, RecycleBin};
+use spacewise_cleaner::recycle::{ContentsReport, RecycleOutcome, Recycler};
+use spacewise_cleaner::recycle_bin::{BinInfo, BinRoot, RecycleBin};
 use spacewise_cleaner::revalidate::{Context, VolumeProbe};
 use spacewise_cleaner::verify::approvals::ApprovalStore;
 use spacewise_cleaner::verify::hash::parse_hex;
@@ -51,6 +51,12 @@ mod elevated;
 
 const SHA: &str = "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08";
 
+use super::super::oplog::get_oplog;
+
+mod contained;
+mod files;
+mod gain;
+mod history;
 mod manual;
 
 // ---- doubles ----------------------------------------------------------------------------------
@@ -66,18 +72,43 @@ impl VolumeProbe for FixedVolumes {
 #[derive(Default)]
 struct FakeBin {
     emptied: AtomicU32,
+    /// Letters emptied, in order.
+    letters: Mutex<Vec<char>>,
+    /// Added to the serial of every drive after the dialog: another disk took the letter.
+    swapped: AtomicBool,
+    asked: AtomicU32,
+    /// The shell does not answer.
+    broken: AtomicBool,
+    /// Something else goes to the bin once its size was asked: the dialog shows the first figure.
+    grows: AtomicBool,
+    queried: AtomicU32,
 }
 
 impl RecycleBin for FakeBin {
-    fn query(&self) -> io::Result<BinInfo> {
+    fn serial(&self, letter: char) -> Option<u64> {
+        let asked = self.asked.fetch_add(1, Ordering::SeqCst);
+        let swapped = asked > 0 && self.swapped.load(Ordering::SeqCst);
+        Some(u64::from(letter) + u64::from(swapped))
+    }
+
+    fn query(&self, _root: &BinRoot) -> io::Result<BinInfo> {
+        if self.broken.load(Ordering::SeqCst) {
+            return Err(io::Error::other("no answer"));
+        }
+        if self.emptied.load(Ordering::SeqCst) > 0 {
+            return Ok(BinInfo { bytes: 0, items: 0 });
+        }
+        let again = self.queried.fetch_add(1, Ordering::SeqCst) > 0;
+        let more = u64::from(again && self.grows.load(Ordering::SeqCst));
         Ok(BinInfo {
-            bytes: 4096,
-            items: 3,
+            bytes: 4096 + more * 4096,
+            items: 3 + more,
         })
     }
 
-    fn empty(&self) -> Result<(), i32> {
+    fn empty(&self, root: &BinRoot) -> Result<(), i32> {
         self.emptied.fetch_add(1, Ordering::SeqCst);
+        self.letters.lock().unwrap().push(root.letter());
         Ok(())
     }
 }
@@ -97,6 +128,8 @@ struct FakeBackend {
     platform: Arc<TestPlatform>,
     /// Run the real engine (revalidation and delete) instead of the recording executor.
     real_engine: AtomicBool,
+    /// Names of the entries a folder keeps, as if a program were using them.
+    in_use: Mutex<Vec<&'static str>>,
     panic_in_executor: AtomicBool,
     /// `(rule, requested, permanent_confirmed)` of every file item the executor was given.
     file_calls: Mutex<Vec<(String, String, bool)>>,
@@ -130,6 +163,7 @@ impl FakeBackend {
             bin: FakeBin::default(),
             platform: Arc::clone(platform),
             real_engine: AtomicBool::new(false),
+            in_use: Mutex::new(Vec::new()),
             panic_in_executor: AtomicBool::new(false),
             file_calls: Mutex::new(Vec::new()),
             command_calls: AtomicU32::new(0),
@@ -157,6 +191,21 @@ impl Executor for Recording<'_> {
         if let Some(hook) = self.0.hook.lock().unwrap().take() {
             hook.started.send(()).unwrap();
             let _ = hook.go.lock().unwrap().recv_timeout(WAIT);
+        }
+        let in_use = self.0.in_use.lock().unwrap().clone();
+        if !in_use.is_empty() {
+            let folder = std::fs::canonicalize(&item.path).unwrap();
+            return CleanOutcome::Recycled(RecycleOutcome::Contents(ContentsReport {
+                recycled: vec![PathBuf::from("papelera-doble")],
+                sent_paths: std::fs::read_dir(&folder)
+                    .unwrap()
+                    .map(|e| e.unwrap().path())
+                    .filter(|p| in_use.iter().all(|name| !p.ends_with(name)))
+                    .collect(),
+                not_recycled: in_use.len() as u64,
+                failed_paths: in_use.iter().map(|name| folder.join(name)).collect(),
+                ..ContentsReport::default()
+            }));
         }
         // A Recycle Bin double: nothing moves.
         CleanOutcome::Recycled(RecycleOutcome::Recycled {
@@ -574,15 +623,15 @@ fn req057_run_cleanup_bounds_strings_and_lists_before_using_them() {
         ErrorCode::InvalidArgument
     );
     assert_eq!(
-        code(clean::get_oplog(&cx.state, 0, 0)),
+        code(get_oplog(&cx.state, None, 0, 0)),
         ErrorCode::InvalidArgument
     );
     assert_eq!(
-        code(clean::get_oplog(&cx.state, 0, 501)),
+        code(get_oplog(&cx.state, None, 0, 501)),
         ErrorCode::InvalidArgument
     );
     assert_eq!(
-        code(clean::get_oplog(&cx.state, 1_000_001, 10)),
+        code(get_oplog(&cx.state, None, 1_000_001, 10)),
         ErrorCode::InvalidArgument
     );
     assert!(cx.backend.file_calls().is_empty());
@@ -779,8 +828,11 @@ fn req078_run_cleanup_with_the_mutex_held_is_busy_and_touches_nothing() {
             ErrorCode::Busy
         );
         assert_eq!(code(clean::dry_run(&cx.state, &p.plan_id)), ErrorCode::Busy);
-        assert_eq!(code(clean::empty_recycle_bin(&cx.state)), ErrorCode::Busy);
-        assert_eq!(code(clean::get_oplog(&cx.state, 0, 10)), ErrorCode::Busy);
+        assert_eq!(
+            code(clean::empty_recycle_bin(&cx.state, "C")),
+            ErrorCode::Busy
+        );
+        assert_eq!(code(get_oplog(&cx.state, None, 0, 10)), ErrorCode::Busy);
     });
     assert_eq!(snapshot(cx.tree.root()), before);
     assert!(cx.backend.file_calls().is_empty());
@@ -1025,11 +1077,11 @@ fn req076_a_verified_tool_does_not_ask_for_an_approval() {
 fn req029_emptying_the_recycle_bin_has_its_own_confirmation() {
     let cx = cx(vec![DialogAnswer::CANCELLED, BUTTON_ONLY]);
     assert_eq!(
-        code(clean::empty_recycle_bin(&cx.state)),
+        code(clean::empty_recycle_bin(&cx.state, "C")),
         ErrorCode::Cancelled
     );
     assert_eq!(cx.backend.bin.emptied.load(Ordering::SeqCst), 0);
-    let done = clean::empty_recycle_bin(&cx.state).expect("emptied");
+    let done = clean::empty_recycle_bin(&cx.state, "C").expect("emptied");
     assert_eq!((done.bytes, done.items), (4096, 3));
     assert_eq!(cx.backend.bin.emptied.load(Ordering::SeqCst), 1);
     let lines = oplog_lines(&cx);
@@ -1044,31 +1096,6 @@ fn req029_emptying_the_recycle_bin_has_its_own_confirmation() {
 }
 
 // ---- REQ-034: the log ----------------------------------------------------------------------------------
-
-#[test]
-fn req034_get_oplog_pages_the_log_newest_first() {
-    let cx = cx(vec![]);
-    let scan_id = scan(&cx, "C");
-    let p = preview(
-        &cx,
-        scan_id,
-        &["crashdumps", "d3d-shader-cache", "pnpm-store-prune"],
-    );
-    clean::dry_run(&cx.state, &p.plan_id).expect("dry");
-    clean::run_cleanup(&cx.state, &p.plan_id, &all_ids(&p), &[]).expect("run");
-    let all = clean::get_oplog(&cx.state, 0, 100).expect("page");
-    assert_eq!(all.total, 6);
-    assert_eq!(all.items.len(), 6);
-    // Newest first: the real run's lines come before the dry run's.
-    assert!(all.items[..3].iter().all(|l| l["dry_run"] == false));
-    assert!(all.items[3..].iter().all(|l| l["dry_run"] == true));
-    let page = clean::get_oplog(&cx.state, 2, 2).expect("page");
-    assert_eq!(page.total, 6);
-    assert_eq!(page.items, all.items[2..4].to_vec());
-    let past = clean::get_oplog(&cx.state, 50, 10).expect("past");
-    assert!(past.items.is_empty());
-    assert_eq!(past.total, 6);
-}
 
 #[test]
 fn req034_export_oplog_writes_where_the_save_dialog_says_and_cancel_writes_nothing() {
@@ -1152,8 +1179,12 @@ fn req061_a_panic_while_cleaning_is_an_error_and_the_app_goes_on() {
 #[test]
 fn req026_no_cleanup_command_has_a_path_hash_or_rule_argument() {
     const COMMANDS_RS: &str = include_str!("../commands.rs");
-    let expected: [(&str, &[&str]); 9] = [
+    let expected: [(&str, &[&str]); 13] = [
         ("build_preview", &["scan_id", "candidate_ids"]),
+        (
+            "get_plan_files",
+            &["plan_id", "item_id", "query", "offset", "limit"],
+        ),
         ("dry_run", &["plan_id"]),
         (
             "run_cleanup",
@@ -1161,8 +1192,11 @@ fn req026_no_cleanup_command_has_a_path_hash_or_rule_argument() {
         ),
         ("cancel_cleanup", &[]),
         ("confirm_unknown_tool", &["plan_id", "tool_id"]),
-        ("empty_recycle_bin", &[]),
-        ("get_oplog", &["offset", "limit"]),
+        ("list_approved_tools", &[]),
+        ("revoke_approved_tool", &["approval_id"]),
+        ("get_recycle_bin", &["letter"]),
+        ("empty_recycle_bin", &["letter"]),
+        ("get_oplog", &["letter", "offset", "limit"]),
         ("export_oplog", &[]),
         ("get_cleanup_busy", &[]),
     ];
@@ -1179,7 +1213,7 @@ fn req026_no_cleanup_command_has_a_path_hash_or_rule_argument() {
             .expect("params")
             .split(',')
             .map(str::trim)
-            .filter(|p| !p.is_empty() && !p.starts_with("state:"))
+            .filter(|p| !p.is_empty() && !p.starts_with("state:") && !p.starts_with("app:"))
             .map(|p| p.split(':').next().expect("name").trim())
             .collect();
         assert_eq!(params, args, "{name}");
@@ -1633,6 +1667,19 @@ fn what_was_cleaned_since_a_scan_comes_from_the_log_for_live_and_saved_scans() {
             false,
             0,
         ),
+        // With the bytes that went, they decide: here 100 of a lot more.
+        (
+            "contents_moved_to_recycle_bin",
+            "recycled=3 kept=0 failed=1 sent=100",
+            false,
+            100,
+        ),
+        (
+            "contents_moved_to_recycle_bin",
+            "recycled=1 kept=0 failed=0 sent=100",
+            true,
+            100,
+        ),
         // 0.3.0 logged a tool that failed like one that worked.
         (
             "command_ran",
@@ -1647,29 +1694,25 @@ fn what_was_cleaned_since_a_scan_comes_from_the_log_for_live_and_saved_scans() {
             true,
             0,
         ),
-        // The elevated helper logs the first path of the rule it ran, and what it freed.
-        ("done", "", true, 100),
     ] {
         let mut l = line(&after, "crashdumps", &crash_path, result, false);
         l["detail"] = detail.into();
-        if result == "done" {
-            l["path"] = r"C:\otra".into();
-        }
         log_lines(&cx, &[l]);
         let got = cleaned::get_cleaned_since(&cx.state, scan_id).unwrap();
         assert_eq!(got.ids.contains(&crash), hidden, "{result} {detail}");
         assert_eq!(got.bytes, bytes, "{result} {detail}");
         let freed: u64 = got.freed_by_category.iter().sum();
-        let most = if result == "done" {
-            crash_size.min(100)
-        } else {
-            0
-        };
-        assert!(
-            freed <= most && freed + 8 >= most,
-            "{result} {detail}: {freed}"
-        );
+        assert_eq!(freed, 0, "{result} {detail}");
     }
+
+    // The elevated helper logs the first path of the rule it ran, and what it freed. It only
+    // stands for the folders that need the administrator: what is in the profile stays offered.
+    log_lines(
+        &cx,
+        &[line(&after, "crashdumps", r"C:\otra", "done", false)],
+    );
+    let got = cleaned::get_cleaned_since(&cx.state, scan_id).unwrap();
+    assert_eq!((got.ids, got.bytes), (Vec::new(), 100));
 
     // Sent to the Recycle Bin from Explore: the folder itself, or one that holds it.
     let parent = crash_path.rsplit_once('\\').unwrap().0.to_owned();

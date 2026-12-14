@@ -1,0 +1,34 @@
+/* Spacewise 0.4 — maquetas. Parte de ../base.css con los colores vigentes de palette.json y tokens.json. */
+@import url("../base.css");
+
+:root {
+  --ok: #1b7a3a; --warn: #8a5a00; --scrim: rgba(10, 16, 15, 0.42);
+  --c-juegos: #ec4647; --c-apps: #1f6dca; --c-sistema: #f47230; --c-dev: #00b894;
+  --c-otros: #ab8632; --c-cache: #ee7fac; --c-docs: #008a17; --c-nube: #3398c2;
+}
+:root[data-tema="oscuro"] {
+  --ok: #4cc27a; --warn: #e3a63a; --scrim: rgba(0, 0, 0, 0.6);
+  --c-juegos: #eb6263; --c-apps: #338ced; --c-sistema: #e76624; --c-dev: #00a888;
+  --c-otros: #bd9536; --c-cache: #e24d8b; --c-docs: #0aac23; --c-nube: #37a4d5;
+}
+
+/* La tira de opciones es de la maqueta, no de la app: va fuera de la ventana. */
+body { display: grid; grid-template-rows: minmax(0, 1fr) auto; }
+.window { height: auto; min-height: 0; grid-template-rows: 32px minmax(0, 1fr); }
+.main { min-height: 0; }
+.maqueta {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 6px 24px; padding: 7px 14px;
+  background: var(--surface-2); border-top: 1px solid var(--rule-strong); font-size: 12px; color: var(--ink-2);
+}
+.maqueta fieldset { border: 0; margin: 0; padding: 0; display: flex; align-items: center; gap: 10px; }
+.maqueta legend { float: left; font-weight: 600; margin-right: 10px; padding: 0; }
+.maqueta label { display: inline-flex; gap: 5px; align-items: center; }
+.maqueta input { accent-color: var(--rail-active); margin: 0; }
+:root[data-tema="oscuro"] .maqueta input { accent-color: var(--action); }
+
+.rail .disk { display: grid; grid-template-columns: 1fr auto; gap: 3px 8px; padding: 8px; border-radius: 4px; }
+.rail a.disk { color: inherit; text-decoration: none; }
+[hidden] { display: none !important; }
+.btn { white-space: nowrap; }
+.enlace { border: 0; background: none; padding: 2px 0; font-size: 13px; color: var(--ink-2); text-decoration: underline; text-underline-offset: 3px; text-decoration-color: var(--rule-strong); }
+.enlace:hover { color: var(--ink); text-decoration-color: currentColor; }

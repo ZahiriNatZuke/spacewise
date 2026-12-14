@@ -1,6 +1,11 @@
 {
   "full": {
     "bytes": 4096,
+    "gain": {
+      "bytes": 4096,
+      "incomplete": false,
+      "kind": "measured"
+    },
     "items": 2
   }
 }

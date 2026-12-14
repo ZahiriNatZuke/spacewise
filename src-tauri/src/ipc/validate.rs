@@ -72,7 +72,7 @@ pub fn drive_letter(value: &str) -> IpcResult<char> {
     let mut chars = value.chars();
     match (chars.next(), chars.next()) {
         (Some(c), None) if c.is_ascii_alphabetic() => Ok(c.to_ascii_uppercase()),
-        _ => Err(IpcError::invalid("«unidad» debe ser una sola letra (A-Z)")),
+        _ => Err(IpcError::invalid("«disco» debe ser una sola letra (A-Z)")),
     }
 }
 

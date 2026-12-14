@@ -2,10 +2,11 @@ import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type Page } from '@playwright/test';
 
 import {
+  confirmScreen,
+  expandRows,
   explorerDetail,
   goTo,
   openApp,
-  reviewScreen,
   scanDriveC,
   text,
   type Lang,
@@ -37,12 +38,12 @@ const COMBOS: ReadonlyArray<readonly [Lang, 'light' | 'dark']> = [
 ];
 
 for (const [lang, scheme] of COMBOS) {
-  test(`accesibilidad (axe): cuatro vistas y diálogos en ${lang} con tema ${scheme}`, async ({
+  test(`accesibilidad (axe): todas las pantallas y sus diálogos en ${lang} con tema ${scheme}`, async ({
     page,
   }) => {
     found.length = 0;
     const label = `${lang}/${scheme}`;
-    await openApp(page, { lang, scheme, update: '9.9.9' });
+    await openApp(page, { lang, scheme, update: '9.9.9', cloud: true, tools: true });
 
     // Diálogo de actualización (REQ-052), abierto al arrancar.
     const update = page.getByRole('dialog');
@@ -59,46 +60,56 @@ for (const [lang, scheme] of COMBOS) {
     await expect(page.locator('.explorer-block').first()).toBeAttached();
     await audit(page, `${label} explorador (mosaico)`);
     await page.locator('.explorer-block').first().focus();
-    await expect(explorerDetail(page).locator('li[data-on="true"]')).toBeVisible();
-    await audit(page, `${label} explorador con detalle`);
-    await page.locator('.explorer-modes button').nth(1).click();
+    await page.keyboard.press('Space');
+    await expect(explorerDetail(page).locator('.explorer-detail-name')).toHaveText('Juegos');
+    await audit(page, `${label} explorador con una carpeta elegida`);
+    await page.locator('.explorer-bar .segmented button').nth(1).click();
     await audit(page, `${label} explorador (anillos)`);
 
     await goTo(page, 3);
-    await expect(page.getByRole('button', { name: text[lang].preview })).toBeVisible();
-    await audit(page, `${label} limpieza`);
-    await page.getByRole('button', { name: text[lang].preview }).click();
-    await expect(reviewScreen(page)).toBeVisible();
-    await audit(page, `${label} revisar limpieza`);
-    await reviewScreen(page).getByRole('button', { name: text[lang].simulate }).click();
-    await expect(page.locator('#results-title')).toBeVisible();
-    await audit(page, `${label} resultado de la simulación`);
+    await expandRows(page);
+    await audit(page, `${label} limpieza: elegir`);
+    await page.getByRole('button', { name: text[lang].next, exact: true }).click();
+    const confirm = confirmScreen(page);
+    await expect(confirm).toBeVisible();
+    await audit(page, `${label} limpieza: confirmar`);
     // Limpieza «real» (simulada por el mock) y diálogo de vaciar la Papelera.
-    await page.getByRole('button', { name: text[lang].back }).click();
-    await page.getByRole('button', { name: text[lang].preview }).click();
-    await reviewScreen(page)
-      .getByRole('button', { name: new RegExp(`^${text[lang].clean} `) })
-      .click();
-    await expect(page.locator('#results-title')).toBeVisible();
-    await audit(page, `${label} resultado de la limpieza`);
+    await confirm.locator('.clean-foot .btn-primary').click();
+    await expect(page.locator('.cleanup[data-step="result"]')).toBeVisible();
+    await audit(page, `${label} limpieza: resultado`);
     await page.getByRole('button', { name: text[lang].emptyBin }).click();
     await expect(page.getByRole('dialog')).toBeVisible();
     await audit(page, `${label} confirmar vaciar la Papelera`);
     await page.keyboard.press('Escape');
     await expect(page.getByRole('dialog')).toBeHidden();
+    await page.locator('.cleanup .clean-go').click();
+    await page.getByRole('button', { name: text[lang].schedule }).click();
+    await page.getByRole('button', { name: text[lang].newTask }).click();
+    await expect(page.locator('.sched')).toContainText(text[lang].formNew);
+    await audit(page, `${label} formulario de tarea programada`);
+
+    await goTo(page, 4);
+    await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
+    await audit(page, `${label} historial`);
 
     await goTo(page, 5);
     await expect(page.getByRole('heading', { level: 1 })).toHaveText(text[lang].settings);
-    await audit(page, `${label} ajustes`);
-    // Diálogo de borrar datos locales.
-    await page.locator('.settings-section').last().getByRole('button').first().click();
+    for (const group of text[lang].groups) {
+      await page.getByRole('button', { name: group, exact: true }).click();
+      await audit(page, `${label} ajustes: ${group}`);
+    }
+    await page.getByRole('button', { name: text[lang].deleteData }).click();
     await expect(page.getByRole('dialog')).toBeVisible();
     await audit(page, `${label} confirmar borrado de datos`);
     await page.keyboard.press('Escape');
     await expect(page.getByRole('dialog')).toBeHidden();
-    await page.locator('.sched').getByRole('button', { name: text[lang].newTask }).click();
-    await expect(page.locator('.sched')).toContainText(text[lang].formNew);
-    await audit(page, `${label} formulario de tarea programada`);
+
+    // Nube (REQ-028) y su mapa (REQ-029).
+    await page.locator('.rail-item', { hasText: 'Google Drive' }).click();
+    await audit(page, `${label} nube`);
+    await page.getByRole('button', { name: text[lang].viewMap }).click();
+    await expect(page.locator('.explorer-block').first()).toBeAttached();
+    await audit(page, `${label} mapa de la nube`);
     expect(found).toEqual([]);
   });
 }

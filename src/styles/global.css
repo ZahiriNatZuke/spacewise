@@ -172,9 +172,9 @@ textarea {
 .screen-head[data-hidden='true'],
 .visually-hidden {
   position: absolute;
-  width: 1px;
-  height: 1px;
-  margin: -1px;
+  width: var(--stroke-rule);
+  height: var(--stroke-rule);
+  margin: calc(-1 * var(--stroke-rule));
   padding: 0;
   overflow: hidden;
   border: 0;
@@ -183,6 +183,10 @@ textarea {
 }
 
 /* Casilla propia (maqueta base.css .chk): 18 px, trazo de 1,5 px, rellena en tinta con check. */
+input[type='radio'] {
+  accent-color: var(--color-ink);
+}
+
 input[type='checkbox'] {
   appearance: none;
   display: inline-grid;
@@ -210,6 +214,18 @@ input[type='checkbox']:checked::after {
   border-top: 0;
   border-right: 0;
   transform: translateY(calc(var(--stroke-rule) * -1)) rotate(-45deg);
+}
+
+input[type='checkbox']:indeterminate {
+  border-color: var(--color-ink);
+  background: var(--color-ink);
+}
+
+/* Parte de lo que agrupa está marcado: una raya en vez del visto. */
+input[type='checkbox']:indeterminate::after {
+  content: '';
+  width: var(--size-check-mark-w);
+  border-top: var(--stroke-check-mark) solid var(--color-surface);
 }
 
 input[type='checkbox']:disabled {
@@ -454,7 +470,7 @@ input[type='checkbox']:disabled {
   content: '';
   position: absolute;
   inset: 0;
-  background: linear-gradient(90deg, transparent, rgb(255 255 255 / 0.55), transparent);
+  background: linear-gradient(90deg, transparent, var(--color-glint), transparent);
   transform: translateX(-100%);
   animation: rail-sweep 1.6s ease-in-out infinite;
 }
@@ -672,7 +688,10 @@ input[type='checkbox']:disabled {
   stroke-width: var(--stroke-rule);
 }
 
-/* Modo daltonismo (Ajustes): rayas y puntos sobre las zonas que distinguen categoría y riesgo. */
+/*
+ * Patrones además del color (Ajustes o contraste forzado de Windows), los mismos que pinta el mapa.
+ * Ojo: 135deg en un degradado dibuja «/», la misma raya que `rotate(45)` en un patrón SVG.
+ */
 :root[data-patterns='on'] {
   --pat-ink: color-mix(in srgb, var(--color-ink) calc(var(--pattern-opacity) * 100%), transparent);
   --pat-line: var(--stroke-rule);
@@ -680,16 +699,13 @@ input[type='checkbox']:disabled {
 }
 
 :root[data-patterns='on'] :is(.stow-seg, .swatch, .explorer-swatch)[data-category='games'] {
-  background-image: repeating-linear-gradient(
-    45deg,
-    var(--pat-ink) 0 var(--pat-line),
-    transparent var(--pat-line) var(--pat-gap)
-  );
+  background-image: radial-gradient(circle, var(--pat-ink) var(--pat-line), transparent 0);
+  background-size: var(--pat-gap) var(--pat-gap);
 }
 
 :root[data-patterns='on'] :is(.stow-seg, .swatch, .explorer-swatch)[data-category='apps'] {
   background-image: repeating-linear-gradient(
-    135deg,
+    90deg,
     var(--pat-ink) 0 var(--pat-line),
     transparent var(--pat-line) var(--pat-gap)
   );
@@ -704,8 +720,22 @@ input[type='checkbox']:disabled {
 }
 
 :root[data-patterns='on'] :is(.stow-seg, .swatch, .explorer-swatch)[data-category='dev'] {
+  background-image:
+    repeating-linear-gradient(
+      0deg,
+      var(--pat-ink) 0 var(--pat-line),
+      transparent var(--pat-line) var(--pat-gap)
+    ),
+    repeating-linear-gradient(
+      90deg,
+      var(--pat-ink) 0 var(--pat-line),
+      transparent var(--pat-line) var(--pat-gap)
+    );
+}
+
+:root[data-patterns='on'] :is(.stow-seg, .swatch, .explorer-swatch)[data-category='other'] {
   background-image: repeating-linear-gradient(
-    90deg,
+    135deg,
     var(--pat-ink) 0 var(--pat-line),
     transparent var(--pat-line) var(--pat-gap)
   );
@@ -726,49 +756,47 @@ input[type='checkbox']:disabled {
 }
 
 :root[data-patterns='on'] :is(.stow-seg, .swatch, .explorer-swatch)[data-category='personal'] {
-  background-image: repeating-linear-gradient(
-    45deg,
-    var(--pat-ink) 0 var(--pat-line),
-    transparent var(--pat-line) calc(var(--pat-gap) * 2)
-  );
-}
-
-:root[data-patterns='on'] :is(.stow-seg, .swatch, .explorer-swatch)[data-category='other'] {
-  background-image: radial-gradient(circle, var(--pat-ink) var(--pat-line), transparent 0);
-  background-size: var(--pat-gap) var(--pat-gap);
-}
-
-:root[data-patterns='on'] :is(.stow-seg, .swatch, .explorer-swatch)[data-category='cloud'] {
   background-image: radial-gradient(circle, var(--pat-ink) var(--pat-line), transparent 0);
   background-size: calc(var(--pat-gap) * 2) calc(var(--pat-gap) * 2);
 }
 
-/* Destino de la limpieza (barra y leyenda de «Se liberarán»): una trama por destino. */
-:root[data-patterns='on'] :is(.review-split-seg, .review-key)[data-dest='recycle'] {
+:root[data-patterns='on'] :is(.stow-seg, .swatch, .explorer-swatch)[data-category='cloud'] {
   background-image: repeating-linear-gradient(
-    45deg,
-    var(--pat-ink) 0 var(--pat-line),
-    transparent var(--pat-line) var(--pat-gap)
+    135deg,
+    var(--pat-ink) 0 var(--stroke-focus),
+    transparent var(--stroke-focus) calc(var(--pat-gap) * 2)
   );
 }
 
-:root[data-patterns='on'] :is(.review-split-seg, .review-key)[data-dest='tool'] {
-  background-image: radial-gradient(circle, var(--pat-ink) var(--pat-line), transparent 0);
-  background-size: var(--pat-gap) var(--pat-gap);
-}
+/* Con contraste forzado Windows quita los colores de fondo: el gráfico conserva los suyos. */
+@media (forced-colors: active) {
+  :is(.stow-seg, .swatch, .explorer-swatch, .explorer-svg, .rail-mini, .clean-bar) {
+    forced-color-adjust: none;
+  }
 
-:root[data-patterns='on'] :is(.review-split-seg, .review-key)[data-dest='permanent'] {
-  background-image:
-    repeating-linear-gradient(
-      45deg,
-      var(--pat-ink) 0 var(--pat-line),
-      transparent var(--pat-line) var(--pat-gap)
-    ),
-    repeating-linear-gradient(
-      135deg,
-      var(--pat-ink) 0 var(--pat-line),
-      transparent var(--pat-line) var(--pat-gap)
-    );
+  .rail-item svg {
+    color: CanvasText;
+  }
+
+  /* Lo elegido se marca con el fondo, que ese modo quita: usa el par de colores de la selección. */
+  :is(button, a):is(
+    [aria-pressed='true'],
+    [aria-selected='true'],
+    [aria-current]:not([aria-current='false'])
+  ) {
+    forced-color-adjust: none;
+    color: HighlightText;
+    background: Highlight;
+    border-color: HighlightText;
+  }
+  :is(button, a):is(
+      [aria-pressed='true'],
+      [aria-selected='true'],
+      [aria-current]:not([aria-current='false'])
+    )
+    :not(.rail-mini, .rail-mini *, .swatch, .explorer-swatch) {
+    color: HighlightText;
+  }
 }
 
 /* Riesgo: además del color y la marca, un subrayado distinto por nivel. */

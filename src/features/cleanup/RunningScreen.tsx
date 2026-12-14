@@ -1,0 +1,85 @@
+import { useApp } from '../../app/state';
+import { useI18n } from '../../i18n';
+import { driveDisplayName } from '../../lib/drive-label';
+import { UntrustedText } from '../../lib/UntrustedText';
+import { ruleName } from '../rule-name';
+import { driveOfRun, planRows, type CleanupRun } from './session';
+
+/** Por dónde va la limpieza: filas empezadas y cuántas son, o `null` si aún no empezó ninguna. */
+export function runCount(run: CleanupRun): { at: number; total: number } | null {
+  if (run.progress === null) return null;
+  return {
+    at: run.started.length,
+    total: run.kind === 'admin' ? run.progress.total : planRows(run.plan.preview),
+  };
+}
+
+/** Limpieza en marcha: qué se limpia, cuántas van y «Detener» (REQ-009). */
+export function RunningScreen({ run }: { run: CleanupRun }) {
+  const { cleanup } = useApp();
+  const { t, lang, number } = useI18n();
+  const count = runCount(run);
+  const drive = <UntrustedText value={driveDisplayName(driveOfRun(run))} />;
+
+  if (count === null) {
+    // Antes del primer elemento puede haber un diálogo de Windows esperando respuesta.
+    const asks =
+      run.kind === 'admin' || run.plan.permanent.length > 0 || run.plan.drive.class === 'removable';
+    return (
+      <div className="clean clean-wide" aria-busy="true">
+        <h1 tabIndex={-1}>
+          {t('cleanup.run.starting')} {drive}
+        </h1>
+        <p role="status">{t(asks ? 'cleanup.run.asks' : 'cleanup.run.wait')}</p>
+      </div>
+    );
+  }
+
+  const plan = run.kind === 'plan' ? run.plan : null;
+  const ruleId = run.progress?.rule_id ?? '';
+  const item = plan?.preview?.items.find((i) => i.id === run.progress?.id);
+  const candidate =
+    run.kind === 'plan'
+      ? run.plan.candidates.find((c) => c.id === item?.candidate_id)
+      : run.candidates.find((c) => c.rule_id === ruleId);
+  const toBin =
+    item?.action === 'recycle' && plan !== null && !plan.permanent.includes(item.candidate_id);
+  const numbers = { at: number(count.at), total: number(count.total) };
+  return (
+    <div className="clean clean-wide" aria-busy="true">
+      <h1 tabIndex={-1}>{t(toBin ? 'cleanup.run.toBin' : 'cleanup.run.cleaning', numbers)}</h1>
+      <p role="status" aria-atomic="true">
+        <UntrustedText value={candidate === undefined ? ruleId : ruleName(candidate, lang, t)} />
+        {' · '}
+        {drive}
+        <span className="visually-hidden">{t('cleanup.run.of', numbers)}</span>
+      </p>
+      <div
+        className="clean-bar"
+        role="progressbar"
+        aria-label={t('cleanup.run.progress')}
+        aria-valuemin={0}
+        aria-valuemax={run.progress?.total ?? 0}
+        aria-valuenow={run.progress?.done ?? 0}
+      >
+        <i
+          style={{
+            transform: `scaleX(${(run.progress?.done ?? 0) / Math.max(1, run.progress?.total ?? 1)})`,
+          }}
+        />
+      </div>
+      <div className="clean-acts">
+        <button
+          type="button"
+          aria-busy={run.stopping || undefined}
+          onClick={() => {
+            if (!run.stopping) cleanup.stop();
+          }}
+        >
+          {t(run.stopping ? 'cleanup.run.stopping' : 'cleanup.run.stop')}
+        </button>
+        {run.stopping && <p role="status">{t('cleanup.run.stopText')}</p>}
+      </div>
+    </div>
+  );
+}

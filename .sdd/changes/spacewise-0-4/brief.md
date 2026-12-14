@@ -2,27 +2,31 @@
 
 ## Problem
 
-TBD
+Limpiar cuesta demasiado: la app traslada a la persona sus comprobaciones internas, bloquea sin explicar y promete un espacio
+que no se gana. El mapa se lee mal y salta al navegar. La crítica completa está en `ux-critica.md`.
 
 ## Desired outcome
 
-TBD
+Elegir y confirmar en dos pasos, con cifras que se cumplen; un mapa que se puede tocar, leer y recorrer; y pantallas que
+contestan primero a lo que trae a la persona.
 
 ## In scope
 
-- TBD
+- Toda la app: Limpieza, Explorar, Resumen, Historial, Ajustes, Nube y textos, en una sola versión.
 
 ## Out of scope
 
-- TBD
+- Lo que lista `spec.md` en «Non-goals».
 
 ## Constraints and risks
 
-- Record known technical, security, compatibility, and delivery constraints.
+- No se relaja ninguna protección del motor ni ninguna confirmación de Windows.
+- Los datos de la 0.3.2 (ajustes, permisos, tareas, historial y análisis) se leen sin pérdidas.
+- Recorrer la unidad de la nube no puede provocar descargas.
 
 ## Open questions
 
-- Resolve questions that materially change the specification before implementation.
+- Ninguna pendiente del usuario. Queda medir la unidad de la nube (T6).
 
 ## Log
 
@@ -44,3 +48,28 @@ stopped and what remains. -->
 - 2026-12-13: el usuario aplaza la 0.4 («dejamos la 0.4.0 para mas tarde»). Hecho: `ux-critica.md` (20 hallazgos; el
   primero ya corregido en el PR 18) y `referencias-graficos.md`. Falta: maquetas del flujo de limpieza y de los anillos,
   que el usuario las apruebe, y después spec y plan. No se ha programado nada de la 0.4.
+- 2026-12-14: se retoma la 0.4. Rama al día con `main` (0.3.2). Hechas las maquetas interactivas, con datos inventados:
+  `design/mockups/v04/limpieza.html` y `design/mockups/v04/anillos.html`. Falta que el usuario las apruebe y decida si un
+  clic en un arco selecciona o entra (la crítica y las referencias no coinciden; la maqueta deja probar las dos).
+  Después, spec y plan. Sin maqueta todavía: mosaico, Resumen, Historial, Ajustes y la unidad de nube.
+- 2026-12-14, decisiones del usuario: las dos maquetas están aprobadas; en el mapa un clic selecciona y el doble clic
+  entra; la 0.4 sale con toda la revisión, sin partirla en dos versiones.
+- 2026-12-14: escritos `research.md`, `spec.md` (30 requisitos) y `plan.md` (23 tareas, 5 PR). Maquetas del mosaico (en
+  `anillos.html`) y de Resumen, Historial, Ajustes y Nube (`pantallas.html`). Falta: revisión del plan, visto bueno del
+  usuario a la especificación y a estas pantallas, y aprobar las puertas `spec` y `plan`.
+- 2026-12-14: revisión independiente del plan con veredicto «revisar»: 4 hallazgos bloqueantes, 7 importantes y 3 menores.
+  Todos incorporados a `spec.md` (REQ-031 nuevo) y `plan.md` (T24 y T25 nuevas). Falta una segunda pasada del revisor.
+- 2026-12-14, aprobado por el usuario («me parece bien todo»): las pantallas de `pantallas.html`, el mosaico y cuatro cambios
+  de comportamiento: la Papelera se vacía solo en el disco elegido, el espacio ganado se mide, se puede ver la lista de archivos y
+  el mapa de Google Drive depende de que la medida no provoque descargas. Se empieza por el motor.
+- 2026-12-14: segunda pasada del revisor: aprobado con cuatro correcciones de texto, ya aplicadas. Se programa T24 la primera.
+- 2026-12-14: motor programado (T1 a T6 y T24), sin commit. La medida de Google Drive sale limpia, así que el mapa se ofrece
+  (`verification.md`). Falta del motor: la prueba real de la Papelera con dos discos virtuales, que pide administrador, y la
+  revisión de seguridad independiente (T25).
+- 2026-12-14: programada toda la interfaz (T7 a T20), sin commit: Limpieza, Resumen, Explorar, Historial, Ajustes, Programar y Nube.
+  607 pruebas y 17 recorridos en verde. Falta: app instalada (T21), auditoría (T22), Papelera real con dos discos (T2) y publicar (T23).
+- 2026-12-14: revisión cerrada (dos jueces, seguridad y dos pasadas de interfaz) y todo lo hallado, corregido. El usuario aprueba que
+  lo de administrador vaya entero y que «N más» no lleve nombre. Papelera probada con dos discos virtuales. Falta, cuando el usuario lo
+  pida: publicación (T23).
+- 2026-12-14: por orden del usuario no queda ningún defecto conocido aceptado: se corrigen la cuenta de la limpieza programada, el tirón
+  de la primera animación, los tonos grises, las carpetas mixtas y la casilla de patrones.

@@ -40,6 +40,12 @@ fn volume_guid(letter: char) -> Option<String> {
     text.get(start..=stop).map(str::to_owned)
 }
 
+/// The letter is a volume of its own, not another name for a folder (`subst`) or a share.
+#[must_use]
+pub fn is_volume(letter: char) -> bool {
+    volume_guid(letter).is_some()
+}
+
 /// The drive `letter` has a Recycle Bin that takes deleted items now.
 #[must_use]
 pub fn recycle_bin_active(letter: char) -> bool {

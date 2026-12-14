@@ -2,6 +2,7 @@ import { invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
 
 import {
+  CLEANUP_PROGRESS_EVENT,
   DUPLICATES_PROGRESS_EVENT,
   ERROR_CODES,
   FINISHED_EVENT,
@@ -9,6 +10,7 @@ import {
   PROGRESS_EVENT,
   RECOMMENDATIONS_EVENT,
   SAVED_EVENT,
+  type CleanupProgressEvent,
   type DuplicatesProgressEvent,
   type ErrorCode,
   type FinishedEvent,
@@ -22,6 +24,7 @@ import {
 export const COMMANDS = [
   'list_drives',
   'start_scan',
+  'start_cloud_scan',
   'cancel_scan',
   'get_node',
   'get_recommendations',
@@ -35,16 +38,22 @@ export const COMMANDS = [
   'pick_marker_folder',
   'delete_local_data',
   'build_preview',
+  'get_plan_files',
   'dry_run',
   'run_cleanup',
   'cancel_cleanup',
   'confirm_unknown_tool',
+  'list_approved_tools',
+  'revoke_approved_tool',
+  'get_recycle_bin',
   'empty_recycle_bin',
   'get_oplog',
   'export_oplog',
   'get_cleanup_busy',
   'open_settings',
   'open_releases_page',
+  'open_recycle_bin',
+  'open_cloud_storage',
   'open_in_explorer',
   'app_ready',
   'get_cloud_storage',
@@ -100,6 +109,7 @@ export function createClient(): IpcApi {
   return {
     listDrives: () => call('list_drives'),
     startScan: (letter) => call('start_scan', { letter }),
+    startCloudScan: (letter) => call('start_cloud_scan', { letter }),
     startScanElevated: (letter) => call('start_scan_elevated', { letter }),
     elevationAvailable: () => call('elevation_available'),
     runElevatedRules: (scanId, candidateIds) =>
@@ -113,17 +123,24 @@ export function createClient(): IpcApi {
     pickMarkerFolder: (marker) => call('pick_marker_folder', { marker }),
     deleteLocalData: () => call('delete_local_data'),
     buildPreview: (scanId, candidateIds) => call('build_preview', { scanId, candidateIds }),
+    getPlanFiles: (planId, itemId, query, offset, limit) =>
+      call('get_plan_files', { planId, itemId, query, offset, limit }),
     dryRun: (planId) => call('dry_run', { planId }),
     runCleanup: (planId, candidateIds, permanentIds) =>
       call('run_cleanup', { planId, candidateIds, permanentIds }),
     cancelCleanup: () => call('cancel_cleanup'),
     confirmUnknownTool: (planId, toolId) => call('confirm_unknown_tool', { planId, toolId }),
-    emptyRecycleBin: () => call('empty_recycle_bin'),
-    getOplog: (offset, limit) => call('get_oplog', { offset, limit }),
+    listApprovedTools: () => call('list_approved_tools'),
+    revokeApprovedTool: (approvalId) => call('revoke_approved_tool', { approvalId }),
+    getRecycleBin: (letter) => call('get_recycle_bin', { letter }),
+    emptyRecycleBin: (letter) => call('empty_recycle_bin', { letter }),
+    getOplog: (letter, offset, limit) => call('get_oplog', { letter, offset, limit }),
     exportOplog: () => call('export_oplog'),
     getCleanupBusy: () => call('get_cleanup_busy'),
     openSettings: (candidateId) => call('open_settings', { candidateId }),
     openReleasesPage: () => call('open_releases_page'),
+    openRecycleBin: () => call('open_recycle_bin'),
+    openCloudStorage: (letter) => call('open_cloud_storage', { letter }),
     openInExplorer: (scanId, nodeId) => call('open_in_explorer', { scanId, nodeId }),
     appReady: () => call('app_ready'),
     listScheduled: () => call('list_scheduled'),
@@ -147,6 +164,10 @@ export function createClient(): IpcApi {
     cancelDuplicates: () => call('cancel_duplicates'),
     recycleDuplicates: (scanId, searchId, selections) =>
       call('recycle_duplicates', { scanId, searchId, selections }),
+    onCleanupProgress: (handler) =>
+      listen<CleanupProgressEvent>(CLEANUP_PROGRESS_EVENT, (e) => {
+        handler(e.payload);
+      }),
     onDuplicatesProgress: (handler) =>
       listen<DuplicatesProgressEvent>(DUPLICATES_PROGRESS_EVENT, (e) => {
         handler(e.payload);

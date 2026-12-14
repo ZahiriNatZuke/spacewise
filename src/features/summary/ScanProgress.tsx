@@ -2,6 +2,7 @@ import type { CSSProperties } from 'react';
 
 import { useI18n } from '../../i18n';
 import { UntrustedText } from '../../lib/UntrustedText';
+import { untrustedLabel } from '../../lib/untrusted-text';
 import type { DriveDto, FinalStep, ProgressEvent } from '../../ipc/types';
 import type { MessageKey } from '../../i18n';
 import { liveSegments, formatElapsed, scanPercent, usedBytes } from './scan-model';
@@ -134,7 +135,7 @@ export function ScanProgress({ drive, progress, elapsedMs }: Props) {
           <span className="num">{t('summary.scanFiles', { count: number(files, 0) })}</span>
           <span className="num">{t('summary.elapsed', { time: formatElapsed(elapsedMs) })}</span>
           {progress?.current_path !== undefined && progress.current_path !== '' && (
-            <span className="scan-reading" title={progress.current_path}>
+            <span className="scan-reading" title={untrustedLabel(progress.current_path)}>
               <UntrustedText value={t('summary.reading', { path: progress.current_path })} />
             </span>
           )}

@@ -208,7 +208,7 @@ fn req093_an_admin_rule_runs_after_the_dialog_and_is_logged() {
         ErrorCode::Rejected
     );
 
-    let done = run_elevated_rules(&cx.state, scan_id, &[wer.id]).expect("run");
+    let done = run_elevated_rules(&cx.state, scan_id, &[wer.id], &|_| ()).expect("run");
     assert_eq!(asked(&calls), ["open wer-reports", "rule wer-reports"]);
     assert_eq!(done.freed_bytes, 40_960);
     assert_eq!(done.items.len(), 1);
@@ -219,6 +219,10 @@ fn req093_an_admin_rule_runs_after_the_dialog_and_is_logged() {
     let log = oplog_lines(&cx);
     assert_eq!(log.len(), 1);
     assert_eq!(log[0]["rule"], "wer-reports");
+    let since = cleaned::get_cleaned_since(&cx.state, scan_id).expect("since");
+    assert_eq!((since.ids, since.bytes), (vec![wer.id], 40_960));
+    let freed: u64 = since.freed_by_category.iter().sum();
+    assert!(freed > 0 && freed <= 40_960, "{freed}");
     assert_eq!(log[0]["action"], "permanent_delete");
     assert_eq!(log[0]["result"], "done");
 }
@@ -228,14 +232,14 @@ fn req092_nothing_starts_without_the_dialog_or_the_uac_answer() {
     let (cx, calls) = with_helper(cx(vec![]), |_| {});
     let scan_id = scan(&cx, "C");
     let id = candidate(&cx, scan_id, "wer-reports");
-    let err = run_elevated_rules(&cx.state, scan_id, &[id]).expect_err("cancelled");
+    let err = run_elevated_rules(&cx.state, scan_id, &[id], &|_| ()).expect_err("cancelled");
     assert_eq!(err.code, ErrorCode::Cancelled);
     assert!(asked(&calls).is_empty(), "the helper was started");
 
     let (cx, calls) = with_helper(super::cx(vec![YES]), |h| h.declined = true);
     let scan_id = scan(&cx, "C");
     let id = candidate(&cx, scan_id, "wer-reports");
-    let err = run_elevated_rules(&cx.state, scan_id, &[id]).expect_err("declined");
+    let err = run_elevated_rules(&cx.state, scan_id, &[id], &|_| ()).expect_err("declined");
     assert_eq!(err.code, ErrorCode::Cancelled);
     assert_eq!(asked(&calls), ["open wer-reports"]);
     assert!(oplog_lines(&cx).is_empty());
@@ -255,15 +259,59 @@ fn req092_only_admin_candidates_of_this_scan_are_accepted() {
         (vec![9_999], ErrorCode::Rejected),
         (vec![], ErrorCode::InvalidArgument),
     ] {
-        let err = run_elevated_rules(&cx.state, scan_id, &ids).expect_err("refused");
+        let err = run_elevated_rules(&cx.state, scan_id, &ids, &|_| ()).expect_err("refused");
         assert_eq!(err.code, expected, "{ids:?}");
     }
-    assert!(run_elevated_rules(&cx.state, scan_id + 1, &[normal]).is_err());
+    assert!(run_elevated_rules(&cx.state, scan_id + 1, &[normal], &|_| ()).is_err());
     let id = candidate(&cx, scan_id, "wer-reports");
-    let busy = while_mutex_is_held(&cx, || run_elevated_rules(&cx.state, scan_id, &[id]));
+    let busy = while_mutex_is_held(&cx, || {
+        run_elevated_rules(&cx.state, scan_id, &[id], &|_| ())
+    });
     assert_eq!(busy.expect_err("busy").code, ErrorCode::Busy);
     assert_eq!(cx.dialog.count(), 0);
     assert!(asked(&calls).is_empty());
+}
+
+/// REQ-003 and REQ-010 of 0.4: the helper cleans every folder of a rule, so an order that leaves
+/// one out is refused; and what was won is measured on the drive.
+#[test]
+fn req003_an_admin_rule_goes_whole_and_its_gain_is_measured() {
+    let cx = cx(vec![YES]);
+    for rel in [
+        r"ProgramData\Naughty Dog\Juego\psolibs\a.bin",
+        r"ProgramData\Sony Interactive Entertainment Inc\PSPC_SDK\b.bin",
+    ] {
+        cx.tree.file(rel, &vec![7u8; 30_000]).expect("file");
+    }
+    let (cx, calls) = with_helper(cx, |h| {
+        h.reports = Mutex::new(VecDeque::from([Ok(report(RuleOutcome::Done, 40_960))]));
+    });
+    let scan_id = scan(&cx, "C");
+    let page = read::get_recommendations(&cx.state, scan_id, 0, 500).expect("page");
+    let ids: Vec<u32> = page
+        .items
+        .iter()
+        .filter(|c| c.rule_id == "game-pso-libs")
+        .map(|c| c.id)
+        .collect();
+    assert_eq!(ids.len(), 2, "two folders of one rule");
+
+    let err = run_elevated_rules(&cx.state, scan_id, &ids[..1], &|_| ()).expect_err("left out");
+    assert_eq!(err.code, ErrorCode::Rejected);
+    assert_eq!(cx.dialog.count(), 0);
+    assert!(asked(&calls).is_empty());
+
+    *cx.backend.platform.free.lock().unwrap() = [Some(1_000), Some(51_000)].into();
+    let heard = Mutex::new(Vec::new());
+    let done = run_elevated_rules(&cx.state, scan_id, &ids, &|event| {
+        heard.lock().unwrap().push(event.clone());
+    })
+    .expect("run");
+    assert_eq!((done.gain.kind, done.gain.bytes), ("measured", 50_000));
+    let heard = heard.into_inner().unwrap();
+    assert_eq!(heard.len(), 1);
+    assert_eq!((heard[0].done, heard[0].total), (0, 1));
+    assert_eq!(heard[0].plan_id, "admin");
 }
 
 #[test]
@@ -276,9 +324,11 @@ fn req092_a_lost_helper_is_asked_nothing_else() {
         candidate(&cx, scan_id, "wer-reports"),
         candidate(&cx, scan_id, "docker-vhdx"),
     ];
-    let done = run_elevated_rules(&cx.state, scan_id, &ids).expect("report");
+    let done = run_elevated_rules(&cx.state, scan_id, &ids, &|_| ()).expect("report");
     assert_eq!(asked(&calls).len(), 2, "open and one rule");
     assert!(done.items.iter().all(|i| i.result == "failed"));
+    // It may have deleted something before it was lost: never "nothing was deleted".
+    assert_ne!(done.gain.kind, "none");
     assert_eq!(oplog_lines(&cx).len(), 2);
 }
 
@@ -384,7 +434,7 @@ fn req084_admin_rules_are_rejected_on_a_saved_scan() {
     let id = candidate(&cx, live, "wer-reports");
     let loaded = crate::ipc::saved::load_saved_scan(&cx.state, "R").expect("load R");
     assert!(loaded.read_only);
-    let err = run_elevated_rules(&cx.state, loaded.scan_id, &[id]).expect_err("saved");
+    let err = run_elevated_rules(&cx.state, loaded.scan_id, &[id], &|_| ()).expect_err("saved");
     assert_eq!(err.code, ErrorCode::Rejected);
     assert_eq!(cx.dialog.count(), 0);
     assert!(asked(&calls).is_empty());
@@ -402,7 +452,7 @@ fn req097_an_admin_rule_that_reaches_an_excluded_path_is_refused() {
     // cannot clean around it, so the rule does not run.
     let inside = cx.tree.root().join(WER).join("r.wer");
     cx.state.lock_settings().settings.exclusions = vec![inside.to_string_lossy().into_owned()];
-    let err = run_elevated_rules(&cx.state, scan_id, &[id]).expect_err("excluded");
+    let err = run_elevated_rules(&cx.state, scan_id, &[id], &|_| ()).expect_err("excluded");
     assert_eq!(err.code, ErrorCode::Rejected);
     assert_eq!(cx.dialog.count(), 0);
     assert!(asked(&calls).is_empty());
@@ -410,7 +460,7 @@ fn req097_an_admin_rule_that_reaches_an_excluded_path_is_refused() {
     // An exclusion elsewhere leaves the rule alone.
     let elsewhere = cx.tree.root().join(r"Users\usuario\Documents");
     cx.state.lock_settings().settings.exclusions = vec![elsewhere.to_string_lossy().into_owned()];
-    let done = run_elevated_rules(&cx.state, scan_id, &[id]).expect("run");
+    let done = run_elevated_rules(&cx.state, scan_id, &[id], &|_| ()).expect("run");
     assert_eq!(done.items[0].result, "done");
     assert_eq!(asked(&calls), ["open wer-reports", "rule wer-reports"]);
 }

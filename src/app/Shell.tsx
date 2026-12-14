@@ -11,14 +11,18 @@ import { DuplicatesScreen } from '../features/duplicates/DuplicatesScreen';
 import { ExpertBanner } from '../features/expert/ExpertBanner';
 import { useExpertMode } from '../features/expert/expert-mode';
 import { Explorer } from '../features/explorer/Explorer';
-import { SavedScanNotice } from '../features/cleanup/SavedScanNotice';
+import { RunStrip } from '../features/cleanup/RunStrip';
+import { canScan } from '../features/summary/DriveList';
+import { isScanActive } from '../features/summary/useScan';
+import { cloudDriveName } from '../features/cloud/cloud-model';
 import { CloudPanel } from '../features/cloud/CloudPanel';
+import { CloudScreen } from '../features/cloud/CloudScreen';
 import { StaleTasksNotice } from '../features/schedule/StaleTasksNotice';
 import { HistoryScreen } from '../features/history/HistoryScreen';
+import type { FolderGoal } from '../features/history/UsageHistory';
 import { buildSegments, type Segment } from '../features/summary/model';
 import { SummaryScreen } from '../features/summary/SummaryScreen';
 import { formatElapsed } from '../features/summary/scan-model';
-import { isScanActive } from '../features/summary/useScan';
 import { UntrustedText } from '../lib/UntrustedText';
 import { TitleBar } from './TitleBar';
 import { useColorScheme, useReducedMotion } from './media';
@@ -38,16 +42,11 @@ const VIEW_TITLE: Record<View, MessageKey> = {
   history: 'view.historyTitle',
   settings: 'view.settingsTitle',
 };
-/** Subtítulo opcional bajo el título de la pantalla. */
-const SUBTITLE: Partial<Record<View, MessageKey>> = {
-  history: 'view.historySubtitle',
-  settings: 'view.settingsSubtitle',
-};
 /**
  * Pantallas cuyo título es otro (el disco o la tarea) y no el de la sección: el h1 de la sección
  * se queda solo para lectores de pantalla (la maqueta no lo pinta; auditoría R4).
  */
-const HIDDEN_TITLE: ReadonlySet<View> = new Set(['summary', 'explorer', 'cleanup']);
+const HIDDEN_TITLE: ReadonlySet<View> = new Set(['summary', 'explorer']);
 
 /** Parte usada del disco, de 0 a 100. */
 function usedPercent(drive: { total_bytes: number; free_bytes: number }) {
@@ -136,7 +135,7 @@ function ViewButton({ view, index }: { view: View; index: number }) {
     <button
       type="button"
       className="rail-item rail-view"
-      aria-current={state.view === view ? 'page' : undefined}
+      aria-current={state.cloud === null && state.view === view ? 'page' : undefined}
       aria-keyshortcuts={`Alt+${index + 1}`}
       onClick={() => setView(view)}
     >
@@ -154,25 +153,30 @@ export function Shell() {
     scanLive,
     setView,
     selectDrive,
+    selectCloud,
+    cloudScan,
     queueCandidate,
-    focusHandled,
-    reviewHandled,
     markCleaned,
-    refreshDrives,
     loadSaved,
     scan,
   } = useApp();
-  const subtitleKey = SUBTITLE[state.view];
   const scheme = useColorScheme(state.theme);
   const reduced = useReducedMotion();
   const mainRef = useRef<HTMLElement>(null);
-  // «Revisar limpieza» trae su propio título y sus migas: el del shell se quita mientras dura.
-  const [reviewing, setReviewing] = useState(false);
-  const showHead = !(state.view === 'cleanup' && reviewing);
+  // Limpieza trae el título de cada paso, y el de Historial nombra el disco.
+  const cloud = state.clouds.find((d) => d.letter === state.cloud) ?? null;
+  const showHead = cloud === null && state.view !== 'cleanup' && state.view !== 'history';
   const expert = useExpertMode();
   const expertOn = expert?.on ?? false;
   // «Buscar duplicados» del Explorar, solo sobre el análisis vivo (REQ-095).
   const [dupesFor, setDupesFor] = useState<number | null>(null);
+  // Carpeta del Historial que se pidió ver en el mapa; al salir de Explorar se olvida.
+  const [goal, setGoal] = useState<FolderGoal | null>(null);
+  if (goal !== null && (state.view !== 'explorer' || state.cloud !== null)) setGoal(null);
+  const start =
+    goal !== null && goal.scanId === state.scanId
+      ? { rootName: `${goal.letter}:${String.fromCharCode(92)}`, folders: goal.folders }
+      : undefined;
   const drive =
     state.drives.status === 'ready'
       ? (state.drives.drives.find((d) => d.letter === state.drive) ?? null)
@@ -215,10 +219,25 @@ export function Shell() {
   const moved = () => {
     if (state.scanId !== null) markCleaned(state.scanId, [], 0);
   };
+  // Explorar abre el mapa guardado sin pedir otro clic (REQ-023). No con algo en marcha: el motor
+  // tiene un solo árbol en memoria y la limpieza o el análisis lo están usando.
+  const openSaved =
+    state.cloud === null &&
+    state.view === 'explorer' &&
+    state.scanId === null &&
+    savedHere !== undefined &&
+    !exploring &&
+    !exploreFailed &&
+    !isScanActive(scan.state) &&
+    (state.run === null || state.run.report !== null)
+      ? savedHere.letter
+      : null;
+  useEffect(() => {
+    if (openSaved !== null) loadSaved(openSaved);
+  }, [openSaved, loadSaved]);
   const scanNow = () => {
     if (drive === null) return;
     scan.start(drive.letter);
-    setView('summary');
   };
 
   const miniSegments =
@@ -280,7 +299,7 @@ export function Shell() {
                 key={drive.letter}
                 type="button"
                 className="rail-item rail-disk"
-                aria-pressed={state.drive === drive.letter}
+                aria-pressed={state.cloud === null && state.drive === drive.letter}
                 onClick={() => selectDrive(drive.letter)}
               >
                 <span className="rail-item-name">
@@ -327,6 +346,27 @@ export function Shell() {
               </button>
             ))}
         </ButtonGroup>
+        {state.clouds.length > 0 && (
+          <>
+            <h2 className="rail-heading">{t('cloud.title')}</h2>
+            <ButtonGroup>
+              {state.clouds.map((cloud) => (
+                <button
+                  key={cloud.letter}
+                  type="button"
+                  className="rail-item rail-disk"
+                  aria-pressed={state.cloud === cloud.letter}
+                  onClick={() => selectCloud(cloud.letter)}
+                >
+                  <span className="rail-item-name">{cloudDriveName(cloud)}</span>
+                  <span className="rail-item-detail">
+                    {t(isScanActive(cloudScan.state) ? 'cloud.map.reading' : 'cloud.rail')}
+                  </span>
+                </button>
+              ))}
+            </ButtonGroup>
+          </>
+        )}
         <h2 className="rail-heading">{t('nav.views')}</h2>
         <ButtonGroup>
           {PRIMARY_VIEWS.map((view) => (
@@ -344,49 +384,34 @@ export function Shell() {
         <ExpertBanner />
         <div className="content">
           <StaleTasksNotice api={api} />
+          <RunStrip />
           {showHead && (
             <header className="screen-head" data-hidden={HIDDEN_TITLE.has(state.view)}>
               <h1>{t(VIEW_TITLE[state.view])}</h1>
-              {subtitleKey !== undefined && <p className="subtitle">{t(subtitleKey)}</p>}
             </header>
           )}
-          {state.view === 'settings' ? (
+          {cloud !== null ? (
+            <CloudScreen key={cloud.letter} drive={cloud} />
+          ) : state.view === 'settings' ? (
             <SettingsScreen />
           ) : state.view === 'history' ? (
-            <HistoryScreen api={api} scanId={readOnly === null ? state.scanId : null} />
+            <HistoryScreen
+              api={api}
+              drive={drive}
+              bin={state.drive === null ? undefined : state.bins[state.drive]}
+              scanId={readOnly === null ? state.scanId : null}
+              mapId={state.scanId}
+              cleaning={state.run !== null && state.run.report === null}
+              onOpenFolder={(folder) => {
+                setDupesFor(null);
+                setGoal(folder);
+                setView('explorer');
+              }}
+            />
           ) : state.view === 'summary' ? (
             <SummaryScreen />
-          ) : state.view === 'cleanup' && readOnly !== null ? (
-            <SavedScanNotice
-              finishedAtMs={readOnly.finishedAtMs}
-              onScanNow={scanNow}
-              disabled={isScanActive(scan.state)}
-            />
           ) : state.view === 'cleanup' ? (
-            <CleanupView
-              // Recalculadas las recomendaciones (REQ-097), la vista empieza de nuevo: los ids y la
-              // vista previa abierta eran de la lista anterior.
-              key={state.recommendationsRevision}
-              api={api}
-              scanId={state.scanId}
-              drive={drive}
-              queued={state.queued}
-              focusId={state.focusCandidate}
-              onFocusHandled={focusHandled}
-              reviewIds={state.reviewIds}
-              onReviewHandled={reviewHandled}
-              onBackToSummary={() => setView('summary')}
-              onReviewChange={setReviewing}
-              hiddenIds={
-                state.cleaned !== null && state.cleaned.scanId === state.scanId
-                  ? state.cleaned.ids
-                  : undefined
-              }
-              onCleaned={(ids, freed) => {
-                if (state.scanId !== null) markCleaned(state.scanId, ids, freed);
-              }}
-              onSpaceChanged={refreshDrives}
-            />
+            <CleanupView drive={drive} onScanNow={scanNow} />
           ) : state.drive === null ? (
             <StateMessage title={t('view.selectDrive')} />
           ) : state.scanId === null && exploring ? (
@@ -403,7 +428,7 @@ export function Shell() {
               title={t('explorer.savedTitle', { date: date(savedHere.finished_at_ms) })}
               text={exploreFailed ? t('summary.savedLoadError') : t('explorer.savedText')}
               action={{
-                label: t('summary.explore'),
+                label: t('explorer.openSaved'),
                 onClick: () => loadSaved(savedHere.letter),
               }}
             />
@@ -411,24 +436,36 @@ export function Shell() {
             <>
               <StateMessage title={t('view.noScan')} />
               {/* REQ-087: la nube de la unidad también se ve aquí, sin análisis. */}
-              <CloudPanel
-                letter={state.drive}
-                scanId={null}
-                cloudDrive={drive?.cloud !== undefined}
-              />
+              <CloudPanel letter={state.drive} scanId={null} />
             </>
           ) : readOnly !== null ? (
             <>
-              <p role="status" className="summary-strip">
-                {t('explorer.readOnlyStrip', { date: date(readOnly.finishedAtMs) })}
-              </p>
+              <div role="status" className="summary-strip run-strip">
+                <span>{t('explorer.readOnlyStrip', { date: date(readOnly.finishedAtMs) })}</span>
+                {drive !== null && canScan(drive) && !isScanActive(scan.state) && (
+                  <button
+                    type="button"
+                    className="link-btn"
+                    onClick={() => {
+                      scanNow();
+                      setView('summary');
+                    }}
+                  >
+                    {t('cleanup.scanNow')}
+                  </button>
+                )}
+              </div>
               {/* Solo para mirar (REQ-084): sin limpieza, modo experto, duplicados ni «Liberar espacio». */}
               <Explorer
                 key={readOnly.scanId}
                 api={api}
                 scanId={readOnly.scanId}
                 rootId={ROOT_ID}
+                start={start}
                 sizeMode={state.sizeMode}
+                usedBytes={
+                  savedHere === undefined ? undefined : savedHere.total_bytes - savedHere.free_bytes
+                }
               />
               <CloudPanel letter={state.drive} scanId={null} />
             </>
@@ -446,8 +483,13 @@ export function Shell() {
                 api={api}
                 scanId={state.scanId}
                 rootId={ROOT_ID}
+                start={start}
                 sizeMode={state.sizeMode}
+                usedBytes={state.scanStats?.usedBytes}
                 queued={state.queued}
+                picked={state.picked}
+                cleaned={state.cleaned?.scanId === state.scanId ? state.cleaned.ids : undefined}
+                revision={state.recommendationsRevision}
                 onAddToCleanup={queueCandidate}
                 onGoToCleanup={() => setView('cleanup')}
                 expertMode={expertOn}

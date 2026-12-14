@@ -2,15 +2,17 @@
   display: flex;
   flex-direction: column;
   gap: var(--space-3);
-  max-width: var(--size-dialog);
+  max-width: var(--size-page);
   color: var(--color-ink);
 }
 .sched h2,
-.sched h3,
-.sched h4 {
+.sched h3 {
   margin: 0;
 }
-.sched h4 {
+.sched h2 {
+  font-size: var(--font-size-md);
+}
+.sched h3 {
   font-size: var(--font-size-sm);
   color: var(--color-ink-2);
 }
@@ -24,6 +26,13 @@
   color: var(--color-danger);
   font-weight: var(--font-weight-semibold);
 }
+.sched > button {
+  align-self: flex-start;
+}
+.sched p,
+.sched ul {
+  margin: 0;
+}
 .sched-list {
   display: flex;
   flex-direction: column;
@@ -34,15 +43,14 @@
 }
 .sched-task,
 .sched-form,
-.sched-banner,
-.sched-confirm {
+.sched-banner {
   display: flex;
   flex-direction: column;
   gap: var(--space-2);
   padding: var(--space-3);
   background: var(--color-surface);
   border: var(--stroke-rule) solid var(--color-rule-strong);
-  border-radius: var(--radius-dialog);
+  border-radius: var(--radius-control);
 }
 .sched-banner {
   border-color: var(--color-warn);
@@ -51,8 +59,21 @@
   display: flex;
   flex-direction: column;
   gap: var(--space-1);
-  border: var(--stroke-rule) solid var(--color-rule);
-  border-radius: var(--radius-control);
+  margin: 0;
+  padding: var(--space-3) 0 0;
+  border: 0;
+  border-top: var(--stroke-rule) solid var(--color-rule);
+}
+.sched-tune {
+  margin-inline-start: var(--space-6);
+}
+.sched-form legend {
+  float: left;
+  padding: 0;
+  font-weight: var(--font-weight-semibold);
+}
+.sched-form :is(input[type='text'], input[type='time']) {
+  inline-size: var(--size-field-sm);
 }
 .sched-form label {
   display: flex;
@@ -63,17 +84,6 @@
 .sched-actions {
   display: flex;
   gap: var(--space-2);
-}
-.sched .sched-primary {
-  min-height: var(--size-btn-primary);
-  background: var(--color-action);
-  color: var(--color-action-ink);
-  border-color: transparent;
-  font-weight: var(--font-weight-bold);
-}
-.sched .sched-primary:hover {
-  background: var(--color-action-hover);
-  border-color: transparent;
 }
 .sched-unseen {
   margin-inline-end: var(--space-2);

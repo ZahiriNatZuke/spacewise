@@ -1,3 +1,28 @@
+.cloud-screen {
+  display: grid;
+  gap: var(--space-6);
+  max-width: var(--size-page);
+}
+
+.cloud-here {
+  display: grid;
+  justify-items: start;
+  gap: var(--space-1);
+}
+
+.cloud-here p {
+  margin: 0;
+}
+
+.cloud-here .cloud-here-size {
+  font-size: var(--font-size-lg);
+  font-weight: var(--font-weight-semibold);
+}
+
+.cloud-map-head {
+  max-width: none;
+}
+
 .cloud-panel {
   display: grid;
   gap: var(--space-3);
@@ -13,7 +38,7 @@
 
 .cloud-title {
   margin: 0;
-  font-size: 1rem;
+  font-size: var(--font-size-md);
 }
 
 .cloud-roots {
@@ -28,7 +53,7 @@
   display: grid;
   gap: var(--space-2);
   padding: var(--space-3);
-  border: 1px solid var(--color-rule);
+  border: var(--stroke-rule) solid var(--color-rule);
   border-radius: var(--radius-control);
 }
 
@@ -71,7 +96,7 @@
 
 .cloud-drivefs h3 {
   margin: 0 0 var(--space-2);
-  font-size: 0.95rem;
+  font-size: var(--font-size-md);
 }
 
 .cloud-drivefs p {

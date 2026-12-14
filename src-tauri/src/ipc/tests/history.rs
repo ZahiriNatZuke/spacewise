@@ -84,6 +84,15 @@ fn req086_a_completed_scan_appends_a_digest_and_the_second_one_shows_the_growth(
     assert_eq!(growth.shrank.len(), 1, "{growth:?}");
     assert_eq!(growth.shrank[0].path, "Games");
     assert_eq!(growth.shrank[0].after, 0);
+
+    // REQ-025 of 0.4: a folder of the scan in memory says where it is; one that is gone does not.
+    let loaded = f.state.hub.in_memory().expect("scan");
+    assert_eq!(c.scan_id, Some(loaded.scan_id));
+    assert_eq!(
+        growth.grew[0].nodes,
+        Some(vec![node_at(&loaded.tree, "New")])
+    );
+    assert_eq!(growth.shrank[0].nodes, None);
 }
 
 #[test]
@@ -152,6 +161,10 @@ fn req097_an_excluded_folder_is_measured_marked_and_never_a_candidate() {
     // Marked in the Explorer, with what is inside it; its neighbours are not.
     let loaded = f.state.hub.loaded(scan_id).expect("loaded");
     let crash = node_at(&loaded.tree, CRASH);
+    let way = history::folders_to(&loaded.tree, CRASH).expect("way");
+    assert_eq!(way.len(), CRASH.split('\\').count());
+    assert_eq!(way.last(), Some(&crash));
+    assert_eq!(history::folders_to(&loaded.tree, r"Users\nobody"), None);
     let docs = node_at(&loaded.tree, r"Users\usuario\Documents");
     let view = read::get_node(&f.state, scan_id, crash, None).expect("crash");
     assert!(view.root.excluded);

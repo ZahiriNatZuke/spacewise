@@ -5,6 +5,8 @@
 //! the volume bar. Ids are `u32` node ids, valid until the next scan, so the
 //! UI can ask for the subtree of a directory it is looking at.
 
+use std::collections::HashSet;
+
 use serde::Serialize;
 
 use crate::categorize::{Category, VolumeBreakdown};
@@ -78,6 +80,10 @@ pub struct NodeView {
     /// expert action on it. Only a hint: the backend walks the subtree on every order.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub contains_system: bool,
+    /// Categories that hold at least 1 % of a folder, from most to least, also in what was not
+    /// sent. Omitted when there are fewer than two.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub inside: Vec<Category>,
 }
 
 /// What the owner of the protected list and of the user's exclusions says about one node
@@ -155,8 +161,60 @@ fn flag_names(f: NodeFlags) -> Vec<&'static str> {
     .collect()
 }
 
-fn node_view(tree: &Tree, p: &Pruned, mark: &dyn Fn(NodeId) -> NodeMark) -> NodeView {
+/// Bytes on disk of the files below `id` (or of `id` itself), by category.
+fn add_files(tree: &Tree, id: NodeId, tally: &mut [u64; 8]) {
+    let mut pending = vec![id];
+    while let Some(id) = pending.pop() {
+        if tree.is_dir(id) {
+            pending.extend(tree.children(id));
+        } else if let Some(slot) = tally.get_mut(tree.category(id).bar_index()) {
+            *slot = slot.saturating_add(tree.on_disk(id));
+        }
+    }
+}
+
+/// Categories with at least 1 % of `tally`, from most to least; none when there is only one.
+fn categories_inside(tally: &[u64; 8]) -> Vec<Category> {
+    let total = tally.iter().fold(0u64, |sum, b| sum.saturating_add(*b));
+    let mut found: Vec<(Category, u64)> = Category::BAR_ORDER
+        .iter()
+        .zip(tally)
+        .filter(|&(_, &bytes)| bytes > 0 && bytes >= total / 100)
+        .map(|(&c, &bytes)| (c, bytes))
+        .collect();
+    if found.len() < 2 {
+        return Vec::new();
+    }
+    found.sort_by_key(|&(_, bytes)| std::cmp::Reverse(bytes));
+    found.into_iter().map(|(c, _)| c).collect()
+}
+
+/// The view of `p`; what its files add per category goes to `above`. Each entry of the tree is
+/// visited once.
+fn node_view(
+    tree: &Tree,
+    p: &Pruned,
+    mark: &dyn Fn(NodeId) -> NodeMark,
+    above: &mut [u64; 8],
+) -> NodeView {
     let m = mark(p.id);
+    let mut tally = [0u64; 8];
+    let children: Vec<NodeView> = p
+        .children
+        .iter()
+        .map(|c| node_view(tree, c, mark, &mut tally))
+        .collect();
+    if tree.is_dir(p.id) {
+        let detailed: HashSet<NodeId> = p.children.iter().map(|c| c.id).collect();
+        for id in tree.children(p.id).filter(|id| !detailed.contains(id)) {
+            add_files(tree, id, &mut tally);
+        }
+    } else {
+        add_files(tree, p.id, &mut tally);
+    }
+    for (sum, bytes) in above.iter_mut().zip(tally) {
+        *sum = sum.saturating_add(bytes);
+    }
     NodeView {
         id: p.id,
         name: tree.name_lossy(p.id),
@@ -165,17 +223,14 @@ fn node_view(tree: &Tree, p: &Pruned, mark: &dyn Fn(NodeId) -> NodeMark) -> Node
         logical: tree.logical(p.id),
         on_disk: tree.on_disk(p.id),
         flags: flag_names(tree.flags(p.id)),
-        children: p
-            .children
-            .iter()
-            .map(|c| node_view(tree, c, mark))
-            .collect(),
+        children,
         others: p.others.map(OthersView::from),
         more: p.more,
         protected: m.protected,
         excluded: m.excluded,
         tier: m.tier,
         contains_system: m.contains_system,
+        inside: categories_inside(&tally),
     }
 }
 
@@ -215,7 +270,7 @@ pub fn explorer_marked(
     });
     Some(ExplorerView {
         version: VIEW_VERSION,
-        root: node_view(tree, &pruned, mark),
+        root: node_view(tree, &pruned, mark, &mut [0; 8]),
         category_bytes,
     })
 }

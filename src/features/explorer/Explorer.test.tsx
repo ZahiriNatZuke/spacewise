@@ -1,10 +1,10 @@
-import { render, screen, within, waitFor } from '@testing-library/react';
+import { cleanup, render, screen, within, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 
 import { I18nProvider } from '../../i18n';
 import type { CandidateDto, ExplorerView, IpcApi, NodeView } from '../../ipc/types';
-import { Explorer } from './Explorer';
+import { Explorer, type ExplorerProps } from './Explorer';
 
 const GIB = 1024 ** 3;
 const SEP = String.fromCharCode(92);
@@ -26,6 +26,9 @@ function dir(id: number, name: string, on_disk: number, extra: Partial<NodeView>
 
 const TREE: Record<number, NodeView> = {
   1: dir(1, 'Disco', 100 * GIB, {
+    // La suya no dice de qué está llena: dentro manda «Otros».
+    category: 'system',
+    inside: ['other', 'system'],
     children: [
       dir(2, 'Games', 40 * GIB, {
         category: 'games',
@@ -63,8 +66,19 @@ function setup() {
   return { user, getNode };
 }
 
+const detail = () => screen.getByRole('complementary', { name: 'Detalle de la selección' });
+/** La pieza del mapa, no la fila del panel que se llama igual. */
+const piece = (name: RegExp) =>
+  within(document.querySelector<HTMLElement>('.explorer-frame')!).getByRole('button', { name });
+const detailName = () => detail().querySelector('.explorer-detail-name')!.textContent;
+/** Espera a estar dentro de esa carpeta. */
+const atLevel = (name: string) =>
+  waitFor(() =>
+    expect(document.querySelector('.explorer-crumbs [aria-current]')!.textContent).toBe(name),
+  );
+
 async function ready() {
-  await screen.findByRole('button', { name: /Games/ });
+  await screen.findAllByRole('button', { name: /Games/ });
 }
 
 describe('Explorer', () => {
@@ -72,86 +86,182 @@ describe('Explorer', () => {
     setup();
     await ready();
     expect(
-      screen.getAllByRole('button', { name: /Windows|Games|Otros/ }).length,
+      screen.getAllByRole('button', { name: /Windows|Games|pequeños/ }).length,
     ).toBeGreaterThanOrEqual(3);
-    expect(screen.getByRole('button', { name: /Otros \(87 elementos\)/ })).toBeTruthy();
+    expect(piece(/87 elementos pequeños/)).toBeTruthy();
   });
 
-  it('«otros» no se expande', async () => {
+  it('lo pequeño agrupado se selecciona, pero no se entra en él', async () => {
     const { user, getNode } = setup();
     await ready();
-    const others = screen.getByRole('button', { name: /Otros \(87/ });
-    expect(others.getAttribute('aria-disabled')).toBe('true');
-    await user.click(others);
+    const others = piece(/^87 elementos/);
+    await user.dblClick(others);
     expect(getNode).toHaveBeenCalledTimes(1);
+    expect(others.getAttribute('aria-pressed')).toBe('true');
+    expect(detailName()).toBe('87 elementos pequeños');
   });
 
   it('un nodo protegido lleva candado y no ofrece acciones', async () => {
     setup();
     await ready();
-    const win = screen.getByRole('button', { name: /Windows/ });
+    const win = piece(/Windows/);
     expect(win.getAttribute('data-protected')).toBe('true');
-    expect(win.getAttribute('aria-label')).toContain('Zona protegida');
+    expect(win.getAttribute('aria-label')).toContain('Protegido');
     const lock = document.querySelector('.explorer-lock');
     expect(lock).not.toBeNull();
-    // El candado dice qué protege al pasar el ratón.
-    expect(lock!.querySelector('title')!.textContent).toBe(
-      'Zona protegida: solo se mide, sin acciones.',
-    );
     expect(screen.queryByRole('button', { name: /limpiar|borrar|eliminar/i })).toBeNull();
   });
 
-  it('entra con clic, vuelve con migas, Backspace y Escape', async () => {
+  it('un clic selecciona y doble clic entra; se vuelve con migas, Retroceso y Escape', async () => {
     const { user, getNode } = setup();
     await ready();
-    await user.click(screen.getByRole('button', { name: /Games/ }));
-    await screen.findByRole('button', { name: /Steam/ });
+    await user.click(piece(/^Games/));
+    expect(getNode).toHaveBeenCalledTimes(1);
+    expect(detailName()).toBe('Games');
+    await user.dblClick(piece(/^Games/));
+    await atLevel('Games');
     expect(getNode).toHaveBeenLastCalledWith(7, 2, 3);
-    await user.click(screen.getByRole('button', { name: /Steam/ }));
-    await screen.findByRole('button', { name: /Deep/ });
+    await user.dblClick(piece(/^Steam/));
+    await atLevel('Steam');
     const crumbs = screen.getByRole('navigation', { name: 'Ruta' });
     expect(crumbs.querySelectorAll('li')).toHaveLength(4);
 
     await user.keyboard('{Backspace}');
-    await screen.findByRole('button', { name: /Steam/ });
+    await atLevel('Games');
     await user.keyboard('{Escape}');
-    await screen.findByRole('button', { name: /Windows/ });
+    await atLevel('Disco');
 
-    await user.click(screen.getByRole('button', { name: /Games/ }));
-    await screen.findByRole('button', { name: /Steam/ });
-    await user.click(screen.getByRole('button', { name: 'Disco' }));
-    await screen.findByRole('button', { name: /Windows/ });
+    await user.dblClick(piece(/^Games/));
+    await atLevel('Games');
+    await user.click(within(crumbs).getByRole('button', { name: 'Disco' }));
+    await atLevel('Disco');
   });
 
-  it('se maneja con flechas y Enter, y el panel de detalle sigue al foco', async () => {
+  it('entrar en una subcarpeta deja en la ruta la carpeta de en medio', async () => {
     const { user } = setup();
     await ready();
-    await user.tab();
-    await user.tab();
-    await user.tab();
-    const first = document.activeElement as HTMLElement;
-    expect(first.getAttribute('data-key')).toBeTruthy();
-    await user.keyboard('{ArrowRight}');
-    const second = document.activeElement as HTMLElement;
-    expect(second).not.toBe(first);
-    const detail = screen.getByRole('complementary', { name: 'Detalle de la selección' });
-    expect(detail.textContent).toMatch(/De Disco/);
-    expect(detail.querySelector('li[data-on="true"]')).not.toBeNull();
-    await user.keyboard('{ArrowLeft}{Enter}');
-    await screen.findByRole('button', { name: /Steam/ });
-    await waitFor(() =>
-      expect((document.activeElement as HTMLElement).getAttribute('data-key')).toBeTruthy(),
+    await user.dblClick(piece(/^Steam/));
+    await atLevel('Steam');
+    expect(document.querySelector('.explorer-detail-path')!.textContent).toBe(
+      ['Disco', 'Games', 'Steam'].join(SEP),
     );
+    await user.click(screen.getByRole('button', { name: 'Subir un nivel' }));
+    await atLevel('Games');
+  });
+
+  it('señalar no cambia el panel ni a qué afectan sus botones (REQ-014)', async () => {
+    const { user } = setup();
+    await ready();
+    await user.click(piece(/^Games/));
+    await user.hover(piece(/^Windows/));
+    expect(detailName()).toBe('Games');
+    // Pero sí dice qué es, junto al puntero, y marca su fila (REQ-015).
+    const tip = document.querySelector('.explorer-tip')!;
+    expect(tip.textContent).toContain('Windows');
+    expect(tip.textContent).toContain('30 GB · 30 % de Disco');
+    expect(tip.textContent).toContain('Protegido');
+  });
+
+  it('lo señalado cambia y el resto se atenúa; una fila del panel hace lo mismo (REQ-015)', async () => {
+    const { user } = setup();
+    await ready();
+    const games = piece(/^Games/);
+    const steam = piece(/^Steam/);
+    const windows = piece(/^Windows/);
+    await user.hover(games);
+    expect(games.getAttribute('data-hover')).toBe('true');
+    // Lo que está dentro de lo señalado no se atenúa.
+    expect(steam.getAttribute('data-off')).toBeNull();
+    expect(windows.getAttribute('data-off')).toBe('true');
+    const row = within(detail()).getByRole('button', { name: /^Windows/ });
+    await user.hover(row);
+    expect(windows.getAttribute('data-hover')).toBe('true');
+    expect(games.getAttribute('data-off')).toBe('true');
+    await user.unhover(row);
+    expect(document.querySelectorAll('[data-off], [data-hover]')).toHaveLength(0);
+  });
+
+  it('se maneja con flechas, espacio e Intro; el foco es una forma propia y solo con teclado (REQ-017)', async () => {
+    const { user } = setup();
+    await ready();
+    const focus = () => document.querySelector('.explorer-focus');
+    await user.click(piece(/^Windows/));
+    expect(focus()).toBeNull();
+    await user.keyboard('{Home}');
+    const first = document.activeElement as SVGElement;
+    expect(first.getAttribute('data-key')).toBe('n2');
+    expect(focus()!.getAttribute('d')).toBe(first.getAttribute('d'));
+    await user.keyboard('{ArrowRight}');
+    expect(document.activeElement!.getAttribute('data-key')).toBe('n4');
+    await user.keyboard('{ArrowLeft}{ArrowDown}');
+    expect(document.activeElement!.getAttribute('data-key')).toBe('n5');
+    // Moverse no selecciona: lo hace el espacio.
+    expect(detailName()).toBe('Windows');
+    await user.keyboard(' ');
+    expect(detailName()).toBe('Steam');
+    await user.keyboard('{ArrowUp}{Enter}');
+    await atLevel('Games');
+    await waitFor(() => expect(document.activeElement!.getAttribute('data-key')).toBe('n5'));
+    // Al subir, el foco vuelve a la carpeta de la que se sale.
+    await user.keyboard('{Backspace}');
+    await atLevel('Disco');
+    await waitFor(() => expect(document.activeElement!.getAttribute('data-key')).toBe('n2'));
+  });
+
+  it('en los anillos, el centro dice lo señalado y, dentro de una carpeta, sube un nivel (REQ-020)', async () => {
+    const { user } = setup();
+    await ready();
+    await user.click(screen.getByRole('button', { name: 'Anillos' }));
+    const center = () => document.querySelector<HTMLButtonElement>('.explorer-center')!;
+    expect(center().disabled).toBe(true);
+    expect(center().textContent).toContain('100 GB');
+    await user.hover(piece(/^Games/));
+    expect(center().textContent).toContain('40 GB Games 40 %');
+    await user.dblClick(piece(/^Games/));
+    await atLevel('Games');
+    expect(center().disabled).toBe(false);
+    await user.click(screen.getByRole('button', { name: /Subir a Disco$/ }));
+    await atLevel('Disco');
+  });
+
+  it('mientras llega la carpeta nueva se sigue viendo la de antes, y si falla se dice (REQ-016)', async () => {
+    const { user, getNode } = setup();
+    await ready();
+    let fail: () => void = () => undefined;
+    getNode.mockImplementationOnce(
+      () => new Promise((_, reject) => (fail = () => reject(new Error('no')))),
+    );
+    await user.dblClick(piece(/^Games/));
+    expect(piece(/^Windows/)).toBeTruthy();
+    expect(
+      screen.getByRole('region', { name: 'Explorador de espacio' }).getAttribute('aria-busy'),
+    ).toBe('true');
+    fail();
+    expect((await screen.findByRole('alert')).textContent).toBe(
+      'No se pudo leer Games. Sigues en Disco.',
+    );
+    await user.dblClick(piece(/^Games/));
+    await atLevel('Games');
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  it('una fila que no cabe en el mapa lleva a donde se ve y la deja seleccionada', async () => {
+    const { user } = setup();
+    await ready();
+    await user.click(piece(/^Steam/));
+    await user.click(within(detail()).getByRole('button', { name: /^Deep/ }));
+    await waitFor(() => expect(detailName()).toBe('Deep'));
+    expect(screen.getByRole('button', { name: /^Deep/, pressed: true })).toBeTruthy();
   });
 
   it('un nombre malicioso se neutraliza en etiqueta, migas y panel de detalle', async () => {
     const { user } = setup();
     await ready();
-    const evil = screen.getByRole('button', { name: /evil/ });
+    const evil = piece(/evil/);
     const label = evil.getAttribute('aria-label') ?? '';
     expect(label).not.toContain(RLO);
     expect(label).toContain('U+202E');
-    await user.hover(evil);
+    await user.click(evil);
     const tip = screen.getByRole('complementary', { name: 'Detalle de la selección' });
     expect(tip.textContent).not.toContain(RLO);
     expect(tip.textContent).toContain('U+202E');
@@ -179,45 +289,59 @@ describe('Explorer', () => {
     expect(screen.getByRole('button', { name: 'Mosaico' }).getAttribute('aria-pressed')).toBe(
       'true',
     );
-    expect(screen.getByRole('button', { name: /Windows/ }).tagName.toLowerCase()).toBe('rect');
+    expect(piece(/Windows/).getAttribute('d')).toMatch(/^M[^A]+Z$/);
     await user.click(screen.getByRole('button', { name: 'Anillos' }));
-    const arc = await screen.findByRole('button', { name: /Windows/ });
-    expect(arc.tagName.toLowerCase()).toBe('path');
-    expect(screen.getByRole('button', { name: /Otros .87/ }).getAttribute('aria-disabled')).toBe(
-      'true',
-    );
+    const arc = piece(/^Windows/);
+    expect(arc.getAttribute('d')).toContain('A');
   });
 
   it('el mosaico rotula los bloques de primer nivel con nombre y tamaño', async () => {
     setup();
     await ready();
-    const labels = Array.from(document.querySelectorAll('text.explorer-label-head')).map(
+    const labels = Array.from(document.querySelectorAll('.explorer-label')).map(
       (el) => el.textContent ?? '',
     );
     expect(labels.some((l) => l.includes('Games') && l.includes('40'))).toBe(true);
     expect(labels.some((l) => l.includes('Windows'))).toBe(true);
   });
 
-  it('el panel muestra ruta, cabecera de contenido, porcentajes y pista de teclado', async () => {
+  it('sin nada seleccionado, el panel habla de la carpeta; dice ruta, categorías y qué hay dentro', async () => {
     const { user } = setup();
     await ready();
-    const detail = screen.getByRole('complementary', { name: 'Detalle de la selección' });
-    // Sin nada señalado, el bloque mayor de la carpeta (no el disco).
-    expect(detail.querySelector('.explorer-detail-name')?.textContent).toBe('Games');
-    expect(detail.querySelector('.explorer-detail-path')?.textContent).toBe(
-      'Disco' + SEP + 'Games',
+    expect(detailName()).toBe('Disco');
+    expect(detail().textContent).toContain('Sobre todo Otros; dentro hay 2 categorías');
+    const rows = within(detail()).getAllByRole('listitem');
+    // De mayor a menor, con lo pequeño al final.
+    expect(rows.map((row) => row.textContent)).toEqual([
+      expect.stringMatching(/^Games.*40 GB$/),
+      expect.stringMatching(/^Windows.*30 GB$/),
+      expect.stringMatching(/^evil.*20 GB$/),
+      expect.stringMatching(/^87 elementos pequeños5 GB$/),
+    ]);
+    await user.click(piece(/^Windows/));
+    expect(detail().querySelector('.explorer-detail-path')!.textContent).toBe(
+      'Disco' + SEP + 'Windows',
     );
-    expect(within(detail).getByRole('heading', { name: /Contenido de Disco · 100/ })).toBeTruthy();
-    const rows = detail.querySelectorAll('.explorer-detail-list li');
-    expect(rows[0]?.textContent).toMatch(/Games.*40.*%/);
-    expect(detail.querySelectorAll('kbd')).toHaveLength(4);
-    expect(detail.textContent).toMatch(/Intro.*entra.*Retroceso.*sube.*recorren/);
-    await user.hover(screen.getByRole('button', { name: /Windows/ }));
-    await waitFor(() =>
-      expect(detail.querySelector('.explorer-detail-path')?.textContent).toBe(
-        'Disco' + SEP + 'Windows',
-      ),
+    expect(detail().textContent).toContain('30 % de Disco');
+    // Un clic en el fondo la suelta.
+    await user.click(document.querySelector('.explorer-svg')!);
+    expect(detailName()).toBe('Disco');
+  });
+
+  it('dice cuánto falta entre el mapa y lo que usa el disco (REQ-021)', async () => {
+    const { api } = fakeApi();
+    const view = (used: number) => (
+      <I18nProvider initial="es">
+        <Explorer api={api} scanId={7} rootId={1} usedBytes={used} />
+      </I18nProvider>
     );
+    const { rerender } = render(view(104 * GIB));
+    await ready();
+    expect(screen.getByText(/^Windows cuenta 4 GB más que este mapa/)).toBeTruthy();
+    rerender(view(97 * GIB));
+    expect(screen.getByText(/^El mapa suma 3 GB más/)).toBeTruthy();
+    rerender(view(100.1 * GIB));
+    expect(document.querySelector('.explorer-gap')).toBeNull();
   });
 
   it('subir un nivel está desactivado en la raíz y sube desde dentro', async () => {
@@ -225,11 +349,11 @@ describe('Explorer', () => {
     await ready();
     const up = screen.getByRole('button', { name: 'Subir un nivel' });
     expect((up as HTMLButtonElement).disabled).toBe(true);
-    await user.click(screen.getByRole('button', { name: /Games/ }));
-    await screen.findByRole('button', { name: /Steam/ });
+    await user.dblClick(piece(/^Games/));
+    await atLevel('Games');
     expect((up as HTMLButtonElement).disabled).toBe(false);
     await user.click(up);
-    await screen.findByRole('button', { name: /Windows/ });
+    await screen.findAllByRole('button', { name: /Windows/ });
   });
 });
 
@@ -259,7 +383,10 @@ function cand(id: number, nodeId: number, extra: Partial<CandidateDto> = {}): Ca
 }
 
 describe('Explorer: añadir a la limpieza', () => {
-  function withCleanup(candidates: CandidateDto[], extra: { queued?: readonly number[] } = {}) {
+  function withCleanup(
+    candidates: CandidateDto[],
+    extra: Partial<Pick<ExplorerProps, 'queued' | 'picked' | 'cleaned'>> = {},
+  ) {
     const { api } = fakeApi();
     const openInExplorer = vi.fn<(scan: number, node: number) => Promise<void>>(() =>
       Promise.resolve(),
@@ -285,6 +412,8 @@ describe('Explorer: añadir a la limpieza', () => {
           scanId={7}
           rootId={1}
           queued={extra.queued}
+          picked={extra.picked}
+          cleaned={extra.cleaned}
           onAddToCleanup={onAdd}
           onGoToCleanup={onGo}
         />
@@ -293,25 +422,36 @@ describe('Explorer: añadir a la limpieza', () => {
     return { user, onAdd, onGo, openInExplorer };
   }
 
-  const detail = () => screen.getByRole('complementary', { name: 'Detalle de la selección' });
-
   it('aparece con un candidato coincidente y avisa con su id', async () => {
     const { user, onAdd } = withCleanup([cand(11, 2)]);
     await ready();
-    await user.hover(screen.getByRole('button', { name: /Games/ }));
+    await user.click(piece(/Games/));
     const add = await within(detail()).findByRole('button', { name: 'Añadir a la limpieza' });
-    expect(add.className).toContain('btn');
     await user.click(add);
     expect(onAdd).toHaveBeenCalledWith(11);
+  });
+
+  it('lo marcado en Limpieza consta como ya añadido, y lo ya limpiado no se ofrece (REQ-001)', async () => {
+    const marked = withCleanup([cand(11, 2)], { picked: [11] });
+    await ready();
+    await marked.user.click(piece(/Games/));
+    await within(detail()).findByText(/Ya está en la limpieza/);
+    cleanup();
+    const gone = withCleanup([cand(11, 2)], { picked: [11], cleaned: [11] });
+    await ready();
+    await gone.user.click(piece(/Games/));
+    await waitFor(() => expect(detail().textContent).toMatch(/Games/));
+    expect(within(detail()).queryByText(/Ya está en la limpieza/)).toBeNull();
+    expect(within(detail()).queryByRole('button', { name: 'Añadir a la limpieza' })).toBeNull();
   });
 
   it('no aparece sin coincidencia ni en un nodo protegido', async () => {
     const { user } = withCleanup([cand(11, 2), cand(12, 4, { protected: true })]);
     await ready();
-    await user.hover(screen.getByRole('button', { name: /evil/ }));
+    await user.click(piece(/evil/));
     await waitFor(() => expect(detail().textContent).toMatch(/U\+202E/));
     expect(within(detail()).queryByRole('button', { name: 'Añadir a la limpieza' })).toBeNull();
-    await user.hover(screen.getByRole('button', { name: /Windows/ }));
+    await user.click(piece(/Windows/));
     await waitFor(() => expect(detail().textContent).toMatch(/Windows/));
     expect(within(detail()).queryByRole('button', { name: 'Añadir a la limpieza' })).toBeNull();
   });
@@ -322,19 +462,17 @@ describe('Explorer: añadir a la limpieza', () => {
     try {
       const { user } = withCleanup([cand(11, 2)]);
       await ready();
-      const block = screen.getByRole('button', { name: /Games/ });
+      const block = piece(/Games/);
       expect(block.getAttribute('data-excluded')).toBe('true');
       expect(block.getAttribute('aria-label')).toContain('Excluida');
-      expect(
-        screen.getByRole('button', { name: /Windows/ }).getAttribute('data-excluded'),
-      ).toBeNull();
+      expect(piece(/Windows/).getAttribute('data-excluded')).toBeNull();
       // En la lista de contenido de la carpeta, la marca va junto al nombre.
       const row = within(detail())
         .getAllByRole('listitem')
         .find((li) => li.textContent?.includes('Games'));
       expect(row?.textContent).toContain('Excluida');
-      await user.hover(block);
-      await within(detail()).findByText(/Excluida en Ajustes/);
+      await user.click(block);
+      await within(detail()).findByText(/Está entre las carpetas que no se tocan/);
       expect(within(detail()).queryByRole('button', { name: 'Añadir a la limpieza' })).toBeNull();
     } finally {
       delete games.excluded;
@@ -346,7 +484,7 @@ describe('Explorer: añadir a la limpieza', () => {
       cand(11, 2, { name_es: 'Caché de juegos', name_en: 'Games cache' }),
     ]);
     await ready();
-    await user.hover(screen.getByRole('button', { name: /Games/ }));
+    await user.click(piece(/Games/));
     await within(detail()).findByText(/Juegos · regla «Caché de juegos»/);
     await user.click(within(detail()).getByRole('button', { name: 'Abrir en el Explorador' }));
     expect(openInExplorer).toHaveBeenCalledWith(7, 2);
@@ -355,13 +493,13 @@ describe('Explorer: añadir a la limpieza', () => {
   it('abrir en el Explorador no se ofrece en zonas protegidas ni en «otros»; un fallo se avisa', async () => {
     const { user, openInExplorer } = withCleanup([]);
     await ready();
-    await user.hover(screen.getByRole('button', { name: /Windows/ }));
+    await user.click(piece(/Windows/));
     await waitFor(() => expect(detail().textContent).toMatch(/Windows/));
     expect(within(detail()).queryByRole('button', { name: 'Abrir en el Explorador' })).toBeNull();
-    await user.hover(screen.getByRole('button', { name: /Otros .87/ }));
+    await user.click(piece(/87 elementos/));
     expect(within(detail()).queryByRole('button', { name: 'Abrir en el Explorador' })).toBeNull();
     openInExplorer.mockRejectedValueOnce(new Error('no'));
-    await user.hover(screen.getByRole('button', { name: /Games/ }));
+    await user.click(piece(/Games/));
     await user.click(
       await within(detail()).findByRole('button', { name: 'Abrir en el Explorador' }),
     );
@@ -377,7 +515,7 @@ describe('Explorer: añadir a la limpieza', () => {
       </I18nProvider>,
     );
     await ready();
-    await user.hover(screen.getByRole('button', { name: /Games/ }));
+    await user.click(piece(/Games/));
     await waitFor(() => expect(detail().textContent).toMatch(/Games/));
     expect(within(detail()).queryByRole('button', { name: 'Abrir en el Explorador' })).toBeNull();
   });
@@ -387,7 +525,7 @@ describe('Explorer: añadir a la limpieza', () => {
       cand(11, 2, { actionability: { kind: 'informative', reason: 'dangerous' } }),
     ]);
     await ready();
-    await user.hover(screen.getByRole('button', { name: /Games/ }));
+    await user.click(piece(/Games/));
     await within(detail()).findByText(/Solo guía: mira cómo se limpia en Limpieza/);
     expect(within(detail()).queryByRole('button', { name: 'Añadir a la limpieza' })).toBeNull();
     await user.click(within(detail()).getByRole('button', { name: 'Ir a Limpieza' }));
@@ -397,7 +535,7 @@ describe('Explorer: añadir a la limpieza', () => {
   it('si ya está en la selección dice que ya está y enlaza a Limpieza', async () => {
     const { user, onGo } = withCleanup([cand(11, 2)], { queued: [11] });
     await ready();
-    await user.hover(screen.getByRole('button', { name: /Games/ }));
+    await user.click(piece(/Games/));
     await within(detail()).findByText(/Ya está en la limpieza/);
     expect(within(detail()).queryByRole('button', { name: 'Añadir a la limpieza' })).toBeNull();
     await user.click(within(detail()).getByRole('button', { name: 'Ir a Limpieza' }));

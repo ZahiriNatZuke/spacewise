@@ -161,6 +161,34 @@ fn design_correction_three_levels_stay_visible_with_big_folders() {
     assert!(!c.children[0].more);
 }
 
+// REQ-021: a folder says what it is full of even where the view is cut, and a trace of something
+// else does not count.
+#[test]
+fn a_folder_says_its_categories_at_the_last_level_sent() {
+    let mut b = TreeBuilder::new();
+    let root = b.add(None, &w(r"C:\"), dir()).unwrap();
+    let top = b.add(Some(root), &w("stuff"), dir()).unwrap();
+    let win = b.add(Some(top), &w("Windows"), dir()).unwrap();
+    b.add(Some(win), &w("a.dll"), file(20 * GIB)).unwrap();
+    let docs = b.add(Some(top), &w("Documents"), dir()).unwrap();
+    b.add(Some(docs), &w("b.bin"), file(30 * GIB)).unwrap();
+    let games = b.add(Some(top), &w("SteamLibrary"), dir()).unwrap();
+    let games = b.add(Some(games), &w("steamapps"), dir()).unwrap();
+    b.add(Some(games), &w("c.pak"), file(GIB / 10)).unwrap();
+    let t = b.finish();
+
+    let cfg = PruneConfig {
+        max_depth: 1,
+        ..PruneConfig::default()
+    };
+    let msg = view::explorer(&t, 0, &cfg).unwrap();
+    let folder = &msg.root.children[0];
+    assert!(folder.more && folder.children.is_empty());
+    let want = [t.category(docs), t.category(win)];
+    assert_eq!(folder.inside, want);
+    assert_eq!(msg.root.inside, want, "the same from above");
+}
+
 #[test]
 fn req011_bar_adds_up_and_difference_is_unaccounted() {
     let mut b = TreeBuilder::new();
@@ -244,7 +272,7 @@ fn json_snapshot_of_the_explorer_and_volume_messages() {
 
     let msg = view::explorer(&t, 0, &PruneConfig::default()).unwrap();
     let json = serde_json::to_string(&msg).unwrap();
-    let expected = r#"{"version":1,"root":{"id":0,"name":"C:\\","kind":"dir","category":"other","logical":212860928,"on_disk":212860928,"children":[{"id":1,"name":"steamapps","kind":"dir","category":"games","logical":209715200,"on_disk":209715200,"children":[{"id":2,"name":"g.pak","kind":"file","category":"games","logical":209715200,"on_disk":209715200,"protected":false}],"protected":false}],"others":{"count":3,"logical":3145728,"on_disk":3145728},"protected":false},"category_bytes":{"logical":[209715200,0,0,0,0,0,3145728,0],"on_disk":[209715200,0,0,0,0,0,3145728,0]}}"#;
+    let expected = r#"{"version":1,"root":{"id":0,"name":"C:\\","kind":"dir","category":"other","logical":212860928,"on_disk":212860928,"children":[{"id":1,"name":"steamapps","kind":"dir","category":"games","logical":209715200,"on_disk":209715200,"children":[{"id":2,"name":"g.pak","kind":"file","category":"games","logical":209715200,"on_disk":209715200,"protected":false}],"protected":false}],"others":{"count":3,"logical":3145728,"on_disk":3145728},"protected":false,"inside":["games","personal"]},"category_bytes":{"logical":[209715200,0,0,0,0,0,3145728,0],"on_disk":[209715200,0,0,0,0,0,3145728,0]}}"#;
     assert_eq!(json, expected);
 
     let bar = VolumeBreakdown::compute(&t.category_totals(), 1000 * MIB, 500 * MIB);

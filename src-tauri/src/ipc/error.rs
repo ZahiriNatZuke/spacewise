@@ -81,7 +81,7 @@ impl IpcError {
     pub fn unsupported_in_portable() -> Self {
         Self::new(
             ErrorCode::UnsupportedInPortable,
-            "la programación de tareas necesita la versión instalada, o la portable con el fichero «portable» en una carpeta solo tuya de una unidad fija",
+            "la programación de tareas necesita la versión instalada, o la portable con el archivo «portable» en una carpeta solo tuya de un disco fijo",
         )
     }
 

@@ -19,7 +19,7 @@ afterEach(() => {
   window.localStorage.clear();
 });
 
-const heading = (name: string) => screen.findByRole('heading', { level: 1, name });
+const heading = (name: string | RegExp) => screen.findByRole('heading', { level: 1, name });
 const banner = () => screen.queryByText(/Expert mode is on/);
 
 describe('modo experto y duplicados en el shell (REQ-090, REQ-095)', () => {
@@ -30,20 +30,21 @@ describe('modo experto y duplicados en el shell (REQ-090, REQ-095)', () => {
     expect(banner()).toBeNull();
     await user.keyboard('{Alt>}5{/Alt}');
     await heading('Settings');
+    await user.click(await screen.findByRole('button', { name: 'Advanced' }));
     await user.click(screen.getByRole('checkbox', { name: 'Turn on expert mode' }));
     await screen.findByText(/Expert mode is on/);
     for (const [key, name] of [
       ['1', 'Summary'],
       ['2', 'Explore'],
-      ['3', 'Cleanup'],
-      ['4', 'History'],
+      ['3', /^Clean /],
+      ['4', /^History of /],
     ] as const) {
       await user.keyboard(`{Alt>}${key}{/Alt}`);
       await heading(name);
       expect(banner()).not.toBeNull();
     }
     await user.click(screen.getByRole('button', { name: 'Turn off' }));
-    await screen.findByRole('heading', { level: 1, name: 'History' });
+    await screen.findByRole('heading', { level: 1, name: /^History of / });
     expect(banner()).toBeNull();
   });
 
@@ -51,7 +52,7 @@ describe('modo experto y duplicados en el shell (REQ-090, REQ-095)', () => {
     const user = userEvent.setup();
     render(<App api={createMockIpc().api} language="en" />);
     await heading('Summary');
-    await user.click(await screen.findByRole('button', { name: /Scan this drive/ }));
+    await user.click(await screen.findByRole('button', { name: /Scan now/ }));
     await screen.findByRole('group', { name: 'What the drive is used for' });
     await user.keyboard('{Alt>}2{/Alt}');
     await heading('Explore');

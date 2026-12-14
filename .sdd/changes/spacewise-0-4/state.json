@@ -4,21 +4,21 @@
   "title": "Spacewise 0.4: revisión de UX de toda la app",
   "mode": "standard",
   "traceability": "strict",
-  "status": "understanding",
+  "status": "implementing",
   "createdAt": "2026-12-13T16:52:39.834Z",
-  "updatedAt": "2026-12-13T16:52:39.834Z",
+  "updatedAt": "2026-12-14T13:23:29.181Z",
   "gates": {
     "spec": {
-      "status": "pending",
-      "updatedAt": null,
-      "evidence": null,
-      "actor": null
+      "status": "approved",
+      "updatedAt": "2026-12-14T13:22:34.201Z",
+      "evidence": "Maquetas y cambios de comportamiento aprobados por el usuario el 2026-12-14; spec.md con 31 requisitos verificables, revisada contra el codigo",
+      "actor": "user"
     },
     "plan": {
-      "status": "pending",
-      "updatedAt": null,
-      "evidence": null,
-      "actor": null
+      "status": "approved",
+      "updatedAt": "2026-12-14T13:23:28.980Z",
+      "evidence": "Revision adversarial: 4 bloqueantes y 7 importantes cerrados; la segunda pasada lo aprueba con N1 a N4 escritos, ya aplicados en spec.md y plan.md",
+      "actor": "user"
     },
     "quality": {
       "status": "pending",
@@ -46,6 +46,57 @@
       "to": "understanding",
       "at": "2026-12-13T16:52:39.834Z",
       "reason": "SDD change created"
+    },
+    {
+      "type": "transition",
+      "from": "understanding",
+      "to": "researching",
+      "at": "2026-12-14T13:09:05.073Z",
+      "reason": "Maquetas de limpieza y anillos aprobadas por el usuario el 2026-12-14"
+    },
+    {
+      "type": "transition",
+      "from": "researching",
+      "to": "specifying",
+      "at": "2026-12-14T13:16:21.044Z",
+      "reason": "Investigacion escrita en research.md"
+    },
+    {
+      "type": "gate",
+      "gate": "spec",
+      "status": "approved",
+      "at": "2026-12-14T13:22:34.201Z",
+      "evidence": "Maquetas y cambios de comportamiento aprobados por el usuario el 2026-12-14; spec.md con 31 requisitos verificables, revisada contra el codigo",
+      "actor": "user"
+    },
+    {
+      "type": "transition",
+      "from": "specifying",
+      "to": "planning",
+      "at": "2026-12-14T13:22:34.414Z",
+      "reason": "Especificacion aprobada"
+    },
+    {
+      "type": "transition",
+      "from": "planning",
+      "to": "plan-review",
+      "at": "2026-12-14T13:23:28.779Z",
+      "reason": "Plan revisado dos veces por un agente independiente"
+    },
+    {
+      "type": "gate",
+      "gate": "plan",
+      "status": "approved",
+      "at": "2026-12-14T13:23:28.980Z",
+      "evidence": "Revision adversarial: 4 bloqueantes y 7 importantes cerrados; la segunda pasada lo aprueba con N1 a N4 escritos, ya aplicados en spec.md y plan.md",
+      "actor": "user"
+    },
+    {
+      "type": "transition",
+      "from": "plan-review",
+      "to": "implementing",
+      "at": "2026-12-14T13:23:29.181Z",
+      "reason": "Plan aprobado; empieza T24"
     }
   ]
 }

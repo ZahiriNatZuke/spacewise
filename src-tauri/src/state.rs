@@ -50,6 +50,8 @@ pub struct AppState {
     pub hub: ScanHub,
     /// Stored cleanup plans (REQ-026): the only source of paths for a cleanup.
     pub plans: Arc<PlanStore>,
+    /// Where the items of those plans come from, for their list of files.
+    pub plan_files: crate::ipc::plan_files::PlanFiles,
     /// Mutex, log, executor and Recycle Bin of the cleaning engine.
     pub backend: Arc<dyn CleanupBackend>,
     /// Native confirmations (REQ-050, REQ-076): opened by Rust, the UI cannot press them.
@@ -132,6 +134,7 @@ impl AppState {
             platform,
             hub: ScanHub::default(),
             plans: Arc::new(PlanStore::new()),
+            plan_files: crate::ipc::plan_files::PlanFiles::default(),
             backend,
             dialog: Arc::new(SystemDialogs),
             save: Arc::new(SystemDialogs),

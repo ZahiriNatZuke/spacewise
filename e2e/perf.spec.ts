@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test';
 
-import { goTo, openApp, scanDriveC } from './helpers';
+import { enterBlock, goTo, openApp, scanDriveC } from './helpers';
 
 /** REQ-042: del clic al dibujo del siguiente nivel, menos de 200 ms. */
 const BUDGET_MS = 200;
@@ -20,22 +20,23 @@ test('explorador: entrar en un nivel con 40 hijos y 4 niveles tarda menos de 200
   // rondaran los 70. Después se vuelve arriba y se miden tres entradas seguidas.
   const crumbs = page.locator('.explorer-crumbs button:not(.explorer-up)');
   const top = await crumbs.count();
-  await page.locator('.explorer-block:not([aria-disabled])').first().dispatchEvent('click');
+  await enterBlock(page);
   await expect(crumbs).toHaveCount(top + 1);
   await page.locator('.explorer-up').click();
   await expect(crumbs).toHaveCount(top);
 
   const samples: number[] = [];
   for (let level = 0; level < 3; level += 1) {
+    await expect(page.locator('.explorer-frame [data-moving]')).toHaveCount(0);
     const ms = await page.evaluate(async () => {
       const crumbs = () =>
         document.querySelectorAll('.explorer-crumbs button:not(.explorer-up)').length;
       const before = crumbs();
-      const target = document.querySelector<SVGElement>('.explorer-block:not([aria-disabled])');
+      const target = document.querySelector<SVGElement>('.explorer-block');
       if (target === null) throw new Error('sin bloque que abrir');
       performance.clearMarks();
       performance.mark('click');
-      target.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+      target.dispatchEvent(new MouseEvent('dblclick', { bubbles: true }));
       await new Promise<void>((resolve) => {
         const tick = () => {
           if (crumbs() > before) {

@@ -7,6 +7,8 @@
 
 use std::fmt;
 use std::io;
+use std::sync::atomic::{AtomicU32, Ordering};
+use std::time::{SystemTime, UNIX_EPOCH};
 
 #[cfg(windows)]
 use crate::ffi::mutex::{self, Held, Taken};
@@ -53,6 +55,7 @@ pub struct CleanupGuard<'a> {
     #[cfg(windows)]
     _held: Held,
     abandoned: bool,
+    run_id: String,
     _lock: std::marker::PhantomData<&'a CleanupLock>,
 }
 
@@ -62,6 +65,23 @@ impl CleanupGuard<'_> {
     pub const fn was_abandoned(&self) -> bool {
         self.abandoned
     }
+
+    /// Id of this run: every line of the log written under the guard carries it, so the history
+    /// shows one entry per cleanup (REQ-025 of 0.4).
+    #[must_use]
+    pub fn run_id(&self) -> &str {
+        &self.run_id
+    }
+}
+
+/// Start time, process and a counter: no two runs of this computer share it.
+fn new_run_id() -> String {
+    static COUNT: AtomicU32 = AtomicU32::new(0);
+    let ms = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |d| d.as_millis());
+    let n = COUNT.fetch_add(1, Ordering::Relaxed);
+    format!("{ms:x}-{:x}-{n:x}", std::process::id())
 }
 
 /// Result of [`CleanupLock::try_acquire`].
@@ -111,6 +131,7 @@ impl CleanupLock {
             (taken, Some(held)) => Ok(TryAcquire::Acquired(CleanupGuard {
                 _held: held,
                 abandoned: taken == Taken::Abandoned,
+                run_id: new_run_id(),
                 _lock: std::marker::PhantomData,
             })),
         }

@@ -26,6 +26,8 @@ use windows::Win32::UI::Shell::{
 };
 use windows::core::{PCWSTR, PWSTR};
 
+use crate::recycle_bin::BinRoot;
+
 fn win32_error(e: &windows::core::Error) -> io::Error {
     io::Error::from_raw_os_error(e.code().0 & 0xFFFF)
 }
@@ -248,33 +250,36 @@ pub(crate) fn sid_to_string(sid: PSID) -> io::Result<String> {
     s
 }
 
-/// Totals of the Recycle Bin of all drives: `(bytes, items)`.
+/// Bytes and items in the Recycle Bin of one drive.
 ///
 /// # Errors
-/// Win32 error.
-pub fn query_recycle_bin() -> io::Result<(u64, u64)> {
+/// The shell failed.
+pub fn query_recycle_bin(root: &BinRoot) -> io::Result<(u64, u64)> {
+    let path = wide(&root.path());
     let mut info = SHQUERYRBINFO {
         cbSize: u32::try_from(std::mem::size_of::<SHQUERYRBINFO>()).unwrap_or(0),
         ..Default::default()
     };
-    // SAFETY: a null root path means every drive; `info` has its size set and is writable.
-    unsafe { SHQueryRecycleBinW(PCWSTR::null(), &mut info) }.map_err(|e| win32_error(&e))?;
+    // SAFETY: `path` is NUL-terminated; `info` has its size set and is writable.
+    unsafe { SHQueryRecycleBinW(PCWSTR(path.as_ptr()), &mut info) }.map_err(|e| win32_error(&e))?;
     Ok((
         u64::try_from(info.i64Size).unwrap_or(0),
         u64::try_from(info.i64NumItems).unwrap_or(0),
     ))
 }
 
-/// Empties the Recycle Bin of all drives, without the shell's own prompt (the app asks).
+/// Empties the Recycle Bin of one drive, without the shell's own prompt (the app asks). A
+/// [`BinRoot`] is never empty, which for the shell would mean every drive.
 ///
 /// # Errors
 /// `HRESULT` of the failure.
-pub fn empty_recycle_bin() -> Result<(), i32> {
-    // SAFETY: no owner window, null root path (all drives), flags only silence shell UI.
+pub fn empty_recycle_bin(root: &BinRoot) -> Result<(), i32> {
+    let path = wide(&root.path());
+    // SAFETY: no owner window; `path` is NUL-terminated; the flags only silence shell UI.
     unsafe {
         SHEmptyRecycleBinW(
             None,
-            PCWSTR::null(),
+            PCWSTR(path.as_ptr()),
             SHERB_NOCONFIRMATION | SHERB_NOPROGRESSUI | SHERB_NOSOUND,
         )
     }

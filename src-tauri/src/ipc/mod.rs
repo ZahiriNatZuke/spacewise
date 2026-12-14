@@ -12,6 +12,8 @@ pub mod guard;
 pub mod history;
 pub mod manual;
 pub mod open;
+pub mod oplog;
+pub mod plan_files;
 pub mod read;
 pub mod saved;
 pub mod scan;

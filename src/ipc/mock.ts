@@ -15,7 +15,11 @@ import {
   type ExplorerView,
   type DriveDto,
   type DuplicatesDto,
+  type ApprovedToolDto,
+  type PlanFileDto,
+  type CleanupProgressEvent,
   type DuplicatesProgressEvent,
+  type RecycleBinDto,
   type FinishedEvent,
   type FreeUpDto,
   type FreeUpReportDto,
@@ -23,6 +27,8 @@ import {
   type IpcApi,
   type NodeView,
   type OplogRecord,
+  type OplogRun,
+  type PreviewContainedDto,
   type PreviewDto,
   type PreviewItemDto,
   type PreviewSkippedDto,
@@ -121,6 +127,10 @@ export interface MockOptions {
   elevationAvailable?: boolean;
   /** Command rules whose tool is not on the computer: rule id → tool name (default none). */
   missingTools?: Readonly<Record<string, string>>;
+  /** Tools the user allowed (default none). */
+  approvedTools?: readonly ApprovedToolDto[];
+  /** Recycle Bin per drive letter; a drive without one is missing (default: some on `C`). */
+  recycleBins?: Readonly<Record<string, RecycleBinDto>>;
 }
 
 export interface MockIpc {
@@ -237,6 +247,13 @@ function toView(
   // Windows is the System tier (REQ-089); the drive root holds it.
   if (node.protected) view.tier = 'system';
   if (node.id === 0) view.contains_system = true;
+  const held = new Map<Category, number>();
+  const count = (at: typeof node) => {
+    if (at.children.length > 0) at.children.forEach(count);
+    else held.set(at.category, (held.get(at.category) ?? 0) + at.size);
+  };
+  count(node);
+  if (held.size > 1) view.inside = [...held].sort((a, b) => b[1] - a[1]).map(([id]) => id);
   if (node.children.length > 0) {
     if (depth > 0) {
       view.children = node.children
@@ -618,6 +635,9 @@ export function createMockIpc(options: MockOptions = {}): MockIpc {
   let scanCounter = 0;
   let currentScan = 0;
   let readableScan = 0;
+  /** The scan under way is the map of a cloud drive, and the id of the last one. */
+  let mapping = false;
+  let cloudMap = 0;
   /** Lo limpiado sobre `cleanedScan`, como lo deduce el backend del registro de operaciones. */
   let cleanedScan = 0;
   let cleanedBytes = 0;
@@ -670,6 +690,12 @@ export function createMockIpc(options: MockOptions = {}): MockIpc {
   let expert = false;
   let searchCounter = 0;
   let lastSearch: DuplicatesDto | null = null;
+  const allowed = new Set<number>();
+  const approvedTools: ApprovedToolDto[] = structuredClone([...(options.approvedTools ?? [])]);
+  const cleanupListeners = new Set<(event: CleanupProgressEvent) => void>();
+  const recycleBins: Record<string, RecycleBinDto> = structuredClone(
+    options.recycleBins ?? { C: { bytes: 2 * GIB, items: 340 } },
+  );
   const duplicatesListeners = new Set<(event: DuplicatesProgressEvent) => void>();
 
   const enter = (command: CommandName, args: Record<string, unknown> = {}): void => {
@@ -774,8 +800,16 @@ export function createMockIpc(options: MockOptions = {}): MockIpc {
     };
   };
   const requireScan = (scanId: number): void => {
+    if (cloudMap !== 0 && scanId === cloudMap) return;
     if (readableScan === 0) throw new IpcError('NoScan', 'no hay un análisis terminado');
     if (scanId !== readableScan) throw new IpcError('NotFound', 'el análisis ya no existe');
+  };
+  const requireCloud = (letter: string): void => {
+    const drive = currentDrives().find((d) => d.letter === letter.toUpperCase());
+    if (drive === undefined) throw new IpcError('NotFound', 'la unidad no está disponible');
+    if (drive.cloud === undefined) {
+      throw new IpcError('Rejected', 'no es una unidad en la nube');
+    }
   };
   /** Like `require_live_scan` (REQ-084): only the live scan of this session can be acted on. */
   const requireLive = (scanId: number): void => {
@@ -822,7 +856,9 @@ export function createMockIpc(options: MockOptions = {}): MockIpc {
   const finishScan = (outcome: ScanOutcome = 'completed', message?: string): void => {
     const finishedAt = Date.now();
     const saveError = outcome === 'completed' ? nextSaveError : null;
-    if (outcome === 'completed') {
+    if (outcome === 'completed' && mapping) {
+      cloudMap = currentScan;
+    } else if (outcome === 'completed') {
       readableScan = currentScan;
       readableLetter = currentLetter;
       readOnly = false;
@@ -842,7 +878,7 @@ export function createMockIpc(options: MockOptions = {}): MockIpc {
     finishedListeners.forEach((handler) => {
       handler(event);
     });
-    if (outcome !== 'completed') return;
+    if (outcome !== 'completed' || mapping) return;
     // Como el backend: el escaneo se guarda después de avisar que terminó (REQ-082).
     if (saveError === null) savedScans.set(currentLetter, savedScan(currentLetter, finishedAt));
     const saved: SavedEvent = {
@@ -862,6 +898,7 @@ export function createMockIpc(options: MockOptions = {}): MockIpc {
   ): CleanReportDto => {
     const sum = (pick: (i: CleanItemDto) => boolean): number =>
       items.filter(pick).reduce((total, i) => total + i.size_on_disk, 0);
+    const freed = dryRun ? 0 : sum((i) => i.action !== 'recycle' || permanent.has(i.id));
     return {
       plan_id: planId,
       dry_run: dryRun,
@@ -869,8 +906,9 @@ export function createMockIpc(options: MockOptions = {}): MockIpc {
       cancelled: false,
       lock_was_abandoned: false,
       log_errors: 0,
-      freed_bytes: dryRun ? 0 : sum((i) => i.action !== 'recycle' || permanent.has(i.id)),
+      freed_bytes: freed,
       moved_to_recycle_bin_bytes: dryRun ? 0 : sum((i) => i.action === 'recycle'),
+      gain: { kind: freed > 0 ? 'measured' : 'none', bytes: freed, incomplete: false },
     };
   };
 
@@ -992,6 +1030,20 @@ export function createMockIpc(options: MockOptions = {}): MockIpc {
       scanCounter += 1;
       currentScan = scanCounter;
       currentLetter = letter.toUpperCase();
+      mapping = false;
+      if (autoFinish)
+        queueMicrotask(() => {
+          finishScan('completed');
+        });
+      return Promise.resolve({ scan_id: currentScan });
+    },
+    startCloudScan(letter) {
+      enter('start_cloud_scan', { letter });
+      requireCloud(letter);
+      guardBusy();
+      scanCounter += 1;
+      currentScan = scanCounter;
+      mapping = true;
       if (autoFinish)
         queueMicrotask(() => {
           finishScan('completed');
@@ -1038,9 +1090,22 @@ export function createMockIpc(options: MockOptions = {}): MockIpc {
         kept: 0,
         failed: 0,
       }));
+      // El ayudante limpia la regla entera: un encargo a medias se rechaza.
+      if (
+        CANDIDATES.some(
+          (c) =>
+            c.actionability.kind === 'elevated' &&
+            rules.has(c.rule_id) &&
+            !candidateIds.includes(c.id),
+        )
+      ) {
+        throw new IpcError('Rejected', 'una limpieza de administrador va entera');
+      }
+      const freed = items.reduce((sum, i) => sum + i.freed_bytes, 0);
       const report: ElevatedReportDto = {
         items,
-        freed_bytes: items.reduce((sum, i) => sum + i.freed_bytes, 0),
+        freed_bytes: freed,
+        gain: { kind: freed > 0 ? 'measured' : 'none', bytes: freed, incomplete: false },
       };
       return Promise.resolve(report);
     },
@@ -1199,7 +1264,16 @@ export function createMockIpc(options: MockOptions = {}): MockIpc {
       }
       requireLive(scanId);
       const skipped: PreviewSkippedDto[] = [];
+      const contained: PreviewContainedDto[] = [];
       const items: PreviewItemDto[] = [];
+      // Como el backend: solo una limpieza de carpeta que entra en el plan absorbe lo que contiene.
+      const outerFolder = (id: number): number | undefined => {
+        let found: number | undefined;
+        for (let at = CANDIDATES[id]?.nested_in; at !== undefined; at = CANDIDATES[at]?.nested_in) {
+          if (candidateIds.includes(at) && CANDIDATES[at]?.method !== 'command') found = at;
+        }
+        return found;
+      };
       for (const cid of candidateIds) {
         const c = CANDIDATES[cid];
         if (!c) throw new IpcError('NotFound', 'candidato desconocido');
@@ -1217,6 +1291,11 @@ export function createMockIpc(options: MockOptions = {}): MockIpc {
           });
           continue;
         }
+        const inside = outerFolder(cid);
+        if (inside !== undefined) {
+          contained.push({ candidate_id: cid, inside });
+          continue;
+        }
         const item: PreviewItemDto = {
           id: items.length,
           candidate_id: c.id,
@@ -1227,10 +1306,14 @@ export function createMockIpc(options: MockOptions = {}): MockIpc {
           permanent_allowed: c.permanent_delete_allowed,
         };
         if (c.method === 'command') {
+          // Aprobada una vez, la herramienta ya no vuelve a preguntar.
+          const asks = c.id === UNKNOWN_TOOL_ID && !allowed.has(c.id);
           item.command = {
             command_line: `herramienta-${c.rule_id} --limpiar`,
-            verification: c.id === UNKNOWN_TOOL_ID ? 'unknown' : 'verified',
-            ...(c.id === UNKNOWN_TOOL_ID ? { reason: 'firma no reconocida' } : {}),
+            tool: c.rule_id.split('-').at(-1)!,
+            exe: `C:\\Program Files\\herramientas\\${c.rule_id}.exe`,
+            verification: asks ? 'unknown' : 'verified',
+            ...(asks ? { reason: 'firma no reconocida' } : {}),
           };
         }
         items.push(item);
@@ -1246,8 +1329,36 @@ export function createMockIpc(options: MockOptions = {}): MockIpc {
         items,
         total_bytes: items.reduce((s, i) => s + i.size_on_disk, 0),
         ...(skipped.length > 0 ? { skipped } : {}),
+        ...(contained.length > 0 ? { contained } : {}),
       };
       return Promise.resolve(dto);
+    },
+    getPlanFiles(planId, itemId, query, offset, limit) {
+      enter('get_plan_files', { planId, itemId, query, offset, limit });
+      const item = plan(planId).items.find((i) => i.id === itemId);
+      if (!item || item.command) throw new IpcError('Rejected', 'ese elemento no tiene lista');
+      // Tres archivos que suman la cifra de la fila y una carpeta protegida que se queda.
+      const part = Math.floor(item.size_on_disk / 4);
+      const all: PlanFileDto[] = [
+        { folder: '', name: 'indice.db', dir: false, bytes: part },
+        { folder: '', name: '.git', dir: true, bytes: 0, why: 'protected' },
+        { folder: 'datos', name: 'bloque-1.bin', dir: false, bytes: item.size_on_disk - 2 * part },
+        { folder: 'datos', name: 'bloque-2.bin', dir: false, bytes: part },
+      ];
+      const found = all.filter((f) =>
+        `${f.folder}\\${f.name}`.toLowerCase().includes(query.toLowerCase()),
+      );
+      const sum = (files: PlanFileDto[]) => files.reduce((total, f) => total + f.bytes, 0);
+      return Promise.resolve({
+        scanned_at_ms: Date.UTC(2026, 11, 14, 15, 40),
+        total: all.length,
+        bytes: sum(all),
+        unreadable: 0,
+        matched: found.length,
+        matched_bytes: sum(found),
+        offset,
+        items: found.slice(offset, offset + limit),
+      });
     },
     dryRun(planId) {
       enter('dry_run', { planId });
@@ -1281,6 +1392,17 @@ export function createMockIpc(options: MockOptions = {}): MockIpc {
         }
       }
       guardDialog();
+      stored.items.forEach((item, done) => {
+        for (const handler of cleanupListeners) {
+          handler({
+            plan_id: planId,
+            done,
+            total: stored.items.length,
+            id: item.id,
+            rule_id: item.rule_id,
+          });
+        }
+      });
       const items: CleanItemDto[] = stored.items.map((i) => {
         const action = permanent.has(i.id) ? 'permanent_delete' : i.action;
         return {
@@ -1294,6 +1416,12 @@ export function createMockIpc(options: MockOptions = {}): MockIpc {
         };
       });
       for (const i of stored.items) cleanedIds.add(i.candidate_id);
+      const bin = recycleBins['C'];
+      const moved = items.filter((i) => i.action === 'recycle');
+      if (bin) {
+        bin.bytes += moved.reduce((sum, i) => sum + i.size_on_disk, 0);
+        bin.items += moved.length;
+      }
       cleanedBytes += items
         .filter((i) => i.action !== 'command')
         .reduce((sum, i) => sum + i.size_on_disk, 0);
@@ -1313,21 +1441,43 @@ export function createMockIpc(options: MockOptions = {}): MockIpc {
         throw new IpcError('Rejected', 'la herramienta no pide aprobación');
       }
       guardDialog();
+      allowed.add(item.candidate_id);
       return Promise.resolve();
     },
-    emptyRecycleBin() {
-      enter('empty_recycle_bin');
+    listApprovedTools() {
+      enter('list_approved_tools');
+      return Promise.resolve(structuredClone(approvedTools));
+    },
+    revokeApprovedTool(approvalId) {
+      enter('revoke_approved_tool', { approvalId });
+      const at = approvedTools.findIndex((tool) => tool.id === approvalId);
+      if (at < 0) throw new IpcError('NotFound', 'ese permiso ya no está');
+      approvedTools.splice(at, 1);
+      return Promise.resolve();
+    },
+    getRecycleBin(letter) {
+      enter('get_recycle_bin', { letter });
+      return Promise.resolve(structuredClone(recycleBins[letter] ?? null));
+    },
+    emptyRecycleBin(letter) {
+      enter('empty_recycle_bin', { letter });
+      const bin = recycleBins[letter];
+      if (!bin) throw new IpcError('Rejected', 'ese disco no tiene una Papelera propia');
       guardBusy();
       guardDialog();
-      return Promise.resolve({ bytes: 2 * GIB, items: 340 });
+      recycleBins[letter] = { bytes: 0, items: 0 };
+      const kind = bin.items > 0 ? 'measured' : 'none';
+      return Promise.resolve({ ...bin, gain: { kind, bytes: bin.bytes, incomplete: false } });
     },
-    getOplog(offset, limit) {
-      enter('get_oplog', { offset, limit });
+    getOplog(letter, offset, limit) {
+      enter('get_oplog', { letter, offset, limit });
       range('limit', limit, 1, MAX_PAGE_LIMIT);
       range('offset', offset, 0, 1_000_000);
       guardBusy();
       // Mismos campos que escribe el registro real (`crates/cleaner/src/oplog.rs`), el más nuevo primero.
+      // Cinco elementos por limpieza; las más viejas, de antes de la 0.4, van por días.
       const all: OplogRecord[] = Array.from({ length: OPLOG_TOTAL }, (_, n) => ({
+        ...(n < 15 ? { run_id: `limpieza-${Math.floor(n / 5)}` } : {}),
         time: `2026-11-${String(28 - Math.floor(n / 3)).padStart(2, '0')}T1${n % 3}:00:00Z`,
         rule: CANDIDATES[Math.floor(n / 3) % CANDIDATES.length]?.rule_id ?? 'desconocida',
         path: `${USER_DIR}\\AppData\\Local\\Temp\\item-${n}`,
@@ -1336,10 +1486,20 @@ export function createMockIpc(options: MockOptions = {}): MockIpc {
         result: n % 7 === 0 ? 'skipped:in_use' : 'moved_to_recycle_bin',
         dry_run: false,
       }));
+      const runs: OplogRun[] = [];
+      for (const record of letter === null || letter === 'C' ? all : []) {
+        const day = record['run_id'] === undefined;
+        const id = String(day ? String(record['time']).slice(0, 10) : record['run_id']);
+        const last = runs.at(-1);
+        if (last?.id === id) last.records.push(record);
+        else runs.push({ id, day, records: [record] });
+      }
+      const end = offset + limit;
       return Promise.resolve({
-        total: OPLOG_TOTAL,
+        total: runs.length,
         offset,
-        items: all.slice(offset, offset + limit),
+        ...(end < runs.length ? { next: end } : {}),
+        runs: runs.slice(offset, end),
       });
     },
     exportOplog() {
@@ -1383,6 +1543,15 @@ export function createMockIpc(options: MockOptions = {}): MockIpc {
           'la versión instalada se actualiza desde la propia aplicación',
         );
       }
+      return Promise.resolve();
+    },
+    openRecycleBin() {
+      enter('open_recycle_bin');
+      return Promise.resolve();
+    },
+    openCloudStorage(letter) {
+      enter('open_cloud_storage', { letter });
+      requireCloud(letter);
       return Promise.resolve();
     },
     listScheduled() {
@@ -1463,7 +1632,23 @@ export function createMockIpc(options: MockOptions = {}): MockIpc {
     },
     getScanHistory() {
       enter('get_scan_history');
-      return Promise.resolve(structuredClone(history));
+      const answer = structuredClone(history);
+      // Con un análisis en memoria (siempre de C), cada carpeta que cambió dice dónde está.
+      const here = readableScan === 0 ? undefined : answer.volumes.find((v) => v.letter === 'C');
+      if (here !== undefined) {
+        here.scan_id = readableScan;
+        for (const folder of [...(here.growth?.grew ?? []), ...(here.growth?.shrank ?? [])]) {
+          const nodes: number[] = [];
+          let at = byId.get(0);
+          for (const name of folder.path.split('\\')) {
+            at = at?.children?.find((child) => child.name === name);
+            if (at === undefined) break;
+            nodes.push(at.id);
+          }
+          if (at !== undefined) folder.nodes = nodes;
+        }
+      }
+      return Promise.resolve(answer);
     },
     installUpdate() {
       enter('install_update');
@@ -1658,6 +1843,12 @@ export function createMockIpc(options: MockOptions = {}): MockIpc {
       guardBusy();
       guardDialog();
       return Promise.resolve(recycledReport(items));
+    },
+    onCleanupProgress(handler) {
+      cleanupListeners.add(handler);
+      return Promise.resolve(() => {
+        cleanupListeners.delete(handler);
+      });
     },
     onDuplicatesProgress(handler) {
       duplicatesListeners.add(handler);

@@ -4,17 +4,32 @@ import { StateMessage } from '../../components/StateMessage';
 import { useI18n } from '../../i18n';
 import type { FolderDeltaDto, IpcApi, ScanHistoryDto, VolumeHistoryDto } from '../../ipc/types';
 import { UntrustedText } from '../../lib/UntrustedText';
-import { CHART, plotUsage, signedDelta } from './usage-model';
+import { CHART, dailyPoints, plotUsage, signedDelta } from './usage-model';
+
+/** Separador de rutas de Windows. */
+const SEP = String.fromCharCode(92);
+
+/** Una carpeta del análisis en memoria, con las que la contienen desde la raíz del disco. */
+export interface FolderGoal {
+  scanId: number;
+  letter: string;
+  folders: readonly { id: number; name: string }[];
+}
 
 interface UsageHistoryProps {
   api: IpcApi;
+  /** Solo este disco; `null`, todos. */
+  letter: string | null;
+  /** Análisis que Explorar puede enseñar ahora; los enlaces son solo de él. */
+  mapId: number | null;
+  onOpenFolder?: (goal: FolderGoal) => void;
 }
 
 /**
- * Espacio usado por unidad a lo largo de los escaneos (REQ-086): un gráfico pequeño por unidad
- * (una sola serie, sin leyenda) y, del último escaneo, las carpetas que más crecieron y menguaron.
+ * Cuánto se ha llenado cada disco (REQ-086), con un punto por día, y las carpetas que más cambiaron
+ * desde el análisis anterior, que llevan al mapa si siguen en él (REQ-025).
  */
-export function UsageHistory({ api }: UsageHistoryProps) {
+export function UsageHistory({ api, letter, mapId, onOpenFolder }: UsageHistoryProps) {
   const { t } = useI18n();
   const [history, setHistory] = useState<ScanHistoryDto | null>(null);
   const [failed, setFailed] = useState(false);
@@ -55,110 +70,162 @@ export function UsageHistory({ api }: UsageHistoryProps) {
     };
   }, [api]);
 
+  const volumes = history?.volumes.filter((v) => letter === null || v.letter === letter) ?? [];
   return (
-    <section className="usage" aria-labelledby="usage-heading">
-      <h2 id="usage-heading" className="usage-heading">
-        {t('history.usage.heading')}
-      </h2>
-      <p className="usage-intro">{t('history.usage.intro')}</p>
+    <>
       {failed && <StateMessage kind="error" title={t('history.usage.error')} />}
       {!failed && history === null && (
         <StateMessage kind="loading" title={t('history.usage.loading')} />
       )}
-      {history !== null && history.volumes.length === 0 && (
-        <StateMessage title={t('history.usage.empty')} />
+      {history !== null && volumes.length === 0 && (
+        <section className="history-block" aria-labelledby="usage-heading">
+          <h2 id="usage-heading">{t('history.usage.heading')}</h2>
+          <p className="history-note">{t('history.usage.empty')}</p>
+        </section>
       )}
-      {history !== null && history.volumes.length > 0 && (
-        <div className="usage-grid">
-          {history.volumes.map((volume) => (
-            <VolumeCard key={volume.letter} volume={volume} />
-          ))}
-        </div>
-      )}
-    </section>
+      {volumes.map((volume) => (
+        <VolumeUsage
+          key={volume.letter}
+          volume={volume}
+          named={letter === null}
+          onOpenFolder={
+            volume.scan_id !== undefined && volume.scan_id === mapId ? onOpenFolder : undefined
+          }
+        />
+      ))}
+    </>
   );
 }
 
-function VolumeCard({ volume }: { volume: VolumeHistoryDto }) {
+function VolumeUsage({
+  volume,
+  named,
+  onOpenFolder,
+}: {
+  volume: VolumeHistoryDto;
+  /** Hay más de un disco a la vista: cada título dice el suyo. */
+  named: boolean;
+  onOpenFolder?: (goal: FolderGoal) => void;
+}) {
   const { t, bytes, date } = useI18n();
   const [asTable, setAsTable] = useState(false);
-  const latest = volume.points.at(-1);
-  const title = t('history.usage.drive', { letter: volume.letter });
+  const daily = { ...volume, points: dailyPoints(volume.points) };
+  const latest = daily.points.at(-1);
+  const id = `usage-${volume.letter}`;
+  const of = named ? ` (${volume.letter}:)` : '';
+  const changes = [...(volume.growth?.grew ?? []), ...(volume.growth?.shrank ?? [])];
   return (
-    <article className="usage-card" aria-label={title}>
-      <header className="usage-card-head">
-        <h3>{title}</h3>
-        {latest !== undefined && (
-          <p className="num">
-            {t('history.usage.usedOf', {
-              used: bytes(latest.used),
-              capacity: bytes(latest.capacity),
-            })}
-          </p>
-        )}
-        {volume.points.length > 0 && (
-          <button
-            type="button"
-            className="btn-ghost"
-            aria-pressed={asTable}
-            onClick={() => setAsTable(!asTable)}
-          >
-            {asTable ? t('history.usage.asChart') : t('history.usage.asTable')}
-          </button>
-        )}
-      </header>
-      {volume.unreadable === true && (
-        <p className="usage-note" role="status">
-          {t('history.usage.unreadable')}
-        </p>
-      )}
-      {volume.points.length > 0 &&
-        (asTable ? <UsageTable volume={volume} /> : <UsageChart volume={volume} />)}
-      {volume.points.length === 1 && <p className="usage-note">{t('history.usage.onlyOne')}</p>}
-      {volume.growth !== undefined && (
-        <div className="usage-growth">
-          <h4>{t('history.usage.since', { date: date(volume.growth.from_ms) })}</h4>
-          {volume.growth.grew.length === 0 && volume.growth.shrank.length === 0 ? (
-            <p className="usage-note">{t('history.usage.noChange')}</p>
-          ) : (
-            <div className="usage-growth-cols">
-              <DeltaList title={t('history.usage.grew')} items={volume.growth.grew} />
-              <DeltaList title={t('history.usage.shrank')} items={volume.growth.shrank} />
-            </div>
+    <>
+      <section className="history-block" aria-labelledby={id}>
+        <div className="usage-head">
+          <h2 id={id}>{`${t('history.usage.heading')}${of}`}</h2>
+          {latest !== undefined && (
+            <button
+              type="button"
+              className="link-btn"
+              aria-pressed={asTable}
+              onClick={() => setAsTable(!asTable)}
+            >
+              {asTable ? t('history.usage.asChart') : t('history.usage.asTable')}
+            </button>
           )}
         </div>
+        {volume.unreadable === true && (
+          <p className="history-note" role="status">
+            {t('history.usage.unreadable')}
+          </p>
+        )}
+        {latest !== undefined && (
+          <>
+            <p className="history-note">
+              {`${t('history.usage.intro')} ${t('history.usage.usedOf', {
+                date: date(latest.taken_at_ms),
+                used: bytes(latest.used),
+                capacity: bytes(latest.capacity),
+              })}`}
+            </p>
+            {asTable ? <UsageTable volume={daily} /> : <UsageChart volume={daily} />}
+          </>
+        )}
+        {volume.points.length === 1 && <p className="history-note">{t('history.usage.onlyOne')}</p>}
+      </section>
+      {volume.growth !== undefined && (
+        <section className="history-block" aria-labelledby={`${id}-changes`}>
+          <h2 id={`${id}-changes`}>{`${t('history.usage.changes')}${of}`}</h2>
+          <p className="history-note">
+            {[
+              t('history.usage.since', { date: date(volume.growth.from_ms) }),
+              changes.length === 0 ? t('history.usage.noChange') : null,
+              onOpenFolder !== undefined && changes.some((c) => c.nodes !== undefined)
+                ? t('history.usage.hint')
+                : null,
+            ]
+              .filter((part) => part !== null)
+              .join(' ')}
+          </p>
+          {changes.length > 0 && (
+            <ul className="usage-deltas">
+              {changes.map((change) => (
+                <Delta
+                  key={change.path}
+                  change={change}
+                  volume={volume}
+                  onOpenFolder={onOpenFolder}
+                />
+              ))}
+            </ul>
+          )}
+        </section>
       )}
-    </article>
+    </>
   );
 }
 
-function DeltaList({ title, items }: { title: string; items: FolderDeltaDto[] }) {
+function Delta({
+  change,
+  volume,
+  onOpenFolder,
+}: {
+  change: FolderDeltaDto;
+  volume: VolumeHistoryDto;
+  onOpenFolder?: (goal: FolderGoal) => void;
+}) {
   const { t, bytes } = useI18n();
+  const delta = signedDelta(change.before, change.after);
+  const path = `${volume.letter}:${SEP}${change.path}`;
+  const names = change.path.split(SEP);
+  const { nodes } = change;
+  const scanId = volume.scan_id;
+  const goal =
+    onOpenFolder !== undefined && scanId !== undefined && nodes?.length === names.length
+      ? {
+          scanId,
+          letter: volume.letter,
+          folders: nodes.map((id, i) => ({ id, name: names[i] ?? '' })),
+        }
+      : null;
   return (
-    <div>
-      <h5>{title}</h5>
-      {items.length === 0 ? (
-        <p className="usage-note">{t('history.usage.none')}</p>
+    <li>
+      {goal !== null ? (
+        <button type="button" className="link-btn usage-path" onClick={() => onOpenFolder?.(goal)}>
+          <UntrustedText value={path} />
+        </button>
       ) : (
-        <ol className="usage-deltas">
-          {items.map((item) => {
-            const delta = signedDelta(item.before, item.after);
-            return (
-              <li key={item.path}>
-                <UntrustedText value={item.path} className="usage-path" />
-                <span className="num usage-delta">{`${delta.sign}${bytes(delta.size)}`}</span>
-                <span className="num usage-sub">
-                  {t('history.usage.fromTo', {
-                    before: bytes(item.before),
-                    after: bytes(item.after),
-                  })}
-                </span>
-              </li>
-            );
-          })}
-        </ol>
+        <span className="usage-path">
+          <UntrustedText value={path} />
+          {onOpenFolder !== undefined && (
+            <span className="usage-gone">{` · ${t('history.usage.gone')}`}</span>
+          )}
+        </span>
       )}
-    </div>
+      <span className="num usage-sub">
+        {t('history.usage.fromTo', {
+          before: bytes(change.before),
+          after: bytes(change.after),
+        })}
+      </span>
+      <span className="num usage-delta">{`${delta.sign}${bytes(delta.size)}`}</span>
+    </li>
   );
 }
 
@@ -205,7 +272,7 @@ function UsageChart({ volume }: { volume: VolumeHistoryDto }) {
     <div className="usage-chart">
       <svg
         viewBox={`0 0 ${CHART.width} ${CHART.height}`}
-        role="img"
+        role="group"
         aria-label={t('history.usage.chartLabel', { letter: volume.letter })}
         onMouseLeave={() => setActive(null)}
       >
@@ -278,7 +345,7 @@ function UsageChart({ volume }: { volume: VolumeHistoryDto }) {
         >
           <span>{dateTime(shown.point.taken_at_ms)}</span>
           <strong className="num">
-            {t('history.usage.usedOf', {
+            {t('history.usage.tip', {
               used: bytes(shown.point.used),
               capacity: bytes(shown.point.capacity),
             })}

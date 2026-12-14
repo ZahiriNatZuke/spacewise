@@ -76,55 +76,41 @@ export function UpdateDialog({ info, onClose }: { info: UpdateInfoDto; onClose: 
       onDismiss={busy ? undefined : onClose}
       actions={
         staged ? (
-          <button type="button" className="settings-button" onClick={onClose}>
+          <button type="button" onClick={onClose}>
             {t('update.close')}
           </button>
         ) : canStage ? (
           <>
-            <button type="button" className="settings-button" disabled={busy} onClick={onClose}>
+            <button type="button" disabled={busy} onClick={onClose}>
               {t('update.later')}
             </button>
             <button
               type="button"
-              className="settings-button"
+
               disabled={busy}
               onClick={openReleases}
             >
               {t('update.openReleases')}
             </button>
-            <button
-              type="button"
-              className="settings-button settings-button-primary"
-              disabled={busy}
-              onClick={install}
-            >
+            <button type="button" className="btn-primary" disabled={busy} onClick={install}>
               {busy ? t('update.staging') : t('update.stage')}
             </button>
           </>
         ) : info.portable ? (
           <>
-            <button type="button" className="settings-button" onClick={onClose}>
+            <button type="button" onClick={onClose}>
               {t('update.close')}
             </button>
-            <button
-              type="button"
-              className="settings-button settings-button-primary"
-              onClick={openReleases}
-            >
+            <button type="button" className="btn-primary" onClick={openReleases}>
               {t('update.openReleases')}
             </button>
           </>
         ) : (
           <>
-            <button type="button" className="settings-button" disabled={busy} onClick={onClose}>
+            <button type="button" disabled={busy} onClick={onClose}>
               {t('update.later')}
             </button>
-            <button
-              type="button"
-              className="settings-button settings-button-primary"
-              disabled={busy}
-              onClick={install}
-            >
+            <button type="button" className="btn-primary" disabled={busy} onClick={install}>
               {busy ? t('update.installing') : t('update.install')}
             </button>
           </>

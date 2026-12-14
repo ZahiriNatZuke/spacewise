@@ -25,7 +25,7 @@ use spacewise_cleaner::env::CleanEnv;
 use spacewise_cleaner::lock::{CleanupLock, TryAcquire};
 use spacewise_cleaner::oplog::OpLog;
 use spacewise_cleaner::plan::{PlannedCommand, PlannedItem};
-use spacewise_cleaner::recycle::{RecycleOutcome, Recycler};
+use spacewise_cleaner::recycle::{ContentsReport, RecycleOutcome, Recycler};
 use spacewise_cleaner::revalidate::{Context, SystemVolumes};
 use spacewise_cleaner::scheduled_store::{
     ApprovedItem, ApprovedSet, Outcome, ScheduledStore, ScheduledTask, TaskMode, TaskResult,
@@ -55,6 +55,8 @@ struct FakeExecutor {
     cleaned: RefCell<Vec<String>>,
     commands: RefCell<Vec<String>>,
     refuse: Vec<String>,
+    /// Entries of a folder that go when another one, in use, stays.
+    only: Vec<PathBuf>,
 }
 
 impl Executor for FakeExecutor {
@@ -62,6 +64,18 @@ impl Executor for FakeExecutor {
         self.cleaned.borrow_mut().push(item.path.clone());
         if self.refuse.iter().any(|r| item.path.contains(r.as_str())) {
             return CleanOutcome::Rejected(RejectReason::Protected);
+        }
+        if !self.only.is_empty() {
+            return CleanOutcome::Recycled(RecycleOutcome::Contents(ContentsReport {
+                recycled: vec![
+                    PathBuf::from(r"C:\$Recycle.Bin\S-1-5-21-test\$R0001");
+                    self.only.len()
+                ],
+                sent_paths: self.only.clone(),
+                not_recycled: 1,
+                first_error: Some(32),
+                ..ContentsReport::default()
+            }));
         }
         CleanOutcome::Recycled(RecycleOutcome::Recycled {
             bin_path: PathBuf::from(r"C:\$Recycle.Bin\S-1-5-21-test\$R0001"),
@@ -408,7 +422,9 @@ fn a_tampered_plan_file_is_dropped_item_by_item_or_rejected() {
         "items": [item("no-such-rule"), item("pnpm-store-prune"), item("crashdumps")]
     });
     fs::write(dir.join(format!("{id}.json")), plan.to_string()).unwrap();
-    let Built { items, warnings } = load_plan(fx.data.data_root(), &id, None, &fx.rules).unwrap();
+    let Built {
+        items, warnings, ..
+    } = load_plan(fx.data.data_root(), &id, None, &fx.rules).unwrap();
     assert_eq!(items.len(), 1, "{warnings:?}");
     assert_eq!(items[0].rule_id, "crashdumps");
     assert!(!items[0].permanent_allowed);
@@ -460,7 +476,9 @@ fn a_stored_root_that_is_not_the_rule_root_drops_the_item() {
         ]
     });
     fs::write(dir.join(format!("{id}.json")), plan.to_string()).unwrap();
-    let Built { items, warnings } = load_plan(fx.data.data_root(), &id, None, &fx.rules).unwrap();
+    let Built {
+        items, warnings, ..
+    } = load_plan(fx.data.data_root(), &id, None, &fx.rules).unwrap();
     assert_eq!(items.len(), 1, "{warnings:?}");
     assert!(items[0].path.ends_with("CrashDumps"));
     assert_eq!(items[0].rule_root, root);
@@ -584,6 +602,36 @@ fn a_task_with_a_review_rule_is_refused_and_nothing_runs() {
         fx.store().latest_result("bad").unwrap().unwrap().outcome,
         Outcome::Invalid
     );
+}
+
+/// A folder with a file in use goes in part: the task and a saved plan count what went, not
+/// zero and not the whole folder.
+#[test]
+fn a_folder_cleaned_in_part_counts_what_went() {
+    let mut fx = Fx::new();
+    let gone = fx.local_file(r"CrashDumps\a.dmp", 40 * KB);
+    fx.local_file(r"CrashDumps\busy.dmp", 20 * KB);
+    fx.exec.only = vec![gone];
+    fx.write_tasks(&[fx.approved_task("daily", &["crashdumps"])]);
+
+    let r = run_task("daily", &fx.services(None));
+    assert_eq!(r.outcome, Outcome::Cleaned, "{r:?}");
+    let sent = r.moved_to_recycle_bin_bytes;
+    assert!((40 * 1024..60 * 1024).contains(&sent), "{sent}");
+    let history = fs::read_to_string(fx.history_path()).unwrap();
+    assert!(history.contains(&sent.to_string()), "{history}");
+
+    let out = crate::plan::run(
+        &PlanArgs {
+            target: fx.target(),
+        },
+        &fx.rules,
+        None,
+        fx.data.data_root(),
+    )
+    .unwrap();
+    let done = run_plan(&out.plan_id, false, &fx.services(None)).unwrap();
+    assert_eq!(done.moved_to_recycle_bin_bytes, sent);
 }
 
 /// REQ-068 / REQ-069: a clean run moves the chosen rules, logs each item, writes `history.json`

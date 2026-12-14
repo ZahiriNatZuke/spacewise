@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test';
+import { test } from '@playwright/test';
 
 import { openApp, scanDriveC, type Lang } from './helpers';
 
@@ -10,7 +10,6 @@ for (const lang of ['en', 'es'] as const satisfies readonly Lang[]) {
     await page.clock.setFixedTime(new Date('2026-12-01T10:00:00Z'));
     await openApp(page, { lang, scheme: 'dark' });
     await scanDriveC(page, lang);
-    await expect(page.locator('.cand-exp').first()).toBeVisible();
     await page.mouse.move(0, 0);
     await page.evaluate(() => document.fonts.ready);
     await page.screenshot({ path: `docs/screenshot.${lang}.png` });

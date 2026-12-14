@@ -122,6 +122,17 @@ fn the_releases_page_opens_only_in_portable_mode_and_only_the_constant() {
 }
 
 #[test]
+fn the_recycle_bin_opens_by_its_constant_and_a_failure_is_told() {
+    let mut f = fixture();
+    let shell = with_shell(&mut f, false);
+    open::open_recycle_bin(&f.state).expect("open");
+    assert_eq!(shell.calls(), ["shell:RecycleBinFolder"]);
+
+    with_shell(&mut f, true);
+    assert_eq!(code(open::open_recycle_bin(&f.state)), ErrorCode::Failed);
+}
+
+#[test]
 fn settings_tell_the_ui_about_portable_mode_and_the_kept_scheduled_folder() {
     let mut f = fixture();
     let installed = app::get_settings(&f.state);

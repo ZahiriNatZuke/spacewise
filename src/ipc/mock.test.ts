@@ -76,9 +76,17 @@ describe('mock data', () => {
 
   it('pages the operations log', async () => {
     const { api } = createMockIpc();
-    const page = await api.getOplog(20, 10);
-    expect(page.total).toBe(25);
-    expect(page.items).toHaveLength(5);
+    const first = await api.getOplog(null, 0, 3);
+    expect(first.runs.map((r) => [r.day, r.records.length])).toEqual([
+      [false, 5],
+      [false, 5],
+      [false, 5],
+    ]);
+    const rest = await api.getOplog('C', first.next ?? 0, 100);
+    expect(rest.next).toBeUndefined();
+    expect(rest.runs.every((r) => r.day)).toBe(true);
+    expect(first.runs.length + rest.runs.length).toBe(rest.total);
+    expect((await api.getOplog('D', 0, 100)).total).toBe(0);
   });
 });
 
@@ -184,7 +192,7 @@ describe('mock errors', () => {
     controls.setBusy(true);
     expect(await api.getCleanupBusy()).toBe(true);
     expect(await codeOf(api.startScan('C'))).toBe('Busy');
-    expect(await codeOf(api.emptyRecycleBin())).toBe('Busy');
+    expect(await codeOf(api.emptyRecycleBin('C'))).toBe('Busy');
     controls.setBusy(false);
     expect(await api.getCleanupBusy()).toBe(false);
   });
@@ -206,7 +214,7 @@ describe('mock errors', () => {
     const plan = await api.buildPreview(scanId, [0]);
     controls.setDialogAnswer('cancel');
     expect(await codeOf(api.runCleanup(plan.plan_id, [0], []))).toBe('Cancelled');
-    expect(await codeOf(api.emptyRecycleBin())).toBe('Cancelled');
+    expect(await codeOf(api.emptyRecycleBin('C'))).toBe('Cancelled');
     expect(await api.exportOplog()).toEqual({ exported: false, lines: 0 });
   });
 

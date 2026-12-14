@@ -1,6 +1,7 @@
 //! Operations log (REQ-034, REQ-060, T17): JSON Lines in `<data>\operations\`, one line per
 //! item with time, rule, path, size, action and result. The path of each item is the original
-//! one, so the user can restore it from the Windows Recycle Bin.
+//! one, so the user can restore it from the Windows Recycle Bin. `run_id` (0.4) tells which lines
+//! are of the same cleanup; older lines do not have it.
 //!
 //! The file rotates at 10 MB and keeps at most 5 files (`operations.jsonl` and
 //! `operations.1.jsonl` to `operations.4.jsonl`). Writing and rotating need the cleanup
@@ -98,9 +99,10 @@ impl OpRecord {
         }
     }
 
-    fn to_line(&self, time: &str) -> String {
+    fn to_line(&self, time: &str, run_id: &str) -> String {
         let mut v = json!({
             "time": time,
+            "run_id": run_id,
             "rule": self.rule_id,
             "path": self.path,
             "size": self.size,
@@ -174,13 +176,9 @@ impl OpLog {
     ///
     /// # Errors
     /// The folder, the rotation or the write failed.
-    pub fn append(&self, _guard: &CleanupGuard<'_>, record: &OpRecord) -> io::Result<()> {
-        self.append_at(record, &utc_now())
-    }
-
-    fn append_at(&self, record: &OpRecord, time: &str) -> io::Result<()> {
+    pub fn append(&self, guard: &CleanupGuard<'_>, record: &OpRecord) -> io::Result<()> {
         fs::create_dir_all(&self.dir)?;
-        let mut line = record.to_line(time);
+        let mut line = record.to_line(&utc_now(), guard.run_id());
         line.push('\n');
         let current = self.file_path(0);
         let len = fs::metadata(&current).map_or(0, |m| m.len());
@@ -241,6 +239,32 @@ pub fn format_utc(secs: u64) -> String {
     )
 }
 
+/// Local day (`YYYY-MM-DD`) of the time of a log line; `None` if it is not a valid one.
+#[must_use]
+pub fn local_day(time: &str) -> Option<String> {
+    let shape = time
+        .bytes()
+        .map(|b| if b.is_ascii_digit() { b'0' } else { b });
+    if !shape.eq(*b"0000-00-00T00:00:00Z") {
+        return None;
+    }
+    let part = |from: usize, to: usize| time.get(from..to)?.parse::<u16>().ok();
+    let (year, month, day) = local_date(
+        (part(0, 4)?, part(5, 7)?, part(8, 10)?),
+        (part(11, 13)?, part(14, 16)?, part(17, 19)?),
+    )?;
+    Some(format!("{year:04}-{month:02}-{day:02}"))
+}
+
+#[cfg(windows)]
+use crate::ffi::local_time::local_date;
+
+/// Without the time zone of Windows the day is the UTC one.
+#[cfg(not(windows))]
+fn local_date(utc: (u16, u16, u16), _time: (u16, u16, u16)) -> Option<(u16, u16, u16)> {
+    Some(utc)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -250,5 +274,24 @@ mod tests {
         assert_eq!(format_utc(0), "1970-01-01T00:00:00Z");
         assert_eq!(format_utc(951_782_400), "2000-02-29T00:00:00Z");
         assert_eq!(format_utc(1_796_169_599), "2026-12-01T23:59:59Z");
+    }
+
+    #[test]
+    fn local_day_takes_only_the_times_the_log_writes() {
+        // Noon UTC is the same day from UTC-12 to UTC+11.
+        let day = local_day("2026-12-01T12:00:00Z").expect("day");
+        assert!(day == "2026-12-01" || day == "2026-12-02", "{day}");
+        for bad in [
+            "",
+            "ayer",
+            "2026-13-01T12:00:00Z",
+            "2026-02-30T12:00:00Z",
+            "2026-12-01",
+            "2026-12-01T12:00:00+0",
+            "2026-12-01T12:00:00Z ",
+            "２026-12-01T12:00:00Z",
+        ] {
+            assert_eq!(local_day(bad), None, "{bad}");
+        }
     }
 }

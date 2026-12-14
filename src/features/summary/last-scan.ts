@@ -6,7 +6,8 @@ import type { SizeMode } from '../../app/state';
 import { SEGMENT_ORDER, type Segment } from './model';
 
 const PREFIX = 'spacewise.lastScan.';
-const VERSION = 1;
+// 2: `freeableBytes` cuenta solo lo que Spacewise limpia, sin sumar dos veces lo anidado.
+const VERSION = 2;
 
 export interface SavedScan {
   version: typeof VERSION;
@@ -20,6 +21,8 @@ export interface SavedScan {
   segments: Segment[];
   /** Lo que el análisis ofrecía recuperar. */
   freeableBytes: number;
+  /** Esa cifra es un máximo: una parte la decide una herramienta. Falta en lo guardado por la 0.3. */
+  freeableUpTo?: boolean;
   /** Lo que se limpió sobre ese análisis después de hacerlo. */
   cleanedBytes: number;
 }

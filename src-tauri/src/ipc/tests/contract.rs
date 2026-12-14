@@ -8,6 +8,8 @@
 //! spacewise-app contract`, then adjust `types.ts` until vitest is green.
 #![allow(clippy::expect_used, clippy::unwrap_used)]
 
+use crate::ipc::oplog::{OplogPage, OplogRun};
+use crate::ipc::plan_files::{PlanFileDto, PlanFilesPage};
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 
@@ -26,8 +28,9 @@ use spacewise_scanner::view::{CategoryBytes, ExplorerView, NodeView, OthersView}
 
 use crate::ipc::app::{DeleteLocalDataDto, SettingsDto};
 use crate::ipc::clean::{
-    CleanItemDto, CleanReportDto, EmptiedBinDto, ExportDto, OplogPage, PreviewCommandDto,
-    PreviewDto, PreviewItemDto, PreviewSkippedDto, ReasonDto,
+    ApprovedToolDto, CleanItemDto, CleanReportDto, CleanupProgressEvent, EmptiedBinDto, ExportDto,
+    GainDto, PreviewCommandDto, PreviewContainedDto, PreviewDto, PreviewItemDto, PreviewSkippedDto,
+    ReasonDto, RecycleBinDto,
 };
 use crate::ipc::cleaned::CleanedSinceDto;
 use crate::ipc::cloud::{
@@ -120,6 +123,7 @@ fn node(id: u32, name: &str, kind: &'static str) -> NodeView {
         excluded: false,
         tier: None,
         contains_system: false,
+        inside: vec![],
     }
 }
 
@@ -180,6 +184,7 @@ fn item(full: bool) -> CleanItemDto {
         contents_recycled: full.then_some(5),
         contents_kept: full.then_some(1),
         contents_failed: full.then_some(0),
+        contents_bytes: full.then_some(3072),
         reasons: if full { vec![reason_dto()] } else { Vec::new() },
         detail: full.then(|| "InUse".to_owned()),
     }
@@ -229,6 +234,7 @@ fn item_results() -> Vec<ItemResult> {
             recycled: 3,
             kept: 1,
             failed: 0,
+            sent_paths: Vec::new(),
             kept_paths: vec![PathBuf::from(format!(r"{HOME}\Downloads\old\keep"))],
             failed_paths: Vec::new(),
         },
@@ -340,6 +346,7 @@ fn cases() -> Vec<Case> {
     parent.excluded = true;
     parent.tier = Some("system");
     parent.contains_system = true;
+    parent.inside = vec![Category::Games, Category::Cache];
     parent.children = vec![node(1, "Users", "dir"), node(2, "pagefile.sys", "file")];
     let minimal_node = node(0, r"C:\", "dir");
 
@@ -359,6 +366,7 @@ fn cases() -> Vec<Case> {
     let history_full = ScanHistoryDto {
         volumes: vec![VolumeHistoryDto {
             letter: "C".to_owned(),
+            scan_id: Some(1),
             points: vec![point.clone()],
             growth: Some(GrowthDto {
                 from_ms: 1_764_000_000_000,
@@ -367,11 +375,13 @@ fn cases() -> Vec<Case> {
                     path: r"Users\user\Downloads".to_owned(),
                     before: 100,
                     after: 300,
+                    nodes: Some(vec![3, 7]),
                 }],
                 shrank: vec![FolderDeltaDto {
                     path: "Games".to_owned(),
                     before: 500,
                     after: 0,
+                    nodes: Some(vec![8]),
                 }],
             }),
             unreadable: true,
@@ -380,6 +390,7 @@ fn cases() -> Vec<Case> {
     let history_minimal = ScanHistoryDto {
         volumes: vec![VolumeHistoryDto {
             letter: "D".to_owned(),
+            scan_id: None,
             points: vec![point],
             growth: None,
             unreadable: false,
@@ -437,6 +448,8 @@ fn cases() -> Vec<Case> {
         permanent_allowed: true,
         command: Some(PreviewCommandDto {
             command_line: "npm cache clean --force".to_owned(),
+            tool: "npm".to_owned(),
+            exe: r"C:\tools\npm.cmd".to_owned(),
             verification: "unknown",
             reason: Some("first time".to_owned()),
             reasons: vec![ReasonDto {
@@ -656,12 +669,17 @@ fn cases() -> Vec<Case> {
                     reason: "tool_not_found",
                     tool: "pip".to_owned(),
                 }],
+                contained: vec![PreviewContainedDto {
+                    candidate_id: 5,
+                    inside: 3,
+                }],
             },
             Some(&PreviewDto {
                 plan_id: "plan1".to_owned(),
                 items: vec![plan_item_min],
                 total_bytes: 4096,
                 skipped: Vec::new(),
+                contained: Vec::new(),
             }),
         ),
         case(
@@ -675,6 +693,11 @@ fn cases() -> Vec<Case> {
                 log_errors: 0,
                 freed_bytes: 0,
                 moved_to_recycle_bin_bytes: 4096,
+                gain: GainDto {
+                    kind: "estimated",
+                    bytes: 4096,
+                    incomplete: true,
+                },
             },
             Some(&CleanReportDto {
                 plan_id: "plan1".to_owned(),
@@ -685,6 +708,11 @@ fn cases() -> Vec<Case> {
                 log_errors: 0,
                 freed_bytes: 0,
                 moved_to_recycle_bin_bytes: 0,
+                gain: GainDto {
+                    kind: "none",
+                    bytes: 0,
+                    incomplete: false,
+                },
             }),
         ),
         case(
@@ -804,18 +832,79 @@ fn cases() -> Vec<Case> {
             },
         ),
         plain(
+            "cleanup_progress_event",
+            &CleanupProgressEvent {
+                plan_id: "plan1".to_owned(),
+                done: 1,
+                total: 4,
+                id: 2,
+                rule_id: "uv-cache".to_owned(),
+            },
+        ),
+        case(
+            "recycle_bin",
+            &Some(RecycleBinDto {
+                bytes: 4096,
+                items: 2,
+            }),
+            Some(&None::<RecycleBinDto>),
+        ),
+        plain(
+            "plan_files_page",
+            &PlanFilesPage {
+                scanned_at_ms: 1,
+                total: 2,
+                bytes: 4096,
+                unreadable: 1,
+                matched: 2,
+                matched_bytes: 4096,
+                offset: 0,
+                items: vec![PlanFileDto {
+                    folder: String::new(),
+                    name: ".git".to_owned(),
+                    dir: true,
+                    bytes: 0,
+                    why: Some("protected"),
+                }],
+            },
+        ),
+        case(
+            "approved_tool",
+            &ApprovedToolDto {
+                id: "aa".to_owned(),
+                path: Some(r"C:\uv.exe".to_owned()),
+                approved_at_ms: Some(1),
+            },
+            Some(&ApprovedToolDto {
+                id: "aa".to_owned(),
+                path: None,
+                approved_at_ms: None,
+            }),
+        ),
+        plain(
             "emptied_bin",
             &EmptiedBinDto {
                 bytes: 4096,
                 items: 2,
+                gain: GainDto {
+                    kind: "measured",
+                    bytes: 4096,
+                    incomplete: false,
+                },
             },
         ),
         plain(
             "oplog_page",
             &OplogPage {
-                total: 1,
+                total: 2,
                 offset: 0,
-                items: vec![json!({ "event": "item", "result": recycled_token() })],
+                next: Some(1),
+                runs: vec![OplogRun {
+                    id: "19b1-1-0".to_owned(),
+                    day: false,
+                    records: vec![json!({ "event": "item", "result": recycled_token() })],
+                    omitted: Some(4),
+                }],
             },
         ),
         plain(

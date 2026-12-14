@@ -239,7 +239,7 @@ fn order_error(error: OrderRejected) -> IpcError {
         }
         OrderRejected::Repeated(id) => format!("el nodo {id} está repetido"),
         OrderRejected::UnknownNode(id) => format!("el nodo {id} no está en este análisis"),
-        OrderRejected::ScanRoot(id) => format!("el nodo {id} es la unidad entera"),
+        OrderRejected::ScanRoot(id) => format!("el nodo {id} es el disco entero"),
         OrderRejected::Nested(id) => format!("el nodo {id} está dentro de otro elegido"),
         OrderRejected::SystemTier(id) => format!("el nodo {id} es una zona protegida del sistema"),
         OrderRejected::ContainsSystem(id) => {
@@ -336,19 +336,15 @@ fn run_order(
     state
         .backend
         .with_manual(ctx_set, &mut |ctx, recycler| {
-            let mut run = manual::run(
+            out = Some(manual::run(
                 lock,
                 state.backend.oplog(),
                 ctx,
                 recycler,
-                items,
+                (items, tree),
                 kind,
                 &cancel,
-            );
-            if let Ok(report) = &mut run {
-                report.measure(ctx, tree);
-            }
-            out = Some(run);
+            ));
         })
         .map_err(IpcError::failed)?;
     match out.ok_or_else(IpcError::internal)? {
@@ -745,6 +741,7 @@ mod tests {
                         recycled: 2,
                         kept: 1,
                         failed: 0,
+                        sent_paths: Vec::new(),
                         kept_paths: vec![std::path::PathBuf::from(
                             r"\\?\C:\Users\user\Downloads\n2\keep",
                         )],

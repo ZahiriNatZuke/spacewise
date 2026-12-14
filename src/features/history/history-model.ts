@@ -1,7 +1,7 @@
 // Lógica pura del Historial: convierte los registros crudos del registro de operaciones en
 // entradas legibles (una por regla y tanda de limpieza) con sus elementos.
 import type { MessageKey } from '../../i18n';
-import type { OplogRecord } from '../../ipc/types';
+import type { OplogRecord, OplogRun } from '../../ipc/types';
 import {
   recordText,
   resultKind,
@@ -24,6 +24,8 @@ export interface HistoryItem {
   /** Texto de `untrusted_after`: la herramienta cambió tras comprobarla. */
   untrustedAfter: string | null;
   dryRun: boolean;
+  /** Lo que quedó dentro de una carpeta limpiada por partes. */
+  stayed: number;
 }
 
 export interface HistoryEntry {
@@ -137,6 +139,10 @@ function itemOf(record: OplogRecord): HistoryItem {
         : null,
     untrustedAfter: untrustedAfterOf(detail),
     dryRun: record['dry_run'] === true,
+    stayed:
+      kind === 'contentsRecycled' || kind === 'partiallyFreed'
+        ? Number(detail?.match(/\bfailed=(\d{1,9})\b/)?.[1] ?? 0)
+        : 0,
   };
 }
 
@@ -144,6 +150,7 @@ function runKind(items: HistoryItem[]): ResultKind | 'partial' {
   const kinds = new Set(items.map((i) => i.kind));
   if (kinds.size === 1) return items[0]?.kind ?? 'other';
   const good = items.filter((i) => MOVED.has(i.kind) || i.kind === 'commandRan').length;
+  if (good === items.length && items.every((i) => MOVED.has(i.kind))) return 'recycled';
   if (good === 0) return items.some((i) => i.kind === 'failed') ? 'failed' : 'skipped';
   return 'partial';
 }
@@ -152,7 +159,7 @@ function runKind(items: HistoryItem[]): ResultKind | 'partial' {
  * Agrupa los registros (del más nuevo al más viejo, como los entrega el backend) en entradas:
  * registros seguidos de la misma regla y acción, con horas cercanas.
  */
-export function groupHistory(records: readonly OplogRecord[], pageOffset: number): HistoryEntry[] {
+export function groupHistory(records: readonly OplogRecord[], keyPrefix = ''): HistoryEntry[] {
   const entries: HistoryEntry[] = [];
   let current: { entry: HistoryEntry; oldest: number | null; rule: string; action: string } | null =
     null;
@@ -175,7 +182,7 @@ export function groupHistory(records: readonly OplogRecord[], pageOffset: number
       return;
     }
     const entry: HistoryEntry = {
-      key: `${pageOffset + index}`,
+      key: `${keyPrefix}${index}`,
       time,
       ruleId: rule === '' ? null : rule,
       drive: null,
@@ -200,29 +207,71 @@ export function groupHistory(records: readonly OplogRecord[], pageOffset: number
   return entries;
 }
 
-/** Las limpiezas de un mismo día, con lo que liberaron entre todas. */
-export interface HistoryDay {
+/** Una fila del Historial: una limpieza o, en lo anterior a la 0.4, todas las de un día. */
+export interface HistoryRun {
   key: string;
-  /** Hora de la entrada más reciente del día (ms), o `null` para las entradas sin fecha. */
+  /** Los registros son de un día entero, no de una limpieza. */
+  day: boolean;
   time: number | null;
-  /** Bytes que salieron de su sitio ese día; las simulaciones no cuentan. */
-  freedBytes: number;
   entries: HistoryEntry[];
+  /** Registros que el motor dejó fuera por ser demasiados. */
+  omitted: number;
+  recycledBytes: number;
+  permanentBytes: number;
+  cloudBytes: number;
+  /** Lo que dicen haber liberado las herramientas, si se lanzó alguna. */
+  toolBytes: number | null;
+  emptiedBin: boolean;
+  /** Elementos que no se limpiaron. */
+  left: number;
+  dryRun: boolean;
+  /** Mandó algo a la Papelera y no consta que se vaciara después. */
+  restorable: boolean;
 }
 
-/** Agrupa por día local las entradas, que llegan de la más reciente a la más antigua. */
-export function groupByDay(entries: readonly HistoryEntry[]): HistoryDay[] {
-  const days: HistoryDay[] = [];
-  for (const entry of entries) {
-    const key = entry.time === null ? 'unknown' : new Date(entry.time).toDateString();
-    let day = days.at(-1);
-    if (day === undefined || day.key !== key) {
-      day = { key, time: entry.time, freedBytes: 0, entries: [] };
-      days.push(day);
+const ALL_DRIVES = '*';
+
+/** Las filas, de la más reciente a la más antigua; `runs` tiene que empezar por la última limpieza. */
+export function describeRuns(runs: readonly OplogRun[]): HistoryRun[] {
+  // Discos cuya Papelera se vació después de lo que se está mirando.
+  const emptied = new Set<string>();
+  return runs.map((run, index) => {
+    const entries = groupHistory(run.records, `${index}-`);
+    const real = entries.filter((e) => !e.dryRun);
+    const sum = (destination: Destination) =>
+      real.reduce((n, e) => (e.destination === destination ? n + e.movedBytes : n), 0);
+    let restorable = false;
+    for (const entry of real) {
+      if (!entry.items.some((i) => MOVED.has(i.kind))) continue;
+      if (entry.destination === 'bin') emptied.add(entry.drive ?? ALL_DRIVES);
+      else if (entry.destination === 'recycle') {
+        restorable ||= !emptied.has(ALL_DRIVES) && !emptied.has(entry.drive ?? ALL_DRIVES);
+      }
     }
-    day.entries.push(entry);
-    // Vaciar la Papelera libera lo que ya se contó al enviarlo a ella.
-    if (!entry.dryRun && entry.destination !== 'bin') day.freedBytes += entry.movedBytes;
-  }
-  return days;
+    const tools = real.filter(
+      (e) => e.destination === 'tool' && e.items.some((i) => i.kind === 'commandRan'),
+    );
+    const untouched = (item: HistoryItem) =>
+      !MOVED.has(item.kind) && item.kind !== 'commandRan' && item.kind !== 'nothing';
+    return {
+      key: `${index}-${run.id}`,
+      day: run.day,
+      time: entries[0]?.time ?? null,
+      entries,
+      omitted: run.omitted ?? 0,
+      recycledBytes: sum('recycle'),
+      permanentBytes: sum('permanent'),
+      cloudBytes: sum('cloud'),
+      toolBytes: tools.length === 0 ? null : tools.reduce((n, e) => n + e.movedBytes, 0),
+      emptiedBin: real.some(
+        (e) => e.destination === 'bin' && e.items.some((i) => MOVED.has(i.kind)),
+      ),
+      left: real
+        .filter((e) => e.destination !== 'note')
+        .flatMap((e) => e.items)
+        .reduce((n, i) => n + (untouched(i) ? 1 : i.stayed), 0),
+      dryRun: entries.length > 0 && real.length === 0,
+      restorable,
+    };
+  });
 }

@@ -11,6 +11,14 @@ import { join } from 'node:path';
 
 import { chromium } from '@playwright/test';
 
+// Guion de la 0.3: usa la app instalada con los datos de quien la usa, limpia su caché de npm, borra las
+// tareas programadas que encuentre y cierra cualquier Spacewise abierto. Sus textos son los de antes de
+// la 0.4. Se conserva como referencia; el que se ejecuta es `journey.mjs`.
+if (!process.argv.includes('--v03')) {
+  console.error('Guion de la 0.3: limpia datos reales. Usa «pnpm e2e:installed» (journey.mjs).');
+  process.exit(2);
+}
+
 const ROOT = join(import.meta.dirname, '..', '..');
 const OUT = join(ROOT, 'test-results', 'installed-v2');
 const APP = join(process.env.LOCALAPPDATA, 'Programs', 'Spacewise', 'Spacewise.exe');

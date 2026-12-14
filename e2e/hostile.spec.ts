@@ -1,11 +1,12 @@
 import { expect, test, type Page } from '@playwright/test';
 
 import {
+  confirmScreen,
+  enterBlock,
   expandRows,
   explorerDetail,
   goTo,
   openApp,
-  reviewScreen,
   scanDriveC,
   text,
 } from './helpers';
@@ -24,8 +25,6 @@ const NEUTRALIZED: ReadonlyArray<readonly [number, number]> = [
 ];
 
 const SCRIPT = '<script>window.__pwned=1</script>';
-const IMG = '<img src=x onerror="window.__pwned=1">';
-const TEMPLATE = "{{constructor.constructor('window.__pwned=1')()}}";
 
 /** Nada se interpretó: ni se ejecutó código, ni hay nodos inyectados, ni caracteres bidi o de control crudos. */
 async function expectInert(page: Page) {
@@ -55,7 +54,7 @@ async function expectInert(page: Page) {
   expect(report.pageOverflow).toBeLessThanOrEqual(0);
 }
 
-test('nombres maliciosos: se ven como texto en resumen, explorador, tooltip, limpieza y vista previa', async ({
+test('nombres maliciosos: se ven como texto en resumen, explorador, su panel, limpieza y confirmar', async ({
   page,
 }) => {
   const dialogs: string[] = [];
@@ -66,48 +65,49 @@ test('nombres maliciosos: se ven como texto en resumen, explorador, tooltip, lim
   await openApp(page, { hostile: true });
   await scanDriveC(page);
 
-  // Resumen: los nombres y rutas de las recomendaciones salen literales. La primera coincidencia puede
-  // ser la ruta del detalle plegado de una fila (según el orden de la tabla): vale una a la vista.
-  await expect(page.getByText(SCRIPT).filter({ visible: true }).first()).toBeVisible();
-  await expect(page.getByText(TEMPLATE).filter({ visible: true }).first()).toBeVisible();
+  // Resumen: los nombres que enseñe salen literales y no se interpretan.
   await expectInert(page);
 
   // Explorador: el aria-label y el panel de detalle llevan el nombre literal; los bidi, como marca visible.
   await goTo(page, 2);
-  await page.locator('.explorer-block:not([aria-disabled])').first().dispatchEvent('click');
+  await enterBlock(page);
   const hostileBlock = page.locator(`.explorer-block[aria-label*="${SCRIPT}"]`).first();
   await expect(hostileBlock).toBeAttached();
-  await hostileBlock.focus();
-  // El nombre del bloque enfocado, en la cabecera del panel de detalle.
+  // El nombre de la pieza elegida sale en la cabecera del panel.
+  const choose = async (block: typeof hostileBlock) => {
+    await block.focus();
+    await page.keyboard.press('Space');
+  };
+  await choose(hostileBlock);
   const tooltip = explorerDetail(page).locator('.explorer-detail-name');
   await expect(tooltip).toContainText(SCRIPT);
   await expectInert(page);
   const rlo = page.locator('.explorer-block[aria-label*="U+202E"]').first();
   await expect(rlo).toBeAttached();
-  await rlo.focus();
+  await choose(rlo);
   await expect(tooltip).toContainText('U+202E');
   const control = page.locator('.explorer-block[aria-label*="U+0007"]').first();
   await expect(control).toBeAttached();
-  await control.focus();
+  await choose(control);
   await expect(tooltip).toContainText('U+001B');
   await expectInert(page);
 
-  // Vista modo mosaico.
-  await page.getByRole('button', { name: 'Tiles' }).click();
+  // En anillos.
+  await page.getByRole('button', { name: 'Rings' }).click();
   await expect(page.locator('.explorer-block').first()).toBeAttached();
   await expectInert(page);
 
-  // Limpieza y vista previa.
+  // Limpieza: elegir y confirmar.
   await goTo(page, 3);
   await expandRows(page);
-  await expect(page.getByText(IMG).first()).toBeVisible();
+  await expect(page.getByText(/<script>|<img src|\{\{constructor/).first()).toBeVisible();
   await expectInert(page);
-  await page.getByRole('button', { name: text.en.preview }).click();
-  const review = reviewScreen(page);
-  await expect(review).toBeVisible();
-  await expect(review.getByText(/<script>|<img src|\{\{constructor/).first()).toBeVisible();
+  await page.getByRole('button', { name: text.en.next, exact: true }).click();
+  const confirm = confirmScreen(page);
+  await expect(confirm).toBeVisible();
+  await expect(confirm.getByText(/<script>|<img src|\{\{constructor/).first()).toBeVisible();
   await expectInert(page);
-  await review.getByRole('button', { name: text.en.reviewBack }).click();
+  await confirm.getByRole('button', { name: text.en.back }).click();
 
   expect(dialogs).toEqual([]);
 });

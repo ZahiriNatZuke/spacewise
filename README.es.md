@@ -6,15 +6,17 @@ abierto, con licencia MIT.
 
 > English version: [README.md](README.md)
 
-![Resumen de Spacewise tras analizar el disco C: una barra reparte el espacio usado entre juegos, aplicaciones, sistema, otros y archivos personales, y debajo una tabla lista lo que se puede recuperar, con su tamaño, su riesgo y si se regenera](docs/screenshot.es.png)
+![Resumen de Spacewise tras analizar el disco C: una barra reparte el espacio usado entre juegos, aplicaciones, sistema, otros y archivos personales, y debajo dice cuánto se puede recuperar y lo que ocupa la Papelera](docs/screenshot.es.png)
 
 Hecho con Tauri 2, Rust y React.
 
 ## Qué hace
 
-- **Analiza los discos fijos** (C: primero) y muestra dónde se va el espacio, con una barra de tamaño por carpeta.
+- **Analiza los discos fijos** y muestra en qué se va el espacio, con una barra por categorías y un mapa de carpetas.
 - **Muestra las unidades extraíbles y las USB** para que veas qué contienen. Spacewise nunca limpia en ellas.
-- **Busca espacio recuperable** con una lista de reglas. Cada candidato tiene tamaño, explicación y nivel de riesgo.
+- **Busca espacio recuperable** con una lista de reglas, y separa lo que se vuelve a crear solo de lo que conviene mirar
+  antes. Puedes ver los archivos de cada limpieza antes de confirmar.
+- **Dice el espacio que de verdad se ganó**, medido en el disco, y lo que sigue ocupando la Papelera.
 - **Envía lo que borra a la Papelera de reciclaje por defecto**, para que lo puedas restaurar.
 - **Borra de forma definitiva solo en unos pocos casos**, y solo tras dos confirmaciones (ver la guía).
 - **Protege las carpetas sensibles**: las zonas protegidas se miden y se muestran con un candado, pero nunca
@@ -23,6 +25,14 @@ Hecho con Tauri 2, Rust y React.
 - **Funciona sin permisos de administrador.** Los restos del propio Windows sí los necesitan: se limpian solo cuando
   lo pides, con un ayudante aparte y tras el aviso de Windows.
 - **Se ofrece como instalador o como zip portable** que guarda sus datos junto al programa.
+
+## Cómo se ve
+
+![Explorar: el disco como un mosaico de carpetas coloreadas por categoría, con un panel al lado que detalla la carpeta elegida](docs/screenshot-explore.es.png)
+
+![Limpieza: las limpiezas en grupos, con lo que pasa si se hace cada una y su tamaño](docs/screenshot-cleanup.es.png)
+
+Las capturas usan datos de ejemplo.
 
 ## Documentación
 
@@ -63,7 +73,7 @@ modo. La guía de firma explica por qué y cómo verificar el fichero.
 
 ## Estado
 
-Spacewise está en la versión 0.1.0, la primera versión pública. La [guía de usuario](docs/guide.es.md) describe la
+Spacewise está en la versión 0.4.0. La [guía de usuario](docs/guide.es.md) describe la
 app tal como es hoy.
 
 ## Contribuir y seguridad

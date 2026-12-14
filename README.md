@@ -6,15 +6,17 @@ the MIT license.
 
 > Versión en español: [README.es.md](README.es.md)
 
-![Spacewise Summary after scanning drive C: a bar splits the used space into games, apps, system, other and personal files, and below it a table lists what can be recovered, with size, risk and whether it comes back](docs/screenshot.en.png)
+![Spacewise Summary after scanning drive C: a bar splits the used space into games, apps, system, other and personal files, and below it says how much can be recovered and what the Recycle Bin takes](docs/screenshot.en.png)
 
 Built with Tauri 2, Rust and React.
 
 ## What it does
 
-- **Scans fixed disks** (C: first) and shows where the space goes, with a size bar per folder.
+- **Scans fixed disks** and shows where the space goes, with a bar by category and a map of folders.
 - **Shows removable and USB drives** so you can see what they hold. Spacewise never cleans them.
-- **Finds recoverable space** with a rule list. Each candidate has a size, an explanation, and a risk level.
+- **Finds recoverable space** with a rule list, and separates what comes back by itself from what is worth checking
+  first. You can see the files of each cleanup before you confirm.
+- **Tells you the space you really gained**, measured on the drive, and what the Recycle Bin still holds.
 - **Sends deletions to the Recycle Bin by default**, so you can restore them.
 - **Deletes permanently only in a few cases**, and only after two confirmations (see the guide).
 - **Protects sensitive folders**: protected areas are measured and shown with a padlock, but never offer actions.
@@ -22,6 +24,14 @@ Built with Tauri 2, Rust and React.
 - **Works without administrator rights.** Windows' own leftovers need admin rights: they are cleaned only when
   you ask, through a separate helper and after the Windows prompt.
 - **Comes as an installer or as a portable zip** that keeps its data next to the program.
+
+## How it looks
+
+![Explore: the drive as tiles of folders colored by category, with a panel next to it about the chosen folder](docs/screenshot-explore.en.png)
+
+![Cleanup: the cleanups in groups, with what happens if you do each one and its size](docs/screenshot-cleanup.en.png)
+
+The screenshots use sample data.
 
 ## Documentation
 
@@ -62,7 +72,7 @@ why and how to verify the file.
 
 ## Status
 
-Spacewise is at version 0.1.0, the first public release. The [user guide](docs/guide.en.md) describes the app as it
+Spacewise is at version 0.4.0. The [user guide](docs/guide.en.md) describes the app as it
 is today.
 
 ## Contributing and security

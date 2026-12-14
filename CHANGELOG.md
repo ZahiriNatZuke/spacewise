@@ -4,6 +4,40 @@ All notable changes to Spacewise are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 [Semantic Versioning](https://semver.org/).
 
+## [0.4.0] - 2026-12-14
+
+### Added
+
+- **The space you really gained:** after a cleanup, Spacewise measures the drive and says how much more is free, apart from
+  what is in the Recycle Bin and still takes up space. History and the totals use the same figures.
+- **The files of each cleanup:** before confirming you can open the list of files of a cleanup, by folder and with a search
+  box. Those that free nothing say why.
+- **The Recycle Bin, one drive at a time:** emptying it only touches the drive you chose. It tells you the size first, and if
+  something else arrived meanwhile it deletes nothing and tells you.
+- **Progress, stop and retry:** a cleanup shows how far it is, can be stopped, keeps going if you change screen, and offers to
+  retry what failed.
+- **Google Drive:** it has its own screen, with what it uses on this PC and a map of its folders that reads only names and
+  sizes. It is only to look at.
+- **Allowed tools:** Settings lists the programs you gave permission to, and you can remove it.
+
+### Changed
+
+- **Cleanup is simpler:** one list in groups (what comes back by itself, what to check first, the Recycle Bin and what needs
+  administrator), one screen to confirm, and a button that says what is about to happen. Explore and Cleanup share the same
+  selection.
+- **Explore:** one click selects and a double click opens. The map moves from one level to the next instead of jumping, names
+  are easier to read, and a panel tells you what is inside each folder.
+- **Summary, History and Settings** are shorter and clearer. Scheduled cleanup is now in Cleanup, behind "Schedule…".
+- **"Up to":** sizes that depend on what a tool decides are marked as a maximum.
+- **Accessibility:** works with the Windows contrast themes, and the patterns are the same in the bar, the map and the
+  legend.
+
+### Fixed
+
+- **Folders cleaned in part:** when a program was using some files, the folder counted as not cleaned at all, or as cleaned
+  whole. Now the result, History, the scheduled cleanups and `spacewise-cli clean` count only what went.
+- **Cleanups inside other cleanups** are counted and run only once.
+
 ## [0.3.2] - 2026-12-13
 
 ### Fixed

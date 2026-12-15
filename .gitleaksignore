@@ -1,0 +1,4 @@
+# Solo falsos positivos históricos verificados: token ficticio de la prueba de redacción (REQ-060).
+# Mantener el análisis del historial y todas las demás detecciones.
+ce66d461b894f4c50a239256edad9dfa4bde07e7:crates/diaglog/src/lib.rs:github-pat:371
+a2b62509cee5d5e5468fb8e2c0f327ccc0e937dd:src-tauri/src/logging.rs:github-pat:324

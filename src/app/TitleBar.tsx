@@ -1,4 +1,5 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState, type MouseEvent } from 'react';
+import { emit } from '@tauri-apps/api/event';
 import { getCurrentWindow, type Window } from '@tauri-apps/api/window';
 
 import { useI18n } from '../i18n';
@@ -8,10 +9,28 @@ function nativeWindow(): Window | null {
   return '__TAURI_INTERNALS__' in window ? getCurrentWindow() : null;
 }
 
+/** Evento que pide a Rust el menú de sistema de la ventana (`window.rs`, `SYSTEM_MENU_EVENT`). */
+export const SYSTEM_MENU_EVENT = 'titlebar-system-menu';
+
+/**
+ * Punto de la ventana (píxeles CSS) donde abrir el menú de sistema. Windows lo pasa a pantalla con
+ * la escala de la ventana; la página no puede cuando hay monitores de escala distinta.
+ */
+export function menuPoint(x: number, y: number) {
+  const clamp = (n: number) => Math.min(65535, Math.max(0, Math.round(n)));
+  return { x: clamp(x), y: clamp(y) };
+}
+
+function openSystemMenu(x: number, y: number) {
+  void emit(SYSTEM_MENU_EVENT, menuPoint(x, y)).catch(() => undefined);
+}
+
 /**
  * Barra de título propia (la ventana va sin marco nativo). La zona de arrastre y el doble clic
  * para maximizar los pone Tauri con `data-tauri-drag-region`; los tres botones son botones de
- * verdad, con nombre y foco visible.
+ * verdad, con nombre y foco visible. Como en una ventana nativa: clic derecho en la barra y
+ * Alt+Espacio abren el menú de sistema (Restaurar, Mover, Tamaño, Minimizar, Maximizar, Cerrar),
+ * que pinta Windows; arrastrar una ventana maximizada la restaura por el mismo arrastre nativo.
  */
 export function TitleBar() {
   const { t } = useI18n();
@@ -42,14 +61,34 @@ export function TitleBar() {
     };
   }, []);
 
+  // Alt+Espacio: el menú aparece bajo la esquina de la barra, como en el marco nativo.
+  const barRef = useRef<HTMLElement>(null);
+  useEffect(() => {
+    if (nativeWindow() === null) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (!e.altKey || e.ctrlKey || e.metaKey || e.shiftKey || e.code !== 'Space') return;
+      e.preventDefault();
+      const box = barRef.current?.getBoundingClientRect();
+      openSystemMenu(box?.left ?? 0, box?.bottom ?? 0);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
+
+  const onContextMenu = (e: MouseEvent<HTMLDivElement>) => {
+    e.preventDefault();
+    if (nativeWindow() === null) return;
+    openSystemMenu(e.clientX, e.clientY);
+  };
+
   const run = (action: (win: Window) => Promise<void>) => () => {
     const win = nativeWindow();
     if (win !== null) void action(win).catch(() => undefined);
   };
 
   return (
-    <header className="titlebar">
-      <div className="titlebar-drag" data-tauri-drag-region>
+    <header className="titlebar" ref={barRef}>
+      <div className="titlebar-drag" data-tauri-drag-region onContextMenu={onContextMenu}>
         <span className="titlebar-mark" aria-hidden="true" data-tauri-drag-region>
           <i data-tauri-drag-region />
           <i data-tauri-drag-region />

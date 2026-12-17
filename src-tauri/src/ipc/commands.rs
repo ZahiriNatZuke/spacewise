@@ -94,8 +94,9 @@ pub fn get_node(
     scan_id: u64,
     node_id: NodeId,
     depth: Option<u32>,
+    small: Option<bool>,
 ) -> IpcResult<ExplorerView> {
-    guard::run(|| read::get_node(&state, scan_id, node_id, depth))
+    guard::run(|| read::get_node_view(&state, scan_id, node_id, depth, small.unwrap_or(false)))
 }
 
 #[tauri::command]

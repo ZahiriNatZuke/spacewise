@@ -208,7 +208,7 @@ describe('pulsar un disco del riel lleva a su Resumen desde cualquier pantalla',
       ).toBe('true');
     });
 
-    it(`desde ${name}, otro disco cambia la unidad y abre su Resumen`, async () => {
+    it(`desde ${name}, otro disco cambia la unidad y mantiene la vista`, async () => {
       const user = userEvent.setup();
       render(<App api={createMockIpc().api} language="en" />);
       await heading('Summary');
@@ -218,7 +218,7 @@ describe('pulsar un disco del riel lleva a su Resumen desde cualquier pantalla',
       expect(others.length).toBeGreaterThan(1);
       await user.click(others[1] as HTMLElement);
 
-      await heading('Summary');
+      await heading(title);
       expect(others[1]?.getAttribute('aria-pressed')).toBe('true');
     });
   }

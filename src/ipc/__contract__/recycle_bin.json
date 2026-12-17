@@ -1,6 +1,7 @@
 {
   "full": {
     "bytes": 4096,
+    "capacity": 12884901888,
     "items": 2
   },
   "minimal": null

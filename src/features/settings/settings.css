@@ -8,7 +8,7 @@
 /* Índice a la izquierda, líneas a la derecha. */
 .settings-groups {
   display: grid;
-  grid-template-columns: var(--size-field-sm) minmax(0, var(--size-page));
+  grid-template-columns: var(--size-field-sm) minmax(0, 1fr);
   gap: var(--space-7);
   align-items: start;
 }
@@ -198,5 +198,19 @@
     position: static;
     display: flex;
     flex-wrap: wrap;
+  }
+}
+
+/* Ancho (--bp-wide, 1400 px): las líneas de cada grupo corren en dos columnas. */
+@media (width >= 1400px) {
+  .settings-lines {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    column-gap: var(--space-8);
+    align-items: start;
+    border-top: 0;
+  }
+  .settings-lines > .settings-section {
+    border-top: var(--stroke-rule) solid var(--color-rule-strong);
   }
 }

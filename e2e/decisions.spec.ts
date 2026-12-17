@@ -130,7 +130,14 @@ test('Explorar: «Añadir a la limpieza» marca la carpeta y abre Limpieza con s
   const row = (id: number) => page.locator(`.clean-row:has([data-cand-id="${id}"])`);
   await expect(row(2)).toBeVisible();
   await expect(row(2).locator('.clean-open')).toHaveAttribute('aria-expanded', 'true');
-  await expect(row(2).getByRole('checkbox').first()).toBeChecked();
+  // En el mock su herramienta es de versión desconocida: no cuenta hasta darle permiso (0.4.1).
+  const box = row(2).getByRole('checkbox').first();
+  await expect(box).toBeDisabled();
+  await row(2)
+    .getByRole('button', { name: /^Dar permiso a / })
+    .click();
+  await expect(box).toBeEnabled();
+  await expect(box).toBeChecked();
   // Otra fila sin añadir sigue sin marcar.
   await expect(row(3).getByRole('checkbox').first()).not.toBeChecked();
   // De vuelta en Explorar, el panel dice que ya está.

@@ -143,7 +143,7 @@ struct FakeBackend {
     manual_exclusions: AtomicUsize,
 }
 
-fn unique_lock_name() -> String {
+pub(super) fn unique_lock_name() -> String {
     static N: AtomicU32 = AtomicU32::new(0);
     format!(
         r"Local\Spacewise-test-{}-{}-cleanup",
@@ -446,6 +446,7 @@ fn unknown_tool_launch(reason: &str) -> Preview {
         exe: PathBuf::from(r"C:\Herramientas\uv.exe"),
         script: None,
         command_line: r#""C:\Herramientas\uv.exe" cache prune"#.to_owned(),
+        manual_line: r"& 'C:\Herramientas\uv.exe' cache prune".to_owned(),
         verification: VerificationStatus::Unknown {
             reason: reason.to_owned(),
         },

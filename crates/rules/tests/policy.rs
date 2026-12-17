@@ -31,9 +31,9 @@ fn rule(id: &str) -> Rule {
 }
 
 #[test]
-fn req022_seed_has_30_actionable_25_executable_5_guide_13_elevated_4_informative() {
+fn req022_seed_has_31_actionable_30_executable_1_guide_13_elevated_4_informative() {
     let all = rules();
-    assert_eq!(all.len(), 47);
+    assert_eq!(all.len(), 48);
     let class = |r: &Rule| classify(r, VolumeClass::Fixed);
     let executable: Vec<&Rule> = all
         .iter()
@@ -48,7 +48,7 @@ fn req022_seed_has_30_actionable_25_executable_5_guide_13_elevated_4_informative
         .filter(|r| matches!(class(r), Actionability::Informative(_)))
         .count();
 
-    assert_eq!(executable.len(), 25);
+    assert_eq!(executable.len(), 30);
     assert_eq!(
         ids(executable
             .iter()
@@ -69,19 +69,10 @@ fn req022_seed_has_30_actionable_25_executable_5_guide_13_elevated_4_informative
             .iter()
             .filter(|r| matches!(r.method, Method::Delete | Method::Recycle))
             .count(),
-        18
+        23
     );
-    assert_eq!(
-        ids(guide.iter().copied()),
-        set(&[
-            "playwright-browsers",
-            "huggingface-cache",
-            "jetbrains-toolbox",
-            "jetbrains-caches",
-            "recycle-bin",
-        ])
-    );
-    assert_eq!(executable.len() + guide.len(), 30);
+    assert_eq!(ids(guide.iter().copied()), set(&["recycle-bin"]));
+    assert_eq!(executable.len() + guide.len(), 31);
     // With admin, only through the helper (REQ-093).
     let elevated = all
         .iter()
@@ -302,18 +293,19 @@ fn req050_command_rules_never_allow_it() {
             "nuget-cache"
         ])
     );
-    // Of the 25 `seguro` + `regenerates` rules: 13 allow it, 5 are executable `command`,
-    // and the other 7 are guide `command` or need admin.
+    // Of the 23 `seguro` + `regenerates` rules: 13 allow it, 5 are executable `command`,
+    // and the other 5 are guide `command` or need admin (0.4.1: the Playwright browsers and
+    // the JetBrains caches went to `revisar`, moved by the app).
     let safe_regen: Vec<&Rule> = all
         .iter()
         .filter(|r| r.risk == Risk::Safe && r.regenerates)
         .collect();
-    assert_eq!(safe_regen.len(), 25);
+    assert_eq!(safe_regen.len(), 23);
     let rest = ids(safe_regen
         .iter()
         .copied()
         .filter(|r| !permanent_delete_eligible(r, VolumeClass::Fixed) && !five.contains(&r.id)));
-    assert_eq!(rest.len(), 7);
+    assert_eq!(rest.len(), 5);
     for r in all.iter().filter(|r| rest.contains(&r.id)) {
         assert!(
             (r.method == Method::Command && r.guide_only) || r.requires_admin,

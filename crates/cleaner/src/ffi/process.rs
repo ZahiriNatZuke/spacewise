@@ -20,8 +20,10 @@ use std::os::windows::ffi::OsStrExt;
 use std::os::windows::io::{FromRawHandle, OwnedHandle};
 use std::path::Path;
 use std::ptr::null_mut;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use windows::Win32::Foundation::{
     CloseHandle, HANDLE, HANDLE_FLAG_INHERIT, HANDLE_FLAGS, SetHandleInformation, WAIT_TIMEOUT,
@@ -33,8 +35,9 @@ use windows::Win32::Storage::FileSystem::{
 };
 use windows::Win32::System::JobObjects::{
     AssignProcessToJobObject, CreateJobObjectW, JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE,
-    JOBOBJECT_EXTENDED_LIMIT_INFORMATION, JobObjectExtendedLimitInformation,
-    SetInformationJobObject, TerminateJobObject,
+    JOBOBJECT_BASIC_AND_IO_ACCOUNTING_INFORMATION, JOBOBJECT_EXTENDED_LIMIT_INFORMATION,
+    JobObjectBasicAndIoAccountingInformation, JobObjectExtendedLimitInformation,
+    QueryInformationJobObject, SetInformationJobObject, TerminateJobObject,
 };
 use windows::Win32::System::Pipes::CreatePipe;
 use windows::Win32::System::Threading::{
@@ -61,7 +64,34 @@ pub struct RawOutcome {
     pub stdout_truncated: bool,
     /// More than `cap` bytes were written to `stderr`.
     pub stderr_truncated: bool,
+    /// The job was ended early, before it exited by itself or timed out.
+    pub stopped: Option<Stopped>,
 }
+
+/// Why a launch was ended early.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Stopped {
+    /// The person stopped the cleanup.
+    Cancelled,
+    /// The tool said it waits for another program to release a lock, and it was still waiting
+    /// after the grace time.
+    InUse,
+}
+
+/// What the launch watches while the child runs.
+pub struct Watch<'a> {
+    /// Set when the person stops the cleanup: the job is ended at once.
+    pub cancel: Option<&'a AtomicBool>,
+    /// Lowercase text a tool prints when it waits for a lock another program holds.
+    pub lock_markers: &'static [&'static str],
+    /// How long a tool may wait on a lock before the job is ended.
+    pub lock_grace: Duration,
+}
+
+/// How often the wait looks at the cancel flag and the lock markers.
+const POLL: Duration = Duration::from_millis(200);
+/// Bytes kept from the end of the last chunk, so a marker split across two reads is found.
+const MARKER_TAIL: usize = 256;
 
 /// Owns a Win32 handle and closes it on drop.
 struct Handle(HANDLE);
@@ -210,14 +240,39 @@ fn handle_list(handles: &[HANDLE; 3]) -> io::Result<AttrList> {
     Ok(attr)
 }
 
-fn read_capped(mut file: File, cap: usize) -> (Vec<u8>, bool) {
+/// Lowercase ASCII copy of `bytes` holds one of `markers`.
+fn has_marker(bytes: &[u8], markers: &[&str]) -> bool {
+    let lower = String::from_utf8_lossy(bytes).to_ascii_lowercase();
+    markers.iter().any(|m| lower.contains(m))
+}
+
+fn read_capped(
+    mut file: File,
+    cap: usize,
+    markers: &'static [&'static str],
+    saw_marker: &AtomicBool,
+) -> (Vec<u8>, bool) {
     let mut out = Vec::new();
     let mut truncated = false;
     let mut buf = [0u8; 8192];
+    let mut tail: Vec<u8> = Vec::new();
     // Keeps draining past `cap` so the child never blocks on a full pipe.
     while let Ok(n) = file.read(&mut buf) {
         if n == 0 {
             break;
+        }
+        if !markers.is_empty() {
+            tail.extend_from_slice(&buf[..n]);
+            if has_marker(&tail, markers) {
+                saw_marker.store(true, Ordering::SeqCst);
+                // Seen once: the same words must not count again with the next output.
+                tail.clear();
+            } else {
+                // New output with no wait in it: the tool got the lock and is working.
+                saw_marker.store(false, Ordering::SeqCst);
+                let keep = tail.len().saturating_sub(MARKER_TAIL);
+                tail.drain(..keep);
+            }
         }
         let room = cap.saturating_sub(out.len());
         if room >= n {
@@ -230,8 +285,36 @@ fn read_capped(mut file: File, cap: usize) -> (Vec<u8>, bool) {
     (out, truncated)
 }
 
+/// What the whole job has done so far: CPU time (100 ns units) and file operations. A tool that
+/// waits for a lock does neither; one that cleans does both. `None` when it cannot be read.
+fn job_activity(job: &Handle) -> Option<(i64, u64)> {
+    let mut info = JOBOBJECT_BASIC_AND_IO_ACCOUNTING_INFORMATION::default();
+    // SAFETY: valid job handle; `info` is writable and its size is passed.
+    unsafe {
+        QueryInformationJobObject(
+            Some(job.0),
+            JobObjectBasicAndIoAccountingInformation,
+            std::ptr::from_mut(&mut info).cast(),
+            u32::try_from(size_of_val(&info)).ok()?,
+            None,
+        )
+    }
+    .ok()?;
+    let io = info.IoInfo;
+    Some((
+        info.BasicInfo.TotalUserTime + info.BasicInfo.TotalKernelTime,
+        io.ReadOperationCount + io.WriteOperationCount + io.OtherOperationCount,
+    ))
+}
+
+/// Past this much CPU (100 ns units) or this many file operations in one poll, a tool that said
+/// it waits is working: it got the lock (uv prunes a big cache without printing anything).
+const WORKING_CPU: i64 = 200_000;
+const WORKING_OPS: u64 = 50;
+
 /// Launches `exe` with `command_line`, `env_block` and `cwd`, captures its output and waits up
-/// to `timeout`. The environment block must be UTF-16, `NUL`-separated and double-`NUL` ended.
+/// to `timeout`, ending the job early as `watch` says. The environment block must be UTF-16,
+/// `NUL`-separated and double-`NUL` ended.
 ///
 /// # Errors
 /// Any Win32 failure while preparing or starting the process.
@@ -242,6 +325,7 @@ pub fn spawn_capture(
     cwd: &Path,
     timeout: Duration,
     cap: usize,
+    watch: &Watch<'_>,
 ) -> io::Result<RawOutcome> {
     let nul = open_nul()?;
     let (out_r, out_w) = make_pipe()?;
@@ -311,22 +395,65 @@ pub fn spawn_capture(
     }
     drop(thread_h);
 
+    // One flag per stream: output on one stream does not clear a wait said on the other.
+    let out_waits = Arc::new(AtomicBool::new(false));
+    let err_waits = Arc::new(AtomicBool::new(false));
+    let markers = watch.lock_markers;
     let out_t = thread::spawn({
         let f = out_r.into_file();
-        move || read_capped(f, cap)
+        let saw = Arc::clone(&out_waits);
+        move || read_capped(f, cap, markers, &saw)
     });
     let err_t = thread::spawn({
         let f = err_r.into_file();
-        move || read_capped(f, cap)
+        let saw = Arc::clone(&err_waits);
+        move || read_capped(f, cap, markers, &saw)
     });
 
-    let ms = u32::try_from(timeout.as_millis())
-        .unwrap_or(u32::MAX - 1)
-        .min(u32::MAX - 1);
-    // SAFETY: valid process handle.
-    let waited = unsafe { WaitForSingleObject(process.0, ms) };
-    let timed_out = waited == WAIT_TIMEOUT;
-    if timed_out {
+    let started = Instant::now();
+    let mut waiting_since: Option<Instant> = None;
+    let mut last_activity: Option<(i64, u64)> = None;
+    let mut stopped = None;
+    let mut timed_out = false;
+    loop {
+        let slice = u32::try_from(POLL.as_millis()).unwrap_or(200);
+        // SAFETY: valid process handle.
+        if unsafe { WaitForSingleObject(process.0, slice) } != WAIT_TIMEOUT {
+            break;
+        }
+        if watch.cancel.is_some_and(|c| c.load(Ordering::SeqCst)) {
+            stopped = Some(Stopped::Cancelled);
+            break;
+        }
+        if out_waits.load(Ordering::SeqCst) || err_waits.load(Ordering::SeqCst) {
+            // Busy since the last poll: it got the lock and works in silence.
+            let now = job_activity(&job);
+            let working = match (last_activity, now) {
+                (Some((cpu, ops)), Some((cpu_now, ops_now))) => {
+                    cpu_now - cpu >= WORKING_CPU || ops_now.saturating_sub(ops) >= WORKING_OPS
+                }
+                _ => false,
+            };
+            last_activity = now;
+            if working {
+                waiting_since = None;
+            }
+            let since = *waiting_since.get_or_insert_with(Instant::now);
+            if since.elapsed() >= watch.lock_grace {
+                stopped = Some(Stopped::InUse);
+                break;
+            }
+        } else {
+            // It said something else since: the grace starts again at the next wait.
+            waiting_since = None;
+            last_activity = None;
+        }
+        if started.elapsed() >= timeout {
+            timed_out = true;
+            break;
+        }
+    }
+    if timed_out || stopped.is_some() {
         // SAFETY: valid job handle; kills the child and all its descendants.
         let _ = unsafe { TerminateJobObject(job.0, 1) };
         // SAFETY: valid process handle; bounded wait for the kill to land.
@@ -350,5 +477,6 @@ pub fn spawn_capture(
         stderr,
         stdout_truncated,
         stderr_truncated,
+        stopped,
     })
 }

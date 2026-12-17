@@ -115,7 +115,11 @@ export function createClient(): IpcApi {
     runElevatedRules: (scanId, candidateIds) =>
       call('run_elevated_rules', { scanId, candidateIds }),
     cancelScan: (scanId) => call('cancel_scan', { scanId }),
-    getNode: (scanId, nodeId, depth) => call('get_node', { scanId, nodeId, depth }),
+    getNode: (scanId, nodeId, depth, small) =>
+      call(
+        'get_node',
+        small === true ? { scanId, nodeId, depth, small } : { scanId, nodeId, depth },
+      ),
     getRecommendations: (scanId, offset, limit) =>
       call('get_recommendations', { scanId, offset, limit }),
     getSettings: () => call('get_settings'),

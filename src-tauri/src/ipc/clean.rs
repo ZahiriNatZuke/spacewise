@@ -15,7 +15,8 @@ use serde::Serialize;
 use spacewise_cleaner::command::{LaunchPlan, Preview, VerificationStatus, tool_name};
 use spacewise_cleaner::dry_run::{CleanReport, CommandNotRun, ItemReport, ItemResult};
 use spacewise_cleaner::engine::{
-    CancelToken, Cleaner, ConfirmError, ConfirmRequest, EmptyBinError, ItemStart, RejectedRequest,
+    CancelToken, Cleaner, ConfirmError, ConfirmRequest, DriveReading, EmptyBinError, ItemStart,
+    RejectedRequest,
 };
 use spacewise_cleaner::lock::{CleanupGuard, TryAcquire};
 use spacewise_cleaner::manual::scan_bytes_at;
@@ -34,6 +35,7 @@ use spacewise_rules::normalize::normalize;
 use spacewise_rules::policy::Actionability;
 use spacewise_rules::resolve::Resolver;
 use spacewise_scanner::volumes::VolumeClass;
+use std::cell::RefCell;
 
 use super::error::{IpcError, IpcResult};
 use super::plan_files::PlanSource;
@@ -54,6 +56,8 @@ const MAX_LOG_FILE_BYTES: u64 = 12 * 1024 * 1024;
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct PreviewCommandDto {
     pub command_line: String,
+    /// The same command for a person to paste in PowerShell (0.4.1): what «Copiar» copies.
+    pub manual_line: String,
     /// Name of the tool (`pnpm`, `npm`...), for the sentences of the screen.
     pub tool: String,
     /// Path of the executable that would run.
@@ -183,6 +187,12 @@ pub struct CleanItemDto {
     /// Why an item was skipped, refused or failed, as the log writes it (`InUse`, `win32=5`).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub detail: Option<String>,
+    /// How much the free space of its drive grew while this item ran (0.4.1): the exact figure
+    /// of a tool. Omitted when it could not be measured.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub disk_freed: Option<u64>,
+    /// It was sent to the Recycle Bin but Windows deleted it for good: it did not fit (0.4.1).
+    pub bin_overflowed: bool,
 }
 
 /// Event: an item of the running cleanup starts (REQ-009 of 0.4).
@@ -198,6 +208,9 @@ pub struct CleanupProgressEvent {
     /// Id inside the plan of the item that starts.
     pub id: u32,
     pub rule_id: String,
+    /// The item that just finished, with its result and exact figure (0.4.1).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub finished: Option<CleanItemDto>,
 }
 
 /// What the drive won, measured on it before and after (REQ-010 of 0.4).
@@ -292,6 +305,9 @@ pub struct CleanReportDto {
 pub struct RecycleBinDto {
     pub bytes: u64,
     pub items: u64,
+    /// Most the bin holds, in bytes (0.4.1): past it Windows deletes for good, without asking.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub capacity: Option<u64>,
 }
 
 /// Answer of `empty_recycle_bin`: what left the bin, and what the drive won.
@@ -339,56 +355,59 @@ fn not_run_reasons(result: &ItemResult) -> Vec<ReasonDto> {
 }
 
 fn clean_report_dto(report: &CleanReport, gain: GainDto) -> CleanReportDto {
-    let item = |i: &ItemReport| {
-        let (untrusted_after, contents) = match &i.result {
-            ItemResult::CommandRan {
-                untrusted_after, ..
-            } => (untrusted_after.clone(), None),
-            ItemResult::ContentsMovedToRecycleBin {
-                recycled,
-                kept,
-                failed,
-                ..
-            } => (None, Some((*recycled, *kept, *failed))),
-            _ => (None, None),
-        };
-        let left = match &i.result {
-            ItemResult::PartiallyFreed { failed, .. } => Some(*failed),
-            _ => contents.map(|c| c.2),
-        };
-        CleanItemDto {
-            id: i.candidate_id,
-            rule_id: i.rule_id.clone(),
-            path: i.path.clone(),
-            size_on_disk: i.size_on_disk,
-            action: action_token(i.action),
-            command_line: i.command_line.clone(),
-            result: i.result.token(),
-            untrusted_after,
-            contents_recycled: contents.map(|c| c.0),
-            contents_kept: contents.map(|c| c.1),
-            contents_failed: left,
-            contents_bytes: i.measured_bytes,
-            reasons: not_run_reasons(&i.result),
-            detail: match &i.result {
-                ItemResult::Skipped(_)
-                | ItemResult::Rejected(_)
-                | ItemResult::Failed(_)
-                | ItemResult::NotRecycled(_) => i.result.detail(),
-                _ => None,
-            },
-        }
-    };
     CleanReportDto {
         plan_id: report.plan_id.to_string(),
         dry_run: report.dry_run,
-        items: report.items.iter().map(item).collect(),
+        items: report.items.iter().map(clean_item_dto).collect(),
         cancelled: report.cancelled,
         lock_was_abandoned: report.lock_was_abandoned,
         log_errors: report.log_errors,
         freed_bytes: report.freed_bytes(),
         moved_to_recycle_bin_bytes: report.moved_to_recycle_bin_bytes(),
         gain,
+    }
+}
+
+fn clean_item_dto(i: &ItemReport) -> CleanItemDto {
+    let (untrusted_after, contents) = match &i.result {
+        ItemResult::CommandRan {
+            untrusted_after, ..
+        } => (untrusted_after.clone(), None),
+        ItemResult::ContentsMovedToRecycleBin {
+            recycled,
+            kept,
+            failed,
+            ..
+        } => (None, Some((*recycled, *kept, *failed))),
+        _ => (None, None),
+    };
+    let left = match &i.result {
+        ItemResult::PartiallyFreed { failed, .. } => Some(*failed),
+        _ => contents.map(|c| c.2),
+    };
+    CleanItemDto {
+        id: i.candidate_id,
+        rule_id: i.rule_id.clone(),
+        path: i.path.clone(),
+        size_on_disk: i.size_on_disk,
+        action: action_token(i.action),
+        command_line: i.command_line.clone(),
+        result: i.result.token(),
+        untrusted_after,
+        contents_recycled: contents.map(|c| c.0),
+        contents_kept: contents.map(|c| c.1),
+        contents_failed: left,
+        contents_bytes: i.measured_bytes,
+        reasons: not_run_reasons(&i.result),
+        detail: match &i.result {
+            ItemResult::Skipped(_)
+            | ItemResult::Rejected(_)
+            | ItemResult::Failed(_)
+            | ItemResult::NotRecycled(_) => i.result.detail(),
+            _ => None,
+        },
+        disk_freed: i.disk_freed,
+        bin_overflowed: i.bin_overflowed(),
     }
 }
 
@@ -741,6 +760,7 @@ pub fn build_preview(
                 };
                 PreviewCommandDto {
                     command_line: c.command_line.clone(),
+                    manual_line: c.manual_line.clone(),
                     tool: c.program.clone(),
                     exe: c.exe.clone(),
                     verification,
@@ -886,7 +906,32 @@ pub fn run_cleanup_notify(
             total: count(start.total),
             id: start.item.id,
             rule_id: start.item.rule_id.clone(),
+            finished: start.previous.map(clean_item_dto),
         });
+    };
+    // Free space and Recycle Bin of each item's own drive, read right before and right after it
+    // (0.4.1). The bin of each drive is looked up once.
+    let roots = RefCell::new(std::collections::HashMap::new());
+    let meter = |path: &str| {
+        let letter = path
+            .chars()
+            .next()
+            .filter(char::is_ascii_alphabetic)?
+            .to_ascii_uppercase();
+        let free = state.platform.free_bytes(letter)?;
+        let bin = roots
+            .borrow_mut()
+            .entry(letter)
+            .or_insert_with(|| {
+                bin_root(state, &letter.to_string())
+                    .ok()
+                    .flatten()
+                    .map(|(root, _)| root)
+            })
+            .as_ref()
+            .and_then(|root| state.backend.recycle_bin().query(root).ok())
+            .map(|info| info.bytes);
+        Some(DriveReading { free, bin })
     };
     // A folder in use goes in part: what went is measured with the scan of the plan, if it is
     // still the live one (REQ-010).
@@ -915,6 +960,7 @@ pub fn run_cleanup_notify(
             &cancel,
             Some(&observer),
             Some(&sizer),
+            Some(&meter),
         )
     })?
     .map_err(confirm_error)?;
@@ -1204,10 +1250,12 @@ fn bin_root(state: &AppState, letter: &str) -> IpcResult<Option<(BinRoot, String
 /// `InvalidArgument` (not a drive letter).
 pub fn get_recycle_bin(state: &AppState, letter: &str) -> IpcResult<Option<RecycleBinDto>> {
     Ok(bin_root(state, letter)?.and_then(|(root, _)| {
-        let info = state.backend.recycle_bin().query(&root).ok()?;
+        let bin = state.backend.recycle_bin();
+        let info = bin.query(&root).ok()?;
         Some(RecycleBinDto {
             bytes: info.bytes,
             items: info.items,
+            capacity: bin.capacity(&root),
         })
     }))
 }
@@ -1359,6 +1407,8 @@ mod item_dto_tests {
                 command_line: None,
                 result,
                 measured_bytes: None,
+                disk_freed: None,
+                bin_grew: None,
             })
             .collect();
         CleanReport {

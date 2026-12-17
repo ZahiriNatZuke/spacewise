@@ -304,7 +304,26 @@ fn deleting_saved_scans_frees_them_and_drops_a_saved_tree() {
     let deleted = saved::delete_saved_scans(&f.state).expect("delete");
     assert_eq!(deleted, size);
     assert!(read::get_node(&f.state, live, 0, None).is_ok());
-    assert_eq!(saved::get_saved_scans_size(&f.state).files, 0);
+    let list = || -> Vec<_> {
+        std::fs::read_dir(f.state.data_dir.scans_dir())
+            .map(|d| d.flatten().map(|e| e.file_name()).collect())
+            .unwrap_or_default()
+    };
+    let first = list();
+    let mut later = first.clone();
+    for _ in 0..40 {
+        if later.is_empty() {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(50));
+        later = list();
+    }
+    // A file the antivirus still has open is only pending deletion: it leaves the listing when
+    // the scanner lets go. One written again would stay.
+    assert!(
+        later.is_empty(),
+        "quedaron: {first:?}; 2 s después: {later:?}"
+    );
     assert!(saved::list_saved_scans(&f.state).is_empty());
 
     // A saved tree in memory goes with its file.

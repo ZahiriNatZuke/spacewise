@@ -8,6 +8,15 @@ fn free(cx: &Cx, values: &[Option<u64>]) {
     *cx.backend.platform.free.lock().unwrap() = values.iter().copied().collect();
 }
 
+/// The free space of the whole cleanup, `before` and `after`, with `items` items in between: each
+/// one is measured before and after it runs (0.4.1), and here those questions get no answer.
+fn free_around(cx: &Cx, values: [Option<u64>; 2], items: usize) {
+    let mut all = vec![values[0]];
+    all.extend(std::iter::repeat_n(None, items * 2));
+    all.push(values[1]);
+    free(cx, &all);
+}
+
 fn run(cx: &Cx, rules: &[&str], permanent: &[&str]) -> clean::CleanReportDto {
     let scan_id = scan(cx, "C");
     let p = preview(cx, scan_id, rules);
@@ -63,7 +72,7 @@ fn req010_a_tool_is_measured_or_said_to_be_unmeasured() {
         ([Some(1_000), None], "unknown", 0, true),
     ] {
         let cx = cx(vec![]);
-        free(&cx, &values);
+        free_around(&cx, values, 2);
         let gain = run(&cx, &["pnpm-store-prune", "crashdumps"], &[]).gain;
         assert_eq!(
             (gain.kind, gain.bytes, gain.incomplete),
@@ -82,7 +91,7 @@ fn req010_a_permanent_delete_is_measured_or_estimated_from_what_was_deleted() {
     ] {
         let cx = cx(vec![YES]);
         cx.backend.real_engine.store(true, Ordering::SeqCst);
-        free(&cx, &values);
+        free_around(&cx, values, 1);
         let report = run(&cx, &["crashdumps"], &["crashdumps"]);
         assert!(report.freed_bytes > 0, "{report:?}");
         let (kind, bytes) = match measured {

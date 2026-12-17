@@ -1,7 +1,7 @@
 .cloud-screen {
   display: grid;
   gap: var(--space-6);
-  max-width: var(--size-page);
+  max-width: var(--size-page-max);
 }
 
 .cloud-here {
@@ -21,6 +21,20 @@
 
 .cloud-map-head {
   max-width: none;
+}
+
+.cloud-figures {
+  max-width: 72ch;
+  margin-top: var(--space-2);
+}
+
+.cloud-figures ul {
+  margin: 0;
+  padding-left: var(--space-4);
+}
+
+.cloud-figures p {
+  margin: var(--space-2) 0 0;
 }
 
 .cloud-panel {
@@ -127,4 +141,28 @@
 .free-up-size {
   color: var(--color-ink-2);
   white-space: nowrap;
+}
+
+/* Ancho (--bp-wide, 1400 px): lo medido a la izquierda y las acciones a la derecha. */
+@media (width >= 1400px) {
+  .cloud-screen {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    grid-template-rows: auto 1fr;
+    column-gap: var(--space-8);
+    align-items: start;
+  }
+  .cloud-screen > :not(header, .cloud-here, .settings-lines) {
+    grid-column: 1 / -1;
+  }
+  .cloud-screen > .settings-lines {
+    grid-column: 2;
+    grid-row: 1 / span 2;
+  }
+  .cloud-screen > header,
+  .cloud-screen > .cloud-here {
+    grid-column: 1;
+  }
+  .cloud-screen .settings-lines {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }

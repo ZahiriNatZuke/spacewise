@@ -124,7 +124,15 @@ fn req086_delete_local_data_clears_the_history() {
     let _ = scan_and_wait(&f, "C");
     assert!(f.data.path().join("history").join("C.json").is_file());
     app::delete_local_data(&f.state).expect("delete");
-    assert!(!f.data.path().join("history").exists());
+    // Pending deletion while the antivirus holds a new file; written again, it would stay.
+    let history = f.data.path().join("history");
+    for _ in 0..40 {
+        if !history.exists() {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
+    assert!(!history.exists());
     assert!(
         history::get_scan_history(&f.state)
             .expect("history")

@@ -2,7 +2,7 @@ import { useState } from 'react';
 
 import { useI18n } from '../../i18n';
 import { localeOf } from '../../i18n/format';
-import type { IpcApi } from '../../ipc/types';
+import type { CandidateDto, IpcApi } from '../../ipc/types';
 import { UntrustedText } from '../../lib/UntrustedText';
 import { copyText } from './cleanup-model';
 
@@ -17,6 +17,25 @@ export function Icon({ name }: { name: keyof typeof PATHS }) {
     <svg className="clean-icon" data-icon={name} viewBox="0 0 16 16" aria-hidden="true">
       <path d={PATHS[name]} />
     </svg>
+  );
+}
+
+/**
+ * Lo que la persona hace a mano (0.4.1): los pasos como texto, sin botón, y debajo el comando que
+ * sí se pega tal cual en PowerShell. Nunca un botón «Copiar» sobre prosa o menús.
+ */
+export function ByHand({ candidate, command }: { candidate: CandidateDto; command?: string }) {
+  const { lang } = useI18n();
+  const steps = lang === 'es' ? candidate.steps_es : candidate.steps_en;
+  return (
+    <>
+      {steps !== undefined && (
+        <p className="clean-steps">
+          <UntrustedText value={steps} />
+        </p>
+      )}
+      {command !== undefined && <CopyLine text={command} />}
+    </>
   );
 }
 

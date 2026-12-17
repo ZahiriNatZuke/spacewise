@@ -26,8 +26,8 @@ use spacewise_cleaner::decide::{Order, RejectReason, Requested};
 use spacewise_cleaner::delete::{CleanOutcome, DeleteOutcome};
 use spacewise_cleaner::dry_run::{CommandNotRun, ItemResult};
 use spacewise_cleaner::engine::{
-    CancelToken, Cleaner, ConfirmError, ConfirmRequest, EmptyBinError, Executor, ItemStart,
-    RejectedRequest, SystemExecutor,
+    CancelToken, Cleaner, ConfirmError, ConfirmRequest, DriveReading, EmptyBinError, Executor,
+    ItemStart, RejectedRequest, SystemExecutor,
 };
 use spacewise_cleaner::lock::{CleanupLock, TryAcquire};
 use spacewise_cleaner::oplog::{OpAction, OpLog, OpRecord};
@@ -257,6 +257,7 @@ fn three_item_plan(env: &Env) -> Vec<PlannedItem> {
         exe: PathBuf::from(r"C:\fake\uv.exe"),
         script: None,
         command_line: r#""C:\fake\uv.exe" cache prune"#.to_owned(),
+        manual_line: r"& 'C:\fake\uv.exe' cache prune".to_owned(),
         verification: VerificationStatus::Verified,
         sha256: Some("aa".to_owned()),
         blocked: None,
@@ -735,9 +736,56 @@ fn an_observer_hears_each_item_before_it_starts_and_none_that_does_not() {
             &token,
             Some(&observer),
             None,
+            None,
         )
         .unwrap();
     assert_eq!(*heard.borrow(), [(0, 3, 0, 0), (1, 3, 1, 1)]);
+}
+
+/// 0.4.1: each step says what the drive won while it ran, and the observer of the next one
+/// hears the finished step, so the screen can list it while the rest runs.
+#[test]
+fn each_item_gets_what_the_drive_won_while_it_ran_and_the_next_one_hears_it() {
+    let e = env();
+    let fake = Fake::new();
+    let cleaner = Cleaner::new(&e.lock, &e.log, &fake);
+    let id = cleaner.plans.insert(three_item_plan(&e));
+    // Free space read before and after each item: +40, +0, then a drive that shrank (other
+    // programs wrote): never a negative figure.
+    let reads = RefCell::new(vec![100_u64, 140, 140, 140, 140, 120].into_iter());
+    let meter = |_: &str| {
+        reads
+            .borrow_mut()
+            .next()
+            // The bin is read with it: here it moves twice as much as the free space.
+            .map(|free| DriveReading {
+                free,
+                bin: Some(free * 2),
+            })
+    };
+    let previous = RefCell::new(Vec::new());
+    let observer = |start: &ItemStart<'_>| {
+        previous
+            .borrow_mut()
+            .push(start.previous.map(|p| (p.candidate_id, p.disk_freed)));
+    };
+    let report = cleaner
+        .confirm_observed(
+            &request(&id, &[0, 1, 2], &[]),
+            &CancelToken::new(),
+            Some(&observer),
+            None,
+            Some(&meter),
+        )
+        .unwrap();
+    let won: Vec<Option<u64>> = report.items.iter().map(|i| i.disk_freed).collect();
+    assert_eq!(won, [Some(40), Some(0), Some(0)]);
+    let grew: Vec<Option<u64>> = report.items.iter().map(|i| i.bin_grew).collect();
+    assert_eq!(grew, [Some(80), Some(0), Some(0)]);
+    assert_eq!(
+        *previous.borrow(),
+        [None, Some((0, Some(40))), Some((1, Some(0)))]
+    );
 }
 
 // --- cancellation ---

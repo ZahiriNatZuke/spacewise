@@ -4,6 +4,65 @@ All notable changes to Spacewise are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 [Semantic Versioning](https://semver.org/).
 
+## [0.4.1] - 2026-12-17
+
+### Added
+
+- **Told before, not after:** the cleanup list checks the tools of each cleanup as soon as it opens and says, in each row,
+  whether Spacewise runs it on its own (verified) or why it can't: it needs your permission (with the button right there),
+  it can't be trusted, a configuration file blocks it, or it is not installed. What can't be done has no checkbox and is not
+  counted in the total, so the figure you choose is the figure that gets cleaned.
+- **A live list while cleaning:** each finished step shows up with a tick or a warning and what it freed, and the step in
+  progress says how long it has been running.
+- **The Recycle Bin limit:** before confirming, Spacewise warns when what goes to a drive's Recycle Bin is over its limit
+  (Windows would delete the rest for good without asking) or would push out the oldest items in it, and offers to delete
+  it for good knowingly instead.
+- **USB sticks and removable drives** are scanned in any format (FAT32, exFAT), with the same scan and recommendations as
+  fixed drives. Nothing on them is cleaned unless the drive has a Recycle Bin.
+- **Explore:** the "small items" block can be opened, and what is small is measured against the open folder, not the
+  whole drive.
+
+### Changed
+
+- **Exact figures:** each tool's result is measured on the drive while it runs, instead of an "up to" estimate.
+- **Google Drive:** the map tells apart what the files add up to, what Windows says is used (usually the whole Google
+  account) and what is downloaded on this PC, and explains the difference.
+- **Switching drives** keeps the screen you were on.
+- **Wider screens:** every screen uses the window's width, in two or three columns on large monitors.
+- **Title bar:** double click maximizes or restores, and right click or Alt+Space opens the Windows system menu.
+- **Wording:** sentences say what really happens ("could be freed", "free up space on this PC"), in both languages.
+
+### Fixed
+
+- **uv hanging the cleanup:** when another uv program (for example an MCP server run with `uvx`) holds its cache, uv waits
+  forever. Spacewise now stops it after 10 seconds and says the cache was in use.
+- **Stop did not stop:** it now ends the running tool at once.
+- **"You cancelled" after a permanent delete:** the Windows warning let you press its button without ticking the box, and
+  that was read as cancelling. The button now stays off until the box is ticked.
+- **Things too big for the Recycle Bin** were reported as "in the Recycle Bin" while Windows had deleted them for good.
+  The result now says so.
+- **Emptying the Recycle Bin** shows that it is working and, when done, how much was freed.
+- **The result screen** names its drive, so a result of C: is not mistaken for D:.
+- **Lines to copy** paste and run in PowerShell (NuGet and pip lines failed before), and a quote in a folder name can no
+  longer end the quoted path early. Steps to do by hand are plain text, without a Copy button.
+- **Cleanup cards** count only what their action frees: Playwright browsers apart from the profiles of its MCP browser,
+  Hugging Face model by model, and JetBrains Toolbox only its backups and downloads.
+- **Loading states** move, so a screen that is loading no longer looks stuck.
+- **A Recycle Bin filled outside the app** (for example from File Explorer) shows up when you open Cleanup or come back
+  to the window, with its button to empty it.
+- **uv that got its cache after waiting** is no longer stopped as if it were still waiting, also when it then works
+  for a long time without printing anything.
+- **"Deleted for good" only when it was:** when Windows made room in the Recycle Bin by deleting older items, what was
+  just sent is in the bin and is now reported so.
+- **A Recycle Bin limit set by policy** is taken into account for the warning before confirming.
+- **Group figures** on the choose screen no longer count what a tool will not clean.
+- **A tool Spacewise refused** for safety is no longer offered as a line to copy and run by hand.
+- **The pip line for a pip installed with `--user`** finds it.
+- **The system menu** opens where you clicked, also with monitors of different scale.
+- **Small items in Explore** show that they are loading, and Escape no longer closes them under a dialog.
+- **The pip line to paste** runs pip with `-I`, as the app does, so a `pip` folder in the current directory is never
+  taken for it.
+
 ## [0.4.0] - 2026-12-14
 
 ### Added
@@ -238,6 +297,8 @@ First public release.
 - Only NTFS drives can be scanned; FAT32 and exFAT drives are listed as not supported.
 - To stay under 1 GB of memory, one drive's analysis is kept at a time; analysing another drive discards it.
 
+[0.4.1]: https://github.com/ZahiriNatZuke/spacewise/releases/tag/v0.4.1
+[0.4.0]: https://github.com/ZahiriNatZuke/spacewise/releases/tag/v0.4.0
 [0.3.2]: https://github.com/ZahiriNatZuke/spacewise/releases/tag/v0.3.2
 [0.3.1]: https://github.com/ZahiriNatZuke/spacewise/releases/tag/v0.3.1
 [0.3.0]: https://github.com/ZahiriNatZuke/spacewise/releases/tag/v0.3.0

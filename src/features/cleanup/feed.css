@@ -1,0 +1,105 @@
+/* 0.4.1: lista en vivo de la limpieza, pasos a mano y avisos que no son botones. */
+
+.run-elapsed {
+  margin-top: var(--space-2);
+  color: var(--color-ink-2);
+  font-variant-numeric: tabular-nums;
+}
+
+.run-feed {
+  list-style: none;
+  margin: var(--space-6) 0 0;
+  padding: 0;
+  border-top: var(--stroke-rule) solid var(--color-rule);
+}
+
+.run-feed li {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  gap: var(--space-1) var(--space-3);
+  align-items: baseline;
+  padding: var(--space-3) 0;
+  border-bottom: var(--stroke-rule) solid var(--color-rule);
+}
+
+.run-feed li[data-ok='true'] .clean-icon {
+  color: var(--color-ok);
+}
+
+.run-feed li[data-ok='false'] .clean-icon {
+  color: var(--color-warn);
+}
+
+.run-feed-name {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  font-weight: 600;
+}
+
+.run-feed-path {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--color-ink-3);
+  font-weight: 400;
+}
+
+.run-feed-what {
+  text-align: end;
+  font-variant-numeric: tabular-nums;
+}
+
+.clean-steps {
+  margin-top: var(--space-2);
+  max-width: 75ch;
+  color: var(--color-ink-2);
+}
+
+.confirm-runs {
+  margin-top: var(--space-1);
+  color: var(--color-ok);
+}
+
+.clean-meta[data-other-drive] {
+  color: var(--color-warn);
+  font-weight: 600;
+}
+
+/* 0.4.1: estado de la herramienta de una limpieza por comando, visible antes de continuar. */
+.clean-tool-line {
+  grid-column: 2 / 4;
+  min-width: 0;
+}
+
+.clean-tool {
+  margin: var(--space-1) 0 0;
+  font-size: var(--font-size-sm);
+  color: var(--color-ink-2);
+}
+
+.clean-tool p {
+  margin: var(--space-1) 0 0;
+}
+
+.clean-tool button {
+  margin-top: var(--space-2);
+}
+
+.clean-tool[data-tone='ok'] {
+  color: var(--color-ok);
+}
+
+.clean-tool[data-tone='warn'] {
+  color: var(--color-warn);
+}
+
+.clean-size[data-held] {
+  text-decoration: line-through;
+  color: var(--color-ink-2);
+}
+
+/* 0.4.1: la Papelera se está vaciando. */
+.bin-working p {
+  margin: 0 0 var(--space-2);
+}

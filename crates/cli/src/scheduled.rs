@@ -310,7 +310,7 @@ fn execute(
         unattended: true,
     };
     let report = cleaner
-        .confirm_observed(&request, &CancelToken::new(), None, Some(&sizer))
+        .confirm_observed(&request, &CancelToken::new(), None, Some(&sizer), None)
         .map_err(|e| match e {
             ConfirmError::Busy => BUSY_REASON.to_owned(),
             ConfirmError::Lock(e) => e.to_string(),

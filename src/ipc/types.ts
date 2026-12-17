@@ -57,8 +57,8 @@ export interface DriveDto {
    */
   recycle_bin: boolean;
   /**
-   * It can be scanned: NTFS on fixed and removable drives, any file system on a network drive,
-   * never a cloud virtual drive (REQ-087, REQ-099).
+   * It can be scanned: NTFS on fixed drives, any file system on a removable or network drive,
+   * never a cloud virtual drive (REQ-087, REQ-098, REQ-099).
    */
   scannable: boolean;
   /** Virtual drive of a cloud client: listed as «Nube», never scanned (REQ-087). */
@@ -207,6 +207,9 @@ export interface CandidateDto {
   has_settings_action: boolean;
   /** Only `guide` candidates: the rule's command text to copy, never run (REQ-022). */
   guide_text?: string;
+  /** What the person does by hand, plain text never offered to copy (use `pickLocalized`). */
+  steps_es?: string;
+  steps_en?: string;
   /** Only `informative` candidates: the official action as text to copy (REQ-022). */
   official_action?: string;
   node_id: NodeId;
@@ -368,6 +371,8 @@ export type Verification = 'verified' | 'unknown' | 'untrusted' | 'not_verified'
 
 export interface PreviewCommandDto {
   command_line: string;
+  /** The same command for a person to paste in PowerShell: what «Copiar» copies, never `command_line`. */
+  manual_line: string;
   /** Name of the tool (`pnpm`, `npm`...), for the sentences of the screen. */
   tool: string;
   /** Path of the executable that would run. */
@@ -464,6 +469,10 @@ export interface CleanItemDto {
   reasons?: ReasonDto[];
   /** Why it was skipped, refused or failed, as the log writes it (`InUse`, `win32=5`). */
   detail?: string;
+  /** How much its drive's free space grew while it ran: the exact figure of a tool. Absent when it could not be measured. */
+  disk_freed?: number;
+  /** Sent to the Recycle Bin, but Windows deleted it for good: it did not fit in the bin. */
+  bin_overflowed: boolean;
 }
 
 /** Event: an item of the running cleanup starts. */
@@ -477,6 +486,8 @@ export interface CleanupProgressEvent {
   /** Id inside the plan of the item that starts. */
   id: number;
   rule_id: string;
+  /** The item that just finished, with its result and exact figure: the screen lists it live. */
+  finished?: CleanItemDto;
 }
 
 /** What the drive won, read from its free space before and after. */
@@ -544,6 +555,11 @@ export interface ApprovedToolDto {
 export interface RecycleBinDto {
   bytes: number;
   items: number;
+  /**
+   * Most the bin holds, in bytes (0.4.1). Past it Windows deletes for good, without asking, the
+   * oldest items, also ones just sent. Absent when Windows keeps no value for it.
+   */
+  capacity?: number;
 }
 
 /** What left the Recycle Bin of a drive, and what the drive won. */
@@ -978,7 +994,11 @@ export interface IpcApi {
   /** Runs the rules of these `elevated` candidates; Windows asks for permission first. */
   runElevatedRules(scanId: number, candidateIds: number[]): Promise<ElevatedReportDto>;
   cancelScan(scanId: number): Promise<void>;
-  getNode(scanId: number, nodeId: NodeId, depth?: number): Promise<ExplorerView>;
+  /**
+   * With `small`, the children of the node are the ones the map groups as «small items»
+   * (largest first, up to 200, each as a leaf), so they can be listed and opened.
+   */
+  getNode(scanId: number, nodeId: NodeId, depth?: number, small?: boolean): Promise<ExplorerView>;
   getRecommendations(scanId: number, offset: number, limit: number): Promise<RecommendationsPage>;
   getSettings(): Promise<SettingsDto>;
   setSettings(settings: Settings): Promise<SettingsDto>;

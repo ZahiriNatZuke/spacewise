@@ -3,11 +3,11 @@ import { useEffect, useId, useRef, useState } from 'react';
 import { useApp } from '../../app/state';
 import { useI18n } from '../../i18n';
 import type { DriveDto } from '../../ipc/types';
-import { canScan } from './DriveList';
+import { canScan, hasMft } from './DriveList';
 
 /**
  * Este disco admite el análisis como administrador: hay ayudante junto a la app y el disco tiene
- * MFT. Un disco de red se recorre sin permisos (REQ-099 de la 0.3).
+ * MFT. Un disco de red, o un USB en exFAT o FAT32, se recorre sin permisos (REQ-099 de la 0.3).
  */
 export function useElevatedScan(drive: DriveDto | undefined): boolean {
   const { api } = useApp();
@@ -22,7 +22,9 @@ export function useElevatedScan(drive: DriveDto | undefined): boolean {
       alive = false;
     };
   }, [api]);
-  return available && drive !== undefined && drive.class !== 'network' && canScan(drive);
+  return (
+    available && drive !== undefined && drive.class !== 'network' && canScan(drive) && hasMft(drive)
+  );
 }
 
 interface Props {

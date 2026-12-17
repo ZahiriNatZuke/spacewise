@@ -261,6 +261,70 @@ input[type='checkbox']:disabled {
   stroke-linejoin: round;
 }
 
+/* Carga: el icono gira y, debajo, corre una barra indeterminada. Con «reducir animaciones» no hay
+   giro ni barra que cruza: solo un pulso lento de opacidad, para que algo se siga moviendo. */
+.state[aria-busy='true'] .state-icon {
+  animation: loading-spin var(--duration-spin) linear infinite;
+}
+
+.loading-bar {
+  position: relative;
+  width: var(--size-loading-bar-width);
+  max-width: 100%;
+  height: var(--size-loading-bar);
+  overflow: hidden;
+  background: var(--color-rule);
+  border-radius: var(--radius-control);
+}
+
+.loading-bar::after {
+  content: '';
+  position: absolute;
+  inset-block: 0;
+  inset-inline-start: 0;
+  width: 40%;
+  background: var(--color-action);
+  border-radius: inherit;
+  animation: loading-slide var(--duration-indeterminate) ease-in-out infinite;
+}
+
+@keyframes loading-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes loading-slide {
+  from {
+    transform: translateX(-100%);
+  }
+  to {
+    transform: translateX(250%);
+  }
+}
+
+@keyframes loading-pulse {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.35;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .state[aria-busy='true'] .state-icon,
+  .loading-bar::after {
+    transform: none;
+    animation: loading-pulse var(--duration-pulse) ease-in-out infinite !important;
+  }
+
+  .loading-bar::after {
+    width: 100%;
+  }
+}
+
 .state-title {
   margin: 0;
   font-size: var(--font-size-md);
@@ -816,4 +880,26 @@ input[type='checkbox']:disabled {
 
 :root[data-patterns='on'] .risk[data-risk='peligroso'] {
   text-decoration-style: dotted;
+}
+
+/* Texto corrido a una medida legible dentro de su bloque, por ancha que sea la ventana. */
+:is(
+  .history-note,
+  .sched-note,
+  .cloud-note,
+  .duplicates-intro,
+  .duplicates-muted,
+  .settings-hint,
+  .clean-meta,
+  .clean-why,
+  .confirm-box p,
+  .clean-group-head p,
+  .clean-row-text,
+  .state-text
+) {
+  max-width: var(--size-measure);
+}
+
+.rail .loading-bar {
+  margin-inline: var(--space-2);
 }

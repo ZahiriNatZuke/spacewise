@@ -70,7 +70,7 @@ describe('al abrir la app', () => {
     expect(screen.getByRole('group', { name: 'En qué se usa el disco' })).toBeTruthy();
     // Cada cifra de entonces lleva su fecha (REQ-023).
     expect(screen.getByText(/^libres el /)).toBeTruthy();
-    expect(screen.getByText('Entonces se podían recuperar hasta 5 GB')).toBeTruthy();
+    expect(screen.getByText('Entonces se podrían liberar hasta 5 GB')).toBeTruthy();
     // Limpiar exige un análisis de ahora: la acción principal es analizar.
     expect(screen.queryByRole('button', { name: 'Elegir qué limpiar' })).toBeNull();
     const scan = screen.getByRole('button', { name: 'Analizar ahora' });
@@ -92,7 +92,7 @@ describe('al abrir la app', () => {
     expect(saved!.cleanedBytes).toBe(0);
     // La misma cuenta que enseñan Resumen y Limpieza, no todo lo que encontró el motor: lo que hay
     // que hacer a mano no se ofrece como recuperable.
-    const shown = screen.getByRole('heading', { name: /^Puedes recuperar/ }).parentElement!;
+    const shown = screen.getByRole('heading', { name: /^Se podrían liberar/ }).parentElement!;
     const gib = [...shown.textContent!.matchAll(/([\d,]+) GB/g)]
       .map((m) => Number(m[1]!.replace(',', '.')))
       .reduce((a, b) => a + b, 0);

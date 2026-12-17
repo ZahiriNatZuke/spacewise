@@ -72,7 +72,7 @@ why and how to verify the file.
 
 ## Status
 
-Spacewise is at version 0.4.0. The [user guide](docs/guide.en.md) describes the app as it
+Spacewise is at version 0.4.1. The [user guide](docs/guide.en.md) describes the app as it
 is today.
 
 ## Contributing and security

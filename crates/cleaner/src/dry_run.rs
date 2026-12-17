@@ -104,6 +104,10 @@ pub enum CommandNotRun {
     Error,
     /// The stored plan has no command for this item, or no runner is configured.
     NoRunner,
+    /// The tool waited for another program to release its cache and was stopped (0.4.1).
+    InUse,
+    /// The person stopped the cleanup while the tool ran.
+    Cancelled,
 }
 
 impl CommandNotRun {
@@ -116,6 +120,8 @@ impl CommandNotRun {
             Self::Blocked => "blocked",
             Self::Error => "error",
             Self::NoRunner => "no_runner",
+            Self::InUse => "tool_in_use",
+            Self::Cancelled => "cancelled",
         }
     }
 }
@@ -179,6 +185,8 @@ impl ItemResult {
                     }
                     CommandError::Guide(_) => CommandNotRun::Guide,
                     CommandError::Blocked(_) => CommandNotRun::Blocked,
+                    CommandError::InUse { .. } => CommandNotRun::InUse,
+                    CommandError::Cancelled => CommandNotRun::Cancelled,
                     _ => CommandNotRun::Error,
                 };
                 Self::CommandNotRun {
@@ -275,6 +283,15 @@ pub struct ItemReport {
     /// Bytes of the scan that went from a folder sent entry by entry. `None` when nobody could
     /// measure it (the scan is gone).
     pub measured_bytes: Option<u64>,
+    /// How much the free space of the item's drive grew while this item ran, measured right
+    /// before and right after it (0.4.1). `None` when it could not be measured. For a tool this
+    /// is what it freed; for an item sent to the Recycle Bin, growth means Windows deleted it
+    /// for good instead (it did not fit in the bin).
+    pub disk_freed: Option<u64>,
+    /// How much the Recycle Bin of that drive grew while this item ran (0.4.1). `None` when it
+    /// could not be read. Tells a Windows purge of older items (the bin grows with what was
+    /// sent) from one of what was just sent (it does not).
+    pub bin_grew: Option<u64>,
 }
 
 impl ItemReport {
@@ -307,7 +324,20 @@ impl ItemReport {
             command_line: item.command.as_ref().map(|c| c.command_line.clone()),
             result,
             measured_bytes: None,
+            disk_freed: None,
+            bin_grew: None,
         }
+    }
+
+    /// Sent to the Recycle Bin, but the drive won at least half of it and the bin did not grow
+    /// by half of it: Windows deleted it for good because it did not fit in the bin (0.4.1).
+    /// When Windows made room by deleting older items, the drive wins too, but the bin grows
+    /// with what was sent: that item is in the bin. Unread, the bin does not rule it out.
+    #[must_use]
+    pub fn bin_overflowed(&self) -> bool {
+        let sent = self.sent_bytes();
+        let half = |bytes: u64| bytes.saturating_mul(2) >= sent;
+        sent > 0 && self.disk_freed.is_some_and(half) && !self.bin_grew.is_some_and(half)
     }
 
     /// The log line of this item (REQ-034).
@@ -331,6 +361,13 @@ impl ItemReport {
                 (sent, detail.map(|d| with_sent(&d, sent)))
             }
             _ => (self.size_on_disk, detail),
+        };
+        let detail = match self.disk_freed {
+            Some(won) => Some(match detail {
+                Some(d) => format!("{d} | disk_freed={won}"),
+                None => format!("disk_freed={won}"),
+            }),
+            None => detail,
         };
         OpRecord {
             rule_id: self.rule_id.clone(),
@@ -372,8 +409,10 @@ impl CleanReport {
     /// Bytes moved to the Recycle Bin: not free yet (REQ-029).
     #[must_use]
     pub fn moved_to_recycle_bin_bytes(&self) -> u64 {
+        // What Windows deleted for good because it did not fit is not in the bin (0.4.1).
         self.items
             .iter()
+            .filter(|i| !i.bin_overflowed())
             .map(ItemReport::sent_bytes)
             .fold(0, u64::saturating_add)
     }
@@ -404,5 +443,51 @@ impl CleanReport {
                 )
             })
             .collect()
+    }
+}
+
+#[cfg(test)]
+mod overflow_tests {
+    use std::path::PathBuf;
+
+    use super::{ItemReport, ItemResult};
+    use crate::plan::PlannedAction;
+
+    const MIB: u64 = 1024 * 1024;
+
+    fn sent(disk_freed: Option<u64>, bin_grew: Option<u64>) -> ItemReport {
+        ItemReport {
+            candidate_id: 0,
+            rule_id: "r".to_owned(),
+            path: r"D:\x".to_owned(),
+            size_on_disk: 100 * MIB,
+            action: PlannedAction::Recycle,
+            command_line: None,
+            result: ItemResult::MovedToRecycleBin {
+                bin_path: PathBuf::from(r"D:\$Recycle.Bin\x"),
+            },
+            measured_bytes: None,
+            disk_freed,
+            bin_grew,
+        }
+    }
+
+    /// Found by the result review of 0.4.1: Windows made room by deleting older items, so the
+    /// drive won, but what was sent is in the bin and can be restored.
+    #[test]
+    fn a_purge_of_older_items_is_not_this_item_deleted_for_good() {
+        assert!(!sent(Some(60 * MIB), Some(100 * MIB)).bin_overflowed());
+        assert!(!sent(Some(60 * MIB), Some(50 * MIB)).bin_overflowed());
+    }
+
+    #[test]
+    fn what_did_not_go_into_the_bin_was_deleted_for_good() {
+        assert!(sent(Some(100 * MIB), Some(0)).bin_overflowed());
+        assert!(sent(Some(100 * MIB), Some(10 * MIB)).bin_overflowed());
+        // The bin unread: the drive alone decides, as before.
+        assert!(sent(Some(100 * MIB), None).bin_overflowed());
+        // The drive did not win: nothing was deleted, whatever the bin says.
+        assert!(!sent(Some(0), Some(0)).bin_overflowed());
+        assert!(!sent(None, Some(0)).bin_overflowed());
     }
 }

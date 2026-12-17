@@ -82,6 +82,15 @@ export function BinMessage({ drive }: { drive: DriveDto }) {
   const { state } = useApp();
   const { t, bytes } = useI18n();
   const outcome = state.binOutcome?.letter === drive.letter ? state.binOutcome : null;
+  // 0.4.1: mientras Windows vacía se ve que trabaja; con muchos archivos tarda minutos.
+  if (state.emptying === drive.letter) {
+    return (
+      <div role="status" aria-busy="true" className="clean-note bin-working">
+        <p>{t('cleanup.bin.workingText', { drive: untrustedLabel(driveDisplayName(drive)) })}</p>
+        <span className="loading-bar" aria-hidden="true" />
+      </div>
+    );
+  }
   if (outcome === null) return null;
   if (outcome.problem !== undefined) {
     const quiet = outcome.problem === 'cancelled';

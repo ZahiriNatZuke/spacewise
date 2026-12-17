@@ -13,6 +13,7 @@
         "command": {
           "command_line": "npm cache clean --force",
           "exe": "C:\\tools\\npm.cmd",
+          "manual_line": "& 'C:\\tools\\node.exe' 'C:\\tools\\npm-cli.js' cache clean --force",
           "reason": "first time",
           "reasons": [
             {

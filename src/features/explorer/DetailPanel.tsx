@@ -45,6 +45,8 @@ interface Props {
   onHover: (key: string | null) => void;
   onPick: (key: string) => void;
   onEnter: (key: string) => void;
+  /** Abre la lista de lo que agrupa el bloque «elementos pequeños». */
+  onList?: (key: string) => void;
   /** Limpiezas del análisis; `null` si desde aquí no se limpia. */
   candidates: readonly CandidateDto[] | null;
   queued: readonly number[];
@@ -132,7 +134,12 @@ export function DetailPanel(props: Props) {
         {d.isOthers ? (
           <p className="explorer-detail-note">
             {d.count > 0 && `${t('explorer.average', { size: bytes(d.bytes / d.count) })}. `}
-            {t('explorer.othersNote')}
+            {t('explorer.othersNote')}{' '}
+            {props.onList !== undefined && d.count > 0 && (
+              <button type="button" className="link-btn" onClick={() => props.onList?.(d.key)}>
+                {t('explorer.listSmall', { count: number(d.count) })}
+              </button>
+            )}
           </p>
         ) : (
           // En la raíz la ruta es el propio nombre.

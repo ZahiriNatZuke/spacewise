@@ -1,0 +1,133 @@
+{
+  "schemaVersion": 1,
+  "slug": "spacewise-0-4-1",
+  "title": "Spacewise 0.4.1: comandos claros y cifras honestas en las guías",
+  "mode": "lite",
+  "traceability": "strict",
+  "status": "closing",
+  "createdAt": "2026-12-17T19:43:21.898Z",
+  "updatedAt": "2026-12-17T21:54:42.086Z",
+  "gates": {
+    "spec": {
+      "status": "approved",
+      "updatedAt": "2026-12-17T19:44:41.975Z",
+      "evidence": "El dueño pidió los arreglos el 2026-12-17",
+      "actor": "user"
+    },
+    "plan": {
+      "status": "approved",
+      "updatedAt": "2026-12-17T19:44:42.242Z",
+      "evidence": "Plan lite revisado en sesión",
+      "actor": "user"
+    },
+    "quality": {
+      "status": "approved",
+      "updatedAt": "2026-12-17T21:53:53.573Z",
+      "evidence": "cargo test/clippy/fmt, vitest, eslint, prettier, tsc, check:scripts, cargo deny y e2e 18/18 en verde; recorrido real 13/13",
+      "actor": "user"
+    },
+    "conformance": {
+      "status": "approved",
+      "updatedAt": "2026-12-17T21:53:54.066Z",
+      "evidence": "review.md: jueces A y B, 14 hallazgos resueltos (H2 sin cambio justificado)",
+      "actor": "user"
+    },
+    "memory": {
+      "status": "approved",
+      "updatedAt": "2026-12-17T21:54:41.843Z",
+      "evidence": "Vault projects/spacewise/overview.md: decisiones 0.4.1 y gotchas (UIA en escritorio oculto, mutex de pruebas); memory-lint de la memoria local sin hallazgos",
+      "actor": "user"
+    }
+  },
+  "history": [
+    {
+      "type": "transition",
+      "from": null,
+      "to": "understanding",
+      "at": "2026-12-17T19:43:21.898Z",
+      "reason": "SDD change created"
+    },
+    {
+      "type": "gate",
+      "gate": "spec",
+      "status": "approved",
+      "at": "2026-12-17T19:44:41.975Z",
+      "evidence": "El dueño pidió los arreglos el 2026-12-17",
+      "actor": "user"
+    },
+    {
+      "type": "gate",
+      "gate": "plan",
+      "status": "approved",
+      "at": "2026-12-17T19:44:42.242Z",
+      "evidence": "Plan lite revisado en sesión",
+      "actor": "user"
+    },
+    {
+      "type": "transition",
+      "from": "understanding",
+      "to": "specifying",
+      "at": "2026-12-17T21:53:22.933Z",
+      "reason": "Spec escrita y aprobada (REQ-001 a REQ-023)"
+    },
+    {
+      "type": "transition",
+      "from": "specifying",
+      "to": "planning",
+      "at": "2026-12-17T21:53:23.176Z",
+      "reason": "Plan lite T1-T15 aprobado"
+    },
+    {
+      "type": "transition",
+      "from": "planning",
+      "to": "implementing",
+      "at": "2026-12-17T21:53:23.449Z",
+      "reason": "Implementación de T1-T15"
+    },
+    {
+      "type": "transition",
+      "from": "implementing",
+      "to": "verifying",
+      "at": "2026-12-17T21:53:23.702Z",
+      "reason": "Batería completa, e2e 18/18 y recorrido real 13/13 en verde"
+    },
+    {
+      "type": "gate",
+      "gate": "quality",
+      "status": "approved",
+      "at": "2026-12-17T21:53:53.573Z",
+      "evidence": "cargo test/clippy/fmt, vitest, eslint, prettier, tsc, check:scripts, cargo deny y e2e 18/18 en verde; recorrido real 13/13",
+      "actor": "user"
+    },
+    {
+      "type": "transition",
+      "from": "verifying",
+      "to": "result-review",
+      "at": "2026-12-17T21:53:53.805Z",
+      "reason": "Dos jueces y revisión de seguridad hechos; hallazgos arreglados"
+    },
+    {
+      "type": "gate",
+      "gate": "conformance",
+      "status": "approved",
+      "at": "2026-12-17T21:53:54.066Z",
+      "evidence": "review.md: jueces A y B, 14 hallazgos resueltos (H2 sin cambio justificado)",
+      "actor": "user"
+    },
+    {
+      "type": "gate",
+      "gate": "memory",
+      "status": "approved",
+      "at": "2026-12-17T21:54:41.843Z",
+      "evidence": "Vault projects/spacewise/overview.md: decisiones 0.4.1 y gotchas (UIA en escritorio oculto, mutex de pruebas); memory-lint de la memoria local sin hallazgos",
+      "actor": "user"
+    },
+    {
+      "type": "transition",
+      "from": "result-review",
+      "to": "closing",
+      "at": "2026-12-17T21:54:42.086Z",
+      "reason": "Puertas aprobadas; queda publicar"
+    }
+  ]
+}

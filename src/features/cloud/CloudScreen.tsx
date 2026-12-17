@@ -18,6 +18,68 @@ import './cloud.css';
 const ROOT_ID = 0;
 
 /**
+ * Bytes de los archivos que enseña la unidad: la raíz del mapa `scanId`; `null` mientras se mide o
+ * si no se pudo leer.
+ */
+function useListedBytes(scanId: number | null): number | null {
+  const { api } = useApp();
+  const [listed, setListed] = useState<{ scanId: number; bytes: number } | null>(null);
+  useEffect(() => {
+    if (scanId === null) return;
+    let alive = true;
+    api.getNode(scanId, ROOT_ID).then(
+      (view) => alive && setListed({ scanId, bytes: view.root.logical }),
+      () => undefined,
+    );
+    return () => {
+      alive = false;
+    };
+  }, [api, scanId]);
+  return listed !== null && listed.scanId === scanId ? listed.bytes : null;
+}
+
+/** Por debajo de esta parte de lo usado, la diferencia con el mapa no se explica aparte. */
+const GAP_SHARE = 0.01;
+
+/**
+ * Las tres cifras de la unidad, cada una con su nombre, para que el mapa no se lea como lo que usa
+ * la cuenta: lo que enseñan los archivos (el mapa), lo que Windows da como usado (lo que Google
+ * Drive le dice) y lo descargado en este equipo. Si lo usado pasa de lo que suman los archivos, se
+ * dice que esa diferencia no está en el mapa y por qué podría ser.
+ */
+export function CloudFigures({
+  drive,
+  listed,
+  here,
+}: {
+  drive: DriveDto;
+  listed: number | null;
+  here: number | undefined;
+}) {
+  const { t, bytes } = useI18n();
+  const used = Math.max(0, drive.total_bytes - drive.free_bytes);
+  const gap = listed === null ? 0 : used - listed;
+  return (
+    <section className="cloud-figures" aria-label={t('cloud.map.figures')}>
+      <ul>
+        <li>
+          {listed === null
+            ? t('cloud.map.listedReading')
+            : t('cloud.map.listed', { size: bytes(listed) })}
+        </li>
+        {drive.total_bytes > 0 && (
+          <li>{t('cloud.map.windows', { used: bytes(used), total: bytes(drive.total_bytes) })}</li>
+        )}
+        {here !== undefined && <li>{t('cloud.map.here', { size: bytes(here) })}</li>}
+      </ul>
+      {drive.total_bytes > 0 && listed !== null && gap > used * GAP_SHARE && (
+        <p role="note">{t('cloud.map.gap', { size: bytes(gap) })}</p>
+      )}
+    </section>
+  );
+}
+
+/**
  * La unidad virtual de la nube (REQ-028): cuánto ocupa en este equipo, cómo reducirlo, dónde se
  * mira la cuenta y su mapa. El mapa solo se mira (REQ-029): lee nombres y tamaños, no se limpia
  * nada desde él y el análisis del disco sigue como estaba.
@@ -34,6 +96,7 @@ export function CloudScreen({ drive }: { drive: DriveDto }) {
   const scan = scanStateFor(cloudScan, drive.letter);
   const scanning = isScanActive(scan);
   const mapping = showMap && map !== null;
+  const listed = useListedBytes(showMap && map !== null ? map.scanId : null);
 
   // Al entrar en el mapa o salir de él, el foco va al título.
   const before = useRef(mapping);
@@ -73,6 +136,7 @@ export function CloudScreen({ drive }: { drive: DriveDto }) {
           <div>
             <h1 tabIndex={-1}>{t('cloud.map.title', { name: untrustedLabel(name) })}</h1>
             <p className="clean-meta">{t('cloud.map.only')}</p>
+            <CloudFigures drive={drive} listed={listed} here={data?.drivefs?.total_bytes} />
           </div>
           <button type="button" onClick={() => setShowMap(false)}>
             {t('cloud.map.back')}

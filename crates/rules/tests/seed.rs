@@ -33,14 +33,14 @@ fn only_reason(set: &RuleSet) -> (&str, &str) {
 }
 
 #[test]
-fn real_seed_has_47_valid_rules_with_expected_command_split() {
+fn real_seed_has_48_valid_rules_with_expected_command_split() {
     let set = embedded();
     assert_eq!(set.disabled().count(), 0);
     let rules: Vec<_> = set.active().collect();
-    assert_eq!(rules.len(), 47);
+    assert_eq!(rules.len(), 48);
     assert_eq!(rules.iter().filter(|r| r.program.is_some()).count(), 7);
     assert_eq!(rules.iter().filter(|r| r.argv.is_some()).count(), 7);
-    assert_eq!(rules.iter().filter(|r| r.guide_only).count(), 14);
+    assert_eq!(rules.iter().filter(|r| r.guide_only).count(), 10);
     let executable = rules
         .iter()
         .filter(|r| r.method == Method::Command && !r.guide_only)
@@ -125,7 +125,7 @@ fn one_broken_rule_is_disabled_and_the_rest_stay_active() {
     text.push_str(&broken);
     text.push(']');
     let set = load_seed_str(&text).expect("seed loads");
-    assert_eq!(set.active().count(), 47);
+    assert_eq!(set.active().count(), 48);
     let (id, reason) = only_reason(&set);
     assert_eq!(id, "broken");
     assert!(reason.contains("program"), "{reason}");
@@ -319,4 +319,138 @@ fn rule_without_loss_text_is_disabled() {
     let (id, reason) = only_reason(&set);
     assert_eq!(id, "noloss");
     assert!(reason.contains("loss_es"), "{reason}");
+}
+
+/// Programs and cmdlets a seed `command` may start with: what a person can paste in PowerShell
+/// (0.4.1). A new entry here is a decision, not a fix for a failing test.
+const PASTEABLE_STARTS: &[&str] = &[
+    "uv",
+    "npm",
+    "pnpm",
+    "yarn",
+    "pip",
+    "dotnet",
+    "cargo",
+    "docker",
+    "wsl",
+    "net",
+    "powercfg",
+    "DISM",
+    "cleanmgr",
+    "SystemPropertiesPerformance",
+    "Clear-RecycleBin",
+    "Delete-DeliveryOptimizationCache",
+];
+
+/// 0.4.1: «Copiar» offered «Desinstalar versiones viejas desde Toolbox» and
+/// «File > Invalidate Caches». A `command` is a line that runs as pasted; steps go to `steps_es`.
+#[test]
+fn seed_commands_paste_in_powershell() {
+    let set = embedded();
+    assert_eq!(set.disabled().count(), 0, "every seed rule loads");
+    for rule in set.active() {
+        let Some(command) = &rule.command else {
+            continue;
+        };
+        let first = command.split_whitespace().next().unwrap_or_default();
+        assert!(
+            PASTEABLE_STARTS.contains(&first),
+            "{}: `{command}` does not start with a program a person can paste",
+            rule.id
+        );
+        for bad in ['<', '>', '(', '«', '»'] {
+            assert!(
+                !command.contains(bad),
+                "{}: `{command}` has `{bad}` (placeholder, menu or prose)",
+                rule.id
+            );
+        }
+        assert!(
+            !command.contains(" ; ") && !command.contains(" o ") && !command.contains(" luego"),
+            "{}: `{command}` reads as prose",
+            rule.id
+        );
+    }
+}
+
+/// 0.4.1: each card counts only what its own action frees.
+#[test]
+fn seed_rule_targets() {
+    let set = embedded();
+    let rule = |id: &str| {
+        set.active()
+            .find(|r| r.id == id)
+            .cloned()
+            .unwrap_or_else(|| panic!("{id} must be active"))
+    };
+    // Playwright: the browsers and the MCP profiles are two rules, and neither is a guide.
+    let browsers = rule("playwright-browsers");
+    assert!(
+        browsers
+            .path_patterns
+            .iter()
+            .all(|p| !p.contains("ms-playwright-mcp") && !p.contains("mcp-chrome"))
+    );
+    let profiles = rule("playwright-mcp-profiles");
+    assert!(
+        profiles
+            .path_patterns
+            .iter()
+            .all(|p| p.contains("mcp-chrome-"))
+    );
+    for r in [&browsers, &profiles] {
+        assert_eq!(r.method, Method::Recycle, "{}", r.id);
+        assert_eq!(r.risk, Risk::Review, "{}", r.id);
+    }
+    // Hugging Face: one row per model or dataset.
+    let hf = rule("huggingface-cache");
+    assert!(
+        hf.path_patterns
+            .iter()
+            .all(|p| p.ends_with(r"models--*") || p.ends_with(r"datasets--*"))
+    );
+    assert!(hf.loss_es.contains("Whisper"));
+    // JetBrains: never the installed IDEs.
+    let toolbox = rule("jetbrains-toolbox");
+    assert!(
+        toolbox
+            .path_patterns
+            .iter()
+            .all(|p| p.contains(r"Toolbox\cache\"))
+    );
+    assert!(
+        toolbox
+            .path_patterns
+            .iter()
+            .all(|p| !p.contains("Programs"))
+    );
+    assert_eq!(rule("jetbrains-caches").method, Method::Recycle);
+    // cargo-cache does not touch rustup toolchains, so the card does not count them.
+    assert!(
+        rule("cargo-registry")
+            .path_patterns
+            .iter()
+            .all(|p| !p.contains("rustup"))
+    );
+}
+
+#[test]
+fn a_guide_needs_something_to_show_and_steps_go_in_pairs() {
+    let guide = |extra: &str| {
+        seed_with(&[format!(
+            r#"{{"id":"g","name_es":"n","name_en":"n","loss_es":"l","loss_en":"l","category":"c",
+            "path_patterns":["x"],"risk":"seguro","method":"command","guide_only":true,
+            "requires_admin":false,"regenerates":true{extra}}}"#
+        )])
+    };
+    let rejected = |text: String| parse_seed(&text).expect("parses")[0].is_err();
+    assert!(rejected(guide("")), "an empty guide");
+    assert!(
+        rejected(guide(r#","steps_es":"pasos""#)),
+        "steps without English"
+    );
+    assert!(!rejected(guide(
+        r#","steps_es":"pasos","steps_en":"steps""#
+    )));
+    assert!(!rejected(guide(r#","command":"wsl --shutdown""#)));
 }

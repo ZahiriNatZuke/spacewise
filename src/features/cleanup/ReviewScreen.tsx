@@ -4,6 +4,7 @@ import { useApp } from '../../app/state';
 import { ModalDialog } from '../../components/ModalDialog';
 import { useI18n } from '../../i18n';
 import type { CandidateDto, PreviewItemDto } from '../../ipc/types';
+import { driveDisplayName } from '../../lib/drive-label';
 import { UntrustedText } from '../../lib/UntrustedText';
 import { untrustedLabel } from '../../lib/untrusted-text';
 import { ruleLoses, ruleName } from '../rule-name';
@@ -15,7 +16,7 @@ import {
   SHADER_CACHE_RULES,
 } from './cleanup-model';
 import { FileListDialog } from './FileListDialog';
-import { CopyLine, Icon, useAmount } from './parts';
+import { ByHand, CopyLine, Icon, useAmount } from './parts';
 import type { CleanupPlan } from './session';
 
 /** Carpetas que se ven en cada fila; el resto, en la lista de archivos. */
@@ -171,7 +172,7 @@ export function ReviewScreen({ plan }: { plan: CleanupPlan }) {
             });
     } catch (e) {
       text = t('cleanup.confirm.simulateFailed', {
-        error: e instanceof Error ? e.message : String(e),
+        error: untrustedLabel(e instanceof Error ? e.message : String(e)),
       });
     }
     setSimulated((prev) => ({
@@ -211,7 +212,21 @@ export function ReviewScreen({ plan }: { plan: CleanupPlan }) {
             <dl key={i.id}>
               <dt>{t('cleanup.confirm.command')}</dt>
               <dd>
-                <CopyLine text={i.command!.command_line} />
+                {runs ? (
+                  // La lanza Spacewise al confirmar: nada que copiar (0.4.1).
+                  <>
+                    <code>
+                      <UntrustedText value={i.command!.manual_line} />
+                    </code>
+                    <p className="confirm-runs">{t('cleanup.confirm.appRuns')}</p>
+                  </>
+                ) : i.command!.verification === 'untrusted' ||
+                  i.command!.verification === 'blocked' ? (
+                  // Spacewise la rechazó por seguridad: nunca se invita a ejecutarla a mano.
+                  <p className="confirm-runs">{t('cleanup.confirm.refusedNoCopy')}</p>
+                ) : (
+                  <CopyLine text={i.command!.manual_line} />
+                )}
               </dd>
               <dt>{t('cleanup.confirm.program')}</dt>
               <dd>
@@ -243,7 +258,7 @@ export function ReviewScreen({ plan }: { plan: CleanupPlan }) {
           <dl>
             <dt>{t('cleanup.confirm.byHand')}</dt>
             <dd>
-              <CopyLine text={row.head.guide_text} />
+              <ByHand candidate={row.head} command={row.head.guide_text} />
             </dd>
           </dl>
         )}
@@ -378,6 +393,24 @@ export function ReviewScreen({ plan }: { plan: CleanupPlan }) {
   };
 
   const foreverBytes = sum(gone);
+  // 0.4.1: la Papelera de cada disco tiene un tope. Lo que lo pasa, Windows lo borra para siempre
+  // sin avisar (lo más antiguo, también lo recién mandado): se dice antes de confirmar.
+  const binOf = state.bins[plan.drive.letter];
+  const binBytes = sum(bin);
+  const capacity = binOf?.capacity;
+  const overflow =
+    capacity === undefined || bin.length === 0
+      ? null
+      : binBytes > capacity
+        ? ({ kind: 'tooBig', capacity } as const)
+        : binBytes + (binOf?.bytes ?? 0) > capacity
+          ? ({ kind: 'purge', capacity, lost: binBytes + (binOf?.bytes ?? 0) - capacity } as const)
+          : null;
+  const binForeverIds = bin.flatMap((row) =>
+    row.items.every((i) => permanentOffered(i, byId.get(i.candidate_id)))
+      ? row.items.map((i) => i.candidate_id)
+      : [],
+  );
   // Texto y botón según lo que va a pasar de verdad.
   let hint: string;
   let label: string;
@@ -426,24 +459,55 @@ export function ReviewScreen({ plan }: { plan: CleanupPlan }) {
       <div className="clean-body">
         {rows.length > 0 && (
           <>
+            {/* 0.4.1: primero lo que se libera al confirmar; lo de la Papelera aparte, porque
+                sigue ocupando hasta vaciarla. */}
             <dl className="confirm-figures">
+              <div>
+                <dt>{t('cleanup.confirm.freeFigure')}</dt>
+                <dd>
+                  {direct.length === 0
+                    ? t('cleanup.confirm.freeSame')
+                    : amount(sum(direct), tools.length > 0)}
+                </dd>
+              </div>
               {bin.length > 0 && (
                 <div>
                   <dt>{t('cleanup.confirm.binFigure')}</dt>
                   <dd>{bytes(sum(bin))}</dd>
                 </div>
               )}
-              <div>
-                <dt>{t('cleanup.confirm.freeFigure')}</dt>
-                <dd>
-                  {direct.length === 0
-                    ? t('cleanup.confirm.freeSame')
-                    : t('cleanup.confirm.freeMore', {
-                        size: amount(sum(direct), tools.length > 0),
-                      })}
-                </dd>
-              </div>
             </dl>
+            {overflow !== null && (
+              <div className="clean-note" data-tone="warn" role="alert">
+                <p>
+                  {overflow.kind === 'tooBig'
+                    ? t('cleanup.confirm.binTooBig', {
+                        drive: untrustedLabel(driveDisplayName(plan.drive)),
+                        capacity: bytes(overflow.capacity),
+                        size: bytes(binBytes),
+                      })
+                    : t('cleanup.confirm.binPurge', {
+                        drive: untrustedLabel(driveDisplayName(plan.drive)),
+                        capacity: bytes(overflow.capacity),
+                        size: bytes(overflow.lost),
+                      })}
+                </p>
+                {overflow.kind === 'tooBig' && (
+                  <p>
+                    {t(
+                      binForeverIds.length > 0
+                        ? 'cleanup.confirm.binTooBigFix'
+                        : 'cleanup.confirm.binTooBigLess',
+                    )}
+                  </p>
+                )}
+                {overflow.kind === 'tooBig' && binForeverIds.length > 0 && (
+                  <button type="button" onClick={() => cleanup.setPermanent(binForeverIds, true)}>
+                    {t('cleanup.confirm.binInstead')}
+                  </button>
+                )}
+              </div>
+            )}
             <ul className="confirm-rows" aria-label={t('cleanup.confirm.list')}>
               {rows.map(planRow)}
             </ul>
@@ -538,7 +602,7 @@ export function ReviewScreen({ plan }: { plan: CleanupPlan }) {
                   {candidate?.guide_text !== undefined && (
                     <details>
                       <summary>{t('cleanup.confirm.details')}</summary>
-                      <CopyLine text={candidate.guide_text} />
+                      <ByHand candidate={candidate} command={candidate.guide_text} />
                     </details>
                   )}
                 </div>

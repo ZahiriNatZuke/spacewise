@@ -2,7 +2,7 @@
   display: flex;
   flex-direction: column;
   gap: var(--space-3);
-  max-width: var(--size-page);
+  max-width: var(--size-page-max);
   color: var(--color-ink);
 }
 .sched h2,
@@ -94,4 +94,24 @@
   background: var(--color-surface);
   border: var(--stroke-rule) solid var(--color-warn);
   border-radius: var(--radius-control);
+}
+
+/* Ancho (--bp-wide, 1400 px): las tareas se reparten en tarjetas y el formulario en dos columnas. */
+@media (width >= 1400px) {
+  .sched-list {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(var(--size-card-min), 1fr));
+  }
+  .sched-form {
+    display: block;
+    column-count: 2;
+    column-gap: var(--space-8);
+  }
+  .sched-form > * {
+    break-inside: avoid;
+    margin-bottom: var(--space-3);
+  }
+  .sched-form > :is(.sched-actions, .sched-problem, h2, h3) {
+    column-span: all;
+  }
 }

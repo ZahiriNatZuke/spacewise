@@ -18,7 +18,9 @@ describe('tareas de una portable movida', () => {
         <StaleTasksNotice api={api} />
       </I18nProvider>,
     );
-    expect(await screen.findByText(/Hay 2 tareas programadas que ya no encuentran/)).toBeTruthy();
+    expect(
+      await screen.findByText(/Tareas programadas que ya no encuentran spacewise-cli.exe: 2/),
+    ).toBeTruthy();
     await user.click(screen.getByRole('button', { name: 'Entendido' }));
     expect(screen.queryByText(/ya no encuentran/)).toBeNull();
   });

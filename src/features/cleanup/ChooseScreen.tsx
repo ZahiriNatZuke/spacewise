@@ -13,9 +13,9 @@ import { ruleLoses, ruleName } from '../rule-name';
 import { canScan } from '../summary/DriveList';
 import { ScanProgress } from '../summary/ScanProgress';
 import { isScanActive, scanStateFor } from '../summary/useScan';
-import { isExecutable } from './cleanup-model';
+import { isExecutable, reasonText } from './cleanup-model';
 import { MissingFolders } from './MissingFolders';
-import { CopyLine, Icon, SettingsButton, useAmount, useWhen } from './parts';
+import { ByHand, Icon, SettingsButton, useAmount, useWhen } from './parts';
 import { RecycleBinSection } from './RecycleBin';
 import {
   isSelectable,
@@ -28,6 +28,7 @@ import {
 } from './selection';
 import type { CleanupNotice } from './session';
 import { useRecommendations } from './useRecommendations';
+import { heldBack, useToolCheck, type ToolCheck, type ToolChecks } from './useToolCheck';
 
 const NO_IDS: readonly number[] = [];
 /** Zonas protegidas que se nombran; el resto se cuenta. */
@@ -39,9 +40,11 @@ function TriCheckbox({
   checked,
   mixed,
   label,
+  disabled,
   onChange,
 }: {
   id?: string;
+  disabled?: boolean;
   checked: boolean;
   mixed: boolean;
   label?: string;
@@ -57,6 +60,7 @@ function TriCheckbox({
       id={id}
       type="checkbox"
       aria-label={label}
+      disabled={disabled}
       checked={checked}
       onChange={(event) => onChange(event.target.checked)}
     />
@@ -70,17 +74,87 @@ interface RowProps {
   selected?: ReadonlySet<number>;
   onSelect?: (items: readonly CandidateDto[], on: boolean) => void;
   initialOpen: boolean;
+  /** Estado de la herramienta (solo limpiezas por comando): se ve sin desplegar la fila. */
+  tools?: ToolChecks;
   children?: ReactNode;
 }
 
+/** Lo que pasa con la herramienta de la fila, dicho antes de continuar (0.4.1). */
+function ToolLine({ check, id, tools }: { check: ToolCheck; id: number; tools: ToolChecks }) {
+  const { t } = useI18n();
+  if (check.kind === 'unchecked') {
+    return <p className="clean-tool">{t('cleanup.tool.unchecked')}</p>;
+  }
+  if (check.kind === 'checking') {
+    return (
+      <p className="clean-tool" aria-busy="true">
+        {t('cleanup.tool.checking')}
+      </p>
+    );
+  }
+  const tool = untrustedLabel(check.tool);
+  if (check.kind === 'ready') {
+    return (
+      <p className="clean-tool" data-tone="ok">
+        {t('cleanup.tool.ready', { tool })}
+      </p>
+    );
+  }
+  if (check.kind === 'missing') {
+    return (
+      <p className="clean-tool" data-tone="warn">
+        {t('cleanup.tool.missing', { tool })}
+      </p>
+    );
+  }
+  const why =
+    check.reasons.length > 0
+      ? check.reasons.map((r) => reasonText(t, r)).join('; ')
+      : (check.reason ?? '');
+  if (check.kind === 'approval') {
+    return (
+      <div className="clean-tool" data-tone="warn">
+        <p>{t('cleanup.tool.approval', { tool })}</p>
+        {why !== '' && (
+          <p>
+            <UntrustedText value={why} />
+          </p>
+        )}
+        <button
+          type="button"
+          aria-busy={tools.approving === id || undefined}
+          disabled={tools.approving !== null}
+          onClick={() => tools.approve(id)}
+        >
+          {t('cleanup.confirm.allow', { tool })}
+        </button>
+        {tools.refused === id && <p role="status">{t('cleanup.tool.refused')}</p>}
+      </div>
+    );
+  }
+  return (
+    <div className="clean-tool" data-tone="warn">
+      <p>{t(`cleanup.tool.${check.verification}`, { tool })}</p>
+      {why !== '' && (
+        <p>
+          <UntrustedText value={why} />
+        </p>
+      )}
+    </div>
+  );
+}
+
 /** Una limpieza: nombre, qué se pierde y tamaño; sus carpetas salen al desplegarla (REQ-003). */
-function Row({ row, sizes, selected, onSelect, initialOpen, children }: RowProps) {
+function Row({ row, sizes, selected, onSelect, initialOpen, tools, children }: RowProps) {
   const { t, lang, number } = useI18n();
   const amount = useAmount();
   const [open, setOpen] = useState(initialOpen);
   const name = ruleName(row.head, lang, t);
   const loses = ruleLoses(row.head, lang, t);
   const picked = row.items.filter((c) => selected?.has(c.id) === true);
+  const check = tools?.checks.get(row.head.id);
+  // Lo que no se puede ejecutar no se marca: así no entra en la cifra.
+  const held = row.items.every((c) => heldBack(tools?.checks.get(c.id)));
   const id = `clean-${row.key}`;
   const many = row.items.length > 1;
   const title = (
@@ -105,7 +179,8 @@ function Row({ row, sizes, selected, onSelect, initialOpen, children }: RowProps
         <>
           <TriCheckbox
             id={id}
-            checked={picked.length === row.items.length}
+            disabled={held}
+            checked={!held && picked.length === row.items.length}
             mixed={picked.length > 0 && picked.length < row.items.length}
             onChange={(on) => onSelect(row.items, on)}
           />
@@ -114,7 +189,14 @@ function Row({ row, sizes, selected, onSelect, initialOpen, children }: RowProps
       ) : (
         <div className="clean-row-text">{title}</div>
       )}
-      <span className="num clean-size">{amount(row.bytes, row.upTo)}</span>
+      <span className="num clean-size" data-held={held || undefined}>
+        {amount(row.bytes, row.upTo)}
+      </span>
+      {check !== undefined && tools !== undefined && (
+        <div className="clean-tool-line">
+          <ToolLine check={check} id={row.head.id} tools={tools} />
+        </div>
+      )}
       <button
         type="button"
         className="clean-open"
@@ -216,9 +298,16 @@ export function ChooseScreen({
   const sizes = useMemo(() => new Sizes(all ?? [], cleaned), [all, cleaned]);
   const items = useMemo(() => offered(all ?? [], cleaned, sizes), [all, cleaned, sizes]);
   const rows = useMemo(() => rowsOf(items, elevationOn, sizes), [items, elevationOn, sizes]);
-  const selected = useMemo(
-    () => selectedIds(state.picked, state.queued, items, elevationOn),
-    [state.picked, state.queued, items, elevationOn],
+  const tools = useToolCheck(api, scanId, items);
+  const selected = useMemo(() => {
+    const all = selectedIds(state.picked, state.queued, items, elevationOn);
+    for (const [id, check] of tools.checks) if (heldBack(check)) all.delete(id);
+    return all;
+  }, [state.picked, state.queued, items, elevationOn, tools.checks]);
+  const heldRows = rows.filter(
+    (row) =>
+      (row.group === 'recreate' || row.group === 'look') &&
+      row.items.every((c) => heldBack(tools.checks.get(c.id))),
   );
   const of = (group: RowGroup) => rows.filter((row) => row.group === group);
 
@@ -235,7 +324,7 @@ export function ChooseScreen({
   const select = (list: readonly CandidateDto[], on: boolean) => {
     const next = new Set(selected);
     for (const c of list) {
-      if (!isSelectable(c, elevationOn)) continue;
+      if (!isSelectable(c, elevationOn) || heldBack(tools.checks.get(c.id))) continue;
       if (on) next.add(c.id);
       else next.delete(c.id);
     }
@@ -250,6 +339,11 @@ export function ChooseScreen({
   const zones: readonly ProtectedZoneDto[] = data === null || data === 'error' ? [] : data.zones;
   const protectedCount = zones.length + info.reduce((sum, row) => sum + row.items.length, 0);
   const total = (list: readonly CleanupRow[]) => sizes.total(list.flatMap((row) => row.items));
+  // Lo que una herramienta no va a limpiar no cuenta en la cifra del grupo (0.4.1).
+  const runnable = (list: readonly CleanupRow[]) =>
+    list
+      .map((row) => ({ ...row, items: row.items.filter((c) => !heldBack(tools.checks.get(c.id))) }))
+      .filter((row) => row.items.length > 0);
   const upTo = (list: readonly CleanupRow[]) => list.some((row) => row.upTo);
   const scanning = isScanActive(scan.state);
   const scanHere = scanStateFor(scan, drive.letter);
@@ -267,6 +361,7 @@ export function ChooseScreen({
         selected={box ? selected : undefined}
         onSelect={box ? select : undefined}
         initialOpen={focus !== null && row.items.some((c) => c.id === focus)}
+        tools={row.head.method === 'command' && isExecutable(row.head) ? tools : undefined}
       >
         {children ??
           (row.head.has_settings_action && <SettingsButton api={api} id={row.head.id} />)}
@@ -277,7 +372,8 @@ export function ChooseScreen({
   const group = (key: 'recreate' | 'look' | 'admin', footer?: ReactNode) => {
     const list = of(key);
     if (list.length === 0) return null;
-    const own = list.flatMap((row) => row.items);
+    // Lo que no se puede ejecutar no entra en «elegir todo».
+    const own = list.flatMap((row) => row.items).filter((c) => !heldBack(tools.checks.get(c.id)));
     const marked = own.filter((c) => selected.has(c.id)).length;
     const titleId = `clean-group-${key}`;
     // Solo lo que se vuelve a crear se marca de golpe: lo demás se mira uno a uno.
@@ -294,7 +390,7 @@ export function ChooseScreen({
             />
           )}
           <h2 id={titleId}>{t(HEADS[key].title)}</h2>
-          <span className="num">{amount(total(list), upTo(list))}</span>
+          <span className="num">{amount(total(runnable(list)), upTo(runnable(list)))}</span>
           <p>{t(HEADS[key].text)}</p>
         </div>
         <ul className="clean-rows">{list.map((row) => rowOf(row))}</ul>
@@ -425,10 +521,10 @@ export function ChooseScreen({
                 rowOf(
                   row,
                   <>
-                    {row.head.guide_text !== undefined && <CopyLine text={row.head.guide_text} />}
-                    {row.head.official_action !== undefined && (
-                      <CopyLine text={row.head.official_action} />
-                    )}
+                    <ByHand
+                      candidate={row.head}
+                      command={row.head.guide_text ?? row.head.official_action}
+                    />
                     {row.head.has_settings_action && <SettingsButton api={api} id={row.head.id} />}
                   </>,
                 ),
@@ -456,9 +552,7 @@ export function ChooseScreen({
                             : `cleanup.informative.${row.head.actionability.reason ?? 'dangerous'}`,
                         )}
                       </p>
-                      {row.head.official_action !== undefined && (
-                        <CopyLine text={row.head.official_action} />
-                      )}
+                      <ByHand candidate={row.head} command={row.head.official_action} />
                       {row.head.has_settings_action && (
                         <SettingsButton api={api} id={row.head.id} />
                       )}
@@ -494,6 +588,8 @@ export function ChooseScreen({
               <p role="status" aria-atomic="true">
                 {state.preparing ? (
                   t('cleanup.preparing')
+                ) : tools.checking ? (
+                  t('cleanup.tool.checkingAll')
                 ) : chosenRows.length === 0 ? (
                   t('cleanup.pickHint')
                 ) : (
@@ -507,6 +603,16 @@ export function ChooseScreen({
                     <span className="num">{amount(sizes.total(chosen), upTo(chosenRows))}</span>
                   </>
                 )}
+              </p>
+            )}
+            {heldRows.length > 0 && !tools.checking && (
+              <p className="clean-note" data-tone="warn">
+                {heldRows.length === 1
+                  ? t('cleanup.tool.heldOne', { size: bytes(total(heldRows)) })
+                  : t('cleanup.tool.heldMany', {
+                      count: number(heldRows.length),
+                      size: bytes(total(heldRows)),
+                    })}
               </p>
             )}
           </div>
@@ -527,9 +633,9 @@ export function ChooseScreen({
               <button
                 type="button"
                 className="btn-primary"
-                aria-busy={state.preparing || undefined}
+                aria-busy={state.preparing || tools.checking || undefined}
                 onClick={() => {
-                  if (scanId === null || all === null || state.preparing) return;
+                  if (scanId === null || all === null || state.preparing || tools.checking) return;
                   cleanup.prepare(
                     { scanId, drive, candidates: all, ids: chosen.map((c) => c.id) },
                     revision,

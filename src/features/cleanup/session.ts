@@ -4,6 +4,7 @@
 import { IpcError } from '../../ipc/types';
 import type {
   CandidateDto,
+  CleanItemDto,
   CleanReportDto,
   CleanupProgressEvent,
   DriveDto,
@@ -45,6 +46,10 @@ export interface PlanRun {
   progress: CleanupProgressEvent | null;
   /** Reglas que ya empezaron, en orden: la cuenta va por filas y no por carpetas. */
   started: readonly string[];
+  /** Lo que ya terminó, con su resultado y su cifra exacta, en orden (0.4.1): la lista en vivo. */
+  finished: readonly CleanItemDto[];
+  /** Cuándo empezó el paso en curso (ms), para decir cuánto lleva. */
+  stepSince: number | null;
   stopping: boolean;
   report: CleanReportDto | null;
 }
@@ -58,6 +63,8 @@ export interface AdminRun {
   revision: number;
   progress: CleanupProgressEvent | null;
   started: readonly string[];
+  finished: readonly CleanItemDto[];
+  stepSince: number | null;
   stopping: boolean;
   report: ElevatedReportDto | null;
 }

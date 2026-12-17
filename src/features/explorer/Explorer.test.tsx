@@ -44,10 +44,26 @@ const TREE: Record<number, NodeView> = {
 };
 
 function fakeApi(): { api: IpcApi; getNode: ReturnType<typeof vi.fn> } {
-  const getNode = vi.fn((_scan: number, id: number): Promise<ExplorerView> => {
-    const root = TREE[id] ?? dir(id, `n${id}`, GIB);
-    return Promise.resolve({ version: 1, root });
-  });
+  const getNode = vi.fn(
+    (_scan: number, id: number, _depth?: number, small?: boolean): Promise<ExplorerView> => {
+      if (small === true) {
+        const kids = [
+          dir(41, 'Carpeta chica', 300 * 1024 ** 2, { more: true }),
+          { ...dir(42, 'suelto.dat', 2 * 1024 ** 2), kind: 'file' as const },
+        ];
+        return Promise.resolve({
+          version: 1,
+          root: {
+            ...dir(id, 'Disco', 100 * GIB),
+            children: kids,
+            others: { count: 5, logical: GIB, on_disk: GIB },
+          },
+        });
+      }
+      const root = TREE[id] ?? dir(id, `n${id}`, GIB);
+      return Promise.resolve({ version: 1, root });
+    },
+  );
   // Solo getNode: el explorador no usa nada más.
   return { api: { getNode } as unknown as IpcApi, getNode };
 }
@@ -99,6 +115,36 @@ describe('Explorer', () => {
     expect(getNode).toHaveBeenCalledTimes(1);
     expect(others.getAttribute('aria-pressed')).toBe('true');
     expect(detailName()).toBe('87 elementos pequeños');
+  });
+
+  it('lo pequeño agrupado se puede abrir: lista sus elementos, entra en una carpeta y vuelve', async () => {
+    const { user, getNode } = setup();
+    await ready();
+    await user.click(piece(/^87 elementos/));
+    await user.click(within(detail()).getByRole('button', { name: /Ver los 87 elementos/ }));
+    expect(getNode).toHaveBeenLastCalledWith(7, 1, 1, true);
+    const list = await screen.findByRole('region', { name: /Elementos pequeños de Disco/ });
+    expect(within(list).getByText('suelto.dat')).toBeTruthy();
+    expect(within(list).getByText(/Y 5 más/)).toBeTruthy();
+    // Se llega con el teclado: son botones y la carpeta se abre con Enter.
+    const open = within(list).getByRole('button', { name: /Abrir Carpeta chica/ });
+    open.focus();
+    await user.keyboard('{Enter}');
+    await atLevel('Carpeta chica');
+    expect(screen.queryByRole('region', { name: /Elementos pequeños de/ })).toBeNull();
+  });
+
+  it('la lista de pequeños se cierra con Escape y con «Volver al mapa»', async () => {
+    const { user } = setup();
+    await ready();
+    await user.click(piece(/^87 elementos/));
+    await user.click(within(detail()).getByRole('button', { name: /Ver los 87 elementos/ }));
+    await screen.findByRole('region', { name: /Elementos pequeños de/ });
+    await user.keyboard('{Escape}');
+    expect(screen.queryByRole('region', { name: /Elementos pequeños de/ })).toBeNull();
+    await user.click(within(detail()).getByRole('button', { name: /Ver los 87 elementos/ }));
+    await user.click(await screen.findByRole('button', { name: 'Volver al mapa' }));
+    expect(screen.queryByRole('region', { name: /Elementos pequeños de/ })).toBeNull();
   });
 
   it('un nodo protegido lleva candado y no ofrece acciones', async () => {

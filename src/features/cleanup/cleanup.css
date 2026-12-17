@@ -29,7 +29,7 @@
   align-items: flex-start;
   justify-content: space-between;
   gap: var(--space-4);
-  max-width: var(--size-page);
+  max-width: var(--size-page-max);
   margin-bottom: var(--space-5);
 }
 
@@ -62,7 +62,7 @@
   flex-direction: column;
   flex: 1;
   gap: var(--space-7);
-  max-width: var(--size-page);
+  max-width: var(--size-page-max);
   padding-bottom: var(--space-6);
 }
 
@@ -485,7 +485,7 @@
 /* Progreso y resultado: la cifra como título y, debajo, qué hacer. */
 .clean-wide {
   gap: var(--space-4);
-  max-width: var(--size-page);
+  max-width: var(--size-page-max);
 }
 
 .clean-acts {
@@ -593,4 +593,52 @@
   display: flex;
   align-items: center;
   gap: var(--space-2);
+}
+
+/* Ancho (--bp-wide, 1400 px): elegir y revisar pasan a dos columnas que se reparten solas; las
+   cifras y los avisos de una pieza ocupan las dos. El pie sigue a todo el ancho. */
+@media (width >= 1400px) {
+  .clean:not(.clean-wide) .clean-body {
+    display: block;
+    column-count: 2;
+    column-gap: var(--space-8);
+  }
+
+  .clean:not(.clean-wide) .clean-body > * {
+    margin-bottom: var(--space-7);
+  }
+
+  .clean:not(.clean-wide)
+    .clean-body
+    > :is(
+      .clean-start,
+      .state,
+      .clean-note,
+      .confirm-figures,
+      .confirm-aside,
+      .summary-strip,
+      [aria-busy]
+    ) {
+    column-span: all;
+  }
+
+  .clean-group,
+  .confirm-aside,
+  .confirm-box,
+  .confirm-rows > li,
+  .clean-more {
+    break-inside: avoid;
+  }
+
+  .clean-wide .confirm-rows {
+    column-count: 2;
+    column-gap: var(--space-8);
+  }
+}
+
+/* Muy ancho (--bp-xwide, 1800 px): tres columnas en elegir. */
+@media (width >= 1800px) {
+  .clean:not(.clean-wide):not(.confirm) .clean-body {
+    column-count: 3;
+  }
 }

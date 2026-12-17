@@ -131,13 +131,18 @@ function ButtonGroup({ children, label }: { children: ReactNode; label?: string 
 function ViewButton({ view, index }: { view: View; index: number }) {
   const { t } = useI18n();
   const { state, setView } = useApp();
+  // Una unidad de la nube no tiene Resumen, Explorar, Limpieza ni Historial: la opción no se
+  // activa (y no salta a otro disco por su cuenta). Ajustes no depende del disco.
+  const needsDisk = state.cloud !== null && view !== 'settings';
   return (
     <button
       type="button"
       className="rail-item rail-view"
       aria-current={state.cloud === null && state.view === view ? 'page' : undefined}
       aria-keyshortcuts={`Alt+${index + 1}`}
-      onClick={() => setView(view)}
+      aria-disabled={needsDisk ? true : undefined}
+      title={needsDisk ? t('view.selectDrive') : undefined}
+      onClick={needsDisk ? undefined : () => setView(view)}
     >
       <NavIcon view={view} />
       <span>{t(VIEW_LABEL[view])}</span>
@@ -258,11 +263,12 @@ export function Shell() {
       const view = shortcutView(event);
       if (view === null) return;
       event.preventDefault();
+      if (state.cloud !== null && view !== 'settings') return;
       setView(view);
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [setView]);
+  }, [setView, state.cloud]);
 
   return (
     <div
@@ -284,7 +290,14 @@ export function Shell() {
       <nav className="rail" aria-label={t('nav.label')}>
         <h2 className="rail-heading">{t('nav.drives')}</h2>
         <ButtonGroup>
-          {state.drives.status === 'loading' && <p className="rail-note">{t('drives.loading')}</p>}
+          {state.drives.status === 'loading' && (
+            <>
+              <p className="rail-note" aria-busy="true">
+                {t('drives.loading')}
+              </p>
+              <span className="loading-bar" aria-hidden="true" />
+            </>
+          )}
           {state.drives.status === 'error' && (
             <p className="rail-note" role="alert">
               {t('drives.error')}

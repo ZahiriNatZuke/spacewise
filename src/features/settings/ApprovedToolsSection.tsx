@@ -71,7 +71,14 @@ export function ApprovedToolsSection({ api }: { api: IpcApi }) {
       title={t('settings.tools.heading')}
       hint={t('settings.tools.hint')}
     >
-      {load.status === 'loading' && <p className="settings-hint">{t('settings.tools.loading')}</p>}
+      {load.status === 'loading' && (
+        <>
+          <p className="settings-hint" aria-busy="true">
+            {t('settings.tools.loading')}
+          </p>
+          <span className="loading-bar" aria-hidden="true" />
+        </>
+      )}
       {load.status === 'error' && (
         <div className="settings-row">
           <p role="alert" className="settings-error">

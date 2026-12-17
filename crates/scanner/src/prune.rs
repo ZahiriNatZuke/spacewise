@@ -1,7 +1,7 @@
 //! Pruning of the tree for the UI (REQ-012, REQ-013).
 //!
-//! A child smaller than `max(0.5 % of its parent, 1 % of the volume capacity,
-//! 64 MiB)` is not detailed:
+//! A child smaller than `max(0.5 % of its parent, min(1 % of the volume capacity,
+//! 2 % of its parent), 64 MiB)` is not detailed:
 //! it is added to an «otros» entry of the parent that carries how many items
 //! it groups and their total size. A node never lists more than 40 children
 //! (the largest); the rest also go to «otros». The pruned view is expanded
@@ -13,6 +13,12 @@ use crate::tree::{NodeId, Tree};
 
 /// MiB in bytes.
 const MIB: u64 = 1024 * 1024;
+
+/// The volume term never asks more than this share of the opened folder, in parts per
+/// million (2 %). Without the cap, on a big disk the term (1 % of the volume) is larger
+/// than whole folders and a 5.9 GiB folder would list nothing: «small» is measured
+/// against what is open, not against the disk.
+const DISK_TERM_CAP_PPM: u64 = 20_000;
 
 /// Pruning limits.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -69,7 +75,10 @@ impl PruneConfig {
             u128::from(self.disk_capacity) * u128::from(self.min_disk_fraction_ppm) / 1_000_000,
         )
         .unwrap_or(u64::MAX);
-        frac.max(disk).max(self.min_bytes)
+        let cap =
+            u64::try_from(u128::from(parent_on_disk) * u128::from(DISK_TERM_CAP_PPM) / 1_000_000)
+                .unwrap_or(u64::MAX);
+        frac.max(disk.min(cap)).max(self.min_bytes)
     }
 }
 
@@ -146,6 +155,54 @@ fn prune_node(tree: &Tree, id: NodeId, cfg: &PruneConfig, depth: u32) -> Pruned 
     out
 }
 
+/// Most items [`prune_small`] lists.
+pub const SMALL_LIST_MAX: usize = 200;
+
+/// What `prune` would group under `root`: the children below the threshold and those past the
+/// cap, largest first, up to `limit`; the rest go to `others`. They come as leaves (a folder
+/// is marked `more`), so the UI can list them and open each one. Returns `None` when `root`
+/// does not exist.
+#[must_use]
+pub fn prune_small(tree: &Tree, root: NodeId, cfg: &PruneConfig, limit: usize) -> Option<Pruned> {
+    if !tree.contains(root) {
+        return None;
+    }
+    let threshold = cfg.threshold(tree.on_disk(root));
+    let mut all: Vec<NodeId> = tree.children(root).collect();
+    all.sort_unstable_by(|&a, &b| {
+        tree.on_disk(b)
+            .cmp(&tree.on_disk(a))
+            .then_with(|| a.cmp(&b))
+    });
+    // The detailed ones are the first `max_children` that reach the threshold.
+    let detailed = all
+        .iter()
+        .take(cfg.max_children)
+        .take_while(|&&c| tree.on_disk(c) >= threshold)
+        .count();
+    let grouped = all.get(detailed..).unwrap_or(&[]);
+    let leaf = PruneConfig {
+        max_depth: 1,
+        ..*cfg
+    };
+    let mut others = Others::default();
+    for &c in grouped.get(limit..).unwrap_or(&[]) {
+        others.count += 1;
+        others.logical = others.logical.saturating_add(tree.logical(c));
+        others.on_disk = others.on_disk.saturating_add(tree.on_disk(c));
+    }
+    Some(Pruned {
+        id: root,
+        children: grouped
+            .iter()
+            .take(limit)
+            .map(|&c| prune_node(tree, c, &leaf, 1))
+            .collect(),
+        others: (others.count > 0).then_some(others),
+        more: false,
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -180,12 +237,37 @@ mod tests {
 
     #[test]
     fn threshold_is_relative_to_the_disk_capacity() {
-        // 100 GiB disk: 1 % is about 1 GiB, above the 64 MiB floor.
+        // 100 GiB disk: 1 % is about 1 GiB, but a 10 GiB folder asks at most 2 % of itself.
         let big = PruneConfig::for_capacity(100 * 1024 * MIB);
-        assert_eq!(big.threshold(10 * 1024 * MIB), 100 * 1024 * MIB / 100);
+        assert_eq!(big.threshold(10 * 1024 * MIB), 10 * 1024 * MIB / 50);
+        // A folder as large as the disk gets the full volume term.
+        assert_eq!(big.threshold(100 * 1024 * MIB), 100 * 1024 * MIB / 100);
         // 2 GiB disk: 1 % is about 20 MiB, so the floor rules.
         let small = PruneConfig::for_capacity(2 * 1024 * MIB);
         assert_eq!(small.threshold(10 * 1024 * MIB), 64 * MIB);
+    }
+
+    #[test]
+    fn the_small_list_has_what_the_prune_groups_and_nothing_else() {
+        let mut b = TreeBuilder::new();
+        let root = b.add(None, &w("r"), dir()).unwrap();
+        let big = b.add(Some(root), &w("big"), file(500 * MIB)).unwrap();
+        for n in 0..5 {
+            b.add(Some(root), &w(&format!("s{n}")), file(MIB)).unwrap();
+        }
+        let t = b.finish();
+        let cfg = PruneConfig::default();
+        let pruned = prune(&t, root, &cfg).unwrap();
+        assert_eq!(pruned.children.len(), 1);
+        assert_eq!(pruned.children[0].id, big);
+        let small = prune_small(&t, root, &cfg, 3).unwrap();
+        assert_eq!(small.children.len(), 3);
+        assert!(small.children.iter().all(|c| c.id != big));
+        let rest = small.others.unwrap();
+        assert_eq!(rest.count, 2);
+        assert_eq!(rest.on_disk, 2 * MIB);
+        assert_eq!(pruned.others.unwrap().count, 5);
+        assert!(prune_small(&t, 999, &cfg, 3).is_none());
     }
 
     #[test]

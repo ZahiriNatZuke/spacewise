@@ -388,6 +388,7 @@ mod tests {
             argv: vec![],
             exe: r"C:\t\uv.exe".into(),
             command_line: "uv".into(),
+            manual_line: "uv".into(),
             verification: v,
             sha256: None,
             blocked: false,

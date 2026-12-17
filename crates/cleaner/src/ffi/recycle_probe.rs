@@ -11,7 +11,7 @@
 use std::ffi::OsStr;
 use std::os::windows::ffi::OsStrExt;
 
-use windows::Win32::Storage::FileSystem::GetVolumeNameForVolumeMountPointW;
+use windows::Win32::Storage::FileSystem::{GetDiskFreeSpaceExW, GetVolumeNameForVolumeMountPointW};
 use windows::Win32::UI::Shell::{SHQUERYRBINFO, SHQueryRecycleBinW};
 use windows::core::PCWSTR;
 
@@ -78,5 +78,49 @@ pub fn recycle_bin_active(letter: char) -> bool {
             ) != Some(1)
         }
         None => false,
+    }
+}
+
+/// Most the Recycle Bin of `letter` holds, in bytes. The `RecycleBinSize` policy (a percentage of
+/// the drive, machine first, then user) wins over `MaxCapacity` (megabytes) of its volume, as the
+/// Recycle Bin properties set it. `None` when Windows keeps no value for it.
+#[must_use]
+pub fn recycle_bin_capacity(letter: char) -> Option<u64> {
+    let policy = registry::dword(HKEY_LOCAL_MACHINE, POLICY_KEY, "RecycleBinSize")
+        .or_else(|| registry::dword(HKEY_CURRENT_USER, POLICY_KEY, "RecycleBinSize"));
+    if let Some(percent) = policy {
+        let total = drive_total(letter)?;
+        return Some(policy_capacity(total, percent));
+    }
+    let guid = volume_guid(letter)?;
+    let megabytes = registry::dword(
+        HKEY_CURRENT_USER,
+        &format!(r"{BITBUCKET_KEY}\{guid}"),
+        "MaxCapacity",
+    )?;
+    Some(u64::from(megabytes) * 1024 * 1024)
+}
+
+/// `percent` of a drive of `total` bytes; past 100 it is the whole drive.
+fn policy_capacity(total: u64, percent: u32) -> u64 {
+    total / 100 * u64::from(percent.min(100))
+}
+
+fn drive_total(letter: char) -> Option<u64> {
+    let root = wide(&format!("{letter}:\\"));
+    let mut total = 0u64;
+    // SAFETY: `root` is NUL-terminated; the out pointer is valid for the call.
+    unsafe { GetDiskFreeSpaceExW(PCWSTR(root.as_ptr()), None, Some(&mut total), None) }.ok()?;
+    Some(total)
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn the_policy_is_a_share_of_the_drive() {
+        let gib = 1024 * 1024 * 1024;
+        assert_eq!(super::policy_capacity(100 * gib, 10), 10 * gib);
+        assert_eq!(super::policy_capacity(100 * gib, 250), 100 * gib);
+        assert_eq!(super::policy_capacity(100 * gib, 0), 0);
     }
 }

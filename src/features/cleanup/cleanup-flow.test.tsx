@@ -131,9 +131,7 @@ describe('elegir', () => {
     const env = await open();
     env.controls.failNext('build_preview', 'Internal', 'sin memoria');
     await env.user.click(screen.getByRole('button', { name: 'Continuar' }));
-    expect((await within(foot()).findByRole('alert')).textContent).toContain(
-      'No se ha borrado nada',
-    );
+    expect((await within(foot()).findByRole('alert')).textContent).toContain('No se borró nada');
     await env.user.click(screen.getByRole('button', { name: 'Reintentar' }));
     await screen.findByRole('heading', { level: 1, name: 'Esto es lo que se va a limpiar' });
   });
@@ -147,7 +145,7 @@ describe('confirmar', () => {
     expect(document.activeElement?.tagName).toBe('H1');
     const figures = document.querySelector('.confirm-figures')!.textContent;
     expect(figures).toContain('3,9 GB');
-    expect(figures).toContain('hasta 2 GB más');
+    expect(figures).toContain('hasta 2 GB');
     expect(foot().textContent).toContain('Lo que limpia npm, no.');
     expect(within(foot()).getByRole('button', { name: 'Limpiar 3 elegidas' })).toBeTruthy();
     expect(planRow('descargas-antiguas').textContent).toContain('No se vuelve a crear solo');
@@ -160,7 +158,9 @@ describe('confirmar', () => {
     const env = await open();
     await env.user.click(box(/Caché de npm/));
     await confirm(env);
-    expect(document.querySelector('.confirm-figures')!.textContent).toContain('Igual que ahora');
+    expect(document.querySelector('.confirm-figures')!.textContent).toContain(
+      'Nada hasta vaciar la Papelera',
+    );
     expect(within(foot()).getByRole('button', { name: 'Mover 3 GB a la Papelera' })).toBeTruthy();
   });
 
@@ -185,26 +185,43 @@ describe('confirmar', () => {
     expect(box(/Instalación anterior/).checked).toBe(true);
   });
 
-  it('una herramienta sin permiso queda aparte y no frena el resto; al permitirla entra (REQ-006)', async () => {
+  // 0.4.1: lo que no se puede ejecutar se dice en la pantalla de elegir, antes de continuar, y no
+  // cuenta en la cifra.
+  const choiceRow = (rule: string) =>
+    document.querySelector<HTMLElement>(`.clean-row[data-rule="${rule}"]`)!;
+
+  it('una herramienta sin permiso se dice al elegir, no cuenta y al permitirla entra (REQ-006)', async () => {
     const env = await open();
-    await env.user.click(box(/Caché de Windows Update/));
-    await confirm(env);
-    const pending = screen.getByRole('region', { name: 'Falta tu permiso (1)' });
-    expect(planRow('windows-update')).toBeNull();
-    expect(within(foot()).getByRole('button', { name: 'Limpiar 2 elegidas' })).toBeTruthy();
+    const row = await waitFor(() => {
+      const found = choiceRow('windows-update');
+      expect(found.textContent).toContain('no conoce esta versión');
+      return found;
+    });
+    expect(box(/Caché de Windows Update/).disabled).toBe(true);
+    expect(foot().textContent).toMatch(/no se puede hacer ahora y no cuenta en la cifra/);
+    // Tampoco en la cifra de su grupo.
+    const groupFigure = () =>
+      choiceRow('windows-update').closest('section')!.querySelector('.num')!.textContent;
+    const held = groupFigure();
 
     env.controls.setDialogAnswer('cancel');
-    await env.user.click(within(pending).getByRole('button', { name: /^Dar permiso a/ }));
-    await screen.findByText(/No diste permiso/);
-    expect(planRow('windows-update')).toBeNull();
+    await env.user.click(within(row).getByRole('button', { name: /^Dar permiso a/ }));
+    await within(row).findByText(/No diste permiso/);
+    expect(box(/Caché de Windows Update/).disabled).toBe(true);
 
     env.controls.setDialogAnswer('accept');
-    await env.user.click(screen.getByRole('button', { name: /^Dar permiso a/ }));
-    await waitFor(() => expect(planRow('windows-update')).toBeTruthy());
+    await env.user.click(within(row).getByRole('button', { name: /^Dar permiso a/ }));
+    await waitFor(() => expect(box(/Caché de Windows Update/).disabled).toBe(false));
+    expect(choiceRow('windows-update').textContent).toContain('está verificado');
+    expect(foot().textContent).not.toMatch(/no cuenta en la cifra/);
+    expect(groupFigure()).not.toBe(held);
+    await env.user.click(box(/Caché de Windows Update/));
+    await confirm(env);
+    expect(planRow('windows-update')).toBeTruthy();
     expect(screen.queryByRole('region', { name: /Falta tu permiso/ })).toBeNull();
   });
 
-  it('una herramienta no fiable dice por qué y qué hacer, sin botón de permiso (REQ-006)', async () => {
+  it('una herramienta no fiable dice por qué al elegir, sin botón de permiso ni casilla (REQ-006)', async () => {
     const env = await open({}, (api) => ({
       buildPreview: async (scan, ids) => {
         const preview = await api.buildPreview(scan, ids);
@@ -216,21 +233,54 @@ describe('confirmar', () => {
         return preview;
       },
     }));
+    const row = await waitFor(() => {
+      const found = choiceRow('cache-npm');
+      expect(found.textContent).toContain('La firma no coincide con el archivo');
+      return found;
+    });
+    expect(row.textContent).toContain('No se va a limpiar');
+    expect(within(row).queryByRole('button', { name: /permiso/ })).toBeNull();
+    expect(box(/Caché de npm/).disabled).toBe(true);
     await confirm(env);
-    const stopped = screen.getByRole('region', { name: 'No se van a limpiar (1)' });
-    expect(stopped.textContent).toContain('La firma no coincide con el archivo');
-    expect(stopped.textContent).toContain('Reinstálalo');
-    expect(within(stopped).queryByRole('button', { name: /permiso/ })).toBeNull();
-    await env.user.click(within(foot()).getByRole('button', { name: /^Mover 3 GB/ }));
-    await screen.findByRole('heading', { level: 1, name: '3 GB en la Papelera' });
+    expect(planRow('cache-npm')).toBeNull();
   });
 
-  it('una herramienta que no está instalada no detiene lo demás', async () => {
+  it('una herramienta que no está instalada se dice al elegir y no detiene lo demás', async () => {
     const env = await open({ missingTools: { 'cache-npm': 'npm' } });
+    await waitFor(() =>
+      expect(choiceRow('cache-npm').textContent).toContain('npm no está instalado en este equipo'),
+    );
+    expect(box(/Caché de npm/).disabled).toBe(true);
     await confirm(env);
-    const stopped = screen.getByRole('region', { name: 'No se van a limpiar (1)' });
-    expect(stopped.textContent).toContain('No se encontró npm');
     expect(planRow('temp-usuario')).toBeTruthy();
+    expect(planRow('cache-npm')).toBeNull();
+  });
+
+  it('avisa antes si lo que va a la Papelera no cabe y ofrece borrarlo para siempre (0.4.1)', async () => {
+    const env = await open({
+      permanentDeleteCandidate: true,
+      recycleBins: { C: { bytes: 0, items: 0, capacity: GIB } },
+    });
+    await confirm(env);
+    const alert = await screen.findByRole('alert');
+    expect(alert.textContent).toMatch(/admite como mucho 1 GB/);
+    expect(alert.textContent).toMatch(/Windows lo borra para siempre sin avisar/);
+    await env.user.click(within(alert).getByRole('button', { name: /Borrar para siempre en vez/ }));
+    await waitFor(() =>
+      expect(
+        within(foot()).getByRole('button', { name: 'Continuar al borrado definitivo…' }),
+      ).toBeTruthy(),
+    );
+  });
+
+  it('avisa de que Windows vaciará lo más antiguo de la Papelera para hacer sitio (0.4.1)', async () => {
+    const env = await open({
+      recycleBins: { C: { bytes: 11 * GIB, items: 9, capacity: 12 * GIB } },
+    });
+    await confirm(env);
+    const alert = await screen.findByRole('alert');
+    expect(alert.textContent).toMatch(/borrará para siempre lo más antiguo/);
+    expect(within(alert).queryByRole('button')).toBeNull();
   });
 
   it('una caché de shaders avisa de que la próxima carga de los juegos será lenta', async () => {
@@ -248,6 +298,32 @@ describe('confirmar', () => {
     expect(warned).toHaveLength(1);
   });
 
+  it('una herramienta rechazada al confirmar no se ofrece para copiar y ejecutar a mano', async () => {
+    let refused = false;
+    const env = await open({}, (api) => ({
+      buildPreview: async (scan, ids) => {
+        const preview = await api.buildPreview(scan, ids);
+        for (const item of preview.items) {
+          if (!refused || item.rule_id !== 'cache-npm') continue;
+          item.command!.verification = 'untrusted';
+          item.command!.reasons = [{ code: 'signature_modified', params: {} }];
+        }
+        return preview;
+      },
+    }));
+    await waitFor(() => expect(box(/Caché de npm/).disabled).toBe(false));
+    // Cambia entre elegir y confirmar (por ejemplo, alguien sustituye el programa).
+    refused = true;
+    await confirm(env);
+    const row = await waitFor(() =>
+      document.querySelector<HTMLElement>('.confirm-box[data-rule="cache-npm"]')!,
+    );
+    await env.user.click(within(row).getByRole('button', { name: /^Detalles/ }));
+    const tech = row.querySelector<HTMLElement>('.confirm-tech')!;
+    expect(tech.textContent).toContain('no te propone ejecutarlo a mano');
+    expect(within(tech).queryByRole('button', { name: 'Copiar' })).toBeNull();
+  });
+
   it('lo técnico va tras «Detalles», y simular no borra (REQ-007)', async () => {
     const env = await open();
     await confirm(env);
@@ -256,7 +332,12 @@ describe('confirmar', () => {
     expect(tech.hidden).toBe(true);
     await env.user.click(within(row).getByRole('button', { name: /^Detalles/ }));
     expect(tech.hidden).toBe(false);
-    expect(tech.textContent).toContain('herramienta-cache-npm --limpiar');
+    // 0.4.1: la ejecuta Spacewise; se ve la línea pegable, pero sin «Copiar».
+    expect(tech.textContent).toContain(
+      "& 'C:\\Program Files\\herramientas\\cache-npm.exe' --limpiar",
+    );
+    expect(tech.textContent).toContain('Lo ejecuta Spacewise al confirmar');
+    expect(within(tech).queryByRole('button', { name: 'Copiar' })).toBeNull();
     expect(tech.textContent).toContain('cache-npm.exe');
     await env.user.click(within(tech).getByRole('button', { name: 'Simular sin borrar' }));
     await within(tech).findByText(/Simulación correcta/);
@@ -371,7 +452,7 @@ describe('progreso y resultado', () => {
     const strip = document.querySelector<HTMLElement>('.run-strip')!;
     await env.user.click(within(strip).getByRole('button', { name: 'Ver' }));
     await env.user.click(await screen.findByRole('button', { name: 'Detener' }));
-    await screen.findByText(/no empieza lo demás/);
+    await screen.findByText(/Corta la herramienta que esté en marcha/);
 
     await run.finish((report) => {
       report.cancelled = true;
@@ -380,6 +461,30 @@ describe('progreso y resultado', () => {
     });
     await screen.findByRole('heading', { level: 1, name: 'Paraste la limpieza' });
     expect(screen.getByText('Sin empezar: Caché de npm.')).toBeTruthy();
+  });
+
+  it('0.4.1: mientras se vacía la Papelera se ve que trabaja, y al acabar cuánto quedó libre', async () => {
+    let release: () => void = () => undefined;
+    const env = await open({}, (api) => ({
+      emptyRecycleBin: async (letter) => {
+        await new Promise<void>((resolve) => {
+          release = resolve;
+        });
+        return api.emptyRecycleBin(letter);
+      },
+    }));
+    await env.user.click(box(/Caché de npm/));
+    await confirm(env);
+    await env.user.click(within(foot()).getByRole('button', { name: /^Mover 3 GB/ }));
+    await screen.findByRole('heading', { level: 1, name: '3 GB en la Papelera' });
+    await env.user.click(screen.getByRole('button', { name: 'Vaciar la Papelera…' }));
+    const dialog = await screen.findByRole('dialog', { name: /Papelera de Windows \(C:\)/ });
+    await env.user.click(within(dialog).getByRole('button', { name: 'Vaciar' }));
+    const working = await screen.findByText(/Vaciando la Papelera de Windows \(C:\)/);
+    expect(working.closest('[aria-busy="true"]')).toBeTruthy();
+    act(() => release());
+    await screen.findByRole('heading', { level: 1, name: '5 GB más libres' });
+    expect(screen.queryByText(/Vaciando la Papelera de/)).toBeNull();
   });
 
   it('lo de la Papelera no se anuncia como libre; vaciarla da lo ganado de verdad (REQ-010, REQ-012)', async () => {
@@ -401,6 +506,48 @@ describe('progreso y resultado', () => {
     await env.user.click(screen.getByRole('button', { name: 'Volver a Limpieza' }));
     await screen.findByRole('heading', { level: 1, name: /^Limpiar/ });
     await waitFor(() => expect(screen.queryByText('Archivos temporales del usuario')).toBeNull());
+  });
+
+  it('0.4.1: mientras limpia, cada paso terminado sale con su ✓ y lo que hizo, y el paso en curso dice cuánto lleva', async () => {
+    const run = held();
+    const env = await open({}, run.override);
+    await running(env);
+    const feed = await screen.findByRole('list', { name: 'Lo que ya terminó' });
+    const done = within(feed).getAllByRole('listitem');
+    expect(done).toHaveLength(1);
+    expect(done[0]!.dataset.ok).toBe('true');
+    expect(done[0]!.textContent).toMatch(/a la Papelera|Liberó/);
+    expect(screen.getByText(/^Este paso lleva \d+ s$/)).toBeTruthy();
+    await run.finish();
+  });
+
+  it('0.4.1: después de limpiar, una herramienta da la cifra medida, no «hasta»', async () => {
+    const run = held();
+    const env = await open({}, run.override);
+    await running(env);
+    await run.finish();
+    const title = await screen.findByText('Caché de npm');
+    const row = title.closest('li') ?? title.parentElement!.parentElement!;
+    // El mock mide el 60 % de los 2 GB estimados.
+    expect(row.textContent).toContain('1,2 GB');
+    expect(row.textContent).not.toContain('hasta');
+  });
+
+  it('0.4.1: lo que no cupo en la Papelera se dice borrado para siempre, no «en la Papelera»', async () => {
+    const run = held();
+    const env = await open({}, run.override);
+    await running(env);
+    await run.finish((report) => {
+      for (const item of report.items) {
+        if (item.rule_id !== 'temp-usuario') continue;
+        item.bin_overflowed = true;
+        item.disk_freed = item.size_on_disk;
+      }
+    });
+    await screen.findByText(/no cupieron en la Papelera y Windows los borró para siempre/);
+    const title = screen.getByText('Archivos temporales del usuario');
+    const row = title.closest('li')!;
+    expect(row.textContent).toContain('No cupo en la Papelera');
   });
 
   it('una ganancia que no se pudo medir se dice, no se inventa (REQ-010)', async () => {
@@ -526,7 +673,7 @@ describe('progreso y resultado', () => {
     expect(main).toContain('Una parte está en la Papelera');
     expect(main).toContain('2 elementos siguen en su sitio');
     expect(main).toContain('Cierra el programa');
-    expect(main).not.toContain('No se ha borrado nada');
+    expect(main).not.toContain('No se borró nada');
     expect(screen.getByRole('button', { name: 'Vaciar la Papelera…' })).toBeTruthy();
     // Desde otra pantalla tampoco se da por terminada.
     await env.user.click(screen.getByRole('button', { name: 'Historial' }));
@@ -540,7 +687,7 @@ describe('progreso y resultado', () => {
     await confirm(env);
     await env.user.click(within(foot()).getByRole('button', { name: 'Limpiar 2 elegidas' }));
     const alert = await screen.findByRole('alert');
-    expect(alert.textContent).toContain('No se ha borrado nada');
+    expect(alert.textContent).toContain('No se borró nada');
     expect(alert.textContent).not.toContain('se interrumpió');
   });
 
@@ -552,7 +699,7 @@ describe('progreso y resultado', () => {
     await env.user.click(within(foot()).getByRole('button', { name: 'Limpiar 2 elegidas' }));
     const alert = await screen.findByRole('alert');
     expect(alert.textContent).toContain('se cerró el motor');
-    expect(alert.textContent).not.toContain('No se ha borrado nada');
+    expect(alert.textContent).not.toContain('No se borró nada');
   });
 });
 
@@ -621,6 +768,45 @@ describe('Papelera (REQ-012)', () => {
     // Un disco sin Papelera no la ofrece.
     await user.click(screen.getByRole('button', { name: /Datos \(D:\)/ }));
     await waitFor(() => expect(screen.queryByRole('region', { name: 'Papelera' })).toBeNull());
+  });
+
+  it('los pasos a mano son texto sin «Copiar»; solo la línea de PowerShell lo lleva (REQ-003)', async () => {
+    const env = await open();
+    const more = await screen.findByText(/^Para hacer a mano/);
+    await env.user.click(more);
+    const row = document.querySelector<HTMLElement>('.clean-row[data-rule="docker-prune"]')!;
+    const toggle = row.querySelector<HTMLElement>('.clean-open');
+    if (toggle !== null) await env.user.click(toggle);
+    const steps = await within(row).findByText(/Troubleshoot > Clean \/ Purge data/);
+    expect(steps.closest('.clean-copy')).toBeNull();
+    expect(steps.closest('p')!.querySelector('button')).toBeNull();
+    const copies = within(row).getAllByRole('button', { name: 'Copiar' });
+    expect(copies).toHaveLength(1);
+    expect(copies[0]!.closest('.clean-copy')!.textContent).toContain('docker builder prune -f');
+  });
+
+  it('al confirmar, lo que se libera va antes y lo de la Papelera aparte (REQ-006)', async () => {
+    const env = await open();
+    await env.user.click(box(/Caché de npm/));
+    await confirm(env);
+    const free = await screen.findByText('Se libera al confirmar');
+    const bin = screen.getByText('Va a la Papelera: sigue ocupando hasta que la vacíes');
+    expect(free.compareDocumentPosition(bin) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it('0.4.1: la Papelera llenada desde fuera se ve al volver a la ventana', async () => {
+    let items = 0;
+    const env = await open({}, () => ({
+      getRecycleBin: () => Promise.resolve({ bytes: items * GIB, items }),
+    }));
+    await waitFor(() =>
+      expect(screen.queryByRole('button', { name: 'Vaciar la Papelera…' })).toBeNull(),
+    );
+    // Se borra algo en el Explorador y se vuelve a la app.
+    items = 2;
+    window.dispatchEvent(new Event('focus'));
+    await screen.findByRole('button', { name: 'Vaciar la Papelera…' });
+    expect(env.user).toBeTruthy();
   });
 
   it('la pregunta lleva el tamaño de ahora, no el que se leyó antes', async () => {

@@ -245,6 +245,8 @@ const nodeShape: Shape<NodeView> = {
 const candidate = obj<CandidateDto>({
   id: num,
   rule_id: str,
+  steps_es: opt(str),
+  steps_en: opt(str),
   name_es: opt(str),
   name_en: opt(str),
   loss_es: opt(str),
@@ -298,6 +300,8 @@ const gain = obj<GainDto>({
 
 const cleanItem = obj<CleanItemDto>({
   id: num,
+  disk_freed: opt(num),
+  bin_overflowed: bool,
   rule_id: str,
   path: str,
   size_on_disk: num,
@@ -324,6 +328,7 @@ const previewItem = obj<PreviewItemDto>({
   command: opt(
     obj<PreviewCommandDto>({
       command_line: str,
+      manual_line: str,
       tool: str,
       exe: str,
       verification: en(VERIFICATION),
@@ -485,6 +490,7 @@ const SHAPES: Record<string, Req> = {
     total: num,
     id: num,
     rule_id: str,
+    finished: opt(cleanItem),
   }),
   plan_files_page: obj<PlanFilesPage>({
     scanned_at_ms: num,
@@ -507,7 +513,7 @@ const SHAPES: Record<string, Req> = {
     ),
   }),
   approved_tool: obj<ApprovedToolDto>({ id: str, path: opt(str), approved_at_ms: opt(num) }),
-  recycle_bin: nullable(obj<RecycleBinDto>({ bytes: num, items: num })),
+  recycle_bin: nullable(obj<RecycleBinDto>({ bytes: num, items: num, capacity: opt(num) })),
   emptied_bin: obj<EmptiedBinDto>({ bytes: num, items: num, gain }),
   manual_report: obj<ManualReportDto>({
     items: arr(

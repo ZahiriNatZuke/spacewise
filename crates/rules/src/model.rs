@@ -29,6 +29,8 @@ pub const MAX_CATEGORY_LEN: usize = 64;
 pub const MAX_NOTES_LEN: usize = 2000;
 /// Maximum length of the informative `command` text.
 pub const MAX_COMMAND_LEN: usize = 256;
+/// Maximum length of the manual steps (`steps_es` / `steps_en`).
+pub const MAX_STEPS_LEN: usize = 400;
 /// Maximum number of path patterns per rule.
 pub const MAX_PATH_PATTERNS: usize = 16;
 /// Maximum length of one path pattern.
@@ -102,10 +104,17 @@ pub struct Rule {
     pub path_patterns: Vec<String>,
     pub risk: Risk,
     pub method: Method,
-    /// Human-readable command line, informative only (guide and preview). It is never
-    /// executed nor parsed: what runs is `program` + `argv`.
+    /// Command line the person can paste in PowerShell as it is (guide and preview); never
+    /// prose, menus or placeholders, which go in `steps_es`. It is never executed nor parsed by
+    /// the app: what runs is `program` + `argv`.
     #[serde(default)]
     pub command: Option<String>,
+    /// What the person does by hand, in Spanish: shown as plain text, never offered to copy.
+    #[serde(default)]
+    pub steps_es: Option<String>,
+    /// Same steps in English.
+    #[serde(default)]
+    pub steps_en: Option<String>,
     /// Allow-listed tool to run (only with `method = command`, never with `guide_only`).
     #[serde(default)]
     pub program: Option<ToolId>,
@@ -191,6 +200,14 @@ pub fn validate_rule(rule: &Rule) -> Result<(), String> {
     if let Some(command) = &rule.command {
         check_len("command", command, MAX_COMMAND_LEN)?;
     }
+    match (&rule.steps_es, &rule.steps_en) {
+        (Some(es), Some(en)) => {
+            check_len("steps_es", es, MAX_STEPS_LEN)?;
+            check_len("steps_en", en, MAX_STEPS_LEN)?;
+        }
+        (None, None) => {}
+        _ => return Err("`steps_es` and `steps_en` go together".to_owned()),
+    }
     if let Some(notes) = &rule.notes
         && notes.chars().count() > MAX_NOTES_LEN
     {
@@ -219,7 +236,13 @@ fn validate_method(rule: &Rule) -> Result<(), String> {
     let has_exec = rule.program.is_some() || rule.argv.is_some();
     match (rule.guide_only, has_exec) {
         (true, true) => Err("`guide_only` cannot be combined with `program`/`argv`".to_owned()),
-        (true, false) => Ok(()),
+        (true, false) => {
+            if rule.command.is_none() && rule.steps_es.is_none() && rule.settings_uri.is_none() {
+                Err("a `guide_only` rule needs `command`, `steps_es` or `settings_uri`".to_owned())
+            } else {
+                Ok(())
+            }
+        }
         (false, false) => {
             Err("method `command` needs `program` + `argv`, or `guide_only: true`".to_owned())
         }

@@ -12,7 +12,7 @@ use spacewise_rules::model::{Method, Risk, Rule};
 use spacewise_rules::policy::{Actionability, InformativeReason};
 use spacewise_rules::protected::{ProtectedSet, Tier};
 use spacewise_scanner::categorize::Category;
-use spacewise_scanner::prune::PruneConfig;
+use spacewise_scanner::prune::{PruneConfig, SMALL_LIST_MAX};
 use spacewise_scanner::tree::NodeId;
 use spacewise_scanner::view::{self, ExplorerView};
 use spacewise_scanner::volumes::{self, CloudDrive, Volume, VolumeClass, VolumeMedia};
@@ -34,8 +34,8 @@ pub struct DriveDto {
     /// A removable drive with an active Recycle Bin: its `seguro`/`revisar` file rules can act
     /// after a native confirmation that names the drive (REQ-098). Always false otherwise.
     pub recycle_bin: bool,
-    /// The drive can be scanned: NTFS on fixed and removable drives, any file system on a network
-    /// drive, never a cloud virtual drive (REQ-087, REQ-099).
+    /// The drive can be scanned: NTFS on fixed drives, any file system on a removable or network
+    /// drive, never a cloud virtual drive (REQ-087, REQ-098, REQ-099).
     pub scannable: bool,
     /// Virtual drive of a cloud client (`google_drive`): listed, never scanned (REQ-087).
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -159,6 +159,12 @@ pub struct CandidateDto {
     /// Only for `guide` candidates: the rule's `command` text to copy, never run (REQ-022).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub guide_text: Option<String>,
+    /// What the person does by hand, as plain text never offered to copy (0.4.1). Only for
+    /// `guide`, `informative` and `elevated` candidates, like `guide_text`/`official_action`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub steps_es: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub steps_en: Option<String>,
     /// Only for `informative` and `elevated` candidates: the official action as text to copy (REQ-022).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub official_action: Option<String>,
@@ -192,6 +198,8 @@ impl CandidateDto {
         category: Category,
     ) -> Self {
         let command = rule.and_then(|r| r.command.clone());
+        let by_hand = !matches!(c.actionability, Actionability::Executable);
+        let steps = |pick: fn(&Rule) -> Option<String>| rule.and_then(pick).filter(|_| by_hand);
         Self {
             id: u32::try_from(index).unwrap_or(u32::MAX),
             rule_id: c.rule_id.clone(),
@@ -203,6 +211,8 @@ impl CandidateDto {
             desc_en: rule.and_then(|r| r.desc_en.clone()),
             category,
             has_settings_action: rule.is_some_and(|r| r.settings_uri.is_some()),
+            steps_es: steps(|r| r.steps_es.clone()),
+            steps_en: steps(|r| r.steps_en.clone()),
             guide_text: command
                 .clone()
                 .filter(|_| matches!(c.actionability, Actionability::Guide)),
@@ -299,6 +309,8 @@ pub struct ScanTarget {
     letter: char,
     root: PathBuf,
     class: VolumeClass,
+    /// File system name; empty when it cannot be read.
+    filesystem: String,
     capacity: u64,
     free_bytes: u64,
     /// Names the saved scan (REQ-082); `None` when it cannot be read.
@@ -317,13 +329,20 @@ impl ScanTarget {
     pub const fn class(&self) -> VolumeClass {
         self.class
     }
+
+    /// The drive has an MFT the elevated helper can read (NTFS, or a file system that could not
+    /// be read): a USB stick in exFAT or FAT32 is only walked.
+    #[must_use]
+    pub fn has_mft(&self) -> bool {
+        volumes::has_mft(&self.filesystem)
+    }
 }
 
 /// Checks the letter of a scan order.
 ///
 /// # Errors
 /// `InvalidArgument` for a bad letter, `NotFound` when no such drive is mounted, `Rejected`
-/// for a cloud drive or a local drive that is not NTFS.
+/// for a cloud drive or a fixed drive that is not NTFS.
 pub fn scan_target(state: &AppState, letter: &str) -> IpcResult<ScanTarget> {
     let letter = validate::drive_letter(letter)?;
     let volume = state
@@ -339,9 +358,10 @@ pub fn scan_target(state: &AppState, letter: &str) -> IpcResult<ScanTarget> {
             "el disco {letter}: es un disco en la nube; Spacewise no lo analiza"
         )));
     }
-    // Only NTFS is scanned, except on a network drive, which is walked whatever its file system
-    // (REQ-099). A file system that cannot be read is let through: the scan itself reports what
-    // it cannot do.
+    // Only NTFS is scanned on a fixed drive; a removable or network drive is walked whatever its
+    // file system (REQ-098, REQ-099). Scanning only reads: a removable drive that is not NTFS
+    // with an active Recycle Bin stays `Removable`, whose candidates are all informative. A file
+    // system that cannot be read is let through: the scan itself reports what it cannot do.
     if !volumes::scannable(volume.class, &volume.filesystem, volume.cloud) {
         return Err(IpcError::rejected(format!(
             "el disco {letter}: tiene formato {}; Spacewise solo analiza discos NTFS",
@@ -355,6 +375,7 @@ pub fn scan_target(state: &AppState, letter: &str) -> IpcResult<ScanTarget> {
         capacity: volume.total_bytes,
         free_bytes: volume.free_bytes,
         volume_serial: state.platform.volume_serial(&volume),
+        filesystem: volume.filesystem,
     })
 }
 
@@ -462,11 +483,27 @@ pub fn cancel_scan(state: &AppState, scan_id: u64) -> IpcResult<()> {
 ///
 /// # Errors
 /// `NoScan`, `NotFound` (old scan or unknown node) or `InvalidArgument` (depth).
+#[cfg(test)]
 pub fn get_node(
     state: &AppState,
     scan_id: u64,
     node_id: NodeId,
     depth: Option<u32>,
+) -> IpcResult<ExplorerView> {
+    get_node_view(state, scan_id, node_id, depth, false)
+}
+
+/// Like [`get_node`]; with `small`, the children are the ones the pruning groups (largest first,
+/// up to `SMALL_LIST_MAX`), each as a leaf, so the UI can list and open them.
+///
+/// # Errors
+/// The same as [`get_node`].
+pub fn get_node_view(
+    state: &AppState,
+    scan_id: u64,
+    node_id: NodeId,
+    depth: Option<u32>,
+    small: bool,
 ) -> IpcResult<ExplorerView> {
     let depth = depth
         .map(|d| validate::in_range("depth", d, validate::MIN_DEPTH, validate::MAX_DEPTH))
@@ -491,8 +528,12 @@ pub fn get_node(
             contains_system: tier.is_none() && loaded.protected.covers_tier(&path, Tier::System),
         }
     };
-    view::explorer_marked(&loaded.tree, node_id, &prune, &mark)
-        .ok_or_else(|| IpcError::not_found("el nodo no existe en este análisis"))
+    let view = if small {
+        view::small_marked(&loaded.tree, node_id, &prune, SMALL_LIST_MAX, &mark)
+    } else {
+        view::explorer_marked(&loaded.tree, node_id, &prune, &mark)
+    };
+    view.ok_or_else(|| IpcError::not_found("el nodo no existe en este análisis"))
 }
 
 /// `get_recommendations(scan_id, offset, limit)`: a page of candidates, largest first (REQ-015).

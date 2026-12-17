@@ -65,7 +65,7 @@ to look at its hash (SHA-256).
 The portable version is a zip that is not installed. Unzip it into a folder of its own that is empty, and open
 `Spacewise.exe`.
 
-**You can put it in any folder**: the Desktop, Downloads, `D:\Tools`, a USB stick. The portable version does not refuse to start because of the permissions of its folder or the drive it sits on. Its `data\` folder gets its own permissions whenever that is possible (on a FAT32 or exFAT drive it is not, so it stays unprotected). What does need NTFS is the drive you **scan**: FAT32 and exFAT drives are listed, marked "Unsupported format", but cannot be scanned.
+**You can put it in any folder**: the Desktop, Downloads, `D:\Tools`, a USB stick. The portable version does not refuse to start because of the permissions of its folder or the drive it sits on. Its `data\` folder gets its own permissions whenever that is possible (on a FAT32 or exFAT drive it is not, so it stays unprotected). What does need NTFS is the fixed drive you **scan**: a fixed drive in FAT32 or exFAT is listed, marked "Unsupported format". USB sticks and removable drives are scanned in any format, but the administrator scan only exists on NTFS.
 
 What is different in the portable version:
 
@@ -101,7 +101,7 @@ you use Google Drive for desktop, and the **Summary**, **Explore**, **Cleanup**,
    - **What the drive is used for:** a bar by category (Games, Apps, System, Development, Other, Temporary files and
      caches, Personal files, Cloud, "System and unaccounted" and Free). **View as table** gives the same as a table with
      size and share of the drive.
-   - **How much you can recover:** one sentence with what comes back by itself and another with what is worth checking
+   - **How much could be freed:** one sentence with what comes back by itself and another with what is worth checking
      first. **Choose what to clean** takes you to [Cleanup](#5-cleanup).
    - **In the Recycle Bin:** what the Recycle Bin of that drive takes, with **Empty the Recycle Bin…**.
 
@@ -133,7 +133,7 @@ If a drive holds the Google Drive cache, the Summary says how much it takes and 
 touch that cache. In OneDrive folders that allow it, **Free up space (stays in the cloud)** leaves the content only on the
 internet: the files still show and download when you open them.
 
-Choosing **Google Drive** on the left shows what it uses on this PC. **View the map** shows its folders by size, reading
+Choosing **Google Drive** on the left shows what it uses on this PC. The map tells apart what the files Google Drive shows add up to, what Windows says is used (usually your whole Google account) and what is downloaded here. **View the map** shows its folders by size, reading
 only names and sizes and downloading nothing; nothing can be cleaned from there. **Open in Google** opens the storage of
 your account in the browser.
 
@@ -170,6 +170,10 @@ leave some out. They come in groups:
   Settings** to go to the matching Windows screen.
 - **Protected:** measured only.
 
+Cleanups that use a tool (npm, pnpm, uv…) say right here whether Spacewise runs it on its own, because it is verified,
+or why not: it needs your permission (with **Allow…** in the same row), it can't be trusted, a configuration file blocks
+it or it is not installed. What can't be done has no checkbox and is not counted in the total.
+
 At the bottom you see how many you chose and what they add up to. Click **Continue**.
 
 ### Reviewing and cleaning
@@ -186,7 +190,10 @@ The **This is what will be cleaned** screen shows the exact list. Nothing has be
 
 The button that cleans says what is about to happen, for example "Move 5.5 GB to the Recycle Bin".
 
-While it cleans you see the progress. **Stop** finishes what is under way and starts nothing else. You can go to another
+While it cleans you see the progress and a list of what is done, with what each step freed. **Stop** ends at once the
+tool that is running; if a folder is being moved, it finishes that folder, and nothing else starts. If a tool keeps waiting
+because another program is using its cache (for example uv with other uv programs open), Spacewise stops it after a few
+seconds and tells you it was in use. You can go to another
 screen: a notice at the top tells you how it is going and lets you come back.
 
 ### The result
@@ -202,8 +209,10 @@ left.
 - **Empty the Recycle Bin…** deletes **everything** in the Recycle Bin of **that drive**, not only what Spacewise moved.
   Those of other drives are left alone. First it tells you how much there is and then Windows asks for the final
   confirmation. If something else reached the Recycle Bin in the meantime, it deletes nothing and tells you.
-- If Windows cannot send something to the Recycle Bin (for example, because it is bigger than its quota), it is not
-  deleted silently: it stays where it is.
+- Each drive's Recycle Bin has a limit. If one item alone doesn't fit, it is not deleted silently: it stays where it is.
+  If what you send altogether goes over the limit, Windows deletes for good what doesn't fit, without asking; so the
+  review screen says so first and offers to delete it for good knowingly or to send less. If it happens anyway, the result
+  says it was deleted for good, not "in the Recycle Bin".
 - Only for a few safe cleanups, **Delete forever, skipping the Recycle Bin** appears inside **Details**. It asks you to
   confirm in the app and then in a Windows dialog that the app cannot click for you.
 

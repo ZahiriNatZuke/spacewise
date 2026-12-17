@@ -220,7 +220,15 @@ fn c_tree() -> Tree {
     b.file(&format!(r"{LOCAL}\D3DSCache\a.bin"), 30 * MIB);
     b.file(&format!(r"{LOCAL}\NVIDIA\DXCache\a.bin"), 10 * MIB);
     b.file(&format!(r"{LOCAL}\pnpm\store\v11\a.bin"), 20 * MIB);
-    b.file(&format!(r"{LOCAL}\ms-playwright\chromium\a.bin"), 5 * MIB);
+    b.file(
+        &format!(r"{LOCAL}\ms-playwright\chromium-1255\a.bin"),
+        5 * MIB,
+    );
+    // A Playwright MCP profile in the same folder: its own rule, never counted as a browser.
+    b.file(
+        &format!(r"{LOCAL}\ms-playwright\mcp-chrome-2269096\Default\Cookies"),
+        MIB,
+    );
     b.file(&format!(r"{LOCAL}\Microsoft\Windows\WER\a.wer"), 7 * MIB);
     b.finish()
 }
@@ -241,7 +249,8 @@ fn req015_candidates_are_ordered_by_freeable_space_with_their_fields() {
             "pnpm-store-prune",
             "nvidia-dxcache",
             "wer-reports",
-            "playwright-browsers"
+            "playwright-browsers",
+            "playwright-mcp-profiles"
         ]
     );
     let top = &report.candidates[0];
@@ -270,9 +279,15 @@ fn req022_actionability_of_matched_candidates() {
         find(&report, "pnpm-store-prune")[0].actionability,
         Actionability::Executable
     );
-    assert_eq!(
-        find(&report, "playwright-browsers")[0].actionability,
-        Actionability::Guide
+    // 0.4.1: the app moves the browsers to the Recycle Bin itself; no guide to copy.
+    let browsers = find(&report, "playwright-browsers");
+    assert_eq!(browsers.len(), 1);
+    assert!(browsers[0].path.ends_with(r"ms-playwright\chromium-1255"));
+    assert_eq!(browsers[0].actionability, Actionability::Executable);
+    assert!(
+        find(&report, "playwright-mcp-profiles")[0]
+            .path
+            .ends_with("mcp-chrome-2269096")
     );
     // An admin rule, but this folder is in the profile: it needs no admin (REQ-093).
     assert_eq!(

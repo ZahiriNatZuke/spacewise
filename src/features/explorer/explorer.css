@@ -463,3 +463,52 @@
   text-transform: uppercase;
   vertical-align: var(--stroke-rule);
 }
+
+.explorer-small {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  min-height: 0;
+  padding-inline-end: var(--space-4);
+}
+.explorer-small-head {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+}
+.explorer-small-title {
+  font-size: var(--font-size-md);
+  overflow-wrap: anywhere;
+}
+.explorer-small-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  overflow-y: auto;
+}
+.explorer-small-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: var(--space-3);
+  width: 100%;
+  padding: var(--space-2) var(--space-3);
+  text-align: start;
+  color: var(--color-ink);
+  background: none;
+  border: 0;
+  border-radius: var(--radius-control);
+}
+button.explorer-small-row {
+  cursor: pointer;
+}
+button.explorer-small-row:hover {
+  background: var(--color-surface-2);
+}
+.explorer-small-name {
+  overflow-wrap: anywhere;
+}
+.explorer-small-cat {
+  font-size: var(--font-size-sm);
+  color: var(--color-ink-2);
+}

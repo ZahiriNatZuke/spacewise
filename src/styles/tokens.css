@@ -69,7 +69,16 @@
   --size-btn-sm: 26px;
   --size-dialog: 460px;
   --size-form: 560px;
-  --size-page: 820px; /* columna de los pasos de Limpieza */
+  --size-page: 820px; /* columna de texto de una sola columna (formularios, listas cortas) */
+  --size-page-max: 1760px; /* tope del contenido en ventanas enormes */
+  --size-measure: 72ch; /* medida legible del texto corrido */
+  --size-card-min: 360px; /* ancho mínimo de una tarjeta en una rejilla que se reparte sola */
+  /* Puntos de corte de la ventana (ancho del viewport). Una media query no admite var(): en el CSS
+     se repiten como literales, con el nombre al lado. Regular: el contenido pasa de ~820 px.
+     Ancho: ~1120 px de contenido, cabe lista + panel. Muy ancho: ~1500 px, hay sitio para tres. */
+  --bp-regular: 1100px;
+  --bp-wide: 1400px;
+  --bp-xwide: 1800px;
   --size-state-text: 360px;
   --size-state-icon: 32px;
   --size-rail-bar: 16px;
@@ -105,6 +114,11 @@
   --duration-stow: 420ms;
   --duration-stow-stagger: 30ms;
   --duration-reduced: 80ms;
+  --duration-spin: 900ms; /* giro del icono de carga */
+  --duration-indeterminate: 1400ms; /* barra de carga indeterminada */
+  --duration-pulse: 2200ms; /* pulso lento con «reducir animaciones» */
+  --size-loading-bar: 3px;
+  --size-loading-bar-width: 160px;
   --dim-opacity: 0.35;
   --color-bg: #e9ecea;
   --color-content-bg: #e9ecea;

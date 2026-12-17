@@ -4,8 +4,8 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use tauri::{
-    App, AppHandle, Manager, Runtime, Url, WebviewWindowBuilder, webview::NewWindowResponse,
-    window::Color,
+    App, AppHandle, Listener, Manager, Runtime, Url, WebviewWindowBuilder,
+    webview::NewWindowResponse, window::Color,
 };
 
 /// How long the hidden window waits for `splash_painted` (or `app_ready`) before it is shown
@@ -102,12 +102,55 @@ pub fn create_main_window(
     {
         tracing::warn!("icono de la barra de tareas: {e}");
     }
+    #[cfg(windows)]
+    listen_for_system_menu(&window);
     let handle = app.handle().clone();
     std::thread::spawn(move || {
         std::thread::sleep(REVEAL_DEADLINE);
         reveal_main_window(&handle);
     });
     Ok(())
+}
+
+/// Name of the event the title bar emits to ask for the system menu.
+pub const SYSTEM_MENU_EVENT: &str = "titlebar-system-menu";
+
+/// Where the title bar wants the system menu: a point of the window in CSS pixels. Windows turns
+/// it into a screen point with the window's own scale, never the page.
+#[derive(serde::Deserialize, Debug, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+struct MenuPoint {
+    x: u16,
+    y: u16,
+}
+
+/// Parses the event payload; anything else is ignored.
+fn parse_menu_point(payload: &str) -> Option<(u16, u16)> {
+    serde_json::from_str::<MenuPoint>(payload)
+        .ok()
+        .map(|p| (p.x, p.y))
+}
+
+/// Opens the window's system menu when the title bar asks for it (right click, Alt+Space). The
+/// menu is modal, so it runs on the main thread, the one that owns the window.
+#[cfg(windows)]
+fn listen_for_system_menu(window: &tauri::WebviewWindow) {
+    let target = window.clone();
+    window.listen(SYSTEM_MENU_EVENT, move |event| {
+        let Some((x, y)) = parse_menu_point(event.payload()) else {
+            return;
+        };
+        let at = crate::ffi::system_menu::Anchor { x, y };
+        let Ok(hwnd) = target.hwnd() else {
+            return;
+        };
+        let hwnd = hwnd.0 as isize;
+        let _ = target.run_on_main_thread(move || {
+            if let Err(e) = crate::ffi::system_menu::show(hwnd, at) {
+                tracing::warn!("menú de sistema: {e}");
+            }
+        });
+    });
 }
 
 #[cfg(test)]
@@ -137,6 +180,23 @@ mod tests {
             "http://tauri.localhost:8080/",
         ] {
             assert!(!allowed(bad, false), "{bad}");
+        }
+    }
+
+    #[test]
+    fn the_menu_point_is_two_small_whole_numbers_or_nothing() {
+        assert_eq!(parse_menu_point(r#"{"x":10,"y":32}"#), Some((10, 32)));
+        for bad in [
+            "",
+            "null",
+            r#"{"x":1}"#,
+            r#"{"x":-4,"y":2}"#,
+            r#"{"x":"a","y":2}"#,
+            r#"{"x":1.5,"y":2}"#,
+            r#"{"x":1,"y":70000}"#,
+            r#"{"x":1,"y":2,"z":3}"#,
+        ] {
+            assert_eq!(parse_menu_point(bad), None, "{bad}");
         }
     }
 

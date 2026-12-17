@@ -42,7 +42,7 @@ export interface CleanupActions {
   /** Pide el permiso de una herramienta y, con él, la mete en el plan. */
   approve: (plan: CleanupPlan, candidateId: number, revision: number) => void;
   start: (plan: CleanupPlan) => void;
-  /** Termina lo que está a medias y no empieza lo demás. */
+  /** Corta la herramienta en marcha y no empieza lo demás. */
   stop: () => void;
   /** Repite solo esos candidatos con un plan nuevo; si hay algo que decidir, pasa por la confirmación. */
   retry: (input: PlanInput, revision: number) => void;
@@ -92,7 +92,15 @@ export function useCleanup(
     (plan: CleanupPlan) => {
       const { preview } = plan;
       if (preview === null) return;
-      const run = { kind: 'plan', plan, progress: null, started: [], stopping: false } as const;
+      const run = {
+        kind: 'plan',
+        plan,
+        progress: null,
+        started: [],
+        finished: [],
+        stepSince: null,
+        stopping: false,
+      } as const;
       dispatch({ type: 'run-started', run: { ...run, report: null } });
       const forever = new Set(plan.permanent);
       api
@@ -178,6 +186,8 @@ export function useCleanup(
         ...input,
         progress: null,
         started: [],
+        finished: [],
+        stepSince: null,
         stopping: false,
       } as const;
       dispatch({ type: 'run-started', run: { ...run, report: null } });

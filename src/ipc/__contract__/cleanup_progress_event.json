@@ -1,6 +1,31 @@
 {
   "full": {
     "done": 1,
+    "finished": {
+      "action": "command",
+      "bin_overflowed": false,
+      "command_line": "npm cache clean --force",
+      "contents_bytes": 3072,
+      "contents_failed": 0,
+      "contents_kept": 1,
+      "contents_recycled": 5,
+      "detail": "InUse",
+      "disk_freed": 2048,
+      "id": 1,
+      "path": "C:\\Users\\user\\AppData\\Local\\npm-cache",
+      "reasons": [
+        {
+          "code": "config_file",
+          "params": {
+            "path": "C:\\Users\\user\\.yarnrc"
+          }
+        }
+      ],
+      "result": "moved_to_recycle_bin",
+      "rule_id": "npm-cache",
+      "size_on_disk": 4096,
+      "untrusted_after": "the package changed"
+    },
     "id": 2,
     "plan_id": "plan1",
     "rule_id": "uv-cache",

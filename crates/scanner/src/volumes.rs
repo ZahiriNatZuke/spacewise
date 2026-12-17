@@ -84,18 +84,26 @@ pub fn refine_removable(class: VolumeClass, filesystem: &str, recycle_bin: bool)
     }
 }
 
-/// Whether a scan of the drive may start: NTFS on fixed and removable drives (FAT32, exFAT
-/// and the rest stay unscannable), any file system on a network drive (REQ-099), never a
-/// cloud virtual drive (REQ-087). An unreadable file system is let through: the scan itself
-/// reports what it cannot do.
+/// Whether a scan of the drive may start: NTFS on fixed drives (FAT32, exFAT and the rest stay
+/// unscannable there), any file system on a removable or USB drive and on a network drive
+/// (REQ-098, REQ-099), never a cloud virtual drive (REQ-087). An unreadable file system is let
+/// through: the scan itself reports what it cannot do.
+///
+/// Scanning only reads. A removable drive that is not NTFS with an active Recycle Bin keeps the
+/// class `Removable`, whose candidates are all informative: being scannable cleans nothing.
 #[must_use]
 pub fn scannable(class: VolumeClass, filesystem: &str, cloud: Option<CloudDrive>) -> bool {
     if cloud.is_some() {
         return false;
     }
-    class == VolumeClass::Network
-        || filesystem.is_empty()
-        || filesystem.eq_ignore_ascii_case("NTFS")
+    class == VolumeClass::Network || class.is_removable() || has_mft(filesystem)
+}
+
+/// The file system has an MFT the elevated helper can read: NTFS only. An empty name (it could
+/// not be read) is let through; the helper falls back to the normal scan when it cannot read it.
+#[must_use]
+pub fn has_mft(filesystem: &str) -> bool {
+    filesystem.is_empty() || filesystem.eq_ignore_ascii_case("NTFS")
 }
 
 /// Kind of storage behind a drive, for display only (nothing acts on it).
@@ -322,11 +330,27 @@ mod tests {
         assert!(scannable(Fixed, "NTFS", None));
         assert!(scannable(RemovableWithBin, "NTFS", None));
         assert!(scannable(Fixed, "", None));
-        assert!(!scannable(Removable, "exFAT", None));
-        assert!(!scannable(Removable, "FAT32", None));
+        // A USB stick or an external disk is analysed whatever its format (it is only read).
+        assert!(scannable(Removable, "exFAT", None));
+        assert!(scannable(Removable, "FAT32", None));
+        assert!(scannable(Removable, "NTFS", None));
+        // A fixed drive keeps the NTFS rule, and a cloud drive is never scanned, removable or not.
+        assert!(!scannable(Fixed, "FAT32", None));
+        assert!(!scannable(Fixed, "exFAT", None));
+        assert!(!scannable(
+            Removable,
+            "FAT32",
+            Some(CloudDrive::GoogleDrive)
+        ));
         assert!(scannable(Network, "NTFS", None));
         assert!(scannable(Network, "SMB", None));
         assert!(!scannable(Fixed, "FAT32", Some(CloudDrive::GoogleDrive)));
+    }
+
+    #[test]
+    fn only_ntfs_has_an_mft() {
+        assert!(has_mft("NTFS") && has_mft("ntfs") && has_mft(""));
+        assert!(!has_mft("FAT32") && !has_mft("exFAT") && !has_mft("ReFS"));
     }
 
     #[test]

@@ -327,7 +327,7 @@ describe('resumen de una unidad', () => {
     act(() => {
       mock.controls.emitProgress({ ...done, finalizing: { step: 'sizes', done: 0, total: 0 } });
     });
-    expect(await screen.findByText('Paso 4 de 4: midiendo cuánto se libera')).toBeTruthy();
+    expect(await screen.findByText('Paso 4 de 4: midiendo cuánto se podría liberar')).toBeTruthy();
     // Los números del recorrido siguen a la vista.
     expect(screen.getByText(/^1\.?200 archivos$/)).toBeTruthy();
   });
@@ -397,7 +397,7 @@ describe('resumen de una unidad', () => {
     const go = await screen.findByRole('button', { name: 'Elegir qué limpiar' });
     const box = go.closest('section')!;
     expect(box.textContent).toMatch(
-      /Puedes recuperar hasta .+ que se vuelven a crear solos.*Y .+ más si los revisas antes/,
+      /Se podrían liberar hasta .+ de lo que se vuelve a crear solo.*Y .+ más si los revisas antes/,
     );
     expect(screen.queryAllByRole('checkbox')).toHaveLength(0);
     // Una sola acción principal en la pantalla: con datos de ahora, es limpiar.
@@ -537,6 +537,30 @@ describe('análisis como administrador (REQ-024)', () => {
   });
 });
 
+describe('USB y discos externos (REQ-098)', () => {
+  it('un USB en exFAT se analiza como C:, sin análisis como administrador y avisando de que no se limpia', async () => {
+    const user = userEvent.setup();
+    const mock = createMockIpc();
+    render(<App api={mock.api} language="es" />);
+    await screen.findByRole('button', { name: 'Analizar ahora' });
+    const rail = within(screen.getByRole('navigation', { name: /Discos/ }));
+    await user.click(rail.getByRole('button', { name: /^E:/ }));
+    expect(rail.getByRole('button', { name: /^E:/ }).getAttribute('aria-pressed')).toBe('true');
+    expect((await screen.findByRole('note')).textContent).toMatch(/sin Papelera.*no borra nada/);
+    expect(screen.queryByText(/Formato no compatible/)).toBeNull();
+    // exFAT no tiene MFT: el análisis como administrador no se ofrece.
+    expect(screen.queryByRole('button', { name: 'Más formas de analizar' })).toBeNull();
+    await user.click(screen.getByRole('button', { name: 'Analizar ahora' }));
+    expect(await screen.findByRole('group', { name: 'En qué se usa el disco' })).toBeTruthy();
+    expect(
+      mock.controls
+        .calls()
+        .filter((c) => c.command === 'start_scan')
+        .map((c) => c.args),
+    ).toEqual([{ letter: 'E' }]);
+  });
+});
+
 describe('análisis guardados (REQ-023, y REQ-083 y REQ-084 de la 0.3)', () => {
   const loads = (mock: ReturnType<typeof createMockIpc>) =>
     mock.controls.calls().filter((c) => c.command === 'load_saved_scan').length;
@@ -566,9 +590,9 @@ describe('análisis guardados (REQ-023, y REQ-083 y REQ-084 de la 0.3)', () => {
     expect(screen.queryByRole('button', { name: 'Añadir a la limpieza' })).toBeNull();
     expect(loads(mock)).toBe(1);
 
-    // El Resumen dice qué se podía recuperar entonces, sin ofrecer limpiarlo.
+    // El Resumen dice qué se podría haber liberado entonces, sin ofrecer limpiarlo.
     await userEvent.keyboard('{Alt>}1{/Alt}');
-    expect(await screen.findByText(/^Entonces se podían recuperar /)).toBeTruthy();
+    expect(await screen.findByText(/^Entonces se podrían liberar /)).toBeTruthy();
     expect(screen.getByText(OLD)).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Elegir qué limpiar' })).toBeNull();
 
@@ -580,7 +604,10 @@ describe('análisis guardados (REQ-023, y REQ-083 y REQ-084 de la 0.3)', () => {
     await waitFor(() =>
       expect(mock.controls.calls().some((c) => c.command === 'start_scan')).toBe(true),
     );
-    expect(mock.controls.calls().some((c) => c.command === 'build_preview')).toBe(false);
+    // Con el análisis nuevo la pantalla comprueba sus herramientas (una vista previa que no toca
+    // el disco), pero nada se limpia sin elegirlo.
+    expect(mock.controls.calls().some((c) => c.command === 'run_cleanup')).toBe(false);
+    expect(mock.controls.calls().some((c) => c.command === 'dry_run')).toBe(false);
   });
 
   it('desde el mapa guardado, «Analizar ahora» analiza y enseña el avance', async () => {

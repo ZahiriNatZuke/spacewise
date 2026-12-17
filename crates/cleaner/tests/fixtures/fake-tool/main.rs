@@ -49,6 +49,44 @@ fn main() {
             eprintln!("sleeping");
             std::thread::sleep(std::time::Duration::from_secs(60));
         }
+        // uv when another uv process (an MCP started with uvx) holds the cache lock.
+        "--fake-lock" => {
+            // Exactly what uv printed on a real machine with two `uvx` MCP servers open.
+            eprintln!(
+                "Cache is currently in-use, waiting for other uv processes to finish (use `--force` to override)"
+            );
+            std::thread::sleep(std::time::Duration::from_secs(60));
+        }
+        // The lock is released quickly: the tool finishes by itself.
+        "--fake-lock-brief" => {
+            eprintln!("Waiting to acquire lock for `C:\\cache`");
+            std::thread::sleep(std::time::Duration::from_millis(300));
+            println!("Removed 3 files");
+        }
+        // Waits for the lock, gets it and then works longer than the grace (as uv does).
+        "--fake-lock-then-work" => {
+            eprintln!(
+                "Cache is currently in-use, waiting for other uv processes to finish (use `--force` to override)"
+            );
+            std::thread::sleep(std::time::Duration::from_millis(400));
+            eprintln!("Pruning cache at: C:\\cache");
+            std::thread::sleep(std::time::Duration::from_millis(2000));
+            println!("Removed 7 files");
+        }
+        // Waits for the lock, gets it and then works in silence longer than the grace: a big
+        // cache that uv prunes without printing anything.
+        "--fake-lock-then-silent-work" => {
+            eprintln!(
+                "Cache is currently in-use, waiting for other uv processes to finish (use `--force` to override)"
+            );
+            std::thread::sleep(std::time::Duration::from_millis(300));
+            let end = std::time::Instant::now() + std::time::Duration::from_millis(2500);
+            let mut n = 0_u64;
+            while std::time::Instant::now() < end {
+                n = std::hint::black_box(n.wrapping_mul(31).wrapping_add(7));
+            }
+            println!("Removed 9 files");
+        }
         "--fake-fail" => {
             eprintln!("boom");
             std::process::exit(3);

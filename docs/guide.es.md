@@ -64,7 +64,7 @@ después «Ejecutar de todas formas». Si prefieres comprobar la descarga antes,
 
 La versión portable es un zip que no se instala. Descomprímelo en una carpeta propia y vacía, y abre `Spacewise.exe`.
 
-**Puedes ponerla en cualquier carpeta**: el Escritorio, Descargas, `D:\Herramientas`, una USB. La portable no se niega a arrancar por los permisos de su carpeta ni por el disco donde está. Su carpeta `data\` se protege con permisos propios en cuanto se puede (en un disco FAT32 o exFAT no se puede, y se queda sin protección). Lo que sí exige NTFS es el disco que **analizas**: las unidades FAT32 o exFAT se ven en la lista, con «Formato no compatible», pero no se pueden analizar.
+**Puedes ponerla en cualquier carpeta**: el Escritorio, Descargas, `D:\Herramientas`, una USB. La portable no se niega a arrancar por los permisos de su carpeta ni por el disco donde está. Su carpeta `data\` se protege con permisos propios en cuanto se puede (en un disco FAT32 o exFAT no se puede, y se queda sin protección). Lo que sí exige NTFS es el disco fijo que **analizas**: un disco fijo en FAT32 o exFAT sale en la lista con «Formato no compatible». Las memorias USB y los discos extraíbles se analizan en cualquier formato, pero el análisis como administrador solo existe en NTFS.
 
 Lo que cambia en la versión portable:
 
@@ -91,7 +91,7 @@ Cuando compruebes que la nueva funciona, borra la carpeta antigua.
 ## 3. Primer análisis y pantalla Resumen
 
 Al abrir Spacewise ves a la izquierda la lista de **Discos** (con cuánto espacio libre queda en cada uno), la **Nube** si
-tienes Google Drive para ordenadores, y las secciones **Resumen**, **Explorar**, **Limpieza**, **Historial** y
+tienes Google Drive para computadoras, y las secciones **Resumen**, **Explorar**, **Limpieza**, **Historial** y
 **Ajustes**.
 
 1. Elige un disco.
@@ -101,7 +101,7 @@ tienes Google Drive para ordenadores, y las secciones **Resumen**, **Explorar**,
    - **En qué se usa el disco:** una barra por categorías (Juegos, Aplicaciones, Sistema, Desarrollo, Otros,
      Temporales y cachés, Archivos personales, Nube, «Sistema y no contabilizado» y Libre). Con **Ver como tabla** la
      tienes en forma de tabla, con tamaño y parte del disco.
-   - **Cuánto puedes recuperar:** una frase con lo que se vuelve a crear solo y otra con lo que conviene mirar antes.
+   - **Cuánto se podría liberar:** una frase con lo que se vuelve a crear solo y otra con lo que conviene mirar antes.
      **Elegir qué limpiar** te lleva a [Limpieza](#5-limpieza).
    - **En la Papelera:** lo que ocupa la Papelera de ese disco, con **Vaciar la Papelera…**.
 
@@ -134,7 +134,8 @@ Si un disco guarda la caché de Google Drive, el Resumen dice cuánto ocupa y c�
 Spacewise. En las carpetas de OneDrive que lo permiten, **Liberar espacio (sigue en la nube)** deja el contenido solo en
 internet: los archivos siguen apareciendo y se descargan al abrirlos.
 
-Al elegir **Google Drive** a la izquierda ves lo que ocupa en este equipo. **Ver el mapa** enseña sus carpetas por tamaño
+Al elegir **Google Drive** a la izquierda ves lo que ocupa en este equipo. El mapa separa lo que suman los archivos que
+enseña Google Drive, lo usado según Windows (que suele ser toda tu cuenta de Google) y lo descargado aquí. **Ver el mapa** enseña sus carpetas por tamaño
 leyendo solo nombres y tamaños, sin descargar nada; desde ahí no se limpia. **Abrir en Google** abre el almacenamiento de
 tu cuenta en el navegador.
 
@@ -172,11 +173,15 @@ quitar algunas. Están en grupos:
   Configuración** para ir a la pantalla de Windows que corresponde.
 - **Protegido:** solo se mide.
 
+Las limpiezas que usa una herramienta (npm, pnpm, uv…) dicen ya aquí si Spacewise la ejecuta sola, porque está
+verificada, o por qué no: falta tu permiso (con **Dar permiso a…** en la misma fila), no es de fiar, un archivo de
+configuración la bloquea o no está instalada. Lo que no se puede hacer queda sin casilla y no cuenta en la cifra.
+
 Abajo ves cuántas has elegido y cuánto suman. Pulsa **Continuar**.
 
 ### Revisar y limpiar
 
-La pantalla **Esto es lo que se va a limpiar** enseña la lista exacta. Todavía no se ha borrado nada.
+La pantalla **Esto es lo que se va a limpiar** enseña la lista exacta. Todavía no se borró nada.
 
 - Arriba, dos cifras separadas: lo que **Va a la Papelera** y lo que quedará **Libre al terminar**.
 - **Ver archivos** abre la lista de archivos de una limpieza, por carpetas y con buscador. Si uno no aporta espacio, dice
@@ -188,7 +193,10 @@ La pantalla **Esto es lo que se va a limpiar** enseña la lista exacta. Todavía
 
 El botón que limpia dice lo que va a pasar, por ejemplo «Mover 5,5 GB a la Papelera».
 
-Mientras limpia ves el avance. **Detener** termina lo que está a medias y no empieza lo demás. Puedes irte a otra
+Mientras limpia ves el avance y una lista de lo que ya terminó, con lo que liberó cada paso. **Detener** corta al
+momento la herramienta que esté en marcha; si está moviendo una carpeta, termina esa carpeta, y no empieza lo demás. Si
+una herramienta se queda esperando porque otro programa usa su caché (por ejemplo uv con otros programas de uv
+abiertos), Spacewise la corta a los pocos segundos y te dice que estaba en uso. Puedes irte a otra
 pantalla: un aviso arriba te dice cómo va y te deja volver.
 
 ### El resultado
@@ -204,8 +212,10 @@ falló**. Si una carpeta se limpió solo en parte, por ejemplo porque un program
 - **Vaciar la Papelera…** borra **todo** lo que haya en la Papelera de **ese disco**, no solo lo que movió Spacewise. Las
   de los demás discos no se tocan. Primero te dice cuánto hay y después Windows pide la confirmación final. Si entretanto
   llegó algo más a la Papelera, no borra nada y te avisa.
-- Si Windows no puede enviar algo a la Papelera (por ejemplo, porque es más grande que su cuota), no se borra en
-  silencio: queda en su sitio.
+- La Papelera de cada disco tiene un tope. Si algo por sí solo no cabe, no se borra en silencio: queda en su sitio. Si
+  lo que mandas entre todo pasa del tope, Windows borra para siempre lo que no quepa, sin avisar; por eso la pantalla de
+  revisar lo dice antes y te ofrece borrarlo para siempre a sabiendas o mandar menos. Si aun así pasa, el resultado lo
+  dice borrado para siempre, no «en la Papelera».
 - Solo en unas pocas limpiezas seguras aparece **Borrar para siempre, sin Papelera**, dentro de **Detalles**. Pide
   confirmarlo en la app y después en un cuadro de Windows que la app no puede pulsar por ti.
 

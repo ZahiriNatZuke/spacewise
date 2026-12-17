@@ -379,6 +379,11 @@ fn state_over(data: &Path, platform: &Arc<TestPlatform>) -> AppState {
     let mut state = AppState::with_data_dir(dir, None, Arc::clone(platform) as Arc<dyn Platform>);
     // Never the real Task Scheduler: `delete_local_data` removes the user's tasks.
     state.scheduler = Arc::new(spacewise_scheduler::fake::FakeScheduler::new());
+    // Nor the user's real cleanup mutex: tests run side by side, and the app may be open.
+    state.backend = Arc::new(crate::cleanup::SystemBackend::with_lock_name(
+        data,
+        &clean::unique_lock_name(),
+    ));
     state
 }
 
@@ -675,6 +680,31 @@ fn recommendations_come_from_the_rules_with_ids_and_pages() {
     assert_eq!(crash.actionability.reason, Some("removable_volume"));
 }
 
+/// A USB stick or external disk in exFAT or FAT32 is analysed like C: (the same rules and
+/// figures), but nothing on it can be cleaned: every candidate is informative
+/// (`removable_volume`), none starts selected and none allows a permanent delete.
+#[test]
+fn removable_drive_in_exfat_is_analysed_but_never_cleaned() {
+    let f = fixture();
+    populate(&f.tree);
+    let (scan_id, finished, _) = scan_and_wait(&f, "X");
+    assert_eq!(finished.outcome, Outcome::Completed);
+    let page = read::get_recommendations(&f.state, scan_id, 0, 50).expect("recommendations");
+    assert!(
+        page.items.iter().any(|c| c.rule_id == "crashdumps"),
+        "the same rules as on a fixed drive"
+    );
+    for c in &page.items {
+        assert_eq!(c.actionability.kind, "informative", "{}", c.rule_id);
+        assert_eq!(c.actionability.reason, Some("removable_volume"));
+        assert!(
+            !c.preselected && !c.permanent_delete_allowed,
+            "{}",
+            c.rule_id
+        );
+    }
+}
+
 // ---- REQ-057: arguments out of bounds -> typed error, no effects ------------------------------
 
 #[test]
@@ -705,17 +735,6 @@ fn req057_start_scan_rejects_bad_drives_without_starting_anything() {
             bad.chars().take(5).collect::<String>()
         );
     }
-    // Only NTFS drives are scanned (decision of 2026-12-03): an exFAT or FAT32 drive is listed
-    // but refused, and nothing starts.
-    assert_eq!(
-        code(read::start_scan(
-            &f.state,
-            Arc::clone(&sink) as Arc<dyn EventSink>,
-            "X"
-        )),
-        ErrorCode::Rejected
-    );
-    assert!(!f.state.hub.is_running());
     // A well-formed letter of a drive that is not mounted.
     assert_eq!(
         code(read::start_scan(&f.state, sink, "Z")),
@@ -1035,7 +1054,7 @@ fn req057_the_capability_is_minimal_and_only_for_the_main_window() {
         let own = perm.starts_with("allow-");
         let event = matches!(
             perm,
-            "core:event:allow-listen" | "core:event:allow-unlisten"
+            "core:event:allow-listen" | "core:event:allow-unlisten" | "core:event:allow-emit"
         );
         // Own title bar (decorations: false): only the window actions it uses.
         let window = matches!(
@@ -1045,6 +1064,7 @@ fn req057_the_capability_is_minimal_and_only_for_the_main_window() {
                 | "core:window:allow-close"
                 | "core:window:allow-start-dragging"
                 | "core:window:allow-is-maximized"
+                | "core:window:allow-internal-toggle-maximize"
         );
         assert!(own || event || window, "unexpected permission {perm}");
     }
@@ -1104,7 +1124,8 @@ fn drives_carry_label_file_system_and_media() {
 
 /// REQ-087, REQ-098, REQ-099: the Google Drive virtual drive is listed but not scannable, a
 /// network drive is scannable whatever its file system, a removable drive says whether its
-/// Recycle Bin is active, and FAT32/exFAT stay unscannable.
+/// Recycle Bin is active and is scannable whatever its format (it is only read), and a fixed
+/// FAT32 drive stays unscannable.
 #[test]
 fn req087_req098_req099_drive_classes_reach_the_ui() {
     use spacewise_scanner::volumes::CloudDrive;
@@ -1144,7 +1165,7 @@ fn req087_req098_req099_drive_classes_reach_the_ui() {
         ("removable", true, true)
     );
     let stick = read::DriveDto::from(&volume('F', VolumeClass::Removable, "exFAT", "", None));
-    assert_eq!((stick.recycle_bin, stick.scannable), (false, false));
+    assert_eq!((stick.recycle_bin, stick.scannable), (false, true));
     let fat = read::DriveDto::from(&volume('D', VolumeClass::Fixed, "FAT32", "", None));
     assert!(!fat.scannable);
 }

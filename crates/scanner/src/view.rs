@@ -275,6 +275,23 @@ pub fn explorer_marked(
     })
 }
 
+/// The children that [`explorer_marked`] groups under `root` (up to `limit`), each as a leaf.
+#[must_use]
+pub fn small_marked(
+    tree: &Tree,
+    root: NodeId,
+    cfg: &PruneConfig,
+    limit: usize,
+    mark: &dyn Fn(NodeId) -> NodeMark,
+) -> Option<ExplorerView> {
+    let pruned = prune::prune_small(tree, root, cfg, limit)?;
+    Some(ExplorerView {
+        version: VIEW_VERSION,
+        root: node_view(tree, &pruned, mark, &mut [0; 8]),
+        category_bytes: None,
+    })
+}
+
 /// The volume bar message.
 #[must_use]
 pub fn volume(b: &VolumeBreakdown) -> VolumeView {

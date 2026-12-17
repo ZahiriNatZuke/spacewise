@@ -23,9 +23,18 @@ use crate::recycle::Recycler;
 use crate::recycle_bin::{BinInfo, BinRoot, RecycleBin};
 use crate::revalidate::{Context, Expected};
 
-/// Cooperative cancellation: the item in progress finishes, the rest does not start.
+/// Cancellation: the rest does not start, and a tool that is running is ended (0.4.1). A file
+/// item in progress finishes.
 #[derive(Debug, Clone, Default)]
 pub struct CancelToken(Arc<AtomicBool>);
+
+impl PartialEq for CancelToken {
+    fn eq(&self, other: &Self) -> bool {
+        Arc::ptr_eq(&self.0, &other.0)
+    }
+}
+
+impl Eq for CancelToken {}
 
 impl CancelToken {
     /// A token that is not cancelled.
@@ -44,6 +53,12 @@ impl CancelToken {
     pub fn is_cancelled(&self) -> bool {
         self.0.load(Ordering::SeqCst)
     }
+
+    /// The flag itself, for a launch that polls it while the child runs.
+    #[must_use]
+    pub fn flag(&self) -> &AtomicBool {
+        &self.0
+    }
 }
 
 /// An item is about to start: what an observer of [`Cleaner::confirm_observed`] receives.
@@ -55,7 +70,22 @@ pub struct ItemStart<'a> {
     pub total: usize,
     /// The one that starts now.
     pub item: &'a PlannedItem,
+    /// The one that just finished, with its result and what the drive won (0.4.1): the screen
+    /// lists it while the rest runs.
+    pub previous: Option<&'a ItemReport>,
 }
+
+/// The drive that holds a path, read right before or right after an item (0.4.1).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct DriveReading {
+    /// Free bytes of the drive.
+    pub free: u64,
+    /// Bytes in its Recycle Bin; `None` when it has none or it cannot be read.
+    pub bin: Option<u64>,
+}
+
+/// What the drive that holds a path says now; `None` when it cannot be read.
+pub type FreeMeter<'a> = dyn Fn(&str) -> Option<DriveReading> + 'a;
 
 /// Bytes of the scan of the entries an item sent, from its id and their paths; `None` when the
 /// scan is gone.
@@ -264,7 +294,7 @@ impl<'a> Cleaner<'a> {
         request: &ConfirmRequest<'_>,
         cancel: &CancelToken,
     ) -> Result<CleanReport, ConfirmError> {
-        self.confirm_observed(request, cancel, None, None)
+        self.confirm_observed(request, cancel, None, None, None)
     }
 
     /// [`Cleaner::confirm`], telling `observer` each item before it starts. The observer only
@@ -278,6 +308,7 @@ impl<'a> Cleaner<'a> {
         cancel: &CancelToken,
         observer: Option<&dyn Fn(&ItemStart<'_>)>,
         sizer: Option<&SentSizer<'_>>,
+        meter: Option<&FreeMeter<'_>>,
     ) -> Result<CleanReport, ConfirmError> {
         let id = PlanId::from_ui(request.plan_id);
         let plan = self
@@ -337,14 +368,29 @@ impl<'a> Cleaner<'a> {
                     done: report.items.len(),
                     total: chosen.len(),
                     item,
+                    previous: report.items.last(),
                 });
             }
+            let measure = || {
+                meter
+                    .filter(|_| !request.dry_run)
+                    .and_then(|free| free(&item.path))
+            };
+            let before = measure();
             let result = if request.dry_run {
                 ItemResult::DryRun
             } else {
-                self.execute(item, wants_permanent, request)
+                self.execute(item, wants_permanent, request, cancel)
             };
             let mut line = ItemReport::new(item, action, result);
+            let after = measure();
+            line.disk_freed = before
+                .zip(after)
+                .map(|(before, after)| after.free.saturating_sub(before.free));
+            line.bin_grew = before
+                .and_then(|r| r.bin)
+                .zip(after.and_then(|r| r.bin))
+                .map(|(before, after)| after.saturating_sub(before));
             // Before the log line: the log, the result and the history say the same figure.
             if let ItemResult::ContentsMovedToRecycleBin { sent_paths, .. } = &line.result {
                 line.measured_bytes = sizer
@@ -376,11 +422,13 @@ impl<'a> Cleaner<'a> {
         item: &PlannedItem,
         wants_permanent: bool,
         request: &ConfirmRequest<'_>,
+        cancel: &CancelToken,
     ) -> ItemResult {
         if let Some(command) = &item.command {
             let expect = RunExpectation {
                 sha256: command.sha256.clone(),
                 allow_manual_approval: !request.unattended,
+                cancel: Some(cancel.clone()),
             };
             return ItemResult::from_command(self.executor.run_command(command, &expect));
         }

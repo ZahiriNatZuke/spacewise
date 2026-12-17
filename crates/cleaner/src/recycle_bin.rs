@@ -72,6 +72,13 @@ pub trait RecycleBin {
     /// The shell failed.
     fn query(&self, root: &BinRoot) -> io::Result<BinInfo>;
 
+    /// Most the bin of that drive holds (`MaxCapacity` of its volume), in bytes. Past it Windows
+    /// deletes for good, without asking, the oldest items of the bin, also ones just sent (0.4.1).
+    /// `None` when it cannot be read.
+    fn capacity(&self, _root: &BinRoot) -> Option<u64> {
+        None
+    }
+
     /// Empties the bin of that drive (`SHEmptyRecycleBinW`, without the shell prompt: the app
     /// asks first).
     ///
@@ -96,6 +103,10 @@ impl RecycleBin for SystemRecycleBin {
     fn query(&self, root: &BinRoot) -> io::Result<BinInfo> {
         let (bytes, items) = crate::ffi::mutex::query_recycle_bin(root)?;
         Ok(BinInfo { bytes, items })
+    }
+
+    fn capacity(&self, root: &BinRoot) -> Option<u64> {
+        crate::ffi::recycle_probe::recycle_bin_capacity(root.letter())
     }
 
     fn empty(&self, root: &BinRoot) -> Result<(), i32> {

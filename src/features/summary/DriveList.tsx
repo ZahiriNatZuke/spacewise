@@ -4,8 +4,8 @@ import { UntrustedText } from '../../lib/UntrustedText';
 
 /**
  * Formato que impide escanear la unidad (FAT32, exFAT...), o `null`. Lo decide el backend
- * (`scannable`): NTFS en unidades fijas y extraíbles, cualquiera en red. Una unidad virtual de la
- * nube tampoco se escanea, pero no por su formato (REQ-087).
+ * (`scannable`): NTFS en unidades fijas; cualquier formato en extraíbles (USB y discos externos) y
+ * en red. Una unidad virtual de la nube tampoco se escanea, pero no por su formato (REQ-087).
  */
 export function unsupportedFormat(d: DriveDto): string | null {
   if (d.scannable || d.cloud !== undefined) return null;
@@ -16,6 +16,15 @@ export function unsupportedFormat(d: DriveDto): string | null {
 /** La unidad se puede escanear (REQ-087, REQ-099). */
 export function canScan(d: DriveDto): boolean {
   return d.scannable && d.cloud === undefined;
+}
+
+/**
+ * La unidad tiene MFT, que es lo que lee el análisis como administrador: NTFS, o un formato que no
+ * se pudo leer (el backend recurre entonces al análisis normal). Un USB en exFAT o FAT32 no la tiene.
+ */
+export function hasMft(d: DriveDto): boolean {
+  const fs = d.filesystem ?? '';
+  return fs === '' || fs.toUpperCase() === 'NTFS';
 }
 
 /** Nombre del proveedor de una unidad virtual de la nube. */

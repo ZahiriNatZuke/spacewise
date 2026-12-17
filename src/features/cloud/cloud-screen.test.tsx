@@ -22,12 +22,22 @@ afterEach(() => {
   window.localStorage.clear();
 });
 
-async function open(options?: MockOptions): Promise<MockIpc> {
+async function open(
+  options?: MockOptions,
+  space?: { total_bytes: number; free_bytes: number },
+): Promise<MockIpc> {
   const mock = createMockIpc(options);
   const disks = await mock.api.listDrives();
   mock.controls.setDrives([
     ...disks,
-    { ...disks[0]!, letter: 'G', root: 'G:\\', label: 'Google Drive', cloud: 'google_drive' },
+    {
+      ...disks[0]!,
+      letter: 'G',
+      root: 'G:\\',
+      label: 'Google Drive',
+      cloud: 'google_drive',
+      ...space,
+    },
   ]);
   mock.controls.setCloudStorage({
     roots: [],
@@ -102,9 +112,38 @@ describe('pantalla de la nube', () => {
     await user.click(screen.getByRole('button', { name: 'Volver' }));
     await title('Google Drive (G:)');
     // El disco conserva su análisis: no hace falta repetirlo.
-    await user.click(rail().getByRole('button', { name: 'Resumen' }));
+    await user.click(rail().getByRole('button', { name: /^Windows \(C:\)/ }));
     expect(await screen.findByRole('group', { name: 'En qué se usa el disco' })).toBeTruthy();
     expect(calls(mock, 'start_scan')).toHaveLength(1);
+  });
+
+  // Lo que dio la unidad G: real: Windows la ve con 235,7 GB usados, pero sus archivos suman
+  // 625 MB. El mapa no puede pasar por lo que usa la cuenta: cada cifra va con su nombre.
+  it('el mapa separa lo que suman los archivos, lo usado según Windows y lo descargado aquí', async () => {
+    const user = userEvent.setup();
+    await open(undefined, { total_bytes: 4096 * GIB, free_bytes: 1024 * GIB });
+    await user.click(await screen.findByRole('button', { name: /Google Drive \(G:\)/ }));
+    await user.click(await screen.findByRole('button', { name: 'Ver el mapa' }));
+    await title('Mapa de Google Drive (G:)');
+    const figures = within(screen.getByRole('region', { name: 'Cifras de Google Drive' }));
+    expect(
+      await figures.findByText(/^Archivos que enseña Google Drive: [\d.,]+ (MB|GB)$/),
+    ).toBeTruthy();
+    expect(figures.getByText('Usado según Windows: 3 TB de 4 TB')).toBeTruthy();
+    expect(figures.getByText('Descargado en este equipo: 6 GB')).toBeTruthy();
+    expect(figures.getByRole('note').textContent).toMatch(
+      /^Los .+ de diferencia no son archivos que se vean en Google Drive, así que el mapa no los puede enseñar\./,
+    );
+  });
+
+  it('sin diferencia con lo usado no hay nada que explicar', async () => {
+    const user = userEvent.setup();
+    await open(undefined, { total_bytes: 4096 * GIB, free_bytes: 4096 * GIB });
+    await user.click(await screen.findByRole('button', { name: /Google Drive \(G:\)/ }));
+    await user.click(await screen.findByRole('button', { name: 'Ver el mapa' }));
+    const figures = within(await screen.findByRole('region', { name: 'Cifras de Google Drive' }));
+    await figures.findByText(/^Archivos que enseña Google Drive: \d/);
+    expect(figures.queryByRole('note')).toBeNull();
   });
 
   it('con un análisis en marcha, el mapa espera y lo explica', async () => {
@@ -117,13 +156,17 @@ describe('pantalla de la nube', () => {
     expect(screen.getByRole('button', { name: 'Ver el mapa' })).toBeTruthy();
   });
 
-  it('elegir una sección vuelve al disco que se miraba', async () => {
+  it('con la nube elegida, las secciones de un disco no se activan ni cambian de disco', async () => {
     const user = userEvent.setup();
     await open();
     await user.click(await screen.findByRole('button', { name: /Google Drive \(G:\)/ }));
     await title('Google Drive (G:)');
     await user.keyboard('{Alt>}3{/Alt}');
-    await title('Limpiar Windows (C:)');
-    expect(rail().getByRole('button', { name: /^Windows \(C:\)/, pressed: true })).toBeTruthy();
+    await user.click(rail().getByRole('button', { name: 'Limpieza' }));
+    expect(rail().getByRole('button', { name: 'Limpieza' }).getAttribute('aria-disabled')).toBe(
+      'true',
+    );
+    await title('Google Drive (G:)');
+    expect(rail().getByRole('button', { name: /Google Drive \(G:\)/, pressed: true })).toBeTruthy();
   });
 });

@@ -161,6 +161,7 @@ pub fn run_elevated_rules(
                     total: count(chosen.len()),
                     id: count(at),
                     rule_id: rule.rule_id.clone(),
+                    finished: None,
                 });
             }
             let item = if lost {
@@ -354,8 +355,8 @@ fn log(state: &AppState, guard: &CleanupGuard<'_>, rule: &Chosen, item: &Elevate
 /// there is a saved scan to start from) through the helper.
 ///
 /// # Errors
-/// Those of `start_scan`, `Rejected` for a network drive, and `Cancelled` when the user says no
-/// to the UAC prompt.
+/// Those of `start_scan`, `Rejected` for a network drive or one that is not NTFS, and
+/// `Cancelled` when the user says no to the UAC prompt.
 pub fn start_scan_elevated(
     state: &AppState,
     sink: Arc<dyn EventSink>,
@@ -366,6 +367,13 @@ pub fn start_scan_elevated(
     if target.class() == VolumeClass::Network {
         return Err(IpcError::rejected(format!(
             "el disco {}: es de red; se analiza sin permisos de administrador",
+            target.letter()
+        )));
+    }
+    // A USB stick in exFAT or FAT32 has no MFT either: the normal scan reads it.
+    if !target.has_mft() {
+        return Err(IpcError::rejected(format!(
+            "el disco {}: no es NTFS; se analiza sin permisos de administrador",
             target.letter()
         )));
     }

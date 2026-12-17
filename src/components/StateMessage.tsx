@@ -56,6 +56,7 @@ export function StateMessage({
         </svg>
       )}
       <p className="state-title">{title}</p>
+      {kind === 'loading' && <span className="loading-bar" aria-hidden="true" />}
       {text !== undefined && <p className="state-text">{text}</p>}
       {action !== undefined && (
         <button

@@ -114,6 +114,12 @@ function PlanResult({ run }: { run: PlanRun }) {
         : t('cleanup.done.nothing'),
     );
   }
+  // 0.4.1: lo que no cupo en la Papelera ya no está en ella: Windows lo borró para siempre.
+  const overflowed = rows
+    .flatMap((row) => row.items)
+    .filter((item) => item.bin_overflowed)
+    .reduce((sum, item) => sum + (item.disk_freed ?? item.size_on_disk), 0);
+  if (overflowed > 0) text.push(t('cleanup.done.overflowed', { size: bytes(overflowed) }));
 
   const canRetry = result.retry.length > 0 && valid;
   const retry = () => {
@@ -155,6 +161,7 @@ function PlanResult({ run }: { run: PlanRun }) {
       const tool = run.plan.preview?.items.find((i) => i.id === items[0]!.id)?.command?.tool;
       return t('cleanup.done.byTool', { tool: untrustedLabel(tool ?? '') });
     }
+    if (items.some((i) => i.bin_overflowed)) return t('cleanup.done.rowOverflowed');
     if (items.some((i) => isInRecycleBin(i.result)))
       return t(emptied === undefined ? 'cleanup.done.rowBin' : 'cleanup.done.rowBinEmpty');
     if (items.some((i) => i.action === 'permanent_delete')) return t('cleanup.done.rowForever');
@@ -192,6 +199,9 @@ function PlanResult({ run }: { run: PlanRun }) {
 
   return (
     <div className="clean clean-wide">
+      <p className="clean-meta" data-other-drive={drive.letter !== state.drive || undefined}>
+        {t('cleanup.done.driveOf', { drive: untrustedLabel(driveDisplayName(drive)) })}
+      </p>
       <h1 tabIndex={-1}>{title}</h1>
       <p role="status">{text.filter((s) => s !== null).join(' ')}</p>
       {failed.length > 0 && (
@@ -346,6 +356,9 @@ function AdminResult({ run }: { run: AdminRun }) {
 
   return (
     <div className="clean clean-wide">
+      <p className="clean-meta" data-other-drive={drive.letter !== state.drive || undefined}>
+        {t('cleanup.done.driveOf', { drive: untrustedLabel(driveDisplayName(drive)) })}
+      </p>
       <h1 tabIndex={-1}>{title}</h1>
       <p role="status">
         {changed

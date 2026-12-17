@@ -7,7 +7,7 @@
 use std::io;
 use std::path::PathBuf;
 
-use windows::Win32::Foundation::{HMODULE, HWND, LPARAM};
+use windows::Win32::Foundation::{HMODULE, HWND, LPARAM, WPARAM};
 use windows::Win32::System::Com::{
     CLSCTX_INPROC_SERVER, COINIT_APARTMENTTHREADED, CoCreateInstance, CoInitializeEx,
     CoTaskMemFree, CoUninitialize,
@@ -15,7 +15,8 @@ use windows::Win32::System::Com::{
 use windows::Win32::System::LibraryLoader::{GetProcAddress, LoadLibraryW};
 use windows::Win32::UI::Controls::{
     TASKDIALOG_BUTTON, TASKDIALOG_FLAGS, TASKDIALOGCONFIG, TASKDIALOGCONFIG_0, TD_WARNING_ICON,
-    TDF_ALLOW_DIALOG_CANCELLATION, TDF_POSITION_RELATIVE_TO_WINDOW,
+    TDF_ALLOW_DIALOG_CANCELLATION, TDF_POSITION_RELATIVE_TO_WINDOW, TDM_ENABLE_BUTTON, TDN_CREATED,
+    TDN_VERIFICATION_CLICKED,
 };
 use windows::Win32::UI::Shell::Common::COMDLG_FILTERSPEC;
 use windows::Win32::UI::Shell::{
@@ -23,7 +24,7 @@ use windows::Win32::UI::Shell::{
     FileSaveDialog, IFileOpenDialog, IFileSaveDialog, SIGDN_FILESYSPATH,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    EnumWindows, GW_OWNER, GetWindow, GetWindowThreadProcessId, IsWindowVisible,
+    EnumWindows, GW_OWNER, GetWindow, GetWindowThreadProcessId, IsWindowVisible, SendMessageW,
 };
 use windows::core::{BOOL, HRESULT, PCWSTR, s, w};
 
@@ -87,6 +88,36 @@ pub struct TaskDialogResult {
     pub primary: bool,
     /// The check box was ticked when the dialog closed.
     pub checked: bool,
+}
+
+/// Keeps the primary button off until the check box is ticked, so pressing it can never be read
+/// as a silent «Cancelar» (0.4.1). Only installed when the dialog has a check box.
+unsafe extern "system" fn gate_primary(
+    hwnd: HWND,
+    msg: u32,
+    wparam: WPARAM,
+    _lparam: LPARAM,
+    _data: isize,
+) -> HRESULT {
+    let enable = |on: bool| {
+        // SAFETY: `hwnd` is the live task dialog that sent this notification; `TDM_ENABLE_BUTTON`
+        // takes the button id and a BOOL and reads no pointer.
+        unsafe {
+            SendMessageW(
+                hwnd,
+                TDM_ENABLE_BUTTON.0.cast_unsigned(),
+                Some(WPARAM(PRIMARY_ID.cast_unsigned() as usize)),
+                Some(LPARAM(isize::from(on))),
+            )
+        };
+    };
+    let msg = msg.cast_signed();
+    if msg == TDN_CREATED.0 {
+        enable(false);
+    } else if msg == TDN_VERIFICATION_CLICKED.0 {
+        enable(wparam.0 != 0);
+    }
+    HRESULT(0)
 }
 
 type TaskDialogIndirectFn =
@@ -155,6 +186,7 @@ pub fn task_dialog(spec: &TaskDialogSpec<'_>) -> io::Result<TaskDialogResult> {
     }
     if let Some(text) = &checkbox {
         config.pszVerificationText = PCWSTR(text.as_ptr());
+        config.pfCallback = Some(gate_primary);
     }
     let mut pressed = 0_i32;
     let mut checked = BOOL(0);

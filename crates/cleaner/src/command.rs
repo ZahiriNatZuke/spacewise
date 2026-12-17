@@ -599,6 +599,17 @@ pub enum CommandError {
     /// The process could not be started or waited for.
     #[error("process error: {0}")]
     Io(#[from] std::io::Error),
+    /// The tool kept waiting for another program to release its cache and was stopped.
+    #[error("`{tool}` waits for another program to release its cache: {said}")]
+    InUse {
+        /// Tool name (`uv`, `cargo-cache`...).
+        tool: String,
+        /// The last line the tool printed about the wait.
+        said: String,
+    },
+    /// The person stopped the cleanup while the tool ran; its process tree was ended.
+    #[error("stopped by the user while it ran")]
+    Cancelled,
 }
 
 impl CommandError {
@@ -616,6 +627,8 @@ pub struct RunConfig {
     pub timeout: Duration,
     /// Maximum bytes kept of each of `stdout` and `stderr`.
     pub output_cap: usize,
+    /// How long a tool may wait on another program's lock before it is stopped.
+    pub lock_grace: Duration,
 }
 
 impl Default for RunConfig {
@@ -623,6 +636,7 @@ impl Default for RunConfig {
         Self {
             timeout: Duration::from_secs(15 * 60),
             output_cap: 64 * 1024,
+            lock_grace: LOCK_GRACE,
         }
     }
 }
@@ -636,6 +650,40 @@ pub struct RunExpectation {
     /// A launch that rests on a manual approval of an unknown version is valid. Never in an
     /// unattended run (REQ-076).
     pub allow_manual_approval: bool,
+    /// Stopping the cleanup ends the running tool at once (0.4.1), not after it finishes.
+    pub cancel: Option<crate::engine::CancelToken>,
+}
+
+/// Lowercase text tools print while they wait for a lock another process holds: uv 0.9+ (`Cache
+/// is currently in-use, waiting for other uv processes to finish`, seen on a real machine with
+/// two `uvx` MCP servers open), older uv (`Waiting to acquire lock…`), cargo (`Blocking waiting
+/// for file lock…`).
+pub const LOCK_WAIT_MARKERS: &[&str] = &[
+    "is currently in-use",
+    "waiting for other",
+    "waiting for another",
+    "waiting to acquire",
+    "blocking waiting for file lock",
+    "waiting for lock",
+    "waiting for file lock",
+];
+
+/// How long a tool may wait on another program's lock before it is stopped.
+pub const LOCK_GRACE: Duration = Duration::from_secs(10);
+
+/// Last line of `text` that names a wait, trimmed, for the message to the person.
+fn lock_line(text: &str) -> String {
+    text.lines()
+        .rev()
+        .find(|l| {
+            let lower = l.to_ascii_lowercase();
+            LOCK_WAIT_MARKERS.iter().any(|m| lower.contains(m))
+        })
+        .unwrap_or_default()
+        .trim()
+        .chars()
+        .take(200)
+        .collect()
 }
 
 /// What the preview shows (REQ-024).
@@ -649,6 +697,9 @@ pub struct LaunchPlan {
     pub script: Option<PathBuf>,
     /// Exact command line (quoted as it is passed to the process).
     pub command_line: String,
+    /// The same command for a person to paste in PowerShell (0.4.1): never `command_line`, whose
+    /// pip form needs an environment only the app sets.
+    pub manual_line: String,
     /// Verification state at preview time.
     pub verification: VerificationStatus,
     /// SHA-256 of the verified subject (see [`Verification::sha256`]).
@@ -659,6 +710,8 @@ pub struct LaunchPlan {
 }
 
 /// Result of a preview.
+// Built once per rule of a preview and moved at once: boxing it would only add an allocation.
+#[allow(clippy::large_enum_variant)]
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Preview {
     /// The tool is installed.
@@ -755,6 +808,79 @@ pub fn build_args(resolved: &ResolvedTool, argv: &[String], pycache: &str) -> Ve
     args
 }
 
+/// `pip` from the user's site with `-I` on, for a line to paste: no spaces nor double quotes, so
+/// both PowerShell 5 and 7 hand it to Python as one word.
+pub const USER_PIP_BOOTSTRAP: &str = "__import__('sys').path.append(__import__('site').getusersitepackages());__import__('runpy').run_module('pip',run_name='__main__',alter_sys=True)";
+
+/// One PowerShell word: bare when it only has safe characters, else in single quotes.
+fn ps_word(word: &str) -> String {
+    // `@` first would splat a variable; the rest of the set means nothing to PowerShell.
+    let safe = !word.is_empty()
+        && !word.starts_with('@')
+        && word
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || "-_./\\:=@".contains(c));
+    if safe {
+        word.to_owned()
+    } else {
+        format!("'{}'", ps_quoted(word))
+    }
+}
+
+/// `text` for the inside of a PowerShell single-quoted string. PowerShell also closes one with the
+/// typographic single quotes (U+2018 to U+201B), which a file name can hold: each one is doubled,
+/// as `'` is, so the string never ends early.
+fn ps_quoted(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    for c in text.chars() {
+        out.push(c);
+        if matches!(c, '\'' | '\u{2018}' | '\u{2019}' | '\u{201A}' | '\u{201B}') {
+            out.push(c);
+        }
+    }
+    out
+}
+
+/// The command of `resolved` with `argv` as a person pastes it in PowerShell (0.4.1): the call
+/// operator and the quoted path, then `node <script>` or `python -m pip` as the tool needs.
+#[must_use]
+pub fn manual_line(resolved: &ResolvedTool, argv: &[String]) -> String {
+    let exe = resolved.exe.to_string_lossy();
+    let mut line = format!("& '{}'", ps_quoted(&exe));
+    match resolved.form {
+        LaunchForm::Exe { .. } => {}
+        LaunchForm::NodeScript { .. } => {
+            if let Some(script) = &resolved.script {
+                line.push(' ');
+                line.push_str(&format!("'{}'", ps_quoted(&script.to_string_lossy())));
+            }
+        }
+        // `-I`, as when the app runs it: no module of the current folder is taken for pip. A pip
+        // installed with `--user` lives in the user's site, which `-I` leaves out: the line adds
+        // it at the end of the path itself, never through the app's environment.
+        LaunchForm::PythonPip => {
+            let own = resolved
+                .exe
+                .parent()
+                .map(|dir| dir.join("Lib").join("site-packages"));
+            let in_own = match (&resolved.pip_site, own) {
+                (Some(site), Some(own)) => same(site, &own),
+                _ => true,
+            };
+            if in_own {
+                line.push_str(" -I -m pip");
+            } else {
+                line.push_str(&format!(" -I -c '{}'", ps_quoted(USER_PIP_BOOTSTRAP)));
+            }
+        }
+    }
+    for a in argv {
+        line.push(' ');
+        line.push_str(&ps_word(a));
+    }
+    line
+}
+
 /// Full command line: quoted executable path followed by the quoted arguments.
 #[must_use]
 pub fn command_line(exe: &Path, args: &[String]) -> String {
@@ -807,6 +933,7 @@ impl<'a> Runner<'a> {
                 Ok(Preview::Ready(LaunchPlan {
                     tool,
                     command_line: command_line(&target.exe, &args),
+                    manual_line: manual_line(&target, argv),
                     exe: target.exe,
                     script: target.script,
                     verification: verification.status,
@@ -901,7 +1028,16 @@ impl<'a> Runner<'a> {
             .into_owned();
         let args = build_args(&resolved, argv, &pycache);
         let line = command_line(&resolved.exe, &args);
-        let mut outcome = launch(&resolved.exe, &line, &env, work.path(), &self.config)?;
+        let cancel = expect.and_then(|e| e.cancel.as_ref());
+        let mut outcome = launch(
+            &resolved.exe,
+            &line,
+            &env,
+            work.path(),
+            &self.config,
+            tool_name(tool),
+            cancel.map(crate::engine::CancelToken::flag),
+        )?;
         outcome.sha256.clone_from(&verification.sha256);
         outcome.approved_by_user = verification.approved_by_user;
         // The handles do not stop new files: look again while they are still held (H7).
@@ -921,7 +1057,10 @@ fn launch(
     env: &ChildEnv,
     cwd: &Path,
     cfg: &RunConfig,
+    tool: &str,
+    cancel: Option<&std::sync::atomic::AtomicBool>,
 ) -> Result<RunOutcome, CommandError> {
+    use crate::ffi::process::{Stopped, Watch};
     let raw = crate::ffi::process::spawn_capture(
         exe,
         line,
@@ -929,7 +1068,23 @@ fn launch(
         cwd,
         cfg.timeout,
         cfg.output_cap,
+        &Watch {
+            cancel,
+            lock_markers: LOCK_WAIT_MARKERS,
+            lock_grace: cfg.lock_grace,
+        },
     )?;
+    match raw.stopped {
+        Some(Stopped::Cancelled) => return Err(CommandError::Cancelled),
+        Some(Stopped::InUse) => {
+            let text = [raw.stderr.as_slice(), raw.stdout.as_slice()].concat();
+            return Err(CommandError::InUse {
+                tool: tool.to_owned(),
+                said: lock_line(&String::from_utf8_lossy(&text)),
+            });
+        }
+        None => {}
+    }
     Ok(RunOutcome {
         exit_code: raw.exit_code,
         timed_out: raw.timed_out,
@@ -949,9 +1104,70 @@ fn launch(
     _env: &ChildEnv,
     _cwd: &Path,
     _cfg: &RunConfig,
+    _tool: &str,
+    _cancel: Option<&std::sync::atomic::AtomicBool>,
 ) -> Result<RunOutcome, CommandError> {
     Err(CommandError::Io(std::io::Error::new(
         std::io::ErrorKind::Unsupported,
         "external tools only run on Windows",
     )))
+}
+
+#[cfg(test)]
+mod ps_tests {
+    use std::path::PathBuf;
+
+    use super::{
+        LaunchForm, ResolvedTool, ToolId, ToolOrigin, USER_PIP_BOOTSTRAP, manual_line, ps_quoted,
+        ps_word,
+    };
+
+    fn pip_at(site: &str) -> ResolvedTool {
+        ResolvedTool {
+            tool: ToolId::Pip,
+            form: LaunchForm::PythonPip,
+            exe: PathBuf::from(r"C:\Python312\python.exe"),
+            script: None,
+            pip_site: Some(PathBuf::from(site)),
+            tool_dir: PathBuf::from(r"C:\Python312"),
+            origin: ToolOrigin::Path,
+        }
+    }
+
+    /// A pip installed with `--user` lives outside what `-I` lets Python see (found by the result
+    /// review of 0.4.1): the line adds the user's site itself, without the app's environment.
+    #[test]
+    fn the_pip_line_finds_a_pip_installed_with_user() {
+        let argv = ["cache".to_owned(), "purge".to_owned()];
+        let own = manual_line(&pip_at(r"c:\python312\Lib\site-packages\"), &argv);
+        assert_eq!(own, r"& 'C:\Python312\python.exe' -I -m pip cache purge");
+        let user = manual_line(
+            &pip_at(r"C:\Users\user\AppData\Roaming\Python\Python312\site-packages"),
+            &argv,
+        );
+        assert_eq!(
+            user,
+            format!(
+                "& 'C:\\Python312\\python.exe' -I -c '{}' cache purge",
+                USER_PIP_BOOTSTRAP.replace('\'', "''")
+            )
+        );
+        assert!(!user.contains("SPACEWISE") && !USER_PIP_BOOTSTRAP.contains([' ', '"']));
+    }
+
+    #[test]
+    fn a_pasted_word_never_ends_its_quotes_early() {
+        assert_eq!(ps_word("store"), "store");
+        assert_eq!(ps_word("--force"), "--force");
+        // `@x` alone would splat a variable.
+        assert_eq!(ps_word("@scope/pkg"), "'@scope/pkg'");
+        assert_eq!(ps_word("a b"), "'a b'");
+        assert_eq!(ps_word("O'Neil"), "'O''Neil'");
+        // PowerShell closes a single-quoted string with these too.
+        assert_eq!(ps_quoted("O\u{2019}Neil; rm"), "O\u{2019}\u{2019}Neil; rm");
+        assert_eq!(
+            ps_quoted("\u{2018}\u{201A}\u{201B}"),
+            "\u{2018}\u{2018}\u{201A}\u{201A}\u{201B}\u{201B}"
+        );
+    }
 }

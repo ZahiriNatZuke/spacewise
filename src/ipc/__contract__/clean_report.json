@@ -11,12 +11,14 @@
     "items": [
       {
         "action": "command",
+        "bin_overflowed": false,
         "command_line": "npm cache clean --force",
         "contents_bytes": 3072,
         "contents_failed": 0,
         "contents_kept": 1,
         "contents_recycled": 5,
         "detail": "InUse",
+        "disk_freed": 2048,
         "id": 1,
         "path": "C:\\Users\\user\\AppData\\Local\\npm-cache",
         "reasons": [
@@ -50,6 +52,7 @@
     "items": [
       {
         "action": "recycle",
+        "bin_overflowed": false,
         "id": 1,
         "path": "C:\\Users\\user\\AppData\\Local\\npm-cache",
         "result": "moved_to_recycle_bin",

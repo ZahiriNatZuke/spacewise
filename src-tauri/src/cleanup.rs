@@ -109,8 +109,25 @@ impl SystemBackend {
     /// Production wiring over the data folder (`%LOCALAPPDATA%\Spacewise`).
     #[must_use]
     pub fn new(data_root: &Path) -> Self {
+        Self::with_lock(
+            data_root,
+            CleanupLock::for_current_user().map_err(|e| e.to_string()),
+        )
+    }
+
+    /// Same, with a mutex of its own name: tests never share the user's real one, which the
+    /// installed app and every other test would hold too.
+    #[cfg(test)]
+    pub fn with_lock_name(data_root: &Path, name: &str) -> Self {
+        Self::with_lock(
+            data_root,
+            CleanupLock::with_name(name).map_err(|e| e.to_string()),
+        )
+    }
+
+    fn with_lock(data_root: &Path, lock: Result<CleanupLock, String>) -> Self {
         Self {
-            lock: CleanupLock::for_current_user().map_err(|e| e.to_string()),
+            lock,
             oplog: OpLog::new(data_root.join("operations")),
             approvals: ApprovalStore::at(data_root.join("approved-tools.txt")),
             bin: SystemRecycleBin,

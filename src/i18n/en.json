@@ -2,7 +2,7 @@
   "app": {
     "name": "spacewise",
     "skipToContent": "Skip to content",
-    "staleTasks": "{count} scheduled tasks no longer find spacewise-cli.exe: the portable folder was moved and those tasks do nothing. Create them again in Cleanup, with “Schedule…”.",
+    "staleTasks": "Scheduled tasks that no longer find spacewise-cli.exe: {count}. The portable folder was moved and those tasks do nothing. Create them again in Cleanup, with “Schedule…”.",
     "staleDismiss": "Got it"
   },
   "state": {
@@ -33,7 +33,8 @@
     "cloud": "Cloud ({provider})",
     "recycleBin": "Recycle Bin on",
     "networkText": "Network drive: it can be scanned to see what takes up space, but Spacewise never cleans anything on it.",
-    "removableBinText": "Removable drive with the Recycle Bin on: it can be cleaned, after a confirmation that names the drive. Nothing is ever deleted permanently."
+    "removableBinText": "Removable drive with the Recycle Bin on: it can be cleaned, after a confirmation that names the drive. Nothing is ever deleted permanently.",
+    "removableText": "Removable drive without a Recycle Bin: it can be scanned to see what takes up space and what could be cleaned, but Spacewise deletes nothing on it, because what is deleted could not be recovered."
   },
   "view": {
     "summaryTitle": "Summary",
@@ -57,6 +58,12 @@
     "blockLabel": "{name}, {size}, {percent}% of the folder, {category}",
     "others": "{count} small items",
     "othersNote": "Too small to draw one by one.",
+    "listSmall": "See the {count} items",
+    "smallTitle": "Small items in {name}",
+    "smallBack": "Back to the map",
+    "smallMore": "And {count} more, {size} together.",
+    "smallError": "These items could not be read.",
+    "smallOpen": "Open",
     "protected": "Protected: Spacewise does not touch it.",
     "addToCleanup": "Add to cleanup",
     "guideOnly": "Guide only: see how to clean it in Cleanup",
@@ -66,11 +73,11 @@
     "details": "Selection details",
     "category": {
       "games": "Games",
-      "apps": "Applications",
+      "apps": "Apps",
       "system": "System",
       "dev": "Development",
       "other": "Other",
-      "cache": "Temporary and caches",
+      "cache": "Temporary files and caches",
       "personal": "Personal files",
       "cloud": "Cloud",
       "unaccounted": "System and unaccounted",
@@ -104,7 +111,8 @@
     "enterFailed": "Could not read {name}. You are still in {here}.",
     "gapMissing": "Windows counts {size} more than this map: system space, or folders that cannot be seen without administrator permission.",
     "gapExtra": "The map adds up to {size} more than Windows counts: some files share space.",
-    "hintMouse": "Click selects, double click opens."
+    "hintMouse": "Click selects, double click opens.",
+    "smallLoading": "Reading the small items…"
   },
   "titlebar": {
     "minimize": "Minimize",
@@ -249,10 +257,10 @@
     "error": "Could not read what can be cleaned.",
     "empty": "There is nothing to clean on this drive.",
     "informative": {
-      "removable_volume": "Removable drive: informational only, it is not cleaned from here.",
+      "removable_volume": "Removable drive without a Recycle Bin: informational only, it is not cleaned from here.",
       "requires_admin": "Needs administrator rights: informational only.",
       "dangerous": "Dangerous to touch: informational only.",
-      "network_volume": "Network drive: informative only, never cleaned.",
+      "network_volume": "Network drive: informational only, never cleaned.",
       "protected": "It is a protected area: Spacewise does not touch it."
     },
     "copy": "Copy",
@@ -333,7 +341,7 @@
     },
     "results": {
       "skippedNoReason": "could not be cleaned",
-      "abandoned": "A previous cleanup that did not end well was recovered.",
+      "abandoned": "A previous cleanup was left unfinished; it was closed before this one started.",
       "logErrors": "{count} errors happened while writing the log.",
       "untrustedAfter": "The tool changed after it was checked: {reason}",
       "notRun": {
@@ -343,7 +351,9 @@
         "guide": "the tool was not found on this computer",
         "blocked": "a configuration file could change which program runs",
         "error": "the tool could not be started",
-        "no_runner": "this cleanup has no tool to run"
+        "no_runner": "this cleanup has no tool to run",
+        "tool_in_use": "another program is using this cache (for example, an MCP server started with uvx). Close it and try again",
+        "cancelled": "you stopped it while it ran; it did not finish"
       }
     },
     "result": {
@@ -373,14 +383,15 @@
       "others": "The Recycle Bins of other drives are left alone.",
       "step": "Step 1 of 2",
       "working": "Emptying…",
+      "workingText": "Emptying the Recycle Bin of {drive}… With many files it can take a few minutes; when it's done you'll see how much was freed.",
       "doneMeasured": "Recycle Bin emptied: {size} more free.",
       "busy": "Another cleanup is running. The Recycle Bin was not emptied.",
       "changed": "The Recycle Bin changed since you were asked. Nothing was deleted: check the size and try again.",
       "failed": "The Recycle Bin could not be emptied."
     },
     "missing": {
-      "Projects": "I could not find your projects folder. The rules that clean projects (for example, node_modules) stay off.",
-      "SteamLibrary": "I could not find your Steam library. Steam is installed, but the rules for its games stay off.",
+      "Projects": "Your projects folder was not found. The rules that clean projects (for example, node_modules) stay off.",
+      "SteamLibrary": "Your Steam library was not found. Steam is installed, but the rules for its games stay off.",
       "choose": "Choose folder",
       "saved": "Folder saved. Scan the drive again for it to count.",
       "cancelled": "No folder was chosen.",
@@ -453,18 +464,19 @@
     "confirm": {
       "title": "This is what will be cleaned",
       "subtitle": "Nothing has been deleted yet.",
-      "binFigure": "Goes to the Recycle Bin",
-      "freeFigure": "Free when done",
-      "freeSame": "Same as now",
+      "binFigure": "Goes to the Recycle Bin: still takes space until you empty it",
+      "freeFigure": "Freed when you confirm",
+      "freeSame": "Nothing until you empty the Recycle Bin",
       "freeMore": "{size} more",
       "list": "Chosen cleanups",
       "fileIn": "1 file in",
       "filesIn": "{count} files in",
       "andMore": "and {count} more",
       "byTool": "Cleaned by {tool}",
+      "appRuns": "Spacewise runs it when you confirm; you do not need to copy anything.",
       "toBin": "To the Recycle Bin",
       "toForever": "Forever",
-      "toolDecides": "{tool} decides what is not needed. It skips the Recycle Bin.",
+      "toolDecides": "Spacewise runs {tool} when you confirm, and {tool} decides what is not needed. It skips the Recycle Bin.",
       "includes": "Includes what is inside: {names}.",
       "notBack": "It does not come back by itself.",
       "shaders": "The next time you open each game, loading may take several minutes.",
@@ -508,8 +520,14 @@
       "blocked": "It cannot be cleaned with {tool} right now. Once you fix the cause, go back, choose and continue again.",
       "untrusted": "Spacewise could not check that {tool} is trustworthy, so it will not run it. Reinstall it from its official site and scan again.",
       "notInstalled": "{tool} was not found on this computer. If you install it, scan again.",
+      "binTooBig": "The Recycle Bin of {drive} holds at most {capacity} and you are sending {size}. What doesn't fit, Windows deletes for good without asking, including part of what you send now.",
+      "binTooBigFix": "You can delete it for good knowingly, or go back and send less.",
+      "binTooBigLess": "Go back and send less: emptying the Recycle Bin first doesn't help, the limit is the same.",
+      "binPurge": "The Recycle Bin of {drive} holds at most {capacity}. To make room, Windows will delete for good the oldest items already in it (about {size}).",
+      "binInstead": "Delete for good instead of sending it to the Recycle Bin…",
       "busy": "Another cleanup is running. You can continue when it finishes.",
-      "waiting": "Waiting…"
+      "waiting": "Waiting…",
+      "refusedNoCopy": "Spacewise does not trust this program, so it does not suggest running it by hand. If it is yours, reinstall it from its official site and scan again."
     },
     "files": {
       "title": "{name}: files",
@@ -532,6 +550,31 @@
         "same_file": "same file under another name: already counted"
       }
     },
+    "tool": {
+      "checking": "Checking the tool…",
+      "checkingAll": "Checking the tools…",
+      "unchecked": "The tool could not be checked now: it is checked again when you continue.",
+      "ready": "Spacewise cleans it with {tool}, which is verified.",
+      "missing": "Won't be cleaned: {tool} is not installed on this computer. It is not counted in the total.",
+      "approval": "Spacewise doesn't know this version of {tool}, so it won't run it until you allow it. Until then it is not counted in the total.",
+      "refused": "You didn't allow it: it stays out.",
+      "untrusted": "Won't be cleaned: Spacewise could not check that {tool} can be trusted. It is not counted in the total.",
+      "not_verified": "Won't be cleaned: {tool} could not be verified. It is not counted in the total.",
+      "blocked": "Won't be cleaned now: a configuration file would change which program runs as {tool}. It is not counted in the total.",
+      "heldOne": "One cleanup ({size}) can't be done now and is not counted in the total: its row says why.",
+      "heldMany": "{count} cleanups ({size}) can't be done now and are not counted in the total: each row says why."
+    },
+    "feed": {
+      "title": "What is already done",
+      "freed": "Freed {size}",
+      "done": "Done; how much it freed could not be measured",
+      "toBin": "{size} to the Recycle Bin",
+      "overflowed": "Did not fit in the Recycle Bin: Windows deleted it for good ({size})",
+      "nothing": "There was nothing to clean",
+      "failed": "Not cleaned:",
+      "elapsedSeconds": "This step has taken {s} s",
+      "elapsedMinutes": "This step has taken {m} min {s} s"
+    },
     "run": {
       "starting": "Starting to clean",
       "asks": "If Windows asks for confirmation, answer in its window.",
@@ -542,7 +585,7 @@
       "progress": "Cleanup progress",
       "stop": "Stop",
       "stopping": "Stopping…",
-      "stopText": "It finishes what is under way and starts nothing else.",
+      "stopText": "It ends the tool that is running; if it is moving a folder, it finishes that folder. Nothing else starts.",
       "strip": "Cleaning {drive}",
       "stripCount": "Cleaning {drive}: {at} of {total}",
       "stripPartly": "The cleanup of {drive} was only partly done.",
@@ -551,6 +594,9 @@
       "seeResult": "View result"
     },
     "done": {
+      "driveOf": "Cleanup of {drive}",
+      "overflowed": "{size} didn't fit in the Recycle Bin and Windows deleted it for good: it can't be restored.",
+      "rowOverflowed": "Didn't fit in the Recycle Bin: Windows deleted it for good",
       "more": "{size} more free",
       "inBin": "{size} in the Recycle Bin",
       "binHint": "They still take up space until you empty it.",
@@ -559,7 +605,7 @@
       "gainToo": "Also, {size} more free.",
       "freeNow": "{drive} now has {size} free.",
       "estimated": "About {size} were freed; it could not be measured on the drive.",
-      "estimatedPart": "At least about {size} were freed; it could not be measured on the drive.",
+      "estimatedPart": "At least {size} were freed; it could not be measured on the drive.",
       "stale": "The list has changed since this cleanup. To try again, choose again in Cleanup.",
       "unmeasured": "The freed space could not be measured.",
       "nothing": "Nothing was deleted.",
@@ -594,7 +640,7 @@
   "schedule": {
     "title": "Scheduled cleanup",
     "intro": "Spacewise does not stay open: Windows runs the cleanup at the chosen time, only as your user and without administrator privileges.",
-    "portable": "Scheduling needs the installed build, or this portable copy with the «portable» file, on a fixed drive and in a folder only you can write to.",
+    "portable": "Scheduling needs the installed build, or this portable copy with the “portable” file, on a fixed drive and in a folder only you can write to.",
     "loading": "Loading tasks…",
     "loadError": "Scheduled tasks could not be read.",
     "empty": "There are no scheduled tasks yet.",
@@ -628,7 +674,7 @@
       "label": "Mode",
       "scanOnly": "Only scan and notify",
       "clean": "Clean",
-      "help": "“Only scan and notify” moves nothing. “Clean” sends what you choose to the Recycle Bin."
+      "help": "“Only scan and notify” moves nothing. “Clean” cleans what you choose: most of it goes to the Recycle Bin, but what an external tool cleans does not."
     },
     "verification": {
       "verified": "tool verified",
@@ -663,16 +709,16 @@
       "reason": "Reason:",
       "rules": "What was cleaned",
       "braked": "Held back",
-      "brakedDetail": "was going to move {planned}, reference {reference}",
+      "brakedDetail": "was going to move {planned}; the usual amount is {reference}",
       "warnings": "Warnings",
       "lockAbandoned": "The previous run was cut short."
     },
     "problem": {
       "time": "The time is not valid.",
       "days": "Choose at least one day.",
-      "factor": "The times must be a whole number from 1 to 1000.",
+      "factor": "The number of times must be a whole number from 1 to 1000.",
       "minGib": "The minimum must be a number of GB.",
-      "runs": "The runs must be a whole number from 1 to 50.",
+      "runs": "The cleanups to compare with must be a whole number from 1 to 50.",
       "rules": "To clean, choose at least one option."
     },
     "error": {
@@ -708,7 +754,7 @@
     "analyzedToday": "Scanned today at {time}, in {duration}",
     "analyzedOn": "Scanned on {date} at {time}, in {duration}",
     "emptyTitle": "This drive has not been scanned yet",
-    "emptyText": "Scanning reads folder names and sizes to show what the space is used for and what can be recovered. Nothing is changed or deleted.",
+    "emptyText": "Scanning reads folder names and sizes to show what the space is used for and how much space could be freed. Nothing is changed or deleted.",
     "reading": "Reading {path}",
     "starting": "Getting the scan ready…",
     "scanWaiting": "Waiting for the first results…",
@@ -725,7 +771,7 @@
       "tree": "sorting folders and sizes",
       "rules": "applying the cleanup rules",
       "protected": "looking for protected items inside",
-      "sizes": "measuring what can be freed"
+      "sizes": "measuring how much could be freed"
     },
     "scanIndeterminate": "Scanning…",
     "scanAnalyzedOf": "scanned of about {used} in use",
@@ -777,7 +823,7 @@
       "windowsUpdate": "You lose the update downloads already made; Windows asks for them again.",
       "oldDownloads": "You lose files you downloaded a while ago; they go to the Recycle Bin.",
       "hibernation": "You lose hibernation and fast startup until you turn it back on.",
-      "dockerPrune": "You lose stopped containers and unused images; they must be downloaded again."
+      "dockerPrune": "You lose unused images and stopped containers. Images can be downloaded again; what a container held cannot."
     },
     "cleanedSince": "You already cleaned {size} since this scan, and it is not listed again. Scan again to see the exact breakdown.",
     "elevatedScan": "Scan as administrator…",
@@ -793,16 +839,16 @@
     "recoverable": {
       "none": "There is nothing to clean on this drive.",
       "admin": "Only something that needs administrator permission is left.",
-      "recreate": "You can recover {size} that come back by themselves",
+      "recreate": "{size} could be freed from what comes back by itself",
       "look": "And {size} more if you check first.",
-      "onlyLook": "You can recover {size} if you check first",
+      "onlyLook": "{size} could be freed if you check first",
       "go": "Choose what to clean",
       "bin": "In the Recycle Bin: {size}"
     },
     "oldStrip": "Scanned {when}. Space may have changed since: cleaning needs a fresh scan.",
     "seeCleanup": "See Cleanup",
     "gapExtra": "What was scanned adds up to {size} more than Windows counts: some files share space.",
-    "oldFreeable": "{size} could be recovered then",
+    "oldFreeable": "{size} could be freed then",
     "freeOn": "free on {date}",
     "moreScans": "More ways to scan",
     "scanNormalHint": "Enough for almost everything.",
@@ -822,7 +868,7 @@
     "cleaning": "A cleanup is running. The history shows up when it ends.",
     "empty": {
       "title": "Nothing has been cleaned yet",
-      "text": "When you clean something it will show up here with the date, what was cleaned and how much space it gave."
+      "text": "When you clean something it will show up here with the date, what was cleaned and how much space it freed."
     },
     "dest": {
       "recycle": "To the Recycle Bin",
@@ -835,7 +881,7 @@
     "what": {
       "bin": "The Recycle Bin was emptied",
       "note": "Notice from the cleanup",
-      "cloud": "Cloud space freed up"
+      "cloud": "Space freed on this PC; the files stay in the cloud"
     },
     "unknownRule": "Another cleanup",
     "dryRun": "Dry run",
@@ -921,8 +967,8 @@
     "drivefsAccountsOne": "1 account",
     "drivefsAccountsMany": "{count} accounts",
     "drivefsLine": "Google Drive for desktop local cache on {drive}: {cache}.",
-    "drivefsGuidance": "To make it smaller, choose «Stream files» instead of «Mirror files» in the Google Drive preferences, and change the cache location or limit in Advanced settings. Spacewise does not touch this folder.",
-    "freeUpTitle": "Free up cloud space",
+    "drivefsGuidance": "To make it smaller, choose “Stream files” instead of “Mirror files” in the Google Drive preferences, and change the cache location or limit in Advanced settings. Spacewise does not touch this folder.",
+    "freeUpTitle": "Free up space on this PC",
     "freeUpLoading": "Looking for files that can be freed up…",
     "freeUpIntro": "The files in these folders are already synced. Freeing them up leaves their content only in the cloud: they still show in the folder and download when opened. Nothing is deleted.",
     "freeUpEmpty": "There are no files to free up: they are already online only or marked to stay on this computer.",
@@ -938,7 +984,7 @@
     "reportTitle": "Space freed up",
     "reportFreed": "Freed on the drive: {size} of {requested} requested.",
     "reportRequested": "Files handed to the sync client: {count}",
-    "reportPending": "{count} files are not freed yet: the sync client will do it shortly.",
+    "reportPending": "{count} files are not freed yet: the sync client may take a while to do it.",
     "reportSkipped": "{count} files were left as they were because they changed since the list.",
     "reportFailed": "{count} files could not be freed up.",
     "provider": {
@@ -974,14 +1020,20 @@
       "failed": "Google Drive could not be read.",
       "title": "Map of {name}",
       "only": "Only to look at. Sizes are those on the internet, not what it uses on this PC.",
-      "back": "Back"
+      "back": "Back",
+      "figures": "Google Drive figures",
+      "listed": "Files the drive shows: {size}",
+      "listedReading": "Files the drive shows: measuring…",
+      "windows": "Used according to Windows: {used} of {total}",
+      "here": "Downloaded on this PC: {size}",
+      "gap": "The {size} difference is not files on this drive, so the map cannot show it. The Windows figure comes from Google Drive and is usually what your whole Google account uses: it could include Gmail, Google Photos, backups of other devices or the Drive trash. To see it broken down, go back and use “Open in Google”."
     }
   },
   "expert": {
     "banner": "Expert mode is on: protected personal data can be sent to the Recycle Bin.",
     "turnOff": "Turn off",
     "heading": "Expert mode",
-    "hint": "Unlocks «Send to Recycle Bin» in Explore for Documents, Desktop, Pictures, Videos, Music, Downloads, steamapps\\common and .git folders. Windows, programs, credentials, browser sessions, Store apps and cloud folders stay locked. Everything goes to the Recycle Bin and every order asks again. It turns off when the app closes.",
+    "hint": "Unlocks “Send to Recycle Bin” in Explore for Documents, Desktop, Pictures, Videos, Music, Downloads, steamapps\\common and .git folders. Windows, programs, credentials, browser sessions, Store apps and cloud folders stay locked. Everything goes to the Recycle Bin and every order asks again. It turns off when the app closes.",
     "toggle": "Turn on expert mode",
     "cancelled": "Expert mode was not turned on.",
     "error": "Expert mode could not be changed: {reason}",
@@ -1017,10 +1069,10 @@
     "cancel": "Cancel search",
     "cancelled": "Search cancelled: these are the groups found so far.",
     "none": "No duplicates found.",
-    "summary": "{groups} groups · {size} could be recovered",
+    "summary": "{groups} groups · {size} could be freed",
     "dropped": "{count} more groups were not listed.",
     "skipped": "Left out: {cloud} in the cloud, {system} system, {hardlinks} hard links, {reparse} links, {excluded} excluded, {unreadable} unreadable.",
-    "group": "{count} copies of {size} · {recoverable} recoverable",
+    "group": "{count} copies of {size} · {recoverable} can be freed",
     "modified": "modified {date}",
     "personal": "Personal data",
     "needsExpert": "needs expert mode",

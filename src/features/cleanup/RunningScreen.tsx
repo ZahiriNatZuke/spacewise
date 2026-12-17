@@ -3,6 +3,7 @@ import { useI18n } from '../../i18n';
 import { driveDisplayName } from '../../lib/drive-label';
 import { UntrustedText } from '../../lib/UntrustedText';
 import { ruleName } from '../rule-name';
+import { RunFeed } from './RunFeed';
 import { driveOfRun, planRows, type CleanupRun } from './session';
 
 /** Por dónde va la limpieza: filas empezadas y cuántas son, o `null` si aún no empezó ninguna. */
@@ -45,6 +46,15 @@ export function RunningScreen({ run }: { run: CleanupRun }) {
   const toBin =
     item?.action === 'recycle' && plan !== null && !plan.permanent.includes(item.candidate_id);
   const numbers = { at: number(count.at), total: number(count.total) };
+  const nameOf = (done: { id: number; rule_id: string }) => {
+    if (run.kind === 'admin') {
+      const c = run.candidates.find((x) => x.rule_id === done.rule_id);
+      return c === undefined ? done.rule_id : ruleName(c, lang, t);
+    }
+    const planned = run.plan.preview?.items.find((i) => i.id === done.id);
+    const c = run.plan.candidates.find((x) => x.id === planned?.candidate_id);
+    return c === undefined ? done.rule_id : ruleName(c, lang, t);
+  };
   return (
     <div className="clean clean-wide" aria-busy="true">
       <h1 tabIndex={-1}>{t(toBin ? 'cleanup.run.toBin' : 'cleanup.run.cleaning', numbers)}</h1>
@@ -80,6 +90,7 @@ export function RunningScreen({ run }: { run: CleanupRun }) {
         </button>
         {run.stopping && <p role="status">{t('cleanup.run.stopText')}</p>}
       </div>
+      <RunFeed finished={run.finished} nameOf={nameOf} stepSince={run.stepSince} />
     </div>
   );
 }

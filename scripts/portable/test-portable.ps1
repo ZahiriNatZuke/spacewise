@@ -9,7 +9,8 @@
   las que se vigilan. Comprueba:
     1. `scan` con `portable` crea `data\` con `logs\` y no crea `Spacewise\` bajo LOCALAPPDATA.
     2. No aparecen `<LOCALAPPDATA>\<identifier>` ni `<APPDATA>\<identifier>`.
-    3. `tasks remove-all` y `clean --task x` salen con código 2 (error de uso).
+    3. `tasks remove-all` sale con código 2 (error de uso); `clean --task x` no se rechaza por ser
+       portable en un disco fijo (REQ-100): falla con 1 porque esa tarea no existe.
     4. `wait-idle` sale con 0 (la portable no toma `cli-running`).
     5. Sin `portable`, el CLI escribe en `<LOCALAPPDATA>\Spacewise` y no crea `data\`.
     6. Con `-RunApp`, la app arranca unos segundos y deja `data\EBWebView` y ninguna carpeta
@@ -116,7 +117,7 @@ try {
   $r = Invoke-Cli $cli @('tasks', 'remove-all') $envVars
   Check ($r.Code -eq 2) "tasks remove-all sale con 2 (salió con $($r.Code))"
   $r = Invoke-Cli $cli @('clean', '--task', 'x') $envVars
-  Check ($r.Code -eq 2) "clean --task sale con 2 (salió con $($r.Code))"
+  Check ($r.Code -eq 1) "clean --task de una tarea que no existe sale con 1 (salió con $($r.Code))"
   $r = Invoke-Cli $cli @('wait-idle', '--timeout', '0') $envVars
   Check ($r.Code -eq 0) "wait-idle sale con 0 (salió con $($r.Code))"
 

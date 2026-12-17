@@ -28,7 +28,7 @@ async function scanned() {
 }
 
 const figures = () =>
-  screen.getByRole('heading', { name: /^Puedes recuperar/ }).parentElement!.textContent;
+  screen.getByRole('heading', { name: /^Se podrían liberar/ }).parentElement!.textContent;
 
 /** Limpia lo que viene marcado y vuelve al Resumen. */
 async function clean() {
@@ -39,7 +39,7 @@ async function clean() {
     expect(document.querySelector('.cleanup')!.getAttribute('data-step')).toBe('result'),
   );
   await userEvent.keyboard('{Alt>}1{/Alt}');
-  await screen.findByRole('heading', { name: /^Puedes recuperar/ });
+  await screen.findByRole('heading', { name: /^Se podrían liberar/ });
 }
 
 describe('después de limpiar', () => {
@@ -60,7 +60,7 @@ describe('después de limpiar', () => {
     const after = figures();
     await userEvent.click(screen.getByRole('button', { name: /^D:|\(D:\)/ }));
     await waitFor(() =>
-      expect(screen.queryByRole('heading', { name: /^Puedes recuperar/ })).toBeNull(),
+      expect(screen.queryByRole('heading', { name: /^Se podrían liberar/ })).toBeNull(),
     );
     await userEvent.click(screen.getAllByRole('button', { name: /\(C:\)/ })[0]!);
     expect(await screen.findByText(/^Ya limpiaste .+ desde este análisis/)).toBeTruthy();
@@ -110,6 +110,7 @@ describe('después de limpiar', () => {
           size_on_disk: 1,
           action: 'recycle',
           result: 'dry_run',
+          bin_overflowed: false,
         },
       ],
       cancelled: false,

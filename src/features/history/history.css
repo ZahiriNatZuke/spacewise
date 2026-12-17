@@ -3,7 +3,7 @@
   display: flex;
   flex-direction: column;
   gap: var(--space-6);
-  max-width: var(--size-page);
+  max-width: var(--size-page-max);
 }
 .history :is(h1, h2, h3, p) {
   margin: 0;
@@ -235,4 +235,28 @@
 }
 .usage-delta {
   text-align: end;
+}
+
+/* Ancho (--bp-wide, 1400 px): el registro de limpiezas a la izquierda y, a la derecha, cuánto se ha
+   llenado el disco. La cabecera y el aviso ocupan las dos columnas. */
+@media (width >= 1400px) {
+  .history {
+    display: grid;
+    grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
+    column-gap: var(--space-8);
+    row-gap: 0;
+    align-items: start;
+  }
+  .history > :is(.history-head, .history-note) {
+    grid-column: 1 / -1;
+    margin-bottom: var(--space-6);
+  }
+  .history > .history-block {
+    grid-column: 2;
+    margin-bottom: var(--space-6);
+  }
+  .history > .history-block:first-of-type {
+    grid-column: 1;
+    grid-row: 2 / span 40;
+  }
 }

@@ -70,6 +70,8 @@ pub struct PlannedCommand {
     pub exe: String,
     /// Exact command line the preview showed.
     pub command_line: String,
+    /// The same command for a person to paste in PowerShell.
+    pub manual_line: String,
     /// Verification state at preview time.
     pub verification: VerificationStatus,
     /// SHA-256 the preview showed; compared again when the command is launched.
@@ -261,6 +263,7 @@ impl PlanBuilder {
                 argv: pnpm_store::argv_for(rule, &candidate.path),
                 exe: launch.exe.to_string_lossy().into_owned(),
                 command_line: launch.command_line.clone(),
+                manual_line: launch.manual_line.clone(),
                 verification: launch.verification.clone(),
                 sha256: launch.sha256.clone(),
                 blocked: launch.blocked.is_some(),

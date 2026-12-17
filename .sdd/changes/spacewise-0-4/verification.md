@@ -115,3 +115,7 @@ Without a declaration, list what was run. Never invent a command. -->
 - Narrador: no se ha escuchado. El recorrido de la app compilada comprueba en diez pantallas que todo lo que toma el foco tiene papel
   y nombre, y axe pasa en todas.
 - Secretos: `gitleaks` sobre todo lo cambiado, sin hallazgos.
+- Publicada la 0.4.0 el 2026-12-14 (PR 19, etiqueta `v0.4.0`). Con lo descargado: `SHA256SUMS`, firmas minisign y la de `latest.json`
+  correctas, `test-portable.ps1 -RunApp` en verde y los 11 pasos de `e2e/installed/journey.mjs` con el `Spacewise.exe` publicado.
+  Sin hacer: instalar el `setup.exe` y actualizar desde la 0.3.2.
+- `test-portable.ps1` esperaba que la portable rechazara `clean --task`; desde REQ-100 no lo hace en un disco fijo. Corregido.

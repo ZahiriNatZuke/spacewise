@@ -368,6 +368,19 @@ fn preview_shows_paths_exact_line_and_verification_state() {
                 .contains("npm-cli.js\" cache clean --force")
     );
     assert_eq!(plan.verification, VerificationStatus::NotVerified);
+    // 0.4.1: what a person copies runs in PowerShell as pasted: `&`, the quoted node.exe and
+    // script, and the bare arguments.
+    let exe = plan.exe.to_string_lossy().replace('\'', "''");
+    let js = plan
+        .script
+        .as_ref()
+        .unwrap()
+        .to_string_lossy()
+        .replace('\'', "''");
+    assert_eq!(
+        plan.manual_line,
+        format!("& '{exe}' '{js}' cache clean --force")
+    );
     let Preview::Ready(ok) = runner(&host, &Approve).preview("npm", &argv).unwrap() else {
         panic!("npm must resolve");
     };
@@ -481,6 +494,10 @@ fn pip_preview_uses_a_placeholder_for_the_pycache_folder() {
             || plan.command_line.contains("pycache_prefix=")
     );
     assert!(plan.command_line.contains(" -I -S -B -X "));
+    // 0.4.1: the pasted line never needs the app's environment (`SPACEWISE_PIP_SITE`).
+    let exe = plan.exe.to_string_lossy().replace('\'', "''");
+    assert_eq!(plan.manual_line, format!("& '{exe}' -I -m pip cache purge"));
+    assert!(!plan.manual_line.contains("SPACEWISE"));
 }
 
 #[test]
@@ -509,6 +526,7 @@ fn the_time_limit_kills_the_process_and_records_exit_code_and_stderr() {
         spacewise_cleaner::command::RunConfig {
             timeout: Duration::from_secs(2),
             output_cap: 64 * 1024,
+            lock_grace: spacewise_cleaner::command::LOCK_GRACE,
         },
     );
     let started = Instant::now();
@@ -520,6 +538,128 @@ fn the_time_limit_kills_the_process_and_records_exit_code_and_stderr() {
     assert!(out.timed_out);
     assert_eq!(out.exit_code, Some(1));
     assert!(out.stderr.contains("sleeping"), "stderr: {:?}", out.stderr);
+    assert_eq!(std::fs::read_dir(m.run_dir()).unwrap().count(), 0);
+}
+
+fn quick_lock_runner<'a>(
+    host: &'a spacewise_cleaner::child_env::HostEnv,
+    v: &'a Approve,
+) -> Runner<'a> {
+    Runner::new(
+        host,
+        Resolver::new(host.search_path(), &[]),
+        v,
+        spacewise_cleaner::command::RunConfig {
+            timeout: Duration::from_secs(60),
+            output_cap: 64 * 1024,
+            lock_grace: Duration::from_secs(1),
+        },
+    )
+}
+
+/// 0.4.1: `uv cache prune` waited forever for the lock of a running `uvx`, and the app with it.
+#[test]
+fn a_tool_that_keeps_waiting_for_a_lock_is_stopped_and_says_why() {
+    let m = Machine::new();
+    install(&m.bin, "uv.exe");
+    let host = m.host(&[&m.bin]);
+    let v = Approve;
+    let r = quick_lock_runner(&host, &v);
+    let started = Instant::now();
+    let err = r.run("uv", &s(&["--fake-lock"])).unwrap_err();
+    assert!(
+        started.elapsed() < Duration::from_secs(15),
+        "the wait was not cut: {:?}",
+        started.elapsed()
+    );
+    match err {
+        CommandError::InUse { tool, said } => {
+            assert_eq!(tool, "uv");
+            assert!(said.contains("waiting for other uv processes"), "{said}");
+        }
+        other => panic!("expected InUse, got {other:?}"),
+    }
+    assert_eq!(std::fs::read_dir(m.run_dir()).unwrap().count(), 0);
+}
+
+#[test]
+fn a_short_wait_for_a_lock_is_not_stopped() {
+    let m = Machine::new();
+    install(&m.bin, "uv.exe");
+    let host = m.host(&[&m.bin]);
+    let v = Approve;
+    let out = quick_lock_runner(&host, &v)
+        .run("uv", &s(&["--fake-lock-brief"]))
+        .unwrap();
+    assert_eq!(out.exit_code, Some(0));
+    assert!(out.stdout.contains("Removed 3 files"));
+}
+
+/// Once the tool says something else after waiting, it got the lock: the grace does not run on
+/// while it works (0.4.1, found in the security review).
+#[test]
+fn a_tool_that_got_the_lock_and_works_is_not_stopped() {
+    let m = Machine::new();
+    install(&m.bin, "uv.exe");
+    let host = m.host(&[&m.bin]);
+    let v = Approve;
+    let out = quick_lock_runner(&host, &v)
+        .run("uv", &s(&["--fake-lock-then-work"]))
+        .unwrap();
+    assert_eq!(out.exit_code, Some(0));
+    assert!(out.stdout.contains("Removed 7 files"));
+}
+
+/// It said it waits, got the lock and then works without printing for longer than the grace: its
+/// CPU and file work tell it apart from a tool still waiting (0.4.1, found in the result review).
+#[test]
+fn a_tool_that_got_the_lock_and_works_in_silence_is_not_stopped() {
+    let m = Machine::new();
+    install(&m.bin, "uv.exe");
+    let host = m.host(&[&m.bin]);
+    let v = Approve;
+    let out = quick_lock_runner(&host, &v)
+        .run("uv", &s(&["--fake-lock-then-silent-work"]))
+        .unwrap();
+    assert_eq!(out.exit_code, Some(0));
+    assert!(out.stdout.contains("Removed 9 files"));
+}
+
+/// 0.4.1: «Detener» used to wait for the running tool to end by itself.
+#[test]
+fn stopping_the_cleanup_ends_the_running_tool_at_once() {
+    let m = Machine::new();
+    install(&m.bin, "uv.exe");
+    let host = m.host(&[&m.bin]);
+    let v = Approve;
+    let r = quick_lock_runner(&host, &v);
+    let cancel = spacewise_cleaner::engine::CancelToken::new();
+    let stopper = {
+        let cancel = cancel.clone();
+        std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(500));
+            cancel.cancel();
+        })
+    };
+    let started = Instant::now();
+    let err = r
+        .run_expecting(
+            "uv",
+            &s(&["--fake-sleep"]),
+            &spacewise_cleaner::command::RunExpectation {
+                sha256: None,
+                allow_manual_approval: true,
+                cancel: Some(cancel),
+            },
+        )
+        .unwrap_err();
+    stopper.join().unwrap();
+    assert!(matches!(err, CommandError::Cancelled), "{err:?}");
+    assert!(
+        started.elapsed() < Duration::from_secs(10),
+        "{:?}",
+        started.elapsed()
+    );
     assert_eq!(std::fs::read_dir(m.run_dir()).unwrap().count(), 0);
 }
 
@@ -549,6 +689,7 @@ fn output_is_capped_without_blocking_the_child() {
         spacewise_cleaner::command::RunConfig {
             timeout: Duration::from_secs(60),
             output_cap: 1000,
+            lock_grace: spacewise_cleaner::command::LOCK_GRACE,
         },
     );
     let out = r.run("uv", &s(&["--fake-flood"])).unwrap();

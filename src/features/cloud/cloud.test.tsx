@@ -145,7 +145,7 @@ describe('panel de la nube', () => {
     });
     renderPanel(api, { letter: 'C', scanId: null });
     expect(await screen.findByText('OneDrive - Personal')).toBeTruthy();
-    expect(screen.getByText(/Caché local de Google Drive para ordenadores en C:/)).toBeTruthy();
+    expect(screen.getByText(/Caché local de Google Drive para computadoras en C:/)).toBeTruthy();
     expect(screen.queryByText('Caché de Google Drive')).toBeNull();
     expect(screen.queryByText(/Transmitir archivos/)).toBeNull();
   });

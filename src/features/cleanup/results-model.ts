@@ -55,8 +55,20 @@ export interface RunResult {
   retry: readonly number[];
 }
 
+/** Ya ejecutada: una herramienta o un borrado definitivo con su cifra medida en el disco. */
+function measured(item: CleanItemDto): boolean {
+  const kind = resultKind(item.result);
+  return (
+    item.disk_freed !== undefined &&
+    item.action !== 'recycle' &&
+    (kind === 'commandRan' || kind === 'freed' || kind === 'partiallyFreed')
+  );
+}
+
 /** De una carpeta limpiada por dentro, lo que salió esta vez: puede ser un segundo intento. */
 function sizeOf(item: CleanItemDto): number {
+  // 0.4.1: después de limpiar vale la cifra exacta, no la estimación previa.
+  if (measured(item)) return item.disk_freed!;
   return (item.contents_failed ?? 0) === 0
     ? (item.contents_bytes ?? item.size_on_disk)
     : item.size_on_disk;
@@ -86,7 +98,8 @@ export function resultOf(run: PlanRun): RunResult {
       head: byId.get(candidateOf.get(own[0]!.id) ?? -1),
       state,
       bytes: (state === 'part' ? begun : own).reduce((sum, i) => sum + sizeOf(i), 0),
-      upTo: own.some((i) => i.action === 'command'),
+      // «hasta» solo si una herramienta terminó y no se pudo medir lo que liberó.
+      upTo: own.some((i) => i.action === 'command' && !measured(i) && !isFailed(i)),
       left,
     };
   });

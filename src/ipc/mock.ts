@@ -301,7 +301,7 @@ const DRIVES: readonly DriveDto[] = [
     filesystem: 'exFAT',
     media: 'removable',
     recycle_bin: false,
-    scannable: false,
+    scannable: true,
   },
 ];
 
@@ -469,6 +469,8 @@ const BASE_CANDIDATES: readonly CandidateDto[] = [
     loss_es: 'Se pierden las imágenes y contenedores que Docker ya no usa.',
     loss_en: 'Images and containers that Docker no longer uses are lost.',
     guide_text: 'docker builder prune -f',
+    steps_es: 'En Docker Desktop: Troubleshoot > Clean / Purge data.',
+    steps_en: 'In Docker Desktop: Troubleshoot > Clean / Purge data.',
     path: `${USER_DIR}\\AppData\\Local\\Docker`,
     risk: 'revisar',
     method: 'command',
@@ -694,7 +696,7 @@ export function createMockIpc(options: MockOptions = {}): MockIpc {
   const approvedTools: ApprovedToolDto[] = structuredClone([...(options.approvedTools ?? [])]);
   const cleanupListeners = new Set<(event: CleanupProgressEvent) => void>();
   const recycleBins: Record<string, RecycleBinDto> = structuredClone(
-    options.recycleBins ?? { C: { bytes: 2 * GIB, items: 340 } },
+    options.recycleBins ?? { C: { bytes: 2 * GIB, items: 340, capacity: 12 * GIB } },
   );
   const duplicatesListeners = new Set<(event: DuplicatesProgressEvent) => void>();
 
@@ -1058,6 +1060,10 @@ export function createMockIpc(options: MockOptions = {}): MockIpc {
           'una unidad de red se analiza sin permisos de administrador',
         );
       }
+      const fs = currentDrives().find((d) => d.letter === letter.toUpperCase())?.filesystem ?? '';
+      if (fs !== '' && fs.toUpperCase() !== 'NTFS') {
+        throw new IpcError('Rejected', 'no es NTFS; se analiza sin permisos de administrador');
+      }
       if (dialog === 'cancel') throw new IpcError('Cancelled', 'cancelado por el usuario');
       return raw.startScan(letter);
     },
@@ -1114,18 +1120,18 @@ export function createMockIpc(options: MockOptions = {}): MockIpc {
       if (scanId !== currentScan) throw new IpcError('NotFound', 'no es el análisis en curso');
       return Promise.resolve();
     },
-    getNode(scanId, nodeId, depth) {
+    getNode(scanId, nodeId, depth, small) {
       enter('get_node', { scanId, nodeId, depth });
       if (depth !== undefined) range('depth', depth, MIN_DEPTH, MAX_DEPTH);
       requireScan(scanId);
       const node = byId.get(nodeId);
       if (!node) throw new IpcError('NotFound', 'el nodo no existe en este análisis');
-      const view: ExplorerView = {
-        version: 1,
-        root: toView(node, depth ?? DEFAULT_DEPTH, (path) =>
-          mockIsExcluded(path, settings.exclusions),
-        ),
-      };
+      const excluded = (path: string) => mockIsExcluded(path, settings.exclusions);
+      const root = toView(node, small === true ? 1 : (depth ?? DEFAULT_DEPTH), excluded);
+      if (small === true) {
+        root.children = root.children?.map((c) => toView(byId.get(c.id) ?? node, 0, excluded));
+      }
+      const view: ExplorerView = { version: 1, root };
       return Promise.resolve(view);
     },
     getRecommendations(scanId, offset, limit) {
@@ -1310,6 +1316,7 @@ export function createMockIpc(options: MockOptions = {}): MockIpc {
           const asks = c.id === UNKNOWN_TOOL_ID && !allowed.has(c.id);
           item.command = {
             command_line: `herramienta-${c.rule_id} --limpiar`,
+            manual_line: `& 'C:\\Program Files\\herramientas\\${c.rule_id}.exe' --limpiar`,
             tool: c.rule_id.split('-').at(-1)!,
             exe: `C:\\Program Files\\herramientas\\${c.rule_id}.exe`,
             verification: asks ? 'unknown' : 'verified',
@@ -1372,6 +1379,7 @@ export function createMockIpc(options: MockOptions = {}): MockIpc {
         action: i.action,
         ...(i.command ? { command_line: i.command.command_line } : {}),
         result: 'dry_run',
+        bin_overflowed: false,
       }));
       return Promise.resolve(report(planId, items, true, new Set()));
     },
@@ -1392,17 +1400,6 @@ export function createMockIpc(options: MockOptions = {}): MockIpc {
         }
       }
       guardDialog();
-      stored.items.forEach((item, done) => {
-        for (const handler of cleanupListeners) {
-          handler({
-            plan_id: planId,
-            done,
-            total: stored.items.length,
-            id: item.id,
-            rule_id: item.rule_id,
-          });
-        }
-      });
       const items: CleanItemDto[] = stored.items.map((i) => {
         const action = permanent.has(i.id) ? 'permanent_delete' : i.action;
         return {
@@ -1412,8 +1409,33 @@ export function createMockIpc(options: MockOptions = {}): MockIpc {
           size_on_disk: i.size_on_disk,
           action,
           ...(i.command ? { command_line: i.command.command_line } : {}),
-          result: action === 'recycle' ? 'moved_to_recycle_bin' : 'freed',
+          result:
+            action === 'recycle'
+              ? 'moved_to_recycle_bin'
+              : action === 'command'
+                ? 'command_ran'
+                : 'freed',
+          // Una herramienta libera menos que su estimación: la cifra exacta es la medida.
+          disk_freed:
+            action === 'recycle'
+              ? 0
+              : action === 'command'
+                ? Math.round(i.size_on_disk * 0.6)
+                : i.size_on_disk,
+          bin_overflowed: false,
         };
+      });
+      stored.items.forEach((item, done) => {
+        for (const handler of cleanupListeners) {
+          handler({
+            plan_id: planId,
+            done,
+            total: stored.items.length,
+            id: item.id,
+            rule_id: item.rule_id,
+            ...(done > 0 ? { finished: items[done - 1]! } : {}),
+          });
+        }
       });
       for (const i of stored.items) cleanedIds.add(i.candidate_id);
       const bin = recycleBins['C'];
@@ -1465,7 +1487,7 @@ export function createMockIpc(options: MockOptions = {}): MockIpc {
       if (!bin) throw new IpcError('Rejected', 'ese disco no tiene una Papelera propia');
       guardBusy();
       guardDialog();
-      recycleBins[letter] = { bytes: 0, items: 0 };
+      recycleBins[letter] = { ...bin, bytes: 0, items: 0 };
       const kind = bin.items > 0 ? 'measured' : 'none';
       return Promise.resolve({ ...bin, gain: { kind, bytes: bin.bytes, incomplete: false } });
     },

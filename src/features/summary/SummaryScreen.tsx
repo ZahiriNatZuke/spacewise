@@ -356,9 +356,9 @@ export function SummaryScreen() {
               {t('drives.networkText')}
             </p>
           )}
-          {drive.class === 'removable' && drive.recycle_bin && (
+          {drive.class === 'removable' && (
             <p role="note" className="summary-strip">
-              {t('drives.removableBinText')}
+              {t(drive.recycle_bin ? 'drives.removableBinText' : 'drives.removableText')}
             </p>
           )}
           {scanState.status === 'scanning' && (

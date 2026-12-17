@@ -139,6 +139,9 @@ fn candidate(full: bool) -> CandidateDto {
         desc_en: full.then(|| "Node packages downloaded by npm".to_owned()),
         category: Category::Dev,
         has_settings_action: full,
+        steps_es: full.then(|| "Abre PowerShell como administrador y pega el comando.".to_owned()),
+        steps_en: full
+            .then(|| "Open PowerShell as administrator and paste the command.".to_owned()),
         guide_text: full.then(|| "npm cache clean --force".to_owned()),
         official_action: full.then(|| "Disk Cleanup".to_owned()),
         node_id: 7,
@@ -187,6 +190,8 @@ fn item(full: bool) -> CleanItemDto {
         contents_bytes: full.then_some(3072),
         reasons: if full { vec![reason_dto()] } else { Vec::new() },
         detail: full.then(|| "InUse".to_owned()),
+        disk_freed: full.then_some(2048),
+        bin_overflowed: false,
     }
 }
 
@@ -448,6 +453,8 @@ fn cases() -> Vec<Case> {
         permanent_allowed: true,
         command: Some(PreviewCommandDto {
             command_line: "npm cache clean --force".to_owned(),
+            manual_line: r"& 'C:\tools\node.exe' 'C:\tools\npm-cli.js' cache clean --force"
+                .to_owned(),
             tool: "npm".to_owned(),
             exe: r"C:\tools\npm.cmd".to_owned(),
             verification: "unknown",
@@ -839,6 +846,7 @@ fn cases() -> Vec<Case> {
                 total: 4,
                 id: 2,
                 rule_id: "uv-cache".to_owned(),
+                finished: Some(item(true)),
             },
         ),
         case(
@@ -846,6 +854,7 @@ fn cases() -> Vec<Case> {
             &Some(RecycleBinDto {
                 bytes: 4096,
                 items: 2,
+                capacity: Some(12_884_901_888),
             }),
             Some(&None::<RecycleBinDto>),
         ),

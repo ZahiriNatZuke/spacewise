@@ -293,7 +293,7 @@ describe('resultado de la última ejecución', () => {
   it('detalla reglas, reglas frenadas y avisos, y pinta el texto no confiable literal', async () => {
     await withResult(RESULT);
     expect(await screen.findByRole('heading', { name: 'Frenadas' })).toBeTruthy();
-    expect(screen.getByText(/iba a mover 2 GB, referencia 100 MB/)).toBeTruthy();
+    expect(screen.getByText(/iba a mover 2 GB; lo habitual es 100 MB/)).toBeTruthy();
     const warning = screen.getByRole('heading', { name: 'Avisos' }).nextElementSibling;
     expect(warning?.textContent).toContain('<b>aviso</b>');
     expect(warning?.querySelector('b')).toBeNull();

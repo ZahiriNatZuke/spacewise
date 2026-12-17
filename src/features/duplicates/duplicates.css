@@ -120,3 +120,12 @@
   flex: 1;
   margin: 0;
 }
+
+/* Ancho (--bp-wide, 1400 px): los grupos de duplicados se reparten en tarjetas. */
+@media (width >= 1400px) {
+  .duplicates-groups {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(var(--size-card-min), 1fr));
+    align-items: start;
+  }
+}

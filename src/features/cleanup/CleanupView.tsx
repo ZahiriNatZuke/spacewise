@@ -10,6 +10,7 @@ import { ResultsPanel } from './ResultsPanel';
 import { ReviewScreen } from './ReviewScreen';
 import { RunningScreen } from './RunningScreen';
 import './cleanup.css';
+import './feed.css';
 
 type Step = 'choose' | 'schedule' | 'confirm' | 'running' | 'result';
 

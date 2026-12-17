@@ -4,10 +4,11 @@ import { Segmented } from '../../components/Segmented';
 import { StateMessage } from '../../components/StateMessage';
 import { useI18n } from '../../i18n';
 import { IpcError, type CandidateDto, type Category, type IpcApi } from '../../ipc/types';
-import type { NodeId, NodeView } from '../../ipc/types';
+import type { NodeId, NodeView, OthersView } from '../../ipc/types';
 import { UntrustedText } from '../../lib/UntrustedText';
 import { untrustedLabel } from '../../lib/untrusted-text';
 import { DetailPanel, movedToBin, type Recycle } from './DetailPanel';
+import { SmallItems } from './SmallItems';
 import {
   buildDatum,
   buildIndex,
@@ -125,6 +126,13 @@ function ExplorerView({
   const [selected, setSelected] = useState<string | null>(null);
   const [hover, setHover] = useState<string | null>(null);
   const [openError, setOpenError] = useState(false);
+  /** La lista de lo que agrupa un bloque de elementos pequeños, si está abierta. */
+  const [listed, setListed] = useState<{
+    folder: string;
+    trail: Crumb[];
+    items: readonly NodeView[] | null | false;
+    rest?: OthersView;
+  } | null>(null);
   const [recycle, setRecycle] = useState<Recycle | null>(null);
   /** Nodos ya enviados a la Papelera en esta vista: no se ofrecen otra vez. */
   const [sent, setSent] = useState<ReadonlySet<NodeId>>(() => new Set());
@@ -137,6 +145,7 @@ function ExplorerView({
       ({ root }) => {
         if (!alive) return;
         setHeld({ place: target, view: root });
+        setListed(null);
         setHover(null);
         setOpenError(false);
         setSelected(target.select ? target.arrive : null);
@@ -302,6 +311,27 @@ function ExplorerView({
     else if (entry.parent !== null) enter(entry.parent.datum.key, key);
   };
 
+  /** Abre la lista de lo que agrupa un bloque «elementos pequeños». */
+  const listSmall = (key: string) => {
+    const parentEntry = index.get(key)?.parent;
+    const folderNode = parentEntry?.datum.node;
+    if (parentEntry === undefined || parentEntry === null || !folderNode) return;
+    const trail = trailTo(parentEntry);
+    setListed({
+      folder: parentEntry.datum.name || (trail[trail.length - 1]?.name ?? ''),
+      trail,
+      items: null,
+    });
+    api.getNode(scanId, folderNode.id, 1, true).then(
+      ({ root: listed }) =>
+        setListed((now) =>
+          now?.trail === trail
+            ? { ...now, items: listed.children ?? [], rest: listed.others }
+            : now,
+        ),
+      () => setListed((now) => (now?.trail === trail ? { ...now, items: false } : now)),
+    );
+  };
   const openInExplorer = (nodeId: NodeId) => {
     setOpenError(false);
     // El backend resuelve la ruta desde el árbol del escaneo; aquí solo viajan ids.
@@ -377,7 +407,23 @@ function ExplorerView({
           : ''}
       </p>
       <div className="explorer-main">
-        <div className="explorer-chart">
+        {listed !== null && (
+          <SmallItems
+            folder={listed.folder}
+            items={listed.items}
+            rest={listed.rest}
+            sizeMode={sizeMode}
+            onBack={() => setListed(null)}
+            onOpen={(item) =>
+              go({
+                trail: [...listed.trail, { id: item.id, name: item.name }],
+                arrive: null,
+                select: false,
+              })
+            }
+          />
+        )}
+        <div className="explorer-chart" style={listed !== null ? { display: 'none' } : undefined}>
           <MapChart
             mode={mode}
             datum={datum}
@@ -421,6 +467,7 @@ function ExplorerView({
           onHover={setHover}
           onPick={pick}
           onEnter={enter}
+          onList={listSmall}
           candidates={withCleanup ? candidates : null}
           queued={queued}
           picked={picked}

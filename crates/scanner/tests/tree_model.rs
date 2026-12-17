@@ -71,16 +71,39 @@ fn req012_fraction_wins_on_huge_parents() {
 }
 
 #[test]
-fn req012_on_a_100_gib_disk_a_500_mib_child_is_grouped() {
-    // Parent 1 GiB: 0.5 % is about 5 MiB and the floor is 64 MiB, so only the
-    // 1 % of the 100 GiB disk (about 1 GiB) groups the 500 MiB child.
-    let t = flat(2, |i| if i == 0 { 500 * MIB } else { 524 * MIB });
-    let on_disk_big = prune(&t, 0, &PruneConfig::for_capacity(100 * GIB)).unwrap();
-    assert!(on_disk_big.children.is_empty());
-    assert_eq!(on_disk_big.others.unwrap().count, 2);
-    // Without disk capacity (0) the same children are detailed.
-    let plain = prune(&t, 0, &PruneConfig::default()).unwrap();
-    assert_eq!(plain.children.len(), 2);
+fn req012_on_a_100_gib_disk_a_big_folder_groups_what_is_small_against_the_disk() {
+    // Parent about 20 GiB: the disk term (1 GiB) is capped at 2 % of the parent (about
+    // 405 MiB), so a 300 MiB child is grouped and a 500 MiB one is shown.
+    let mut b = TreeBuilder::new();
+    let root = b.add(None, &w("r"), dir()).unwrap();
+    b.add(Some(root), &w("a"), file(300 * MIB)).unwrap();
+    b.add(Some(root), &w("b"), file(500 * MIB)).unwrap();
+    b.add(Some(root), &w("rest"), file(19 * GIB)).unwrap();
+    let t2 = b.finish();
+    let p = prune(&t2, root, &PruneConfig::for_capacity(100 * GIB)).unwrap();
+    assert_eq!(p.children.len(), 2, "the big one and the 500 MiB one");
+    assert_eq!(p.others.unwrap().count, 1);
+    // Without disk capacity (0) the 0.5 % of the parent (about 100 MiB) shows all three.
+    let plain = prune(&t2, root, &PruneConfig::default()).unwrap();
+    assert_eq!(plain.children.len(), 3);
+}
+
+#[test]
+fn a_5_9_gib_folder_on_a_1_tb_disk_lists_its_hundreds_of_mib_children_one_by_one() {
+    // The Roaming case: 1 % of a 1 TB disk is about 9.3 GiB, more than the folder itself.
+    let mut b = TreeBuilder::new();
+    let root = b.add(None, &w("Roaming"), dir()).unwrap();
+    for (n, mib) in [3000u64, 1500, 800, 300, 250].iter().enumerate() {
+        b.add(Some(root), &w(&format!("d{n}")), file(mib * MIB))
+            .unwrap();
+    }
+    for n in 0..58 {
+        b.add(Some(root), &w(&format!("s{n}")), file(MIB)).unwrap();
+    }
+    let t = b.finish();
+    let p = prune(&t, root, &PruneConfig::for_capacity(1000 * GIB)).unwrap();
+    assert_eq!(p.children.len(), 5, "the five big ones are listed");
+    assert_eq!(p.others.unwrap().count, 58);
 }
 
 #[test]

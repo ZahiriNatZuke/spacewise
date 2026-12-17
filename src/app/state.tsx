@@ -228,14 +228,14 @@ function reduce(state: AppState, action: Action): AppState {
     case 'cloud-mapped':
       return { ...state, cloudMap: { letter: action.letter, scanId: action.scanId } };
     case 'drive':
-      // Pulsar un disco del riel lleva siempre a su Resumen, también desde Ajustes y aunque sea el ya elegido.
+      // Pulsar el disco ya elegido lleva a su Resumen. Pulsar otro conserva la vista de abajo
+      // (Explorar, Limpieza, Historial, Ajustes): se carga la del disco nuevo, sin resetearla.
       return action.letter === state.drive
         ? state.view === 'summary' && state.cloud === null
           ? state
           : { ...state, view: 'summary', cloud: null }
         : {
             ...state,
-            view: 'summary',
             cloud: null,
             drive: action.letter,
             scanId:
@@ -505,6 +505,11 @@ function reduce(state: AppState, action: Action): AppState {
           ...run,
           progress: action.event,
           started: run.started.includes(rule) ? run.started : [...run.started, rule],
+          finished:
+            action.event.finished === undefined
+              ? run.finished
+              : [...run.finished, action.event.finished],
+          stepSince: Date.now(),
         },
       };
     }
@@ -848,11 +853,14 @@ export function AppProvider({ api, children }: { api: IpcApi; children: ReactNod
   }, [state.recommendationsRevision]);
   const currentRevision = useCallback(() => revision.current, []);
   const cleanup = useCleanup(api, dispatch, markCleaned, refreshDrives, currentRevision);
-  // La Papelera del disco elegido se lee al elegirlo y cada vez que se releen los discos.
+  // La Papelera del disco elegido se lee al elegirlo, cada vez que se releen los discos, al
+  // entrar en Limpieza y al volver a la ventana: se llena también desde fuera de la app.
   const binDrive =
     state.drives.status === 'ready'
       ? state.drives.drives.find((d) => d.letter === state.drive)
       : undefined;
+  // Al volver a la ventana se releen los discos (más arriba), y con ellos esta lectura.
+  const inCleanup = state.view === 'cleanup';
   useEffect(() => {
     if (binDrive === undefined || binDrive.class === 'network') return undefined;
     const { letter } = binDrive;
@@ -872,7 +880,7 @@ export function AppProvider({ api, children }: { api: IpcApi; children: ReactNod
     return () => {
       alive = false;
     };
-  }, [api, binDrive]);
+  }, [api, binDrive, inCleanup]);
   const openingSaved = useRef<Promise<void>>(Promise.resolve());
   const loadSaved = useCallback(
     (letter: string) => {

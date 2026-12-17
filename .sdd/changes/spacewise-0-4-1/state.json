@@ -4,9 +4,9 @@
   "title": "Spacewise 0.4.1: comandos claros y cifras honestas en las guías",
   "mode": "lite",
   "traceability": "strict",
-  "status": "closing",
+  "status": "closed",
   "createdAt": "2026-12-17T19:43:21.898Z",
-  "updatedAt": "2026-12-17T21:54:42.086Z",
+  "updatedAt": "2026-12-17T22:54:01.934Z",
   "gates": {
     "spec": {
       "status": "approved",
@@ -128,6 +128,13 @@
       "to": "closing",
       "at": "2026-12-17T21:54:42.086Z",
       "reason": "Puertas aprobadas; queda publicar"
+    },
+    {
+      "type": "transition",
+      "from": "closing",
+      "to": "closed",
+      "at": "2026-12-17T22:54:01.934Z",
+      "reason": "v0.4.1 publicada; sumas, firmas y recorrido real del zip publicado verificados"
     }
   ]
 }

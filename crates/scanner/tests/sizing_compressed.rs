@@ -18,6 +18,9 @@ fn sparse_gib_with_a_little_written_counts_the_real_size() {
         use std::io::Write;
         let mut f = std::fs::OpenOptions::new().write(true).open(&p).unwrap();
         f.write_all(&vec![5u8; 1 << 20]).unwrap();
+        // Until the cache is written out, NTFS has given the file no clusters and its folder entry
+        // can still say 0 (seen in CI on 2026-12-18).
+        f.sync_all().unwrap();
     }
 
     let s = common::scanned(&t.path("scan"));

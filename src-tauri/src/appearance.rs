@@ -142,13 +142,14 @@ pub fn compute(facts: &dyn SystemFacts, requested: Material) -> AppearanceDto {
 }
 
 /// The effects for a material, in the order they are applied; none is the solid window. The frame is
-/// dark green in both themes, so the material is always dark. Acrylic has no dark variant in Tauri,
+/// dark in both themes, so the material is always dark. Mica is the «Mica Alt» of Windows (tabbed), the
+/// one that keeps more of the colour of the wallpaper. Acrylic has no dark variant in Tauri,
 /// but setting dark Mica first leaves the window marked as dark for the acrylic that replaces it.
 #[must_use]
 pub fn effects_for(material: Material) -> &'static [Effect] {
     match material {
         Material::Solid => &[],
-        Material::Mica => &[Effect::MicaDark],
+        Material::Mica => &[Effect::TabbedDark],
         Material::Acrylic => &[Effect::MicaDark, Effect::Acrylic],
     }
 }
@@ -363,12 +364,11 @@ mod tests {
     #[test]
     fn the_material_is_always_the_dark_variant() {
         assert!(effects_for(Material::Solid).is_empty());
-        for material in [Material::Mica, Material::Acrylic] {
-            assert!(matches!(
-                effects_for(material).first(),
-                Some(Effect::MicaDark)
-            ));
-        }
+        assert!(matches!(effects_for(Material::Mica), [Effect::TabbedDark]));
+        assert!(matches!(
+            effects_for(Material::Acrylic).first(),
+            Some(Effect::MicaDark)
+        ));
         assert!(matches!(
             effects_for(Material::Acrylic).last(),
             Some(Effect::Acrylic)

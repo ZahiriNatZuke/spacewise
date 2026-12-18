@@ -241,13 +241,13 @@
     },
     "accent": {
       "heading": "Accent color",
-      "hint": "For links and whatever is selected.",
+      "hint": "For links, whatever is selected, the sidebar and the title bar.",
       "spacewise": "Spacewise",
       "windows": "Windows"
     },
     "material": {
       "heading": "Window background",
-      "hint": "Mica and acrylic let a little of the desktop show through the sidebar and the title bar.",
+      "hint": "In the sidebar and the title bar. Mica takes the colors of your wallpaper; acrylic shows a blur of what is behind.",
       "solid": "Solid",
       "mica": "Mica",
       "acrylic": "Acrylic",

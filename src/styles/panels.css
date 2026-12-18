@@ -16,6 +16,10 @@
 :root[data-material] {
   --color-frame: color-mix(in srgb, var(--color-rail) 70%, transparent);
 }
+/* Mica ya llega oscuro y sin detalle: con el tinte del acrílico quedaría tapado. */
+:root[data-material='mica'] {
+  --color-frame: color-mix(in srgb, var(--color-rail) 30%, transparent);
+}
 
 .content-area {
   border-start-start-radius: var(--radius-frame);

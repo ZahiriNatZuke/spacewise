@@ -10,6 +10,12 @@ All notable changes to Spacewise are recorded here. The format follows
 
 - **Crash reports go to a new address**, `spacewise-reports.kernelshift.tech`. What they carry, and that they are only sent
   with your permission, stays the same. Version 0.5.0 can no longer send them: update to this one.
+- **The Windows accent colour reaches the side bar and the title bar**, not only links and what is selected.
+
+### Fixed
+
+- **Mica can be seen.** It was almost hidden under the tint meant for acrylic; now it takes the colours of the wallpaper.
+- **Two loose marks at the ends of the bar in Summary** are gone.
 
 ## [0.5.0] - 2026-12-18
 

@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 
 import type { AppearanceDto, IpcApi } from '../ipc/types';
-import { readableAccent } from '../lib/accent';
+import { readableAccent, tintedFrame } from '../lib/accent';
 import type { AccentChoice } from './state';
 
 /** Lo que Windows deja poner ahora: su color, el material de la ventana y por qué no otro. */
@@ -41,11 +41,14 @@ export function useApplyAppearance(
     const colors = color === null ? null : readableAccent(color, scheme);
     if (colors === null) return;
     const { style } = document.documentElement;
-    style.setProperty('--color-accent', colors.accent);
-    style.setProperty('--color-accent-ink', colors.ink);
+    const applied = {
+      '--color-accent': colors.accent,
+      '--color-accent-ink': colors.ink,
+      ...tintedFrame(color!, scheme),
+    };
+    for (const [name, value] of Object.entries(applied)) style.setProperty(name, value);
     return () => {
-      style.removeProperty('--color-accent');
-      style.removeProperty('--color-accent-ink');
+      for (const name of Object.keys(applied)) style.removeProperty(name);
     };
   }, [color, scheme]);
 

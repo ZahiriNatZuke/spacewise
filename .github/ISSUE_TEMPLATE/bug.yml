@@ -1,0 +1,30 @@
+name: Error / Bug
+description: Algo no funciona como debe / Something does not work as it should
+title: '[Error] '
+labels: ['bug']
+body:
+  - type: markdown
+    attributes:
+      value: |
+        No pegues rutas de tu equipo, nombres de usuario ni datos personales.
+        Do not paste paths from your computer, user names or personal data.
+  - type: input
+    id: version
+    attributes:
+      label: Versión / Version
+    validations:
+      required: true
+  - type: input
+    id: windows
+    attributes:
+      label: Compilación de Windows / Windows build
+  - type: textarea
+    id: what
+    attributes:
+      label: Qué pasó / What happened
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Qué esperabas / What you expected

@@ -108,6 +108,7 @@ describe('mock scan flow and events', () => {
       files: expect.any(Number),
       elapsed_ms: expect.any(Number),
       finished_at_ms: expect.any(Number),
+      elevated: false,
     });
   });
 
@@ -267,6 +268,9 @@ describe('mock settings', () => {
       updates_enabled: true,
       language: 'en',
       theme: 'system',
+      accent: 'spacewise',
+      crash_reports: 'ask',
+      material: 'solid',
       exclusions: [],
     });
     expect(dto.settings.markers).toEqual({ Projects: 'D:\\Dev' });
@@ -287,6 +291,9 @@ describe('mock updates', () => {
       updates_enabled: false,
       language: 'es',
       theme: 'system',
+      accent: 'spacewise',
+      crash_reports: 'ask',
+      material: 'solid',
       exclusions: [],
     });
 

@@ -66,6 +66,10 @@ const FLAG_USN_JOURNAL: u32 = 2;
 const FLAG_LAST_USN: u32 = 4;
 const KNOWN_FLAGS: u32 = FLAG_LINKED | FLAG_USN_JOURNAL | FLAG_LAST_USN;
 
+/// How the tree was read; 0 (files written before 0.5.0) means unknown.
+const NOT_ELEVATED: u8 = 1;
+const ELEVATED: u8 = 2;
+
 const METHOD_STORED: u32 = 0;
 const METHOD_XPRESS_HUFF: u32 = 1;
 
@@ -83,6 +87,8 @@ pub struct ScanMeta {
     /// Journal position the tree is up to date to, when known: the first USN not applied yet
     /// (REQ-094).
     pub last_usn: Option<i64>,
+    /// The tree was read with administrator permissions, so nothing was left out for lack of access.
+    pub elevated: bool,
     /// When the scan ended, in milliseconds since the Unix epoch.
     pub finished_at_ms: u64,
     /// How long the scan took, in milliseconds.
@@ -325,7 +331,12 @@ fn header_bytes(meta: &ScanMeta, summary: &SavedSummary, layout: &Layout) -> [u8
         VolumeClass::RemovableWithBin => 2,
         VolumeClass::Network => 3,
     });
-    w.u8(0);
+    // Always 0 before 0.5.0, whose readers ignore it.
+    w.u8(if meta.elevated {
+        ELEVATED
+    } else {
+        NOT_ELEVATED
+    });
     w.u64(meta.volume_serial);
     w.u64(meta.usn_journal_id.unwrap_or(0));
     w.u64(meta.last_usn.unwrap_or(0).cast_unsigned());
@@ -670,7 +681,7 @@ fn parse_header(h: &[u8; HEADER_LEN], file_len: u64) -> Result<Parsed, PersistEr
         3 => VolumeClass::Network,
         _ => return Err(invalid("clase de unidad no válida")),
     };
-    let _reserved = f.u8();
+    let read_as = f.u8();
     let volume_serial = f.u64();
     let journal = f.u64();
     let last_usn = f.u64().cast_signed();
@@ -680,6 +691,12 @@ fn parse_header(h: &[u8; HEADER_LEN], file_len: u64) -> Result<Parsed, PersistEr
         volume_class,
         usn_journal_id: (flags & FLAG_USN_JOURNAL != 0).then_some(journal),
         last_usn: (flags & FLAG_LAST_USN != 0).then_some(last_usn),
+        elevated: match read_as {
+            ELEVATED => true,
+            // Only an elevated scan keeps the journal position.
+            0 => flags & FLAG_LAST_USN != 0,
+            _ => false,
+        },
         finished_at_ms: f.u64(),
         elapsed_ms: f.u64(),
         capacity: f.u64(),
@@ -1037,6 +1054,7 @@ mod tests {
             volume_class: VolumeClass::Fixed,
             usn_journal_id: Some(42),
             last_usn: Some(-7),
+            elevated: true,
             finished_at_ms: 1_764_750_000_000,
             elapsed_ms: 38_000,
             capacity: 1 << 40,

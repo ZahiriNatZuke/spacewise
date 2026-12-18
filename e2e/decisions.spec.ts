@@ -55,9 +55,9 @@ test('portable: no hay programación y el borrado de datos dice que no toca las 
   page,
 }) => {
   await openApp(page, { lang: 'es', portable: true });
-  await goTo(page, 5);
+  await goTo(page, 6);
   await expect(page.getByRole('heading', { level: 1 })).toHaveText(text.es.settings);
-  await page.getByRole('button', { name: text.es.groups[2] }).click();
+  await page.getByRole('button', { name: text.es.groups[3] }).click();
   await page.getByRole('button', { name: text.es.deleteData }).click();
   await expect(page.getByRole('dialog')).toContainText('No se tocan las tareas programadas');
   await page.keyboard.press('Escape');
@@ -78,7 +78,7 @@ test('patrones de daltonismo: apagados por defecto, el interruptor los activa en
   const plain = await seg.first().evaluate((el) => getComputedStyle(el).backgroundImage);
   expect(plain).toBe('none');
 
-  await goTo(page, 5);
+  await goTo(page, 6);
   const toggle = page.getByRole('checkbox', { name: 'Patrones además del color' });
   await expect(toggle).not.toBeChecked();
   await toggle.check();

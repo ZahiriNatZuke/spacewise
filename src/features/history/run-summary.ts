@@ -109,3 +109,14 @@ export function share(bytes: number, max: number): number {
   if (bytes <= 0 || max <= 0) return 0;
   return Math.max(0.5, (bytes / max) * 100);
 }
+
+/** Marcas de un eje que empieza en 0, en pasos redondos: de dos a cuatro, y la última cubre `max`. */
+export function niceTicks(max: number): number[] {
+  if (max <= 0) return [0];
+  const unit = 1024 ** Math.max(0, Math.floor(Math.log(max) / Math.log(1024)));
+  const rough = max / unit / 3;
+  const power = 10 ** Math.floor(Math.log10(rough));
+  const step = [1, 2, 5, 10].map((n) => n * power).find((n) => n >= rough)!;
+  const count = Math.ceil(max / unit / step - 1e-9);
+  return Array.from({ length: count + 1 }, (_, i) => i * step * unit);
+}

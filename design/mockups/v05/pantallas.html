@@ -1,0 +1,142 @@
+<!doctype html>
+<html lang="es" data-tema="oscuro">
+  <head>
+    <meta charset="utf-8" />
+    <title>Spacewise 0.5 · Maquetas</title>
+    <link rel="stylesheet" href="../../../src/styles/tokens.css" />
+    <link rel="stylesheet" href="../../../src/styles/global.css" />
+    <link rel="stylesheet" href="../../../src/components/segmented.css" />
+    <link rel="stylesheet" href="../../../src/features/settings/settings.css" />
+    <link rel="stylesheet" href="maqueta.css" />
+  </head>
+  <body>
+    <template id="rail">
+      <nav class="m-rail">
+        <h2>Discos</h2>
+        <p class="m-disk" data-on><b>Sistema (C:)</b><span>464,9 GB</span><i></i><small>202,3 GB libres</small></p>
+        <p class="m-disk"><b>Datos (D:)</b><span>931,5 GB</span><i></i><small>292 GB libres</small></p>
+        <h2>Ver</h2>
+        <a data-v="resumen">Resumen</a><a data-v="explorar">Explorar</a><a data-v="limpieza">Limpieza</a
+        ><a data-v="duplicados">Duplicados</a><a data-v="historial">Historial</a>
+        <div class="m-gap"></div>
+        <a data-v="ajustes">Ajustes</a><a data-v="acerca">Acerca de</a>
+      </nav>
+    </template>
+
+    <section class="m-app" id="duplicados" data-view="duplicados">
+      <main>
+        <h1>Duplicados</h1>
+        <p class="m-sub">38 archivos repetidos. Puedes liberar hasta 6,2 GB y siempre queda una copia.</p>
+        <div class="m-bar"><label>Desde <select><option>10 MB</option></select></label><button class="btn">Buscar otra vez</button></div>
+        <details open>
+          <summary><b>instalador-editor.msi</b><span>3 copias de 412 MB</span><strong>Libera hasta 824 MB</strong></summary>
+          <ul>
+            <li><input type="checkbox" /><span class="m-path">D:\Descargas\instalador-editor.msi</span><small>Modificado el 3 nov 2026</small></li>
+            <li><input type="checkbox" checked /><span class="m-path">D:\Descargas\Antiguo\instalador-editor.msi</span><small>Modificado el 3 nov 2026</small></li>
+            <li><input type="checkbox" checked /><span class="m-path">D:\Copias\2026\instalador-editor.msi</span><small>Modificado el 5 nov 2026</small></li>
+          </ul>
+          <footer><span>2 marcadas de 3. Se queda 1.</span><b>Liberas 824 MB</b></footer>
+        </details>
+        <details><summary><b>vacaciones-completo.mp4</b><span>2 copias de 1,9 GB</span><strong>Libera hasta 1,9 GB</strong></summary></details>
+        <details><summary><b>imagen-sistema.iso</b><span>2 copias de 1,4 GB</span><strong>Libera hasta 1,4 GB</strong></summary></details>
+        <details><summary><b>datos-prueba.zip</b><span>4 copias de 220 MB</span><strong>Libera hasta 660 MB</strong></summary></details>
+        <div class="m-foot"><span>2 copias marcadas, 824 MB</span><button class="btn btn-primary">Enviar a la Papelera</button></div>
+      </main>
+    </section>
+
+    <section class="m-app" id="limpieza" data-view="limpieza">
+      <main>
+        <h1>Limpiando: 4 de 10</h1>
+        <p class="m-sub">Caché de NuGet · Sistema (C:)</p>
+        <div class="m-progress"><i></i><u></u></div>
+        <p class="m-times"><span>Este paso: <b>12 s</b></span><span>En total: <b>2 min 41 s</b></span></p>
+        <pre>&gt; dotnet nuget locals all --clear
+Borrando la caché HTTP de NuGet
+Borrando la carpeta global de paquetes NuGet</pre>
+        <button class="btn">Detener</button>
+        <ul class="m-lines">
+          <li><span><b>Caché de uv (Python)</b><small>uv cuenta 107,6 GB porque suma archivos compartidos. En el disco se ganaron 10,5 GB.</small></span><em class="m-chip ok">Liberó 10,5 GB</em></li>
+          <li><span><b>Archivos temporales</b><small>A la Papelera</small></span><em class="m-chip">1,2 GB</em></li>
+          <li><span><b>Caché de npm</b></span><em class="m-chip ok">Liberó 3,4 GB</em></li>
+        </ul>
+        <p class="m-note">Animación de carga: el amarillo salta al azar entre las tres barras.</p>
+        <div class="m-loaders"><span class="m-load a"><i></i><i></i><i></i></span><span class="m-load b"><i></i><i></i><i></i></span><span class="m-load c"><i></i><i></i><i></i></span></div>
+      </main>
+    </section>
+
+    <section class="m-app" id="historial" data-view="historial">
+      <main>
+        <h1>Historial de Sistema (C:)</h1>
+        <h2>Carpetas que más cambiaron</h2>
+        <p class="m-sub">Opción A: solo color en la cifra</p>
+        <ul class="m-lines">
+          <li><span><a class="m-link">C:\Juegos\Biblioteca</a><small>De 80,1 GB a 96,4 GB</small></span><em class="up">+16,3 GB</em></li>
+          <li><span><a class="m-link">C:\Windows\Temp</a><small>De 9,2 GB a 1,1 GB</small></span><em class="down">−8,1 GB</em></li>
+        </ul>
+        <p class="m-sub">Opción B: etiquetas en la ruta y en la cifra</p>
+        <ul class="m-lines">
+          <li><span><a class="m-tag">C:\Juegos\Biblioteca</a><small>De 80,1 GB a 96,4 GB</small></span><em class="m-chip up">+16,3 GB</em></li>
+          <li><span><a class="m-tag">C:\Windows\Temp</a><small>De 9,2 GB a 1,1 GB</small></span><em class="m-chip down">−8,1 GB</em></li>
+        </ul>
+        <h2>Limpiezas</h2>
+        <div class="m-chart"><b style="--h: 30%"></b><b style="--h: 62%"></b><b style="--h: 45%"></b><b data-on style="--h: 88%"></b><b style="--h: 20%"></b><b style="--h: 54%"></b></div>
+      </main>
+    </section>
+
+    <section class="m-app" id="ajustes" data-view="ajustes">
+      <main>
+        <h1>Ajustes</h1>
+        <h2>General</h2>
+        <ul class="m-lines">
+          <li><span><b>Tema</b></span><span class="segmented"><button aria-pressed="true">Sistema</button><button aria-pressed="false">Claro</button><button aria-pressed="false">Oscuro</button></span></li>
+          <li><span><b>Color de acento</b><small>Para enlaces y lo que está elegido.</small></span><span class="segmented"><button aria-pressed="true">Spacewise</button><button aria-pressed="false">Windows</button></span></li>
+        </ul>
+        <p class="m-sub">Así se vería: <a class="m-link">Spacewise</a> · <a class="m-link" style="color: #d7a6ff">Windows en morado</a> · <a class="m-link" style="color: #ff9f7a">Windows en naranja</a></p>
+        <h2>Privacidad</h2>
+        <ul class="m-lines">
+          <li><span><b>Enviar informes de error</b><small>Si Spacewise falla, manda el error a su página pública de GitHub. Nunca lleva rutas, nombres de archivos ni quién eres.</small><a class="m-link">Ver qué se envía</a></span><span class="segmented"><button aria-pressed="true">Preguntar</button><button aria-pressed="false">Siempre</button><button aria-pressed="false">Nunca</button></span></li>
+          <li><span><b>Buscar actualizaciones al abrir</b></span><input type="checkbox" checked /></li>
+        </ul>
+      </main>
+    </section>
+
+    <section class="m-app" id="acerca" data-view="acerca">
+      <main>
+        <h1>Acerca de Spacewise</h1>
+        <p class="m-sub">Ve qué ocupa tu disco y límpialo sin sustos.</p>
+        <ul class="m-lines">
+          <li><span><b>Versión</b></span><span>0.5.0, instalada <button class="btn btn-sm">Buscar actualizaciones</button></span></li>
+          <li><span><b>Desarrollador</b></span><span>ZahiriNatZuke</span></li>
+          <li><span><b>Código</b></span><a class="m-link">github.com/ZahiriNatZuke/spacewise</a></li>
+          <li><span><b>Licencia</b></span><span>MIT</span></li>
+        </ul>
+        <h2>Ayúdanos a mejorar</h2>
+        <p class="m-sub">Se abre GitHub en el navegador con el formulario empezado. Hace falta una cuenta.</p>
+        <div class="m-bar"><button class="btn">Informar de un error</button><button class="btn">Proponer una idea</button></div>
+      </main>
+    </section>
+
+    <section class="m-app" id="informe" data-view="resumen">
+      <main>
+        <div class="m-dialog">
+          <h2>Spacewise tuvo un error</h2>
+          <p>¿Quieres enviarlo para que se pueda arreglar? Se publica en GitHub y cualquiera puede leerlo. Esto es todo lo que se envía:</p>
+          <pre>Versión     0.5.0, instalada
+Windows     26200, x64
+Idioma      es
+Tipo        fallo del motor
+Lugar       crates/scanner/src/tree.rs:412
+Mensaje     index out of bounds: &lt;ruta&gt;</pre>
+          <div class="m-bar end"><button class="btn">No enviar nunca</button><button class="btn">Solo esta vez</button><button class="btn">Enviar siempre</button></div>
+          <p class="m-sub">Se cambia en Ajustes, en Privacidad.</p>
+        </div>
+      </main>
+    </section>
+    <script>
+      for (const app of document.querySelectorAll('.m-app')) {
+        app.prepend(document.getElementById('rail').content.cloneNode(true));
+        app.querySelector(`[data-v="${app.dataset.view}"]`).setAttribute('data-on', '');
+      }
+    </script>
+  </body>
+</html>

@@ -244,6 +244,8 @@ pub struct FinishedEvent {
     pub elapsed_ms: u64,
     /// When the scan ended, in milliseconds since the Unix epoch (the UI shows it in local time).
     pub finished_at_ms: u64,
+    /// The disk was read with administrator permissions; `false` when the normal scan stood in.
+    pub elevated: bool,
 }
 
 /// Payload of [`SAVED_EVENT`]: sent after [`FINISHED_EVENT`] of a completed scan, once its `.sws`
@@ -270,6 +272,7 @@ impl FinishedEvent {
             files: 0,
             elapsed_ms: 0,
             finished_at_ms,
+            elevated: false,
         }
     }
 }
@@ -304,6 +307,8 @@ pub struct Loaded {
     pub volume_serial: Option<u64>,
     /// When the scan ended, in milliseconds since the Unix epoch.
     pub finished_at_ms: u64,
+    /// Read with administrator permissions: doing it again that way would show nothing new.
+    pub elevated: bool,
     pub tree: Tree,
     /// Capacity of the scanned volume in bytes (0 when unknown).
     pub capacity: u64,
@@ -1187,6 +1192,7 @@ fn run_scan(
     let mut event = ended(Outcome::Completed, report.note());
     event.entries = tree.len() as u64;
     event.files = files.load(Ordering::Relaxed);
+    event.elevated = elevated;
     // Only a completed scan reaches this point: a cancelled or failed one never touches the
     // saved file (REQ-082). The file is written after the finished event, by the scan thread.
     let file = if let (Some(serial), Some(letter), Some(dir)) =
@@ -1201,6 +1207,7 @@ fn run_scan(
             volume_class: request.volume,
             usn_journal_id: saved_journal.map(|j| j.journal_id),
             last_usn: saved_journal.map(|j| j.next_usn),
+            elevated,
             finished_at_ms: event.finished_at_ms,
             elapsed_ms: event.elapsed_ms,
             capacity: request.capacity,
@@ -1233,6 +1240,7 @@ fn run_scan(
         letter: request.letter,
         volume_serial,
         finished_at_ms: event.finished_at_ms,
+        elevated,
         tree,
         capacity: request.capacity,
         protected: rule_env.protected,

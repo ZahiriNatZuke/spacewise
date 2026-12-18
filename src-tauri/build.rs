@@ -59,6 +59,13 @@ const COMMANDS: &[&str] = &[
     "elevation_available",
     "run_elevated_rules",
     "start_scan_elevated",
+    "get_appearance",
+    "get_about",
+    "open_link",
+    "get_crash_reports",
+    "answer_crash_reports",
+    "set_crash_permission",
+    "record_ui_crash",
 ];
 
 fn main() {

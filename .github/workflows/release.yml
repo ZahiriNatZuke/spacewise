@@ -75,6 +75,9 @@ jobs:
         shell: pwsh
         env:
           SPACEWISE_SIGN_MODE: none
+          # Address of the crash reports service (a repository variable, not a secret): it is
+          # compiled into the app. Without it the app has no reports at all.
+          SPACEWISE_REPORTS_URL: ${{ vars.SPACEWISE_REPORTS_URL }}
         run: |
           $ErrorActionPreference = 'Stop'
           $conf = Join-Path $env:RUNNER_TEMP 'tauri-no-updater-artifacts.json'

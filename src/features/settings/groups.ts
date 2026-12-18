@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 
-export type Group = 'general' | 'cleaning' | 'advanced';
-export const GROUPS: readonly Group[] = ['general', 'cleaning', 'advanced'];
+export type Group = 'general' | 'cleaning' | 'privacy' | 'advanced';
+export const GROUPS: readonly Group[] = ['general', 'cleaning', 'privacy', 'advanced'];
 
 /** Cuánto puede quedar un título por debajo del borde y seguir siendo el grupo que se está leyendo. */
 const READING_LINE = 120;

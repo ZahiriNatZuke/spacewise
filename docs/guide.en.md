@@ -92,7 +92,8 @@ checked the new one works, delete the old folder.
 ## 3. First scan and the Summary screen
 
 When you open Spacewise you see the list of **Drives** on the left (with how much free space each has), the **Cloud** if
-you use Google Drive for desktop, and the **Summary**, **Explore**, **Cleanup**, **History** and **Settings** sections.
+you use Google Drive for desktop, and the **Summary**, **Explore**, **Cleanup**, **Duplicates**, **History**, **Settings** and
+**About** sections. With the keyboard, Alt and a number from 1 to 7 opens each one.
 
 1. Pick a drive.
 2. Click **Scan now**. You see how much has been read and "Largest so far". You can click **Cancel scan** at any time; if
@@ -153,8 +154,12 @@ saved one, click **Open the saved map**.
 - What is too small to draw goes together as "N small items".
 - The padlock marks what is protected: Spacewise does not touch it.
 
-**Find duplicates** finds files with the same content. Nothing is touched until you choose and confirm, and what you
-choose goes to the Recycle Bin.
+### Duplicates
+
+**Duplicates** has its own section in the bar on the left. It finds files with the same content on the chosen drive. Each
+group comes closed, with the file name, how many copies there are and how much it frees; open it to see where each copy is
+and tick the ones you do not need. Nothing is touched until you choose and confirm, at least one copy always stays and what
+you chose goes to the Recycle Bin. It needs a scan made now.
 
 ## 5. Cleanup
 
@@ -197,6 +202,8 @@ While it cleans you see the progress and a list of what is done, with what each 
 tool that is running; if a folder is being moved, it finishes that folder, and nothing else starts. If a tool keeps waiting
 because another program is using its cache (for example uv with other uv programs open), Spacewise stops it after a few
 seconds and tells you it was in use.
+
+The title, the times, the progress bar and **Stop** always stay at the top; only the list scrolls.
 
 When a tool cleans, the **terminal view** shows its command and what it answers. If it works without writing anything, it
 says how long it has been running and how much space it has freed; uv can take several minutes. If you stop it halfway,
@@ -264,8 +271,8 @@ Three cases worth understanding:
 ### History
 
 **History** shows how the drive has filled up, which folders grew or shrank since the scan before, and every
-cleanup. A chart on top, with a column per cleanup, tells what is already free from what is still in the Recycle Bin:
-pick one to open it. Inside, each thing has its bar, largest first, with what was cleaned, what was not and why. Each bar
+cleanup. A chart on top, with a column per cleanup, tells what is already free (green) from what went to the Recycle Bin
+(blue): pick one to open it. What grew shows in red with a plus and what shrank, in green with a minus. Inside, each thing has its bar, largest first, with what was cleaned, what was not and why. Each bar
 opens to show its paths.
 
 **Export log…** saves the whole log to a file.
@@ -307,9 +314,12 @@ Everything is on a single screen. The links on the left take you to each group.
 
 - **Language:** Español or English.
 - **Theme:** System (the default, follows Windows light or dark mode), Light or Dark.
+- **Accent color:** the one of links and of what is selected. It can be the Spacewise green or the one you have in Windows.
+- **Window background:** **Solid**, **Mica** or **Acrylic**. The last two let a little of the desktop show through the side
+  bar and the title bar; the content stays on a plain background, so it reads well. They need Windows 11 22H2 and the
+  Windows transparency effects turned on; otherwise the solid one stays and the app says why.
 - **Patterns as well as color:** adds stripes and dots to the bars and the map, so you can tell them apart without relying
   on color. With a Windows contrast theme they are always on.
-- **Check for updates when the app opens:** see [Updates](#8-updates).
 
 **What gets cleaned**
 
@@ -319,6 +329,12 @@ Everything is on a single screen. The links on the left take you to each group.
 
 Projects and Steam folders are detected on their own. If Steam or your development tools are installed and their folder
 cannot be found, **Cleanup** says so with a **Choose folder** button.
+
+**Privacy**
+
+- **Send error reports:** **Ask**, **Always** or **Never**, and what is sent. See
+  [Privacy](privacy.en.md#error-reports).
+- **Check for updates when the app opens:** see [Updates](#8-updates).
 
 **Advanced**
 
@@ -386,8 +402,13 @@ operations are recorded in `<data>\operations\`.
 
 ## 10. Privacy, problems and reports
 
-**Privacy.** No telemetry; the only thing that leaves your computer is the update check, and it can be turned off.
-Everything else stays on your PC. Details in [Privacy](privacy.en.md).
+**Privacy.** No telemetry. The only things that leave your computer are the update check, which can be turned off, and an
+error report if you allow it. Everything else stays on your PC. Details in [Privacy](privacy.en.md).
+
+**If Spacewise crashes**, the next time you open it (or right away, if it is still open) a notice tells you and asks whether
+to send the error so it can be fixed: **Never send**, **Just this once** or **Always send**. **See everything that is sent**
+shows the exact text. It carries no paths, file names or who you are, and it is published on the Spacewise page on GitHub.
+Closing the notice without choosing sends nothing.
 
 **Troubleshooting**
 
@@ -400,6 +421,7 @@ Everything else stays on your PC. Details in [Privacy](privacy.en.md).
   folder in your profile, such as `C:\Users\usuario\Apps\Spacewise`.
 - **"Another cleanup is running."** Only one cleanup can run at a time; wait for it to finish.
 
-**Reporting a bug.** Open an issue in [GitHub Issues of `ZahiriNatZuke/spacewise`](https://github.com/ZahiriNatZuke/spacewise/issues).
+**Reporting a bug or suggesting an idea.** In **About**, **Report a problem** and **Suggest an idea** open GitHub with the form
+started; you need an account. You can also open an issue by hand in [GitHub Issues of `ZahiriNatZuke/spacewise`](https://github.com/ZahiriNatZuke/spacewise/issues).
 Say what you were doing, what you expected and what happened, without paths or personal data. If the problem is a
 **security** one, do not post it: use GitHub Security Advisories as [SECURITY.md](../SECURITY.md) explains.

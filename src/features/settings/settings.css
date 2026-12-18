@@ -36,8 +36,7 @@
 .settings-index button[aria-current] {
   font-weight: var(--font-weight-semibold);
   color: var(--color-ink);
-  background: var(--color-surface);
-  border-color: var(--color-rule-strong);
+  background: color-mix(in srgb, var(--color-accent) 14%, transparent);
 }
 
 .settings-all {
@@ -233,4 +232,23 @@
   .settings-control {
     justify-self: start;
   }
+}
+
+.settings-what summary {
+  width: fit-content;
+  font-size: var(--font-size-sm);
+  color: var(--color-accent);
+  cursor: pointer;
+}
+.settings-section .settings-what p {
+  max-width: 72ch;
+  margin-top: var(--space-2);
+}
+
+.about {
+  display: grid;
+  gap: var(--space-6);
+}
+.about-note {
+  margin-top: var(--space-3);
 }

@@ -57,6 +57,9 @@ jobs:
       - name: Pruebas del frontend
         run: pnpm test
 
+      - name: Pruebas del servicio de informes
+        run: pnpm test:reports
+
       - name: Pruebas end-to-end y accesibilidad (Playwright)
         run: pnpm exec playwright test
 

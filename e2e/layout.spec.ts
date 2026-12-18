@@ -41,8 +41,8 @@ for (const [width, height] of [
     for (const expert of [false, true]) {
       const mode = expert ? 'expert' : 'normal';
       if (expert) {
-        await goTo(page, 5);
-        await page.getByRole('button', { name: text.en.groups[2] }).click();
+        await goTo(page, 6);
+        await page.getByRole('button', { name: text.en.groups[3] }).click();
         await page.getByRole('checkbox', { name: 'Turn on expert mode' }).check();
         await expect(page.locator('.expert-banner')).toBeVisible();
       }
@@ -60,9 +60,9 @@ for (const [width, height] of [
       await expectNoDocumentScroll(page, `confirm ${mode}`);
       await confirm.getByRole('button', { name: text.en.back }).click();
       await expect(confirm).toBeHidden();
-      await goTo(page, 4);
-      await expectNoDocumentScroll(page, `history ${mode}`);
       await goTo(page, 5);
+      await expectNoDocumentScroll(page, `history ${mode}`);
+      await goTo(page, 6);
       for (const group of text.en.groups) {
         await page.getByRole('button', { name: group, exact: true }).click();
         await expectNoDocumentScroll(page, `settings ${group} ${mode}`);

@@ -24,7 +24,7 @@ use spacewise_rules::resolve::{MarkerSettings, Resolver};
 /// Largest settings file that is parsed (REQ-062).
 pub const MAX_SETTINGS_BYTES: u64 = 256 * 1024;
 /// Format version this build reads and writes.
-pub const CURRENT_VERSION: u32 = 5;
+pub const CURRENT_VERSION: u32 = 6;
 /// Longest accepted marker value, in characters.
 const MAX_MARKER_CHARS: usize = 1024;
 
@@ -47,6 +47,47 @@ pub struct Settings {
     /// User exclusions (REQ-097): patterns that are never a candidate of any rule. Added in format
     /// version 5: an older file has none. Stored normalized (`rules::exclusions`).
     pub exclusions: Vec<String>,
+    /// Accent for links and selection: the app's own or the one of Windows. Added in format
+    /// version 6 (REQ-009).
+    pub accent: Accent,
+    /// Whether a fatal error may be sent to the reports service. Added in format version 6
+    /// (REQ-013).
+    pub crash_reports: CrashReports,
+    /// Material of the window frame the user asked for. Added in format version 6 (REQ-017).
+    pub material: Material,
+}
+
+/// Accent the user chose (REQ-009).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Accent {
+    /// The accent of the app.
+    #[default]
+    Spacewise,
+    /// The accent colour of Windows.
+    Windows,
+}
+
+/// Permission to send a crash report (REQ-013). Nothing is sent unless it is `Always`, or the
+/// person said `once` for the reports shown.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum CrashReports {
+    /// Ask at the first error.
+    #[default]
+    Ask,
+    Always,
+    Never,
+}
+
+/// Window material the user asked for (REQ-017).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Material {
+    #[default]
+    Solid,
+    Mica,
+    Acrylic,
 }
 
 /// Colour scheme the user chose.
@@ -69,6 +110,9 @@ impl Default for Settings {
             language: Language::system(),
             theme: Theme::System,
             exclusions: Vec::new(),
+            accent: Accent::Spacewise,
+            crash_reports: CrashReports::Ask,
+            material: Material::Solid,
         }
     }
 }
@@ -564,6 +608,50 @@ mod tests {
         assert_eq!(out.rejected, None);
         assert!(out.settings.exclusions.is_empty());
         assert_eq!(out.settings.version, CURRENT_VERSION);
+    }
+
+    // REQ-015: a 0.4.2 file (format 5) is kept whole and gets the new fields at their defaults.
+    #[test]
+    fn version_five_file_is_kept_and_gets_the_new_defaults() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = write(
+            dir.path(),
+            br#"{"version":5,"markers":{},"updates_enabled":false,"language":"en","theme":"dark","exclusions":["%LOCALAPPDATA%\\Keep\\**"]}"#,
+        );
+        let out = load(&path, &ctx());
+        assert_eq!(out.rejected, None);
+        assert!(!out.read_only);
+        let s = out.settings;
+        assert_eq!(s.version, CURRENT_VERSION);
+        assert!(!s.updates_enabled);
+        assert_eq!(s.theme, Theme::Dark);
+        assert_eq!(s.exclusions.len(), 1);
+        assert_eq!(s.accent, Accent::Spacewise);
+        assert_eq!(s.crash_reports, CrashReports::Ask);
+        assert_eq!(s.material, Material::Solid);
+    }
+
+    // The new choices survive a save and reload, and bad values are rejected.
+    #[test]
+    fn the_new_choices_roundtrip_and_unknown_values_are_rejected() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("settings.json");
+        let s = Settings {
+            accent: Accent::Windows,
+            crash_reports: CrashReports::Never,
+            material: Material::Acrylic,
+            ..Settings::default()
+        };
+        save(&path, &s, &ctx(), false).unwrap();
+        assert_eq!(load(&path, &ctx()).settings, s);
+        for body in [
+            r#"{"version":6,"material":"glass"}"#,
+            r#"{"version":6,"crash_reports":"sometimes"}"#,
+            r#"{"version":6,"accent":"red"}"#,
+        ] {
+            let bad = write(dir.path(), body.as_bytes());
+            assert!(load(&bad, &ctx()).rejected.is_some(), "{body}");
+        }
     }
 
     // REQ-097: exclusions are validated and saved normalized; a bad one is not saved.

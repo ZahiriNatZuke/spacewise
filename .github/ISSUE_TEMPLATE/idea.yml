@@ -1,0 +1,28 @@
+name: Idea
+description: Una propuesta o mejora / A suggestion or improvement
+title: '[Idea] '
+labels: ['enhancement']
+body:
+  - type: markdown
+    attributes:
+      value: |
+        No pegues rutas de tu equipo ni datos personales.
+        Do not paste paths from your computer or personal data.
+  - type: input
+    id: version
+    attributes:
+      label: Versión / Version
+  - type: input
+    id: windows
+    attributes:
+      label: Compilación de Windows / Windows build
+  - type: textarea
+    id: idea
+    attributes:
+      label: La idea / The idea
+    validations:
+      required: true
+  - type: textarea
+    id: why
+    attributes:
+      label: Para qué sirve / What it is for

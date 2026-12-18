@@ -5,6 +5,7 @@ import { memoryScanId, useApp } from '../../app/state';
 import { StateMessage } from '../../components/StateMessage';
 import { useI18n, type MessageKey } from '../../i18n';
 import { localeOf } from '../../i18n/format';
+import { formatDuration } from '../../lib/duration';
 import { UntrustedText } from '../../lib/UntrustedText';
 import type { DriveDto, SavedScanDto } from '../../ipc/types';
 import { useAmount, useWhen } from '../cleanup/parts';
@@ -51,13 +52,6 @@ interface OldData {
 function freeableOf(saved: SavedScan): OldData['freeable'] {
   // Lo guardado sin el dato puede llevar una herramienta: «hasta» nunca promete de más.
   return { bytes: saved.freeableBytes, upTo: saved.freeableUpTo ?? true };
-}
-
-/** `38 s` o `2 min 5 s`: la duración del análisis, sin decimales. */
-export function formatDuration(ms: number): string {
-  const total = Math.max(1, Math.round(ms / 1000));
-  const m = Math.floor(total / 60);
-  return m === 0 ? `${total} s` : `${m} min ${total % 60} s`;
 }
 
 /** Motivo por el que no se puede escanear esta unidad: otra se está escaneando, con enlace a ella. */
@@ -133,6 +127,7 @@ export function SummaryScreen() {
       files: scanState.event.files,
       elapsedMs: scanState.event.elapsed_ms,
       finishedAtMs: scanState.event.finished_at_ms,
+      elevated: scanState.event.elevated,
     });
   }, [scanState, state.drive, state.scanId, setScanId, inMemory]);
 
@@ -462,7 +457,11 @@ export function SummaryScreen() {
                 active={active}
                 onActive={setActive}
                 animate={scanState.status === 'done'}
-                onElevated={elevated && otherScan === null ? () => startScan(true) : undefined}
+                onElevated={
+                  elevated && liveStats?.elevated !== true && otherScan === null
+                    ? () => startScan(true)
+                    : undefined
+                }
               />
               {items !== null && <Recoverable items={items} cleaned={cleaned?.ids ?? NONE} />}
             </>

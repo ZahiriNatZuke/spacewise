@@ -38,6 +38,7 @@ mod cloud_map;
 mod contract;
 mod history;
 mod open;
+mod reports;
 mod saved;
 mod scheduled;
 
@@ -808,6 +809,7 @@ fn req057_settings_arguments_are_checked_and_nothing_is_written() {
         language: spacewise_cleaner::language::Language::Es,
         theme: crate::settings::Theme::System,
         exclusions: Vec::new(),
+        ..Settings::default()
     };
     let one = |k: &str, v: &str| with(vec![(k.to_owned(), v.to_owned())]);
     let many: Vec<(String, String)> = (0..100_000)
@@ -844,6 +846,7 @@ fn settings_round_trip_and_survive_a_restart() {
         language: spacewise_cleaner::language::Language::Es,
         theme: crate::settings::Theme::System,
         exclusions: Vec::new(),
+        ..Settings::default()
     };
     let saved = app::set_settings(&f.state, &wanted).expect("save");
     assert_eq!(saved.settings.version, crate::settings::CURRENT_VERSION);
@@ -947,6 +950,7 @@ fn req049_delete_local_data_closes_the_log_and_empties_the_folder() {
             language: spacewise_cleaner::language::Language::Es,
             theme: crate::settings::Theme::System,
             exclusions: Vec::new(),
+            ..Settings::default()
         },
     )
     .expect("save");

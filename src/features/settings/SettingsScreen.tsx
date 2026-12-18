@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState, type ReactNode } from 'react';
 
-import { useApp, type SizeMode, type ThemeChoice } from '../../app/state';
+import { useApp, type AccentChoice, type SizeMode, type ThemeChoice } from '../../app/state';
 import { Segmented } from '../../components/Segmented';
 import { StateMessage } from '../../components/StateMessage';
 import { useI18n, type Language, type MessageKey } from '../../i18n';
@@ -10,12 +10,13 @@ import type {
   SavedScansSizeDto,
   Settings,
   SettingsDto,
-  UpdateInfoDto,
 } from '../../ipc/types';
 import { UntrustedText } from '../../lib/UntrustedText';
 import { useColorPatterns, usePatternsShown } from '../../lib/color-patterns';
 import { ExpertModeSection } from '../expert/ExpertModeSection';
-import { UpdateDialog } from '../update/UpdateDialog';
+import { useUpdateCheck } from '../update/UpdateCheck';
+import { useAppearance } from '../../app/appearance';
+import { PrivacySection } from './PrivacySection';
 import { reasonOf } from './errors';
 import { GROUPS, useGroups, type Group } from './groups';
 import { ApprovedToolsSection } from './ApprovedToolsSection';
@@ -30,17 +31,19 @@ const THEME_LABEL: Record<ThemeChoice, MessageKey> = {
   light: 'settings.theme.light',
   dark: 'settings.theme.dark',
 };
+const ACCENTS: readonly AccentChoice[] = ['spacewise', 'windows'];
+const MATERIALS: readonly Settings['material'][] = ['solid', 'mica', 'acrylic'];
 const LANGUAGES: readonly Language[] = ['es', 'en'];
 const SIZE_MODES: readonly SizeMode[] = ['disk', 'logical'];
 
 const GROUP_LABEL: Record<Group, MessageKey> = {
   general: 'settings.group.general',
   cleaning: 'settings.group.cleaning',
+  privacy: 'settings.group.privacy',
   advanced: 'settings.group.advanced',
 };
 
 type Load = { status: 'loading' } | { status: 'error' } | { status: 'ready'; dto: SettingsDto };
-type CheckResult = 'idle' | 'checking' | 'upToDate' | 'disabled' | 'failed';
 
 /** Un grupo de ajustes con su título; el índice de la izquierda lleva a él. */
 function SettingsGroup({
@@ -71,7 +74,7 @@ function SettingsGroup({
 
 /** Todos los ajustes en una sola pantalla (0.4.2); el índice lleva a cada grupo y marca dónde estás. */
 export function SettingsScreen() {
-  const { api, state, setSizeMode, setTheme, setView, forgetSaved } = useApp();
+  const { api, state, setAccent, setSizeMode, setTheme, setView, forgetSaved } = useApp();
   const { all, group, goToGroup } = useGroups();
   // Se relee el tamaño de los escaneos guardados tras borrar los datos locales.
   const [savedEpoch, setSavedEpoch] = useState(0);
@@ -82,8 +85,8 @@ export function SettingsScreen() {
   const [load, setLoad] = useState<Load>({ status: 'loading' });
   const [attempt, setAttempt] = useState(0);
   const [saveError, setSaveError] = useState<string | null>(null);
-  const [check, setCheck] = useState<CheckResult>('idle');
-  const [update, setUpdate] = useState<UpdateInfoDto | null>(null);
+  const update = useUpdateCheck(api);
+  const appearance = useAppearance(api);
   const [confirming, setConfirming] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [deleteError, setDeleteError] = useState<string | null>(null);
@@ -120,27 +123,6 @@ export function SettingsScreen() {
     }
   };
 
-  const checkNow = () => {
-    setCheck('checking');
-    api.checkForUpdate().then(
-      (info) => {
-        if (info.status === 'available') {
-          setCheck('idle');
-          setUpdate(info);
-        } else {
-          setCheck(
-            info.status === 'disabled'
-              ? 'disabled'
-              : info.status === 'failed'
-                ? 'failed'
-                : 'upToDate',
-          );
-        }
-      },
-      () => setCheck('failed'),
-    );
-  };
-
   const deleteData = () => {
     setDeleting(true);
     setDeleteError(null);
@@ -153,7 +135,14 @@ export function SettingsScreen() {
         forgetSaved();
         setSavedEpoch((n) => n + 1);
         // Los ajustes vuelven a los de fábrica: se leen de nuevo.
-        api.getSettings().then(adopt, () => setLoad({ status: 'error' }));
+        api.getSettings().then(
+          (dto) => {
+            adopt(dto);
+            setTheme(dto.settings.theme);
+            setAccent(dto.settings.accent);
+          },
+          () => setLoad({ status: 'error' }),
+        );
       },
       (e: unknown) => {
         setDeleting(false);
@@ -180,18 +169,17 @@ export function SettingsScreen() {
     );
   }
   const { settings, read_only, rejected, keeps_scheduled } = load.dto;
-  const checkMessage: Partial<Record<CheckResult, MessageKey>> = {
-    checking: 'settings.updates.checking',
-    upToDate: 'settings.updates.upToDate',
-    disabled: 'settings.updates.disabled',
-    failed: 'settings.updates.failed',
-  };
-
+  const blocked = appearance?.blocked ?? null;
   /** El tema se aplica al momento; si el backend no lo guarda, vuelve al anterior. */
   const chooseTheme = async (theme: ThemeChoice) => {
     const previous = settings.theme;
     setTheme(theme);
     if (!(await save({ ...settings, theme }))) setTheme(previous);
+  };
+  const chooseAccent = async (accent: AccentChoice) => {
+    const previous = settings.accent;
+    setAccent(accent);
+    if (!(await save({ ...settings, accent }))) setAccent(previous);
   };
 
   return (
@@ -257,6 +245,46 @@ export function SettingsScreen() {
               }
             />
             <SettingRow
+              id="settings-accent"
+              title={t('settings.accent.heading')}
+              hint={t('settings.accent.hint')}
+              control={
+                <Segmented
+                  labelledBy="settings-accent"
+                  value={settings.accent}
+                  disabled={read_only}
+                  onChange={(choice) => void chooseAccent(choice)}
+                  options={ACCENTS.map((choice) => ({
+                    value: choice,
+                    label: t(`settings.accent.${choice}`),
+                  }))}
+                />
+              }
+            />
+            <SettingRow
+              id="settings-material"
+              title={t('settings.material.heading')}
+              hint={t('settings.material.hint')}
+              control={
+                <Segmented
+                  labelledBy="settings-material"
+                  value={settings.material}
+                  disabled={read_only}
+                  onChange={(material) => void save({ ...settings, material })}
+                  options={MATERIALS.map((choice) => ({
+                    value: choice,
+                    label: t(`settings.material.${choice}`),
+                  }))}
+                />
+              }
+            >
+              {settings.material !== 'solid' && blocked !== null && (
+                <p role="status" className="settings-hint">
+                  {t(`settings.material.blocked.${blocked}`)}
+                </p>
+              )}
+            </SettingRow>
+            <SettingRow
               id="settings-patterns"
               title={t('settings.patterns.heading')}
               hint={t(patternsForced ? 'settings.patterns.forced' : 'settings.patterns.hint')}
@@ -270,6 +298,23 @@ export function SettingsScreen() {
                 />
               }
             />
+          </SettingsGroup>
+          <SettingsGroup name="cleaning" current={group === 'cleaning'}>
+            <ExclusionsSection settings={settings} readOnly={read_only} save={save} />
+            <ApprovedToolsSection api={api} />
+            <SettingRow
+              id="settings-schedule"
+              title={t('schedule.title')}
+              hint={t('settings.schedule.hint')}
+              control={
+                <button type="button" onClick={() => setView('cleanup')}>
+                  {t('settings.schedule.go')}
+                </button>
+              }
+            />
+          </SettingsGroup>
+          <SettingsGroup name="privacy" current={group === 'privacy'}>
+            <PrivacySection api={api} epoch={savedEpoch} />
             <SettingRow
               id="settings-updates"
               title={t('settings.updates.toggle')}
@@ -285,30 +330,12 @@ export function SettingsScreen() {
                       void save({ ...settings, updates_enabled: event.target.checked })
                     }
                   />
-                  <button type="button" disabled={check === 'checking'} onClick={checkNow}>
-                    {t('settings.updates.checkNow')}
-                  </button>
+                  {update.button}
                 </>
               }
             >
-              {checkMessage[check] !== undefined && (
-                <p role="status">{t(checkMessage[check] as MessageKey)}</p>
-              )}
+              {update.result}
             </SettingRow>
-          </SettingsGroup>
-          <SettingsGroup name="cleaning" current={group === 'cleaning'}>
-            <ExclusionsSection settings={settings} readOnly={read_only} save={save} />
-            <ApprovedToolsSection api={api} />
-            <SettingRow
-              id="settings-schedule"
-              title={t('schedule.title')}
-              hint={t('settings.schedule.hint')}
-              control={
-                <button type="button" onClick={() => setView('cleanup')}>
-                  {t('settings.schedule.go')}
-                </button>
-              }
-            />
           </SettingsGroup>
           <SettingsGroup name="advanced" current={group === 'advanced'}>
             <SettingRow
@@ -412,8 +439,6 @@ export function SettingsScreen() {
           )}
         </ModalDialog>
       )}
-
-      {update !== null && <UpdateDialog info={update} onClose={() => setUpdate(null)} />}
     </div>
   );
 }

@@ -1,16 +1,58 @@
 /* 0.4.1: lista en vivo de la limpieza, pasos a mano y avisos que no son botones. */
 
-.run-elapsed {
-  margin-top: var(--space-2);
+/* 0.5: lo importante queda fijo y debajo pasa la lista. El panel tiene relleno: se compensa para que
+   nada asome por encima al desplazar. */
+.run-top {
+  position: sticky;
+  inset-block-start: calc(var(--space-6) * -1);
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  margin: calc(var(--space-6) * -1) calc(var(--space-6) * -1) 0;
+  padding: var(--space-6) var(--space-6) var(--space-4);
+  border-block-end: var(--stroke-rule) solid var(--color-rule);
+  background: var(--color-content-bg);
+}
+
+.run-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--space-4);
+}
+
+.run-head > div {
+  min-inline-size: 0;
+}
+
+.run-head button {
+  flex: none;
+}
+
+.run-times {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-6);
+}
+
+.run-times div {
+  display: flex;
+  gap: var(--space-2);
+}
+
+.run-times dt {
   color: var(--color-ink-2);
-  font-variant-numeric: tabular-nums;
+}
+
+.run-times dd {
+  font-weight: var(--font-weight-semibold);
 }
 
 .run-feed {
   list-style: none;
-  margin: var(--space-6) 0 0;
+  margin: 0;
   padding: 0;
-  border-top: var(--stroke-rule) solid var(--color-rule);
 }
 
 .run-feed li {
@@ -133,12 +175,13 @@
 }
 
 .run-term-text {
-  max-height: var(--size-terminal);
+  /* Con poca altura se encoge para que la lista siga a la vista. */
+  max-height: min(var(--size-terminal), 22vh);
   overflow: auto;
   padding: var(--space-3) var(--space-4);
   font-family: var(--font-family-mono);
   font-size: var(--font-size-xs);
-  line-height: 1.6;
+  --leading: 1.6;
   color: var(--color-ink-2);
   scrollbar-width: thin;
 }
@@ -146,10 +189,6 @@
 .run-term-text p {
   margin: 0;
   overflow-wrap: anywhere;
-}
-
-.run-term-entry + .run-term-entry {
-  margin-top: var(--space-3);
 }
 
 .run-term-command {

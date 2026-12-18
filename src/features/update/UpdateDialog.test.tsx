@@ -260,6 +260,9 @@ describe('Comprobación al abrir', () => {
       updates_enabled: false,
       language: 'es',
       theme: 'system',
+      accent: 'spacewise',
+      crash_reports: 'ask',
+      material: 'solid',
       exclusions: [],
     });
     renderWith(withOverrides(api, {}), <UpdateGate />);

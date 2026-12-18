@@ -224,7 +224,9 @@ function Delta({
           after: bytes(change.after),
         })}
       </span>
-      <span className="num usage-delta">{`${delta.sign}${bytes(delta.size)}`}</span>
+      <span className="num usage-delta" data-dir={delta.sign === '+' ? 'up' : 'down'}>
+        {`${delta.sign}${bytes(delta.size)}`}
+      </span>
     </li>
   );
 }
@@ -260,7 +262,7 @@ function UsageTable({ volume }: { volume: VolumeHistoryDto }) {
   );
 }
 
-/** Línea de una sola serie en tinta (el color queda para las categorías), eje de 0 a capacidad. */
+/** Área de una sola serie sobre un eje de 0 a la capacidad del disco. */
 function UsageChart({ volume }: { volume: VolumeHistoryDto }) {
   const { t, bytes, date, dateTime } = useI18n();
   const [active, setActive] = useState<number | null>(null);
@@ -309,6 +311,7 @@ function UsageChart({ volume }: { volume: VolumeHistoryDto }) {
             y2={CHART.height - CHART.bottom}
           />
         )}
+        {plot.points.length > 1 && <path className="usage-area" d={plot.area} />}
         <path className="usage-line" d={plot.path} />
         {plot.points.map((p, i) => (
           <g key={p.point.taken_at_ms + i}>
@@ -341,7 +344,9 @@ function UsageChart({ volume }: { volume: VolumeHistoryDto }) {
           className="usage-tip"
           role="status"
           aria-live="polite"
-          style={{ left: `${(shown.x / CHART.width) * 100}%` }}
+          style={{
+            left: `clamp(var(--size-tip-half), ${(shown.x / CHART.width) * 100}%, 100% - var(--size-tip-half))`,
+          }}
         >
           <span>{dateTime(shown.point.taken_at_ms)}</span>
           <strong className="num">

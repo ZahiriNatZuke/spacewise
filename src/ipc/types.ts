@@ -283,11 +283,59 @@ export interface Settings {
   language: 'es' | 'en';
   /** Colour scheme: follow Windows or force one (REQ-017). */
   theme: 'system' | 'light' | 'dark';
+  /** Colour for links and selection: ours or the one of Windows (REQ-009). */
+  accent: 'spacewise' | 'windows';
+  /** Permission to send crash reports (REQ-013). */
+  crash_reports: CrashPermission;
+  /** Window material the user asked for (REQ-017). */
+  material: Material;
   /**
    * User exclusions (REQ-097): up to 100 absolute patterns with `*`, `?`, `**` and known
    * variables such as `%LOCALAPPDATA%`. Saved in normalized form; they only add protection.
    */
   exclusions: string[];
+}
+
+export type Material = 'solid' | 'mica' | 'acrylic';
+
+/** What Windows allows right now (`AppearanceDto` in appearance.rs). */
+export interface AppearanceDto {
+  /** Accent colour of Windows as `#rrggbb`. */
+  accent: string | null;
+  /** Material really applied to the window. */
+  material: Material;
+  /** Why no material can be applied. */
+  blocked: 'windows' | 'transparency' | 'contrast' | null;
+}
+
+export interface AboutDto {
+  version: string;
+  install: 'installed' | 'portable';
+  windows_build: number;
+  arch: string;
+}
+
+/** Pages the app may open. The UI sends the name; the backend owns the address (REQ-011). */
+export type LinkId = 'repo' | 'bug' | 'idea' | 'license';
+
+export type CrashPermission = 'ask' | 'always' | 'never';
+export type CrashAnswer = 'once' | 'always' | 'never';
+export type UiCrashKind = 'render' | 'error' | 'rejection';
+
+export interface CrashReportDto {
+  id: string;
+  kind: 'panic' | 'startup' | 'ui';
+  /** The exact JSON that would be sent, indented. */
+  payload: string;
+}
+
+export interface CrashReportsDto {
+  /** This build knows where to send reports; otherwise the feature does not exist. */
+  available: boolean;
+  permission: CrashPermission;
+  /** `false`: the choice could not be written and holds for this session only. */
+  saved: boolean;
+  reports: CrashReportDto[];
 }
 
 /** One completed scan of a drive (REQ-086). */
@@ -677,6 +725,8 @@ export interface FinishedEvent {
   elapsed_ms: number;
   /** When the scan ended, in milliseconds since the Unix epoch: format it in local time. */
   finished_at_ms: number;
+  /** Read with administrator permissions; `false` when the normal scan stood in. */
+  elevated: boolean;
 }
 
 /**
@@ -740,6 +790,8 @@ export interface LoadedScanDto {
   /** `false` when the drive's live scan of this session was already in memory. */
   read_only: boolean;
   finished_at_ms: number;
+  /** Read with administrator permissions. */
+  elevated: boolean;
 }
 
 /** What the saved scans take on disk (or what was deleted). */
@@ -752,6 +804,8 @@ export const PROGRESS_EVENT = 'scan://progress';
 export const FINISHED_EVENT = 'scan://finished';
 export const SAVED_EVENT = 'scan://saved';
 export const RECOMMENDATIONS_EVENT = 'scan://recommendations';
+export const APPEARANCE_EVENT = 'appearance://changed';
+export const CRASH_EVENT = 'crash://pending';
 
 export type TaskMode = 'scan_only' | 'clean';
 export type TaskOutcome = 'scanned' | 'cleaned' | 'skipped' | 'invalid' | 'failed';
@@ -1135,6 +1189,17 @@ export interface IpcApi {
   onRecommendationsChanged(
     handler: (event: RecommendationsChangedEvent) => void,
   ): Promise<Unlisten>;
+  getAppearance(): Promise<AppearanceDto>;
+  onAppearanceChanged(handler: (event: AppearanceDto) => void): Promise<Unlisten>;
+  getAbout(): Promise<AboutDto>;
+  openLink(link: LinkId): Promise<void>;
+  getCrashReports(): Promise<CrashReportsDto>;
+  /** Answers for the reports shown, by id (REQ-013). */
+  answerCrashReports(answer: CrashAnswer, ids: string[]): Promise<CrashReportsDto>;
+  setCrashPermission(permission: CrashPermission): Promise<CrashReportsDto>;
+  /** The UI failed. Only the kind travels, never the text of the error (REQ-012). */
+  recordUiCrash(kind: UiCrashKind): Promise<void>;
+  onCrashPending(handler: (event: CrashReportsDto) => void): Promise<Unlisten>;
 }
 
 /** What `check_for_update` found (`UpdateInfoDto` in updater_ipc.rs). `failed` is not an error. */

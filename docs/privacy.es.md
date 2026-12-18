@@ -7,9 +7,10 @@ toca la app, dónde se guardan y qué sale de tu equipo.
 
 ## Resumen
 
-- **Sin telemetría.** La app no envía estadísticas de uso, informes de fallos ni rutas de tus archivos.
-- **Una sola conexión de red:** la comprobación de actualizaciones contra GitHub Releases. Puedes apagarla en
-  Ajustes; apagada, la app no abre ninguna conexión.
+- **Sin telemetría.** La app no envía estadísticas de uso ni rutas de tus archivos.
+- **Dos conexiones de red, y las dos las decides tú:** la comprobación de actualizaciones, que se puede apagar, y los
+  informes de error, que no salen sin tu permiso. Con la primera apagada y la segunda en «Nunca», la app no abre ninguna
+  conexión.
 - **Tus datos se quedan en tu equipo**, en una carpeta de tu perfil de usuario.
 - **Puedes borrarlos** desde Ajustes, con «Borrar datos locales».
 
@@ -24,6 +25,7 @@ Todo se guarda en `%LOCALAPPDATA%\Spacewise\` (por ejemplo, `C:\Users\user\AppDa
 | Historial de escaneos | Dibujar el espacio usado de cada unidad a lo largo del tiempo y decir qué carpetas crecieron | `%LOCALAPPDATA%\Spacewise\history\` (un archivo por unidad) | Los 30 últimos escaneos por unidad, o hasta borrarlo |
 | Herramientas permitidas | Recordar a qué programas diste permiso: ruta, huella SHA-256 y fecha | `%LOCALAPPDATA%\Spacewise\` | Hasta que retires el permiso o borres los datos |
 | Registro de operaciones | Saber qué se envió a la Papelera o se borró, y poder restaurar | `%LOCALAPPDATA%\Spacewise\` | Hasta borrarlo; rota por tamaño |
+| Informes de error sin enviar | Enseñarte qué falló y preguntarte si se envía | `%LOCALAPPDATA%\Spacewise\reports\` | Hasta que respondas; 5 como mucho |
 | Diagnóstico de la app (`spacewise.log`) | Ayudar a encontrar errores | `%LOCALAPPDATA%\Spacewise\logs\` | Rota: 10 MB por fichero, 5 ficheros |
 | Diagnóstico del CLI (`spacewise-cli.log`) | Lo mismo, para la línea de comandos | `%LOCALAPPDATA%\Spacewise\logs\` | Rota: 10 MB por fichero, 5 ficheros |
 
@@ -57,9 +59,13 @@ que limitan el acceso a tu usuario. La portable arranca desde cualquier carpeta;
 
 ## Conexiones de red
 
-La app solo abre una conexión: la comprobación de actualizaciones. El mapa de Google Drive lee nombres y tamaños de la
+La app abre dos conexiones: la comprobación de actualizaciones y, si lo permites, el envío de informes de error. El mapa de Google Drive lee nombres y tamaños de la
 unidad que crea el programa de Google en tu equipo: no descarga tus archivos ni se conecta por su cuenta. **Abrir en
-Google** abre una página en tu navegador, y solo cuando lo pulsas.
+Google** y los enlaces de **Acerca de** abren una página en tu navegador, y solo cuando los pulsas. Los de **Informar de
+un error** y **Proponer una idea** llevan en la dirección la versión de Spacewise y la de Windows, para rellenar el
+formulario; no se publica nada hasta que tú lo envías en GitHub.
+
+### Actualizaciones
 
 - Va a **GitHub Releases** (`github.com` y el dominio donde GitHub sirve los ficheros).
 - Se hace **al arrancar**, en segundo plano, si las actualizaciones están activadas (lo están por defecto).
@@ -68,8 +74,26 @@ Google** abre una página en tu navegador, y solo cuando lo pulsas.
   confirmación.
 - Un fallo de red en esa comprobación no muestra ningún error que te bloquee.
 
-Para apagarla: abre Ajustes y desactiva la comprobación de actualizaciones. Con eso, la app no hace ninguna
-petición de red.
+Para apagarla: abre **Ajustes → Privacidad** y desactiva la comprobación de actualizaciones.
+
+### Informes de error
+
+Si Spacewise falla de golpe, guarda un informe en tu equipo y, la primera vez, te pregunta qué hacer: **No enviar nunca**,
+**Solo esta vez** o **Enviar siempre**. Antes de responder puedes ver el texto exacto que saldría. Lo cambias cuando quieras
+en **Ajustes → Privacidad**.
+
+- **Qué lleva, y nada más:** la versión de Spacewise y si es instalada o portable, la compilación de Windows, el tipo de
+  procesador, el idioma de la app, qué parte del programa falló, un mensaje fijo del propio programa y un número al azar
+  que solo sirve para no contar dos veces el mismo informe.
+- **Qué no lleva nunca:** rutas, nombres de archivos o carpetas, tu nombre de usuario, el nombre del equipo, ni un
+  identificador que una un informe con otro. Si el mensaje del error pudiera contener algo así, se cambia por «message
+  omitted» antes de guardarlo.
+- **Adónde va:** a un servicio pequeño del proyecto, alojado en Cloudflare (`workers.dev`), que lo publica como un asunto
+  en la página **pública** de Spacewise en GitHub. El servicio no guarda tu dirección IP ni lleva registro de las
+  peticiones; Cloudflare, como cualquier servidor, la ve al recibir la conexión y la usa para limitar el abuso. Su código
+  está en `services/reports/` del repositorio.
+- **Si no hay red**, se vuelve a intentar una sola vez, en el siguiente arranque, y luego se borra.
+- **«Nunca» borra** lo que estuviera pendiente y deja de guardar informes.
 
 Las propias conexiones de WebView2 (el motor de la ventana de la app), como las de SmartScreen o la comprobación
 de componentes, se desactivan desde la configuración de la app.
@@ -77,8 +101,8 @@ de componentes, se desactivan desde la configuración de la app.
 ## Permisos
 
 Spacewise funciona sin permisos de administrador. Solo cuando pides una limpieza o un análisis que los necesita, Windows
-te pregunta y, si aceptas, trabaja un programa aparte (`spacewise-helper.exe`) que se cierra al terminar. Tampoco envía
-nada: solo habla con la app, dentro de tu equipo.
+te pregunta y, si aceptas, trabaja un programa aparte (`spacewise-helper.exe`) que se cierra al terminar. Ese programa no
+envía nada: solo habla con la app, dentro de tu equipo.
 
 ## Cómo borrar tus datos
 

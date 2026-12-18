@@ -60,7 +60,7 @@
   display: flex;
   flex-direction: column;
   flex: 1;
-  gap: var(--space-7);
+  gap: var(--space-4);
   padding-bottom: var(--space-6);
 }
 
@@ -93,7 +93,7 @@
   font-size: var(--font-size-lg);
   font-weight: var(--font-weight-bold);
   font-stretch: var(--font-width-heading);
-  line-height: var(--line-height-snug);
+  --leading: var(--line-height-snug);
 }
 
 .clean-group-head p {
@@ -155,6 +155,12 @@
   border: 0;
   background: none;
   color: var(--color-ink-3);
+}
+
+/* La flecha va con la cifra, también cuando debajo hay avisos. */
+.clean-row > .clean-open {
+  grid-row: 1;
+  grid-column: 4;
 }
 
 .clean-open:hover {
@@ -342,7 +348,7 @@
   font-weight: var(--font-weight-bold);
   font-stretch: var(--font-width-narrow-figure);
   font-variant-numeric: tabular-nums;
-  line-height: var(--line-height-tight);
+  --leading: var(--line-height-tight);
 }
 
 .confirm-rows {

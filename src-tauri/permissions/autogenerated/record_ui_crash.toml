@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-record-ui-crash"
+description = "Enables the record_ui_crash command without any pre-configured scope."
+commands.allow = ["record_ui_crash"]
+
+[[permission]]
+identifier = "deny-record-ui-crash"
+description = "Denies the record_ui_crash command without any pre-configured scope."
+commands.deny = ["record_ui_crash"]

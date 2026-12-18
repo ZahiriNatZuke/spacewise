@@ -1,5 +1,3 @@
-import { useEffect, useState } from 'react';
-
 import { useI18n } from '../../i18n';
 import type { MessageKey } from '../../i18n';
 import type { CleanItemDto } from '../../ipc/types';
@@ -36,45 +34,20 @@ export function feedLine(item: CleanItemDto): {
   };
 }
 
-/** Segundos desde `since`, al segundo. */
-export function useElapsed(since: number | null): number | null {
-  const [now, setNow] = useState(() => Date.now());
-  useEffect(() => {
-    if (since === null) return undefined;
-    const id = window.setInterval(() => setNow(Date.now()), 1000);
-    return () => window.clearInterval(id);
-  }, [since]);
-  return since === null ? null : Math.max(0, Math.floor((now - since) / 1000));
-}
-
 /**
- * Lista en vivo de la limpieza (0.4.1): cada paso terminado con su ✓ y lo que liberó de verdad, y
- * cuánto lleva el que está en marcha.
+ * Lista en vivo de la limpieza (0.4.1): cada paso terminado con su ✓ y lo que liberó de verdad.
  */
 export function RunFeed({
   finished,
   nameOf,
-  stepSince,
 }: {
   finished: readonly CleanItemDto[];
   /** Nombre de la regla de un paso terminado, en el idioma de la app. */
   nameOf: (item: CleanItemDto) => string;
-  stepSince: number | null;
 }) {
-  const { t, bytes, number } = useI18n();
-  const elapsed = useElapsed(stepSince);
+  const { t, bytes } = useI18n();
   return (
     <>
-      {elapsed !== null && (
-        <p className="run-elapsed">
-          {elapsed < 60
-            ? t('cleanup.feed.elapsedSeconds', { s: number(elapsed) })
-            : t('cleanup.feed.elapsedMinutes', {
-                m: number(Math.floor(elapsed / 60)),
-                s: number(elapsed % 60),
-              })}
-        </p>
-      )}
       {finished.length > 0 && (
         <ol className="run-feed" aria-label={t('cleanup.feed.title')}>
           {finished.map((item) => {

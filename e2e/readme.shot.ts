@@ -16,7 +16,7 @@ for (const lang of ['en', 'es'] as const satisfies readonly Lang[]) {
     for (const [view, name] of [
       [2, 'explore'],
       [3, 'cleanup'],
-      [4, 'history'],
+      [5, 'history'],
     ] as const) {
       await goTo(page, view);
       if (name === 'history') await page.locator('.runs-columns button').last().click();

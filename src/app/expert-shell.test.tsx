@@ -28,7 +28,7 @@ describe('modo experto y duplicados en el shell (REQ-090, REQ-095)', () => {
     render(<App api={createMockIpc().api} language="en" />);
     await heading('Summary');
     expect(banner()).toBeNull();
-    await user.keyboard('{Alt>}5{/Alt}');
+    await user.keyboard('{Alt>}6{/Alt}');
     await heading('Settings');
     await user.click(await screen.findByRole('button', { name: 'Advanced' }));
     await user.click(screen.getByRole('checkbox', { name: 'Turn on expert mode' }));
@@ -37,7 +37,8 @@ describe('modo experto y duplicados en el shell (REQ-090, REQ-095)', () => {
       ['1', 'Summary'],
       ['2', 'Explore'],
       ['3', /^Clean /],
-      ['4', /^History of /],
+      ['4', 'Duplicates'],
+      ['5', /^History of /],
     ] as const) {
       await user.keyboard(`{Alt>}${key}{/Alt}`);
       await heading(name);
@@ -48,7 +49,7 @@ describe('modo experto y duplicados en el shell (REQ-090, REQ-095)', () => {
     expect(banner()).toBeNull();
   });
 
-  it('«Find duplicates» del Explorar abre la búsqueda y vuelve', async () => {
+  it('«Find duplicates» del Explorar abre Duplicados, y la búsqueda sigue ahí al volver', async () => {
     const user = userEvent.setup();
     render(<App api={createMockIpc().api} language="en" />);
     await heading('Summary');
@@ -57,10 +58,12 @@ describe('modo experto y duplicados en el shell (REQ-090, REQ-095)', () => {
     await user.keyboard('{Alt>}2{/Alt}');
     await heading('Explore');
     await user.click(await screen.findByRole('button', { name: 'Find duplicates' }));
-    await screen.findByRole('heading', { name: 'Duplicate files' });
+    await heading('Duplicates');
     await user.click(screen.getByRole('button', { name: 'Search' }));
-    await screen.findByText(/2 groups/);
-    await user.click(screen.getByRole('button', { name: 'Back to Explore' }));
+    await screen.findByText(/Groups: 2/);
+    await user.keyboard('{Alt>}2{/Alt}');
     expect(await screen.findByRole('button', { name: 'Find duplicates' })).toBeTruthy();
+    await user.keyboard('{Alt>}4{/Alt}');
+    expect(await screen.findByText(/Groups: 2/)).toBeTruthy();
   });
 });

@@ -21,8 +21,8 @@ pidió).
 
 Analizador y limpiador de disco para Windows 10 22H2+ y 11 x64, sin admin (`asInvoker`, REQ-036): una app Tauri
 2 (WebView2 + React) y un CLI headless (`spacewise-cli`) que comparten el motor en Rust (`scanner`, `rules`,
-`cleaner`). Se distribuye como instalador NSIS por usuario y como zip portable (REQ-079). Su única conexión de
-red es la comprobación de actualizaciones en GitHub Releases (REQ-048).
+`cleaner`). Se distribuye como instalador NSIS por usuario y como zip portable (REQ-079). Sus conexiones de
+red son la comprobación de actualizaciones en GitHub Releases (REQ-048) y, con permiso, los informes de error (sección 13).
 
 ## 2. Activos
 
@@ -432,3 +432,25 @@ Esta sección amplía las fronteras F4, F5, F6 y F8 y añade F9. Lo anterior sig
 | REQ-098, REQ-099 | T11 |
 | REQ-101 | T12 |
 | REQ-105 | T-FIX-SCHED |
+
+## 13. Cambios de la 0.5.0 (`.sdd/changes/spacewise-0-5/`)
+
+Añade F10. Los requisitos citados son los de la especificación de la 0.5.0.
+
+### F10 — App ↔ servicio de informes ↔ GitHub (nuevo)
+
+La app manda un informe de error a un servicio propio en Cloudflare Workers, que crea o actualiza un asunto del repositorio
+público. El token de GitHub vive solo en el servicio.
+
+| Amenaza | STRIDE | Mitigación |
+|---|---|---|
+| F10-1 El informe saca rutas, nombres o quién es el usuario | Revelación de información | Lista cerrada de campos. El mensaje solo lleva texto fijo del programa o una plantilla conocida de Rust con números; el resto es «message omitted». El lugar es relativo al proyecto o el nombre de la dependencia. La interfaz solo manda un tipo, nunca texto (REQ-012) |
+| F10-2 Sale un informe sin permiso | Revelación de información | Se pregunta la primera vez; el permiso se vuelve a mirar justo antes de conectar; «Nunca» borra lo pendiente; volver a «Preguntar» convierte los reintentos en pendientes. Guardar otro ajuste no puede devolver un permiso retirado (REQ-013) |
+| F10-3 Robo del token de GitHub | Suplantación | No está en la app, en el repositorio ni en la CI: solo como secreto del servicio. Permiso mínimo: asuntos de este repositorio. El servicio no escribe registros ni devuelve detalles (REQ-014) |
+| F10-4 Alguien que no es la app llena el repositorio de asuntos o publica texto suyo | Manipulación / Denegación de servicio | Una app abierta no puede autenticarse, así que se limita el daño: 10 peticiones por minuto y origen (en IPv6, por /64), 10 asuntos nuevos por hora y 50 al día, contados aunque GitHub falle; solo se publican mensajes conocidos, y todo va en un bloque de código que no se puede cerrar ni menciona a nadie. `ENABLED` lo apaga (REQ-014) |
+| F10-5 La interfaz abre una dirección elegida por un atacante | Elevación de privilegios | `open_link` recibe un identificador de una lista cerrada; la dirección la compone Rust (REQ-011) |
+| F10-6 El material de la ventana deja ver el escritorio y estorba la lectura | Denegación de servicio | Solo el marco es translúcido; el contenido es opaco. Con contraste alto o sin transparencia se queda el sólido (REQ-017) |
+
+**Riesgo residual aceptado.** Quien conozca la dirección del servicio puede gastar el cupo del día con informes falsos y
+hacer que se pierdan los verdaderos. No afecta a los archivos ni a los datos de nadie. Cloudflare ve la dirección IP de
+quien envía, como cualquier servidor.

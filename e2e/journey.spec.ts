@@ -57,7 +57,7 @@ test('recorrido principal: analizar, explorar, confirmar sin limpiar, simular y 
   }
 
   // Ajustes.
-  await goTo(page, 5);
+  await goTo(page, 6);
   await expect(page.getByRole('heading', { name: 'Settings', level: 1 })).toBeVisible();
   await page.getByRole('button', { name: 'Check now' }).click();
   await expect(page.getByText(/latest version|new version/i)).toBeVisible();

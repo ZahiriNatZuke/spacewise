@@ -13,7 +13,7 @@ interface ModalDialogProps {
   onDismiss?: () => void;
 }
 
-const FOCUSABLE = 'button:not(:disabled), input:not(:disabled), [href]';
+const FOCUSABLE = 'button:not(:disabled), input:not(:disabled), summary, [href]';
 
 /** Diálogo modal accesible: foco dentro, Tab en círculo, Escape y devolución del foco. */
 export function ModalDialog({ title, children, actions, step, onDismiss }: ModalDialogProps) {

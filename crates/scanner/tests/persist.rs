@@ -38,6 +38,7 @@ fn meta(letter: char) -> ScanMeta {
         volume_class: VolumeClass::Fixed,
         usn_journal_id: None,
         last_usn: None,
+        elevated: false,
         finished_at_ms: 1_765_500_000_000,
         elapsed_ms: 12_345,
         capacity: 512 * 1024 * 1024 * 1024,
@@ -165,6 +166,35 @@ fn req082_usn_fields_are_kept_when_known() {
     };
     persist::save(&path, &m, &tree).unwrap();
     assert_eq!(persist::read_header(&path).unwrap().meta, m);
+}
+
+#[test]
+fn a_file_from_before_0_5_counts_as_elevated_only_with_a_journal_position() {
+    /// Magic, version, header length, flags, letter and class come before it.
+    const READ_AS: usize = 8 + 4 + 4 + 4 + 2 + 1;
+    let tree = synthetic();
+    let tmp = tempfile::tempdir().unwrap();
+    for (elevated, last_usn, old) in [
+        (false, None, false),
+        (true, Some(7), true),
+        (true, None, false),
+    ] {
+        let path = tmp.path().join(file_name(9));
+        let m = ScanMeta {
+            usn_journal_id: last_usn.map(|_| 1),
+            last_usn,
+            elevated,
+            ..meta('D')
+        };
+        persist::save(&path, &m, &tree).unwrap();
+        assert_eq!(persist::read_header(&path).unwrap().meta, m);
+
+        let mut bytes = std::fs::read(&path).unwrap();
+        assert_ne!(bytes[READ_AS], 0);
+        bytes[READ_AS] = 0;
+        std::fs::write(&path, bytes).unwrap();
+        assert_eq!(persist::read_header(&path).unwrap().meta.elevated, old);
+    }
 }
 
 #[test]

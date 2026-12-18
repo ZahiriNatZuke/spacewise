@@ -7,8 +7,9 @@ use std::sync::Arc;
 
 use spacewise_scanner::tree::NodeId;
 use spacewise_scanner::view::ExplorerView;
-use tauri::{AppHandle, Emitter, Runtime, State};
+use tauri::{AppHandle, Emitter, Manager, Runtime, State};
 
+use super::about::{self, AboutDto};
 use super::app::{self, DeleteLocalDataDto, PickedFolderDto, SettingsDto};
 use super::clean::{
     self, ApprovedToolDto, CLEANUP_OUTPUT_EVENT, CLEANUP_PROGRESS_EVENT, CleanReportDto,
@@ -16,6 +17,7 @@ use super::clean::{
 };
 use super::cleaned::{self, CleanedSinceDto};
 use super::cloud::{self, CloudStorageDto, FreeUpDto, FreeUpReportDto};
+use super::crash;
 use super::elevated::{self, ElevatedReportDto};
 use super::error::IpcResult;
 use super::guard;
@@ -33,7 +35,12 @@ use super::scan::{
     EventSink, FINISHED_EVENT, FinishedEvent, PROGRESS_EVENT, ProgressEvent, RECOMMENDATIONS_EVENT,
     RecommendationsChangedEvent, SAVED_EVENT, SavedEvent,
 };
+use crate::appearance::AppearanceDto;
+use crate::reports::model::UiKind;
+use crate::reports::service::{Answer, CrashReportsDto, Plan};
+use crate::settings::CrashReports;
 use crate::settings::Settings;
+use crate::shell_open::Link;
 use crate::state::AppState;
 
 /// Sends the scan events to the window.
@@ -158,19 +165,32 @@ pub fn set_settings<R: Runtime>(
     state: State<'_, AppState>,
     settings: Settings,
 ) -> IpcResult<SettingsDto> {
-    guard::run(|| {
+    let saved = guard::run(|| {
         app::set_settings_notify(&state, &settings, &|event| {
             emit_recommendations(&app, event);
         })
-    })
+    });
+    if saved.is_ok() {
+        crate::appearance::refresh(&app, false);
+    }
+    saved
 }
 
-#[tauri::command]
+/// Async pool: the appearance goes back to solid, which touches the window.
+#[tauri::command(async)]
 pub fn delete_local_data<R: Runtime>(
     app: AppHandle<R>,
     state: State<'_, AppState>,
 ) -> IpcResult<DeleteLocalDataDto> {
-    guard::run(|| app::delete_local_data_notify(&state, &|event| emit_recommendations(&app, event)))
+    let deleted = guard::run(|| {
+        app::delete_local_data_notify(&state, &|event| emit_recommendations(&app, event))
+    });
+    if deleted.is_ok() {
+        crate::appearance::refresh(&app, false);
+        let dto = state.reports.dto(&state);
+        emit_pending(&app, &dto);
+    }
+    deleted
 }
 
 /// [`RECOMMENDATIONS_EVENT`]: the candidates in memory were computed again (REQ-097).
@@ -178,6 +198,119 @@ fn emit_recommendations<R: Runtime>(app: &AppHandle<R>, event: &RecommendationsC
     if let Err(error) = app.emit(RECOMMENDATIONS_EVENT, event) {
         tracing::warn!(%error, "no se pudo avisar de las recomendaciones nuevas");
     }
+}
+
+#[tauri::command]
+pub fn get_appearance(state: State<'_, AppState>) -> IpcResult<AppearanceDto> {
+    guard::run(|| Ok(about::get_appearance(&state)))
+}
+
+#[tauri::command]
+pub fn get_about(state: State<'_, AppState>) -> IpcResult<AboutDto> {
+    guard::run(|| Ok(about::get_about(&state)))
+}
+
+/// Opens one link of a closed list (async pool, like the other shell calls).
+#[tauri::command(async)]
+pub fn open_link(state: State<'_, AppState>, link: Link) -> IpcResult<()> {
+    guard::run(|| about::open_link(&state, link))
+}
+
+#[tauri::command]
+pub fn get_crash_reports(state: State<'_, AppState>) -> IpcResult<CrashReportsDto> {
+    guard::run(|| Ok(crash::get_crash_reports(&state)))
+}
+
+/// Answers the notice and sends what was approved on its own thread.
+#[tauri::command(async)]
+pub fn answer_crash_reports<R: Runtime>(
+    app: AppHandle<R>,
+    state: State<'_, AppState>,
+    answer: Answer,
+    ids: Vec<String>,
+) -> IpcResult<CrashReportsDto> {
+    guard::run(|| {
+        let (plan, dto) = crash::answer_crash_reports(&state, answer, &ids);
+        run_plan(&app, plan);
+        emit_pending(&app, &dto);
+        Ok(dto)
+    })
+}
+
+#[tauri::command(async)]
+pub fn set_crash_permission<R: Runtime>(
+    app: AppHandle<R>,
+    state: State<'_, AppState>,
+    permission: CrashReports,
+) -> IpcResult<CrashReportsDto> {
+    guard::run(|| {
+        let dto = crash::set_crash_permission(&state, permission);
+        emit_pending(&app, &dto);
+        Ok(dto)
+    })
+}
+
+#[tauri::command(async)]
+pub fn record_ui_crash<R: Runtime>(
+    app: AppHandle<R>,
+    state: State<'_, AppState>,
+    kind: UiKind,
+) -> IpcResult<()> {
+    guard::run(|| {
+        crash::record_ui_crash(&state, kind)?;
+        tell_new_reports(&app);
+        Ok(())
+    })
+}
+
+/// [`crash::CRASH_EVENT`]: the pending list changed.
+pub fn emit_pending<R: Runtime>(app: &AppHandle<R>, dto: &CrashReportsDto) {
+    if let Err(error) = app.emit(crash::CRASH_EVENT, dto) {
+        tracing::warn!(%error, "no se pudo avisar de los informes pendientes");
+    }
+}
+
+/// How often a report written by the panic hook is looked for.
+const CRASH_WATCH: std::time::Duration = std::time::Duration::from_secs(1);
+
+/// Tells the interface about the reports written since the last look and, with «always», sends
+/// them. Returns whether there was anything new.
+pub fn tell_new_reports<R: Runtime>(app: &AppHandle<R>) -> bool {
+    let state = app.state::<AppState>();
+    let Some(plan) = state.reports.take_new(&state) else {
+        return false;
+    };
+    emit_pending(app, &state.reports.dto(&state));
+    run_plan(app, plan);
+    true
+}
+
+/// The engine can fail and the app stay alive: the hook leaves a mark and this thread shows the
+/// notice (REQ-013). Without a service there is nothing to watch.
+pub fn spawn_crash_watcher<R: Runtime>(app: AppHandle<R>) {
+    if !app.state::<AppState>().reports.recorder.available() {
+        return;
+    }
+    std::thread::spawn(move || {
+        loop {
+            std::thread::sleep(CRASH_WATCH);
+            tell_new_reports(&app);
+        }
+    });
+}
+
+/// Runs a sending plan on its own thread: the request never blocks a command.
+pub fn run_plan<R: Runtime>(app: &AppHandle<R>, plan: Plan) {
+    if plan.is_empty() {
+        return;
+    }
+    let app = app.clone();
+    std::thread::spawn(move || {
+        let state = app.state::<AppState>();
+        state.reports.run(&state, &plan);
+        let dto = state.reports.dto(&state);
+        emit_pending(&app, &dto);
+    });
 }
 
 /// Walks the chosen folders of the tree in memory for the exact figures: async pool.
@@ -514,4 +647,11 @@ pub const COMMAND_NAMES: &[&str] = &[
     "elevation_available",
     "run_elevated_rules",
     "start_scan_elevated",
+    "get_appearance",
+    "get_about",
+    "open_link",
+    "get_crash_reports",
+    "answer_crash_reports",
+    "set_crash_permission",
+    "record_ui_crash",
 ];

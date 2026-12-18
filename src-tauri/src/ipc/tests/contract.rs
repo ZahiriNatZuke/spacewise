@@ -360,6 +360,9 @@ fn cases() -> Vec<Case> {
         language: spacewise_cleaner::language::Language::En,
         theme: crate::settings::Theme::Dark,
         exclusions: vec![r"%LOCALAPPDATA%\Keep\**".to_owned()],
+        accent: crate::settings::Accent::Windows,
+        crash_reports: crate::settings::CrashReports::Always,
+        material: crate::settings::Material::Mica,
         ..Settings::default()
     };
     let point = HistoryPointDto {
@@ -643,6 +646,7 @@ fn cases() -> Vec<Case> {
                 scan_id: 2,
                 read_only: true,
                 finished_at_ms: 1_764_750_000_000,
+                elevated: true,
             },
         ),
         plain(
@@ -948,6 +952,7 @@ fn cases() -> Vec<Case> {
                 files: 0,
                 elapsed_ms: 1200,
                 finished_at_ms: 1_764_750_000_000,
+                elevated: false,
             },
             Some(&FinishedEvent {
                 scan_id: 1,
@@ -957,6 +962,7 @@ fn cases() -> Vec<Case> {
                 files: 8,
                 elapsed_ms: 38_000,
                 finished_at_ms: 1_764_750_038_000,
+                elevated: true,
             }),
         ),
         case(
@@ -1075,6 +1081,41 @@ fn cases() -> Vec<Case> {
             },
         ),
         plain("stale_tasks", &StaleTasksDto { count: 1 }),
+        case(
+            "appearance",
+            &crate::appearance::AppearanceDto {
+                accent: Some("#0078d4".to_owned()),
+                material: crate::settings::Material::Solid,
+                blocked: Some(crate::appearance::Blocked::Transparency),
+            },
+            Some(&crate::appearance::AppearanceDto {
+                accent: None,
+                material: crate::settings::Material::Acrylic,
+                blocked: None,
+            }),
+        ),
+        plain(
+            "about",
+            &crate::ipc::about::AboutDto {
+                version: "0.5.0".to_owned(),
+                install: "portable",
+                windows_build: 26200,
+                arch: "x86_64",
+            },
+        ),
+        plain(
+            "crash_reports",
+            &crate::reports::service::CrashReportsDto {
+                available: true,
+                permission: crate::settings::CrashReports::Ask,
+                saved: true,
+                reports: vec![crate::reports::service::CrashReportDto {
+                    id: "0123456789abcdef0123456789abcdef".to_owned(),
+                    kind: crate::reports::model::Kind::Panic,
+                    payload: "{\n  \"schema\": 1\n}".to_owned(),
+                }],
+            },
+        ),
         Case {
             name: "enums",
             full: json!({
@@ -1094,6 +1135,19 @@ fn cases() -> Vec<Case> {
                 "weekday": variants!(WeekdayDto => WeekdayDto::Monday, WeekdayDto::Tuesday,
                     WeekdayDto::Wednesday, WeekdayDto::Thursday, WeekdayDto::Friday,
                     WeekdayDto::Saturday, WeekdayDto::Sunday),
+                "accent": variants!(crate::settings::Accent => crate::settings::Accent::Spacewise,
+                    crate::settings::Accent::Windows),
+                "crash_reports": variants!(crate::settings::CrashReports =>
+                    crate::settings::CrashReports::Ask, crate::settings::CrashReports::Always,
+                    crate::settings::CrashReports::Never),
+                "material": variants!(crate::settings::Material => crate::settings::Material::Solid,
+                    crate::settings::Material::Mica, crate::settings::Material::Acrylic),
+                "appearance_blocked": variants!(crate::appearance::Blocked =>
+                    crate::appearance::Blocked::Windows, crate::appearance::Blocked::Transparency,
+                    crate::appearance::Blocked::Contrast),
+                "crash_kind": variants!(crate::reports::model::Kind =>
+                    crate::reports::model::Kind::Panic, crate::reports::model::Kind::Startup,
+                    crate::reports::model::Kind::Ui),
                 "task_mode": variants!(TaskMode => TaskMode::ScanOnly, TaskMode::Clean),
                 "task_outcome": variants!(TaskOutcome => TaskOutcome::Scanned,
                     TaskOutcome::Cleaned, TaskOutcome::Skipped, TaskOutcome::Invalid,

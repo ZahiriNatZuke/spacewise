@@ -6,6 +6,12 @@
 import { describe, expect, it } from 'vitest';
 
 import type {
+  AboutDto,
+  AppearanceDto,
+  CrashReportDto,
+  CrashPermission,
+  CrashReportsDto,
+  Material,
   ActionabilityDto,
   ApprovalDto,
   BrakeDto,
@@ -278,12 +284,23 @@ const candidate = obj<CandidateDto>({
   nested_in: opt(num),
 });
 
+const ACCENT = ['spacewise', 'windows'] as const satisfies readonly Settings['accent'][];
+const CRASH_REPORTS = ['ask', 'always', 'never'] as const satisfies readonly CrashPermission[];
+const CRASH_KIND = ['panic', 'startup', 'ui'] as const satisfies readonly CrashReportDto['kind'][];
+const MATERIAL = ['solid', 'mica', 'acrylic'] as const satisfies readonly Material[];
+const BLOCKED = ['windows', 'transparency', 'contrast'] as const satisfies readonly NonNullable<
+  AppearanceDto['blocked']
+>[];
+
 const settings = obj<Settings>({
   version: num,
   markers: record(str),
   updates_enabled: bool,
   language: en(['es', 'en']),
   theme: en(['system', 'light', 'dark']),
+  accent: en(ACCENT),
+  crash_reports: en(CRASH_REPORTS),
+  material: en(MATERIAL),
   exclusions: arr(str),
 });
 
@@ -434,12 +451,34 @@ const SHAPES: Record<string, Req> = {
     cleaned_bytes: num,
     cleaned_items: num,
   }),
-  loaded_scan: obj<LoadedScanDto>({ scan_id: num, read_only: bool, finished_at_ms: num }),
+  loaded_scan: obj<LoadedScanDto>({
+    scan_id: num,
+    read_only: bool,
+    finished_at_ms: num,
+    elevated: bool,
+  }),
   cleaned_since: obj<CleanedSinceDto>({
     scan_id: num,
     ids: arr(num),
     bytes: num,
     freed_by_category: arr(num),
+  }),
+  about: obj<AboutDto>({
+    version: str,
+    install: en(['installed', 'portable']),
+    windows_build: num,
+    arch: str,
+  }),
+  appearance: obj<AppearanceDto>({
+    accent: nullable(str),
+    material: en(MATERIAL),
+    blocked: nullable(en(BLOCKED)),
+  }),
+  crash_reports: obj<CrashReportsDto>({
+    available: bool,
+    permission: en(CRASH_REPORTS),
+    saved: bool,
+    reports: arr(obj<CrashReportDto>({ id: str, kind: en(CRASH_KIND), payload: str })),
   }),
   saved_scans_size: obj<SavedScansSizeDto>({ files: num, bytes: num }),
   settings_dto: obj<SettingsDto>({
@@ -613,6 +652,7 @@ const SHAPES: Record<string, Req> = {
     files: num,
     elapsed_ms: num,
     finished_at_ms: num,
+    elevated: bool,
   }),
   saved_event: obj<SavedEvent>({ scan_id: num, save_error: opt(en(['disk_full', 'failed'])) }),
   recommendations_changed_event: obj<RecommendationsChangedEvent>({
@@ -851,6 +891,11 @@ describe('IPC contract: Rust fixtures against types.ts', () => {
     expect(rust).toBeDefined();
     const ts: Record<string, readonly string[]> = {
       error_code: ERROR_CODES,
+      accent: ACCENT,
+      appearance_blocked: BLOCKED,
+      crash_kind: CRASH_KIND,
+      crash_reports: CRASH_REPORTS,
+      material: MATERIAL,
       category: CATEGORY,
       risk: RISK,
       method: METHOD,

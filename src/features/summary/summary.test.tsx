@@ -529,6 +529,26 @@ describe('análisis como administrador (REQ-024)', () => {
     expect(onElevated).toHaveBeenCalledTimes(1);
   });
 
+  it('desaparece tras analizar como administrador y vuelve con un análisis normal', async () => {
+    const mock = createMockIpc({});
+    // Más usado de lo que suma el árbol: queda una parte sin contabilizar.
+    const drives = (await mock.api.listDrives()).map((d) => ({
+      ...d,
+      free_bytes: Math.round(d.free_bytes / 2),
+    }));
+    render(<App api={{ ...mock.api, listDrives: () => Promise.resolve(drives) }} language="es" />);
+    const more = () => screen.queryByRole('button', { name: 'Ver más como administrador…' });
+    await userEvent.click(await screen.findByRole('button', { name: 'Analizar ahora' }));
+    await waitFor(() => expect(more()).not.toBeNull());
+    await userEvent.click(more()!);
+    await waitFor(() => expect(more()).toBeNull());
+    await screen.findByRole('button', { name: 'Elegir qué limpiar' });
+    expect(started(mock)).toBe(1);
+    expect(more()).toBeNull();
+    await userEvent.click(screen.getByRole('button', { name: 'Analizar ahora' }));
+    await waitFor(() => expect(more()).not.toBeNull());
+  });
+
   it('sin ayudante no se ofrece', async () => {
     render(<App api={createMockIpc({ elevationAvailable: false }).api} language="es" />);
     await userEvent.click(await screen.findByRole('button', { name: 'Analizar ahora' }));

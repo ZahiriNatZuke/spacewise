@@ -3,6 +3,7 @@
 #![deny(unsafe_code)]
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod appearance;
 mod cleanup;
 mod cloud;
 mod data_dir;
@@ -13,6 +14,7 @@ mod logging;
 mod native_confirm;
 mod platform;
 mod portable_update;
+mod reports;
 mod scheduled_ipc;
 mod settings;
 mod shell_open;
@@ -33,7 +35,14 @@ use state::AppState;
 /// Title of the native error boxes shown when the app cannot start.
 const ERROR_TITLE: &str = "Spacewise";
 
-fn fail_to_start(text: &str) -> ! {
+/// Shows `text` and exits. `reason` is a fixed text of the program for the crash report; with
+/// `None` (no WebView2 is not a fatal error of the app) nothing is recorded.
+#[track_caller]
+fn fail_to_start(text: &str, reason: Option<&'static str>) -> ! {
+    if let (Some(reason), Some(recorder)) = (reason, reports::service::global()) {
+        let at = std::panic::Location::caller();
+        recorder.record_startup(at.file(), at.line(), reason);
+    }
     ffi::error_box(ERROR_TITLE, text);
     std::process::exit(1);
 }
@@ -50,9 +59,11 @@ fn main() {
         }
     });
     if let Err(error) = hardening {
-        fail_to_start(&format!(
-            "No se pudo proteger la carga de bibliotecas: {error}"
-        ));
+        fail_to_start(
+            &format!("No se pudo proteger la carga de bibliotecas: {error}"),
+            // Too early for a report: the data folder is not known yet.
+            None,
+        );
     }
     // A portable update staged in `update\` replaces the executables before anything else runs
     // (REQ-101); a failure keeps the current ones.
@@ -63,7 +74,7 @@ fn main() {
         eprintln!("AppUserModelID: {e}");
     }
     if webview2::installed_version().is_none() {
-        fail_to_start(webview2::MISSING_MESSAGE);
+        fail_to_start(webview2::MISSING_MESSAGE, None);
     }
     let result = tauri::Builder::default()
         // The single-instance plugin goes first: a second copy only focuses the first one.
@@ -129,13 +140,28 @@ fn main() {
             ipc::commands::elevation_available,
             ipc::commands::run_elevated_rules,
             ipc::commands::start_scan_elevated,
+            ipc::commands::get_appearance,
+            ipc::commands::get_about,
+            ipc::commands::open_link,
+            ipc::commands::get_crash_reports,
+            ipc::commands::answer_crash_reports,
+            ipc::commands::set_crash_permission,
+            ipc::commands::record_ui_crash,
         ])
+        .on_window_event(appearance::on_window_event)
         .setup(|app| {
             // After the plugin has had its say: only the first instance touches the data folder.
             // A setup error would end in a panic with no message: show it and exit here instead.
             let state = AppState::init(Arc::new(SystemPlatform)).unwrap_or_else(|error| {
-                fail_to_start(&format!("Spacewise no pudo arrancar: {error}"))
+                fail_to_start(
+                    &format!("Spacewise no pudo arrancar: {error}"),
+                    Some("data folder unusable"),
+                )
             });
+            // From here a panic or a failed start leaves a report (a folder that cannot be
+            // used above never gets one).
+            reports::install_panic_hook(&state.reports.recorder);
+            let plan = state.reports.resume_at_start(&state);
             // REQ-070: a task that points at an old CLI is rewritten; a failure is only logged.
             // Off the main thread so a slow Task Scheduler never delays the window.
             // Only the installed build rewrites tasks: the portable one points at its own CLI
@@ -150,12 +176,21 @@ fn main() {
             // Before the window exists, so WebView2 has nothing locked yet (REQ-049).
             state.data_dir.finish_pending_webview_cleanup();
             let webview_data = state.data_dir.webview_data_dir();
+            let look = appearance::current(&state);
+            let material = look.material;
             app.manage(state);
-            window::create_main_window(app, webview_data)?;
+            app.manage(appearance::LastSent(std::sync::Mutex::new(Some(look))));
+            window::create_main_window(app, webview_data, material)?;
+            appearance::spawn_watcher(app.handle().clone());
+            ipc::commands::run_plan(app.handle(), plan);
+            ipc::commands::spawn_crash_watcher(app.handle().clone());
             Ok(())
         })
         .run(tauri::generate_context!());
     if let Err(error) = result {
-        fail_to_start(&format!("Spacewise no pudo arrancar: {error}"));
+        fail_to_start(
+            &format!("Spacewise no pudo arrancar: {error}"),
+            Some("the app failed to run"),
+        );
     }
 }

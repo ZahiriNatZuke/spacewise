@@ -7,9 +7,10 @@ touches, where it is stored, and what leaves your machine.
 
 ## Summary
 
-- **No telemetry.** The app does not send usage statistics, crash reports or your file paths.
-- **Only one network connection:** the update check against GitHub Releases. You can turn it off in Settings; when it
-  is off, the app opens no connection at all.
+- **No telemetry.** The app does not send usage statistics or your file paths.
+- **Two network connections, and you decide on both:** the update check, which can be turned off, and error reports,
+  which never leave without your permission. With the first one off and the second one on "Never", the app opens no
+  connection at all.
 - **Your data stays on your machine**, in a folder of your user profile.
 - **You can delete it** from Settings, with «Delete local data».
 
@@ -24,6 +25,7 @@ Everything is stored in `%LOCALAPPDATA%\Spacewise\` (for example, `C:\Users\user
 | Scan history | Chart the used space of each drive over time and say which folders grew | `%LOCALAPPDATA%\Spacewise\history\` (one file per drive) | The last 30 scans per drive, or until deleted |
 | Allowed tools | Remember which programs you gave permission to: path, SHA-256 hash and date | `%LOCALAPPDATA%\Spacewise\` | Until you remove the permission or delete the data |
 | Operation log | Know what was sent to the Recycle Bin or deleted, so it can be restored | `%LOCALAPPDATA%\Spacewise\` | Until deleted; rotated by size |
+| Error reports not sent yet | Show you what failed and ask whether to send it | `%LOCALAPPDATA%\Spacewise\reports\` | Until you answer; 5 at most |
 | App diagnostics (`spacewise.log`) | Help find errors | `%LOCALAPPDATA%\Spacewise\logs\` | Rotated: 10 MB per file, 5 files |
 | CLI diagnostics (`spacewise-cli.log`) | The same, for the command line | `%LOCALAPPDATA%\Spacewise\logs\` | Rotated: 10 MB per file, 5 files |
 
@@ -56,9 +58,13 @@ user. The portable version starts from any folder; if `data\` cannot be protecte
 
 ## Network connections
 
-The app opens only one connection: the update check. The Google Drive map reads names and sizes from the drive that Google's
-program creates on your computer: it downloads none of your files and does not connect on its own. **Open in Google** opens
-a page in your browser, and only when you click it.
+The app opens two connections: the update check and, if you allow it, error reports. The Google Drive map reads names and sizes from the drive that Google's
+program creates on your computer: it downloads none of your files and does not connect on its own. **Open in Google** and the
+links in **About** open a page in your browser, and only when you click them. **Report a problem** and **Suggest an idea**
+put the Spacewise and Windows versions in the address, to fill in the form; nothing is published until you send it on
+GitHub.
+
+### Updates
 
 - It goes to **GitHub Releases** (`github.com` and the domain where GitHub serves the files).
 - It runs **at startup**, in the background, if updates are turned on (they are on by default).
@@ -67,7 +73,26 @@ a page in your browser, and only when you click it.
   installs without your confirmation.
 - A network failure during that check does not show any error that blocks you.
 
-To turn it off: open Settings and disable the update check. With it off, the app makes no network requests.
+To turn it off: open **Settings → Privacy** and disable the update check.
+
+### Error reports
+
+If Spacewise crashes, it keeps a report on your machine and, the first time, asks what to do: **Never send**, **Just this
+once** or **Always send**. Before you answer you can see the exact text that would be sent. You can change it at any time in
+**Settings → Privacy**.
+
+- **What it carries, and nothing else:** the Spacewise version and whether it is installed or portable, the Windows
+  build, the processor type, the app language, which part of the program failed, a fixed message of the program itself and
+  a random number that only serves to avoid counting the same report twice.
+- **What it never carries:** paths, file or folder names, your user name, the computer name, or an identifier that links
+  one report to another. If the error message could contain something like that, it is replaced with "message omitted"
+  before it is stored.
+- **Where it goes:** to a small service of the project, hosted on Cloudflare (`workers.dev`), which publishes it as an
+  issue on the **public** page of Spacewise on GitHub. The service does not store your IP address or keep a log of the
+  requests; Cloudflare, like any server, sees it when it receives the connection and uses it to limit abuse. Its code is in
+  `services/reports/` in the repository.
+- **Without a network**, it is tried once more, the next time the app starts, and then deleted.
+- **"Never" deletes** what was pending and stops keeping reports.
 
 The WebView2 connections (the engine behind the app window), such as those for SmartScreen or component checks, are
 disabled through the app's configuration.
@@ -75,8 +100,8 @@ disabled through the app's configuration.
 ## Permissions
 
 Spacewise works without administrator rights. Only when you ask for a cleanup or a scan that needs them, Windows asks you
-and, if you accept, a separate program (`spacewise-helper.exe`) does the work and closes when it ends. It sends nothing
-either: it only talks to the app, inside your computer.
+and, if you accept, a separate program (`spacewise-helper.exe`) does the work and closes when it ends. That program sends
+nothing: it only talks to the app, inside your computer.
 
 ## How to delete your data
 

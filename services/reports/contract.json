@@ -1,0 +1,782 @@
+{
+  "description": "Crash report sent by the app to the reports service. Shared by the service tests and the Rust tests. Strict JSON, no comments.",
+  "endpoint": "POST /v1/reports",
+  "contentType": "application/json",
+  "maxBodyBytes": 2048,
+  "fields": {
+    "schema": "integer, exactly 1",
+    "id": "32 lowercase hex characters, random per report",
+    "version": "N.N.N with an optional suffix -[0-9A-Za-z.]{1,20}",
+    "install": "installed | portable",
+    "windows": "integer 10000..99999 (Windows build)",
+    "arch": "x86_64 | aarch64 | x86",
+    "lang": "es | en",
+    "kind": "panic | startup | ui",
+    "place": "(crates|src-tauri)/.../file.rs:line (no .., max 160, [A-Za-z0-9_./-]), dep:<crate>, ui:render | ui:error | ui:rejection, or unknown; kind ui requires ui:* and the reverse",
+    "message": "1..300 printable ASCII characters (0x20..0x7e), or exactly \"message omitted\"; no backslash, \"://\", \"@\" or a drive letter followed by a slash"
+  },
+  "valid": [
+    {
+      "name": "panic in a file",
+      "report": {
+        "schema": 1,
+        "id": "0123456789abcdef0123456789abcdef",
+        "version": "0.5.0",
+        "install": "installed",
+        "windows": 26200,
+        "arch": "x86_64",
+        "lang": "es",
+        "kind": "panic",
+        "place": "src-tauri/src/ipc/scan.rs:120",
+        "message": "index out of bounds: the len is 3 but the index is 7"
+      }
+    },
+    {
+      "name": "panic in a crate with a prerelease version",
+      "report": {
+        "schema": 1,
+        "id": "0123456789abcdef0123456789abcdef",
+        "version": "0.5.0-beta.1",
+        "install": "installed",
+        "windows": 26200,
+        "arch": "aarch64",
+        "lang": "es",
+        "kind": "panic",
+        "place": "crates/scanner/src/persist.rs:7",
+        "message": "index out of bounds: the len is 3 but the index is 7"
+      }
+    },
+    {
+      "name": "startup failure in a dependency, portable, english",
+      "report": {
+        "schema": 1,
+        "id": "0123456789abcdef0123456789abcdef",
+        "version": "0.5.0",
+        "install": "portable",
+        "windows": 26200,
+        "arch": "x86",
+        "lang": "en",
+        "kind": "startup",
+        "place": "dep:tauri",
+        "message": "index out of bounds: the len is 3 but the index is 7"
+      }
+    },
+    {
+      "name": "startup failure with unknown place and omitted message",
+      "report": {
+        "schema": 1,
+        "id": "0123456789abcdef0123456789abcdef",
+        "version": "0.5.0",
+        "install": "installed",
+        "windows": 26200,
+        "arch": "x86_64",
+        "lang": "es",
+        "kind": "startup",
+        "place": "unknown",
+        "message": "message omitted"
+      }
+    },
+    {
+      "name": "ui render error",
+      "report": {
+        "schema": 1,
+        "id": "0123456789abcdef0123456789abcdef",
+        "version": "0.5.0",
+        "install": "installed",
+        "windows": 26200,
+        "arch": "x86_64",
+        "lang": "es",
+        "kind": "ui",
+        "place": "ui:render",
+        "message": "message omitted"
+      }
+    },
+    {
+      "name": "ui error",
+      "report": {
+        "schema": 1,
+        "id": "0123456789abcdef0123456789abcdef",
+        "version": "0.5.0",
+        "install": "installed",
+        "windows": 26200,
+        "arch": "x86_64",
+        "lang": "es",
+        "kind": "ui",
+        "place": "ui:error",
+        "message": "fixed text"
+      }
+    },
+    {
+      "name": "ui rejection",
+      "report": {
+        "schema": 1,
+        "id": "0123456789abcdef0123456789abcdef",
+        "version": "0.5.0",
+        "install": "installed",
+        "windows": 26200,
+        "arch": "x86_64",
+        "lang": "es",
+        "kind": "ui",
+        "place": "ui:rejection",
+        "message": "message omitted"
+      }
+    },
+    {
+      "name": "message with backticks and hashes",
+      "report": {
+        "schema": 1,
+        "id": "0123456789abcdef0123456789abcdef",
+        "version": "0.5.0",
+        "install": "installed",
+        "windows": 26200,
+        "arch": "x86_64",
+        "lang": "es",
+        "kind": "panic",
+        "place": "src-tauri/src/ipc/scan.rs:120",
+        "message": "``` # heading `x` ## end"
+      }
+    },
+    {
+      "name": "message of exactly 300 characters",
+      "report": {
+        "schema": 1,
+        "id": "0123456789abcdef0123456789abcdef",
+        "version": "0.5.0",
+        "install": "installed",
+        "windows": 26200,
+        "arch": "x86_64",
+        "lang": "es",
+        "kind": "panic",
+        "place": "src-tauri/src/ipc/scan.rs:120",
+        "message": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      }
+    },
+    {
+      "name": "lowest and highest build",
+      "report": {
+        "schema": 1,
+        "id": "0123456789abcdef0123456789abcdef",
+        "version": "0.5.0",
+        "install": "installed",
+        "windows": 10000,
+        "arch": "x86_64",
+        "lang": "es",
+        "kind": "panic",
+        "place": "src-tauri/src/ipc/scan.rs:120",
+        "message": "index out of bounds: the len is 3 but the index is 7"
+      }
+    },
+    {
+      "name": "highest build",
+      "report": {
+        "schema": 1,
+        "id": "0123456789abcdef0123456789abcdef",
+        "version": "0.5.0",
+        "install": "installed",
+        "windows": 99999,
+        "arch": "x86_64",
+        "lang": "es",
+        "kind": "panic",
+        "place": "src-tauri/src/ipc/scan.rs:120",
+        "message": "index out of bounds: the len is 3 but the index is 7"
+      }
+    }
+  ],
+  "invalid": [
+    {
+      "name": "not an object",
+      "report": []
+    },
+    {
+      "name": "extra field",
+      "report": {
+        "schema": 1,
+        "id": "0123456789abcdef0123456789abcdef",
+        "version": "0.5.0",
+        "install": "installed",
+        "windows": 26200,
+        "arch": "x86_64",
+        "lang": "es",
+        "kind": "panic",
+        "place": "src-tauri/src/ipc/scan.rs:120",
+        "message": "index out of bounds: the len is 3 but the index is 7",
+        "extra": 1
+      }
+    },
+    {
+      "name": "missing schema",
+      "report": {
+        "id": "0123456789abcdef0123456789abcdef",
+        "version": "0.5.0",
+        "install": "installed",
+        "windows": 26200,
+        "arch": "x86_64",
+        "lang": "es",
+        "kind": "panic",
+        "place": "src-tauri/src/ipc/scan.rs:120",
+        "message": "index out of bounds: the len is 3 but the index is 7"
+      }
+    },
+    {
+      "name": "missing id",
+      "report": {
+        "schema": 1,
+        "version": "0.5.0",
+        "install": "installed",
+        "windows": 26200,
+        "arch": "x86_64",
+        "lang": "es",
+        "kind": "panic",
+        "place": "src-tauri/src/ipc/scan.rs:120",
+        "message": "index out of bounds: the len is 3 but the index is 7"
+      }
+    },
+    {
+      "name": "missing version",
+      "report": {
+        "schema": 1,
+        "id": "0123456789abcdef0123456789abcdef",
+        "install": "installed",
+        "windows": 26200,
+        "arch": "x86_64",
+        "lang": "es",
+        "kind": "panic",
+        "place": "src-tauri/src/ipc/scan.rs:120",
+        "message": "index out of bounds: the len is 3 but the index is 7"
+      }
+    },
+    {
+      "name": "missing install",
+      "report": {
+        "schema": 1,
+        "id": "0123456789abcdef0123456789abcdef",
+        "version": "0.5.0",
+        "windows": 26200,
+        "arch": "x86_64",
+        "lang": "es",
+        "kind": "panic",
+        "place": "src-tauri/src/ipc/scan.rs:120",
+        "message": "index out of bounds: the len is 3 but the index is 7"
+      }
+    },
+    {
+      "name": "missing windows",
+      "report": {
+        "schema": 1,
+        "id": "0123456789abcdef0123456789abcdef",
+        "version": "0.5.0",
+        "install": "installed",
+        "arch": "x86_64",
+        "lang": "es",
+        "kind": "panic",
+        "place": "src-tauri/src/ipc/scan.rs:120",
+        "message": "index out of bounds: the len is 3 but the index is 7"
+      }
+    },
+    {
+      "name": "missing arch",
+      "report": {
+        "schema": 1,
+        "id": "0123456789abcdef0123456789abcdef",
+        "version": "0.5.0",
+        "install": "installed",
+        "windows": 26200,
+        "lang": "es",
+        "kind": "panic",
+        "place": "src-tauri/src/ipc/scan.rs:120",
+        "message": "index out of bounds: the len is 3 but the index is 7"
+      }
+    },
+    {
+      "name": "missing lang",
+      "report": {
+        "schema": 1,
+        "id": "0123456789abcdef0123456789abcdef",
+        "version": "0.5.0",
+        "install": "installed",
+        "windows": 26200,
+        "arch": "x86_64",
+        "kind": "panic",
+        "place": "src-tauri/src/ipc/scan.rs:120",
+        "message": "index out of bounds: the len is 3 but the index is 7"
+      }
+    },
+    {
+      "name": "missing kind",
+      "report": {
+        "schema": 1,
+        "id": "0123456789abcdef0123456789abcdef",
+        "version": "0.5.0",
+        "install": "installed",
+        "windows": 26200,
+        "arch": "x86_64",
+        "lang": "es",
+        "place": "src-tauri/src/ipc/scan.rs:120",
+        "message": "index out of bounds: the len is 3 but the index is 7"
+      }
+    },
+    {
+      "name": "missing place",
+      "report": {
+        "schema": 1,
+        "id": "0123456789abcdef0123456789abcdef",
+        "version": "0.5.0",
+        "install": "installed",
+        "windows": 26200,
+        "arch": "x86_64",
+        "lang": "es",
+        "kind": "panic",
+        "message": "index out of bounds: the len is 3 but the index is 7"
+      }
+    },
+    {
+      "name": "missing message",
+      "report": {
+        "schema": 1,
+        "id": "0123456789abcdef0123456789abcdef",
+        "version": "0.5.0",
+        "install": "installed",
+        "windows": 26200,
+        "arch": "x86_64",
+        "lang": "es",
+        "kind": "panic",
+        "place": "src-tauri/src/ipc/scan.rs:120"
+      }
+    },
+    {
+      "name": "schema 2",
+      "report": {
+        "schema": 2,
+        "id": "0123456789abcdef0123456789abcdef",
+        "version": "0.5.0",
+        "install": "installed",
+        "windows": 26200,
+        "arch": "x86_64",
+        "lang": "es",
+        "kind": "panic",
+        "place": "src-tauri/src/ipc/scan.rs:120",
+        "message": "index out of bounds: the len is 3 but the index is 7"
+      }
+    },
+    {
+      "name": "schema as string",
+      "report": {
+        "schema": "1",
+        "id": "0123456789abcdef0123456789abcdef",
+        "version": "0.5.0",
+        "install": "installed",
+        "windows": 26200,
+        "arch": "x86_64",
+        "lang": "es",
+        "kind": "panic",
+        "place": "src-tauri/src/ipc/scan.rs:120",
+        "message": "index out of bounds: the len is 3 but the index is 7"
+      }
+    },
+    {
+      "name": "id in uppercase",
+      "report": {
+        "schema": 1,
+        "id": "0123456789ABCDEF0123456789ABCDEF",
+        "version": "0.5.0",
+        "install": "installed",
+        "windows": 26200,
+        "arch": "x86_64",
+        "lang": "es",
+        "kind": "panic",
+        "place": "src-tauri/src/ipc/scan.rs:120",
+        "message": "index out of bounds: the len is 3 but the index is 7"
+      }
+    },
+    {
+      "name": "id too short",
+      "report": {
+        "schema": 1,
+        "id": "0123456789abcdef",
+        "version": "0.5.0",
+        "install": "installed",
+        "windows": 26200,
+        "arch": "x86_64",
+        "lang": "es",
+        "kind": "panic",
+        "place": "src-tauri/src/ipc/scan.rs:120",
+        "message": "index out of bounds: the len is 3 but the index is 7"
+      }
+    },
+    {
+      "name": "version without patch",
+      "report": {
+        "schema": 1,
+        "id": "0123456789abcdef0123456789abcdef",
+        "version": "0.5",
+        "install": "installed",
+        "windows": 26200,
+        "arch": "x86_64",
+        "lang": "es",
+        "kind": "panic",
+        "place": "src-tauri/src/ipc/scan.rs:120",
+        "message": "index out of bounds: the len is 3 but the index is 7"
+      }
+    },
+    {
+      "name": "version with long suffix",
+      "report": {
+        "schema": 1,
+        "id": "0123456789abcdef0123456789abcdef",
+        "version": "0.5.0-aaaaaaaaaaaaaaaaaaaaa",
+        "install": "installed",
+        "windows": 26200,
+        "arch": "x86_64",
+        "lang": "es",
+        "kind": "panic",
+        "place": "src-tauri/src/ipc/scan.rs:120",
+        "message": "index out of bounds: the len is 3 but the index is 7"
+      }
+    },
+    {
+      "name": "install unknown",
+      "report": {
+        "schema": 1,
+        "id": "0123456789abcdef0123456789abcdef",
+        "version": "0.5.0",
+        "install": "store",
+        "windows": 26200,
+        "arch": "x86_64",
+        "lang": "es",
+        "kind": "panic",
+        "place": "src-tauri/src/ipc/scan.rs:120",
+        "message": "index out of bounds: the len is 3 but the index is 7"
+      }
+    },
+    {
+      "name": "windows below range",
+      "report": {
+        "schema": 1,
+        "id": "0123456789abcdef0123456789abcdef",
+        "version": "0.5.0",
+        "install": "installed",
+        "windows": 9999,
+        "arch": "x86_64",
+        "lang": "es",
+        "kind": "panic",
+        "place": "src-tauri/src/ipc/scan.rs:120",
+        "message": "index out of bounds: the len is 3 but the index is 7"
+      }
+    },
+    {
+      "name": "windows above range",
+      "report": {
+        "schema": 1,
+        "id": "0123456789abcdef0123456789abcdef",
+        "version": "0.5.0",
+        "install": "installed",
+        "windows": 100000,
+        "arch": "x86_64",
+        "lang": "es",
+        "kind": "panic",
+        "place": "src-tauri/src/ipc/scan.rs:120",
+        "message": "index out of bounds: the len is 3 but the index is 7"
+      }
+    },
+    {
+      "name": "windows as string",
+      "report": {
+        "schema": 1,
+        "id": "0123456789abcdef0123456789abcdef",
+        "version": "0.5.0",
+        "install": "installed",
+        "windows": "26200",
+        "arch": "x86_64",
+        "lang": "es",
+        "kind": "panic",
+        "place": "src-tauri/src/ipc/scan.rs:120",
+        "message": "index out of bounds: the len is 3 but the index is 7"
+      }
+    },
+    {
+      "name": "arch unknown",
+      "report": {
+        "schema": 1,
+        "id": "0123456789abcdef0123456789abcdef",
+        "version": "0.5.0",
+        "install": "installed",
+        "windows": 26200,
+        "arch": "arm",
+        "lang": "es",
+        "kind": "panic",
+        "place": "src-tauri/src/ipc/scan.rs:120",
+        "message": "index out of bounds: the len is 3 but the index is 7"
+      }
+    },
+    {
+      "name": "lang unknown",
+      "report": {
+        "schema": 1,
+        "id": "0123456789abcdef0123456789abcdef",
+        "version": "0.5.0",
+        "install": "installed",
+        "windows": 26200,
+        "arch": "x86_64",
+        "lang": "fr",
+        "kind": "panic",
+        "place": "src-tauri/src/ipc/scan.rs:120",
+        "message": "index out of bounds: the len is 3 but the index is 7"
+      }
+    },
+    {
+      "name": "kind unknown",
+      "report": {
+        "schema": 1,
+        "id": "0123456789abcdef0123456789abcdef",
+        "version": "0.5.0",
+        "install": "installed",
+        "windows": 26200,
+        "arch": "x86_64",
+        "lang": "es",
+        "kind": "crash",
+        "place": "src-tauri/src/ipc/scan.rs:120",
+        "message": "index out of bounds: the len is 3 but the index is 7"
+      }
+    },
+    {
+      "name": "place with parent directory",
+      "report": {
+        "schema": 1,
+        "id": "0123456789abcdef0123456789abcdef",
+        "version": "0.5.0",
+        "install": "installed",
+        "windows": 26200,
+        "arch": "x86_64",
+        "lang": "es",
+        "kind": "panic",
+        "place": "crates/a/../b.rs:1",
+        "message": "index out of bounds: the len is 3 but the index is 7"
+      }
+    },
+    {
+      "name": "place outside the project",
+      "report": {
+        "schema": 1,
+        "id": "0123456789abcdef0123456789abcdef",
+        "version": "0.5.0",
+        "install": "installed",
+        "windows": 26200,
+        "arch": "x86_64",
+        "lang": "es",
+        "kind": "panic",
+        "place": "other/src/main.rs:1",
+        "message": "index out of bounds: the len is 3 but the index is 7"
+      }
+    },
+    {
+      "name": "place absolute drive path",
+      "report": {
+        "schema": 1,
+        "id": "0123456789abcdef0123456789abcdef",
+        "version": "0.5.0",
+        "install": "installed",
+        "windows": 26200,
+        "arch": "x86_64",
+        "lang": "es",
+        "kind": "panic",
+        "place": "C:/work/main.rs:1",
+        "message": "index out of bounds: the len is 3 but the index is 7"
+      }
+    },
+    {
+      "name": "place without line",
+      "report": {
+        "schema": 1,
+        "id": "0123456789abcdef0123456789abcdef",
+        "version": "0.5.0",
+        "install": "installed",
+        "windows": 26200,
+        "arch": "x86_64",
+        "lang": "es",
+        "kind": "panic",
+        "place": "crates/a/src/lib.rs",
+        "message": "index out of bounds: the len is 3 but the index is 7"
+      }
+    },
+    {
+      "name": "place too long",
+      "report": {
+        "schema": 1,
+        "id": "0123456789abcdef0123456789abcdef",
+        "version": "0.5.0",
+        "install": "installed",
+        "windows": 26200,
+        "arch": "x86_64",
+        "lang": "es",
+        "kind": "panic",
+        "place": "crates/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.rs:1",
+        "message": "index out of bounds: the len is 3 but the index is 7"
+      }
+    },
+    {
+      "name": "place dependency with bad name",
+      "report": {
+        "schema": 1,
+        "id": "0123456789abcdef0123456789abcdef",
+        "version": "0.5.0",
+        "install": "installed",
+        "windows": 26200,
+        "arch": "x86_64",
+        "lang": "es",
+        "kind": "panic",
+        "place": "dep:bad name",
+        "message": "index out of bounds: the len is 3 but the index is 7"
+      }
+    },
+    {
+      "name": "ui kind with a file place",
+      "report": {
+        "schema": 1,
+        "id": "0123456789abcdef0123456789abcdef",
+        "version": "0.5.0",
+        "install": "installed",
+        "windows": 26200,
+        "arch": "x86_64",
+        "lang": "es",
+        "kind": "ui",
+        "place": "src-tauri/src/ipc/scan.rs:120",
+        "message": "index out of bounds: the len is 3 but the index is 7"
+      }
+    },
+    {
+      "name": "panic kind with a ui place",
+      "report": {
+        "schema": 1,
+        "id": "0123456789abcdef0123456789abcdef",
+        "version": "0.5.0",
+        "install": "installed",
+        "windows": 26200,
+        "arch": "x86_64",
+        "lang": "es",
+        "kind": "panic",
+        "place": "ui:render",
+        "message": "index out of bounds: the len is 3 but the index is 7"
+      }
+    },
+    {
+      "name": "message empty",
+      "report": {
+        "schema": 1,
+        "id": "0123456789abcdef0123456789abcdef",
+        "version": "0.5.0",
+        "install": "installed",
+        "windows": 26200,
+        "arch": "x86_64",
+        "lang": "es",
+        "kind": "panic",
+        "place": "src-tauri/src/ipc/scan.rs:120",
+        "message": ""
+      }
+    },
+    {
+      "name": "message too long",
+      "report": {
+        "schema": 1,
+        "id": "0123456789abcdef0123456789abcdef",
+        "version": "0.5.0",
+        "install": "installed",
+        "windows": 26200,
+        "arch": "x86_64",
+        "lang": "es",
+        "kind": "panic",
+        "place": "src-tauri/src/ipc/scan.rs:120",
+        "message": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      }
+    },
+    {
+      "name": "message with a backslash",
+      "report": {
+        "schema": 1,
+        "id": "0123456789abcdef0123456789abcdef",
+        "version": "0.5.0",
+        "install": "installed",
+        "windows": 26200,
+        "arch": "x86_64",
+        "lang": "es",
+        "kind": "panic",
+        "place": "src-tauri/src/ipc/scan.rs:120",
+        "message": "failed on a\\b"
+      }
+    },
+    {
+      "name": "message with a url",
+      "report": {
+        "schema": 1,
+        "id": "0123456789abcdef0123456789abcdef",
+        "version": "0.5.0",
+        "install": "installed",
+        "windows": 26200,
+        "arch": "x86_64",
+        "lang": "es",
+        "kind": "panic",
+        "place": "src-tauri/src/ipc/scan.rs:120",
+        "message": "fetch https://example.com failed"
+      }
+    },
+    {
+      "name": "message with an at sign",
+      "report": {
+        "schema": 1,
+        "id": "0123456789abcdef0123456789abcdef",
+        "version": "0.5.0",
+        "install": "installed",
+        "windows": 26200,
+        "arch": "x86_64",
+        "lang": "es",
+        "kind": "panic",
+        "place": "src-tauri/src/ipc/scan.rs:120",
+        "message": "sent to someone@example.com"
+      }
+    },
+    {
+      "name": "message with a drive path",
+      "report": {
+        "schema": 1,
+        "id": "0123456789abcdef0123456789abcdef",
+        "version": "0.5.0",
+        "install": "installed",
+        "windows": 26200,
+        "arch": "x86_64",
+        "lang": "es",
+        "kind": "panic",
+        "place": "src-tauri/src/ipc/scan.rs:120",
+        "message": "cannot open C:/data/file"
+      }
+    },
+    {
+      "name": "message with non ascii text",
+      "report": {
+        "schema": 1,
+        "id": "0123456789abcdef0123456789abcdef",
+        "version": "0.5.0",
+        "install": "installed",
+        "windows": 26200,
+        "arch": "x86_64",
+        "lang": "es",
+        "kind": "panic",
+        "place": "src-tauri/src/ipc/scan.rs:120",
+        "message": "café"
+      }
+    },
+    {
+      "name": "message with a control character",
+      "report": {
+        "schema": 1,
+        "id": "0123456789abcdef0123456789abcdef",
+        "version": "0.5.0",
+        "install": "installed",
+        "windows": 26200,
+        "arch": "x86_64",
+        "lang": "es",
+        "kind": "panic",
+        "place": "src-tauri/src/ipc/scan.rs:120",
+        "message": "line\nbreak"
+      }
+    }
+  ]
+}

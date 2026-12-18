@@ -1,4 +1,4 @@
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it } from 'vitest';
 
@@ -38,7 +38,7 @@ function setup(api: IpcApi) {
 /** Abre un grupo del índice. */
 async function openGroup(
   user: ReturnType<typeof userEvent.setup>,
-  name: 'General' | 'Qué se limpia' | 'Avanzado',
+  name: 'General' | 'Qué se limpia' | 'Privacidad' | 'Avanzado',
 ) {
   const index = await screen.findByRole('navigation', { name: 'Grupos de ajustes' });
   await user.click(within(index).getByRole('button', { name }));
@@ -105,11 +105,14 @@ describe('Ajustes: tema', () => {
     const sets = controls.calls().filter((c) => c.command === 'set_settings');
     expect(sets.at(-1)?.args).toEqual({
       settings: {
-        version: 5,
+        version: 6,
         markers: {},
         updates_enabled: true,
         language: 'es',
         theme: 'dark',
+        accent: 'spacewise',
+        crash_reports: 'ask',
+        material: 'solid',
         exclusions: [],
       },
     });
@@ -164,11 +167,14 @@ describe('Ajustes: actualizaciones', () => {
     const sets = controls.calls().filter((c) => c.command === 'set_settings');
     expect(sets.at(-1)?.args).toEqual({
       settings: {
-        version: 5,
+        version: 6,
         markers: {},
         updates_enabled: false,
         language: 'es',
         theme: 'system',
+        accent: 'spacewise',
+        crash_reports: 'ask',
+        material: 'solid',
         exclusions: [],
       },
     });
@@ -320,21 +326,26 @@ describe('Ajustes: versión portable', () => {
   });
 });
 
-describe('Ajustes: tres grupos (REQ-026)', () => {
+describe('Ajustes: grupos (REQ-026)', () => {
   it('cada grupo enseña lo suyo y empieza en General', async () => {
     const { api } = createMockIpc();
     const user = userEvent.setup();
     setup(api);
     await screen.findByRole('heading', { name: 'Idioma' });
+    // Esta fila espera a saber si hay servicio de informes.
+    await screen.findByRole('heading', { name: 'Enviar informes de error' });
     const headings = (level: number) =>
       screen.getAllByRole('heading', { level }).map((h) => h.textContent);
-    // Una sola pantalla: los tres grupos y todos sus ajustes a la vez, sin abrir nada.
-    expect(headings(2)).toEqual(['General', 'Qué se limpia', 'Avanzado']);
+    // Una sola pantalla: los grupos y todos sus ajustes a la vez, sin abrir nada.
+    expect(headings(2)).toEqual(['General', 'Qué se limpia', 'Privacidad', 'Avanzado']);
     expect(headings(3)).toEqual(
       expect.arrayContaining([
         'Idioma',
         'Tema',
+        'Color de acento',
+        'Fondo de la ventana',
         'Patrones además del color',
+        'Enviar informes de error',
         'Buscar actualizaciones al abrir la app',
         'Carpetas que no se tocan',
         'Herramientas permitidas',
@@ -353,9 +364,9 @@ describe('Ajustes: tres grupos (REQ-026)', () => {
   });
 
   it('el índice marca el grupo que se está leyendo', () => {
-    expect(readingGroup([16, 500, 900], false)).toBe('general');
-    expect(readingGroup([-400, 100, 500], false)).toBe('cleaning');
-    expect(readingGroup([-400, 300, 500], true)).toBe('advanced');
+    expect(readingGroup([16, 500, 900, 1200], false)).toBe('general');
+    expect(readingGroup([-400, 100, 500, 900], false)).toBe('cleaning');
+    expect(readingGroup([-400, 300, 500, 900], true)).toBe('advanced');
   });
 
   it('la limpieza programada ya no se configura aquí: lleva a Limpieza', async () => {
@@ -372,7 +383,7 @@ describe('Ajustes: tres grupos (REQ-026)', () => {
     const { api } = createMockIpc({ savedScans: ['C'] });
     const user = userEvent.setup();
     setup(api);
-    for (const name of ['General', 'Qué se limpia', 'Avanzado'] as const) {
+    for (const name of ['General', 'Qué se limpia', 'Privacidad', 'Avanzado'] as const) {
       await openGroup(user, name);
       expect(document.querySelector('.btn-danger')).toBeNull();
     }
@@ -568,5 +579,93 @@ describe('Ajustes: exclusiones (REQ-097)', () => {
     expect((field as HTMLInputElement).disabled).toBe(true);
     expect(screen.getByRole('button', { name: 'Añadir' })).toHaveProperty('disabled', true);
     expect(screen.getByText(/el máximo/)).toBeTruthy();
+  });
+});
+
+describe('Ajustes: apariencia (REQ-009, REQ-017)', () => {
+  it('el acento se guarda, y si no se puede vuelve el anterior', async () => {
+    const { api, controls } = createMockIpc();
+    const user = userEvent.setup();
+    setup(api);
+    const group = within(await screen.findByRole('group', { name: 'Color de acento' }));
+    await user.click(group.getByRole('button', { name: 'Windows' }));
+    await waitFor(async () => expect((await api.getSettings()).settings.accent).toBe('windows'));
+
+    controls.failNext('set_settings', 'Internal', 'disco lleno');
+    await user.click(group.getByRole('button', { name: 'Spacewise' }));
+    expect((await screen.findByRole('alert')).textContent).toContain('disco lleno');
+    expect(group.getByRole('button', { name: 'Windows' }).getAttribute('aria-pressed')).toBe(
+      'true',
+    );
+  });
+
+  it('el material se elige y, si Windows no lo deja, se dice por qué', async () => {
+    const { api, controls } = createMockIpc();
+    const user = userEvent.setup();
+    setup(api);
+    const group = within(await screen.findByRole('group', { name: 'Fondo de la ventana' }));
+    await user.click(group.getByRole('button', { name: 'Acrílico' }));
+    await waitFor(async () => expect((await api.getAppearance()).material).toBe('acrylic'));
+    expect(screen.queryByText(/efectos de transparencia/)).toBeNull();
+
+    act(() => controls.setAppearance({ blocked: 'transparency' }));
+    expect(await screen.findByText(/efectos de transparencia/)).not.toBeNull();
+    expect((await api.getAppearance()).material).toBe('solid');
+  });
+});
+
+describe('Ajustes: privacidad (REQ-013)', () => {
+  it('el permiso para enviar errores se cambia aquí y se puede ver qué se envía', async () => {
+    const { api } = createMockIpc();
+    const user = userEvent.setup();
+    setup(api);
+    const group = within(await screen.findByRole('group', { name: 'Enviar informes de error' }));
+    expect(group.getByRole('button', { name: 'Preguntar' }).getAttribute('aria-pressed')).toBe(
+      'true',
+    );
+    await user.click(group.getByRole('button', { name: 'Nunca' }));
+    await waitFor(async () =>
+      expect((await api.getSettings()).settings.crash_reports).toBe('never'),
+    );
+    expect(screen.getByText('Ver qué se envía')).not.toBeNull();
+  });
+
+  it('cambiar otro ajuste después no deshace el «Nunca»', async () => {
+    const { api } = createMockIpc();
+    const user = userEvent.setup();
+    setup(api);
+    const group = within(await screen.findByRole('group', { name: 'Enviar informes de error' }));
+    await user.click(group.getByRole('button', { name: 'Nunca' }));
+    const theme = within(screen.getByRole('group', { name: 'Tema' }));
+    await user.click(theme.getByRole('button', { name: 'Oscuro' }));
+    await waitFor(async () => expect((await api.getSettings()).settings.theme).toBe('dark'));
+    expect((await api.getSettings()).settings.crash_reports).toBe('never');
+  });
+
+  it('si el permiso cambia desde el aviso de un error, aquí se ve', async () => {
+    const { api } = createMockIpc();
+    setup(api);
+    const group = within(await screen.findByRole('group', { name: 'Enviar informes de error' }));
+    await act(() => api.answerCrashReports('never', []));
+    await waitFor(() =>
+      expect(group.getByRole('button', { name: 'Nunca' }).getAttribute('aria-pressed')).toBe(
+        'true',
+      ),
+    );
+  });
+
+  it('si la elección no se pudo escribir, dice que vale solo esta sesión', async () => {
+    const { api, controls } = createMockIpc();
+    controls.setCrashSaved(false);
+    setup(api);
+    expect(await screen.findByText(/vale solo hasta que cierres la app/)).not.toBeNull();
+  });
+
+  it('sin servicio al que enviarlos, no se ofrece', async () => {
+    const { api, controls } = createMockIpc();
+    controls.setCrashAvailable(false);
+    setup(api);
+    await screen.findByRole('heading', { name: 'Privacidad' });
+    expect(screen.queryByRole('group', { name: 'Enviar informes de error' })).toBeNull();
   });
 });

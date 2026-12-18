@@ -9,6 +9,7 @@ pub mod data_dir;
 pub mod dispose;
 pub mod file_info;
 pub mod final_path;
+pub mod known_folder;
 pub mod local_time;
 pub mod locale;
 pub mod mutex;

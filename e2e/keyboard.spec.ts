@@ -73,7 +73,7 @@ test('recorrido solo con teclado: saltar al contenido, escanear, explorar, limpi
   await expect(page.getByRole('heading', { name: /^Clean /, level: 1 })).toBeFocused();
 
   // Ajustes: el cambio de idioma con teclado.
-  await page.keyboard.press('Alt+5');
+  await page.keyboard.press('Alt+6');
   await expect(page.getByRole('heading', { name: 'Settings', level: 1 })).toBeVisible();
   await page.getByRole('group', { name: 'Language' }).locator('button[lang="es"]').focus();
   await page.keyboard.press('Space');

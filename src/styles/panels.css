@@ -1,0 +1,98 @@
+/* Superficies de la app (0.5). Tres niveles y ninguno más: el marco (barra de título y lateral), el
+   panel de contenido encima y, dentro, un bloque por asunto. Un bloque nunca lleva otro dentro: sus
+   partes se separan con filetes. Va después de los estilos de cada pantalla. */
+
+/* Marco: lo único que puede dejar ver el material de Windows. */
+.app-shell {
+  background: var(--color-frame);
+}
+
+/* Con mica o acrílico el marco deja pasar el 30 %: el material es siempre el oscuro y el texto sigue
+   por encima de 4,5:1. El contenido no se transparenta nunca. */
+:root[data-material],
+:root[data-material] body {
+  background: transparent;
+}
+:root[data-material] {
+  --color-frame: color-mix(in srgb, var(--color-rail) 70%, transparent);
+}
+
+.content-area {
+  border-start-start-radius: var(--radius-frame);
+  box-shadow: var(--shadow-frame);
+}
+
+/* Bloques. */
+.content
+  :is(
+    .stow,
+    .recoverable,
+    .explorer-detail,
+    .clean-group,
+    .history-block,
+    .settings-lines,
+    .cloud-panel,
+    .scan-panel,
+    .unscanned,
+    .confirm-rows,
+    .run-feed
+  ) {
+  border: var(--stroke-rule) solid var(--color-rule);
+  border-radius: var(--radius-panel);
+  background: var(--color-surface);
+  box-shadow: var(--shadow-panel);
+}
+
+.content
+  :is(
+    .stow,
+    .recoverable,
+    .clean-group,
+    .history-block,
+    .settings-lines,
+    .cloud-panel,
+    .scan-panel,
+    .unscanned,
+    .confirm-rows,
+    .run-feed
+  ) {
+  padding: var(--space-4) var(--space-5);
+}
+
+/* Lo que pide una decisión, con un toque del acento. */
+.content .recoverable:has(.btn-primary) {
+  border-color: color-mix(in srgb, var(--color-accent) 30%, var(--color-rule));
+  background: color-mix(in srgb, var(--color-accent) 7%, var(--color-surface));
+}
+
+/* Listas a sangre: la primera y la última fila se apoyan en el relleno del bloque. */
+.content :is(.settings-lines, .confirm-rows, .run-feed) {
+  padding-block: 0;
+}
+
+.content
+  :is(
+    .settings-section,
+    .clean-row,
+    .clean-action-row,
+    .history-run,
+    .run-feed li,
+    .usage-deltas li,
+    .confirm-row
+  ):last-child {
+  border-block-end: 0;
+}
+
+/* Cada pantalla entra igual: corta y desde abajo. */
+@media (prefers-reduced-motion: no-preference) {
+  .content > * {
+    animation: screen-in var(--duration-screen) var(--ease-out) backwards;
+  }
+}
+
+@keyframes screen-in {
+  from {
+    opacity: 0;
+    transform: translateY(var(--space-2));
+  }
+}

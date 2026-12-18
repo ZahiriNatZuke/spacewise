@@ -43,6 +43,64 @@ pub fn open_releases_page(shell: &dyn ShellOpener) -> io::Result<()> {
     shell.open(crate::updater::RELEASES_PAGE)
 }
 
+/// Repository of the project.
+pub const REPO_URL: &str = "https://github.com/ZahiriNatZuke/spacewise";
+
+/// The links «Acerca de» may open (REQ-010, REQ-011): a closed list the UI picks from by name.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Link {
+    Repo,
+    Bug,
+    Idea,
+    License,
+}
+
+/// Percent-encodes everything but the unreserved characters of RFC 3986.
+fn encode(text: &str) -> String {
+    let mut out = String::new();
+    for byte in text.bytes() {
+        if byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'.' | b'_' | b'~') {
+            out.push(char::from(byte));
+        } else {
+            out.push_str(&format!("%{byte:02X}"));
+        }
+    }
+    out
+}
+
+/// The address of a link. The issue forms carry the version and the Windows build in the `id`s
+/// of their fields; nothing else about the machine.
+#[must_use]
+pub fn link_url(link: Link, version: &str, windows_build: u32) -> String {
+    let form = |template: &str| {
+        format!(
+            "{REPO_URL}/issues/new?template={template}&version={}&windows={}",
+            encode(version),
+            encode(&windows_build.to_string())
+        )
+    };
+    match link {
+        Link::Repo => REPO_URL.to_owned(),
+        Link::License => format!("{REPO_URL}/blob/main/LICENSE"),
+        Link::Bug => form("bug.yml"),
+        Link::Idea => form("idea.yml"),
+    }
+}
+
+/// Opens one of the closed list of links.
+///
+/// # Errors
+/// The shell could not open it.
+pub fn open_link(
+    shell: &dyn ShellOpener,
+    link: Link,
+    version: &str,
+    windows_build: u32,
+) -> io::Result<()> {
+    shell.open(&link_url(link, version, windows_build))
+}
+
 /// The Recycle Bin as the shell names it: every drive's bin in one window.
 const RECYCLE_BIN: &str = "shell:RecycleBinFolder";
 
@@ -212,6 +270,40 @@ mod tests {
         let shell = RecordingShell::default();
         open_releases_page(&shell).expect("open");
         assert_eq!(shell.calls(), [crate::updater::RELEASES_PAGE]);
+    }
+
+    #[test]
+    fn links_are_a_closed_list_with_prefilled_forms() {
+        let shell = RecordingShell::default();
+        for (link, build) in [
+            (Link::Repo, 1),
+            (Link::License, 1),
+            (Link::Bug, 26200),
+            (Link::Idea, 22621),
+        ] {
+            open_link(&shell, link, "0.5.0-beta 1&x", build).expect("open");
+        }
+        let calls = shell.calls();
+        assert_eq!(calls[0], REPO_URL);
+        assert_eq!(calls[1], format!("{REPO_URL}/blob/main/LICENSE"));
+        assert_eq!(
+            calls[2],
+            format!(
+                "{REPO_URL}/issues/new?template=bug.yml&version=0.5.0-beta%201%26x&windows=26200"
+            )
+        );
+        assert!(
+            calls[3].contains("template=idea.yml&version=") && calls[3].ends_with("&windows=22621")
+        );
+        assert!(
+            calls
+                .iter()
+                .all(|c| c.starts_with("https://github.com/ZahiriNatZuke/spacewise"))
+        );
+        // Anything else is not a link of the list.
+        for bad in ["\"calc\"", "\"https://example.com\"", "\"Bug\"", "\"\""] {
+            assert!(serde_json::from_str::<Link>(bad).is_err(), "{bad}");
+        }
     }
 
     #[test]

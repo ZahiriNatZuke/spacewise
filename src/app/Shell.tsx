@@ -5,10 +5,13 @@ import type { ReactNode } from 'react';
 
 import { StateMessage } from '../components/StateMessage';
 import { useI18n, type MessageKey } from '../i18n';
+import { AboutScreen } from '../features/about/AboutScreen';
+import { CrashNotice } from '../features/crash/CrashNotice';
 import { SettingsScreen } from '../features/settings/SettingsScreen';
 import { UpdateGate } from '../features/update/UpdateGate';
 import { CleanupView } from '../features/cleanup/CleanupView';
 import { DuplicatesScreen } from '../features/duplicates/DuplicatesScreen';
+import { useDuplicates } from '../features/duplicates/useDuplicates';
 import { ExpertBanner } from '../features/expert/ExpertBanner';
 import { useExpertMode } from '../features/expert/expert-mode';
 import { Explorer } from '../features/explorer/Explorer';
@@ -27,21 +30,26 @@ import { formatElapsed } from '../features/summary/scan-model';
 import { UntrustedText } from '../lib/UntrustedText';
 import { TitleBar } from './TitleBar';
 import { useColorScheme, useReducedMotion } from './media';
-import { useApp, VIEWS, type View } from './state';
+import { useAppearance, useApplyAppearance } from './appearance';
+import { APP_VIEWS, useApp, VIEWS, type View } from './state';
 
 const VIEW_LABEL: Record<View, MessageKey> = {
   summary: 'nav.summary',
   explorer: 'nav.explorer',
   cleanup: 'nav.cleanup',
+  duplicates: 'nav.duplicates',
   history: 'nav.history',
   settings: 'nav.settings',
+  about: 'nav.about',
 };
 const VIEW_TITLE: Record<View, MessageKey> = {
   summary: 'view.summaryTitle',
   explorer: 'view.explorerTitle',
   cleanup: 'view.cleanupTitle',
+  duplicates: 'view.duplicatesTitle',
   history: 'view.historyTitle',
   settings: 'view.settingsTitle',
+  about: 'about.title',
 };
 /**
  * Pantallas cuyo título es otro (el disco o la tarea) y no el de la sección: el h1 de la sección
@@ -68,6 +76,12 @@ const VIEW_ICON: Record<View, ReactNode> = {
     </>
   ),
   cleanup: <path d="M3.5 4.5h9M6.5 4.5V3h3v1.5M4.5 4.5l.7 8.5h5.6l.7-8.5" />,
+  duplicates: (
+    <>
+      <path d="M5.5 5.5h8v8h-8z" />
+      <path d="M3.5 10.5h-1v-8h8v1" />
+    </>
+  ),
   history: (
     <>
       <path d="M8 4.5V8l2.5 1.5" />
@@ -80,6 +94,12 @@ const VIEW_ICON: Record<View, ReactNode> = {
       <path d="M8 1.8v1.7M8 12.5v1.7M1.8 8h1.7M12.5 8h1.7M3.6 3.6l1.2 1.2M11.2 11.2l1.2 1.2M3.6 12.4l1.2-1.2M11.2 4.8l1.2-1.2" />
     </>
   ),
+  about: (
+    <>
+      <circle cx="8" cy="8" r="5.5" />
+      <path d="M8 7.3v3.4M8 5v.4" />
+    </>
+  ),
 };
 
 function NavIcon({ view }: { view: View }) {
@@ -90,9 +110,9 @@ function NavIcon({ view }: { view: View }) {
   );
 }
 
-const PRIMARY_VIEWS = VIEWS.filter((view) => view !== 'settings');
+const PRIMARY_VIEWS = VIEWS.filter((view) => !APP_VIEWS.has(view));
 
-/** Alt+1 a Alt+5 cambian de sección; las flechas se mueven dentro de un grupo de botones. */
+/** Alt+1 a Alt+7 cambian de sección; las flechas se mueven dentro de un grupo de botones. */
 export function shortcutView(
   event: Pick<globalThis.KeyboardEvent, 'altKey' | 'ctrlKey' | 'metaKey' | 'key'>,
 ) {
@@ -134,7 +154,7 @@ function ViewButton({ view, index }: { view: View; index: number }) {
   const { state, setView } = useApp();
   // Una unidad de la nube no tiene Resumen, Explorar, Limpieza ni Historial: la opción no se
   // activa (y no salta a otro disco por su cuenta). Ajustes no depende del disco.
-  const needsDisk = state.cloud !== null && view !== 'settings';
+  const needsDisk = state.cloud !== null && !APP_VIEWS.has(view);
   return (
     <button
       type="button"
@@ -168,6 +188,7 @@ export function Shell() {
     scan,
   } = useApp();
   const scheme = useColorScheme(state.theme);
+  useApplyAppearance(useAppearance(api), state.accent, scheme);
   const reduced = useReducedMotion();
   const mainRef = useRef<HTMLElement>(null);
   const contentRef = useRef<HTMLDivElement>(null);
@@ -180,8 +201,6 @@ export function Shell() {
   const showHead = cloud === null && state.view !== 'cleanup' && state.view !== 'history';
   const expert = useExpertMode();
   const expertOn = expert?.on ?? false;
-  // «Buscar duplicados» del Explorar, solo sobre el análisis vivo (REQ-095).
-  const [dupesFor, setDupesFor] = useState<number | null>(null);
   // Carpeta del Historial que se pidió ver en el mapa; al salir de Explorar se olvida.
   const [goal, setGoal] = useState<FolderGoal | null>(null);
   if (goal !== null && (state.view !== 'explorer' || state.cloud !== null)) setGoal(null);
@@ -238,6 +257,9 @@ export function Shell() {
   const moved = () => {
     if (state.scanId !== null) markCleaned(state.scanId, [], 0);
   };
+  // Duplicados trabaja solo sobre el análisis vivo (REQ-095).
+  const liveScan = readOnly === null ? scanId : null;
+  const duplicates = useDuplicates(api, liveScan, (of) => markCleaned(of, [], 0));
   // Explorar abre el mapa guardado sin pedir otro clic (REQ-023), y el Resumen y Limpieza recuperan
   // el de un disco analizado en esta sesión (0.4.2). No con algo en marcha: la limpieza o el
   // análisis están usando el que hay en memoria.
@@ -245,7 +267,8 @@ export function Shell() {
   const openSaved =
     state.cloud === null &&
     (state.view === 'explorer' ||
-      (back && (state.view === 'summary' || state.view === 'cleanup'))) &&
+      (back &&
+        (state.view === 'summary' || state.view === 'cleanup' || state.view === 'duplicates'))) &&
     state.scanId === null &&
     savedHere !== undefined &&
     !exploring &&
@@ -285,7 +308,7 @@ export function Shell() {
       const view = shortcutView(event);
       if (view === null) return;
       event.preventDefault();
-      if (state.cloud !== null && view !== 'settings') return;
+      if (state.cloud !== null && !APP_VIEWS.has(view)) return;
       setView(view);
     };
     window.addEventListener('keydown', onKeyDown);
@@ -410,7 +433,9 @@ export function Shell() {
         </ButtonGroup>
         <div className="rail-spacer" />
         <ButtonGroup>
-          <ViewButton view="settings" index={VIEWS.indexOf('settings')} />
+          {[...APP_VIEWS].map((view) => (
+            <ViewButton key={view} view={view} index={VIEWS.indexOf(view)} />
+          ))}
         </ButtonGroup>
         <p className="rail-foot">{t('nav.offline')}</p>
       </nav>
@@ -429,6 +454,8 @@ export function Shell() {
             <CloudScreen key={cloud.letter} drive={cloud} />
           ) : state.view === 'settings' ? (
             <SettingsScreen />
+          ) : state.view === 'about' ? (
+            <AboutScreen api={api} />
           ) : state.view === 'history' ? (
             <HistoryScreen
               api={api}
@@ -438,7 +465,6 @@ export function Shell() {
               mapId={state.scanId}
               cleaning={state.run !== null && state.run.report === null}
               onOpenFolder={(folder) => {
-                setDupesFor(null);
                 setGoal(folder);
                 setView('explorer');
               }}
@@ -449,6 +475,20 @@ export function Shell() {
             <CleanupView drive={drive} onScanNow={scanNow} />
           ) : state.drive === null ? (
             <StateMessage title={t('view.selectDrive')} />
+          ) : state.view === 'duplicates' && liveScan !== null ? (
+            <DuplicatesScreen duplicates={duplicates} expertOn={expertOn} />
+          ) : state.view === 'duplicates' && !exploring ? (
+            <DuplicatesNeedScan
+              busy={isScanActive(scan.state)}
+              onScan={
+                drive !== null && canScan(drive)
+                  ? () => {
+                      scanNow();
+                      setView('summary');
+                    }
+                  : undefined
+              }
+            />
           ) : state.scanId === null && exploring ? (
             <div role="status">
               <StateMessage
@@ -504,14 +544,6 @@ export function Shell() {
               />
               <CloudPanel letter={state.drive} scanId={null} />
             </>
-          ) : dupesFor === state.scanId ? (
-            <DuplicatesScreen
-              api={api}
-              scanId={state.scanId}
-              expertOn={expertOn}
-              onBack={() => setDupesFor(null)}
-              onMoved={moved}
-            />
           ) : (
             <>
               <Explorer
@@ -529,14 +561,30 @@ export function Shell() {
                 onGoToCleanup={() => setView('cleanup')}
                 expertMode={expertOn}
                 onMoved={moved}
-                onFindDuplicates={() => setDupesFor(state.scanId)}
+                onFindDuplicates={() => setView('duplicates')}
               />
               <CloudPanel letter={state.drive} scanId={state.scanId} />
             </>
           )}
-          <UpdateGate />
+          <CrashNotice api={api}>
+            <UpdateGate />
+          </CrashNotice>
         </div>
       </main>
     </div>
+  );
+}
+
+/** Duplicados sin un análisis de esta sesión: se ofrece hacerlo. */
+function DuplicatesNeedScan({ busy, onScan }: { busy: boolean; onScan?: () => void }) {
+  const { t } = useI18n();
+  return busy ? (
+    <StateMessage kind="loading" title={t('duplicates.waitScan')} />
+  ) : (
+    <StateMessage
+      title={t('duplicates.needScan')}
+      text={t('duplicates.needScanText')}
+      action={onScan === undefined ? undefined : { label: t('cleanup.scanNow'), onClick: onScan }}
+    />
   );
 }

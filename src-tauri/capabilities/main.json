@@ -5,6 +5,13 @@
   "windows": ["main"],
   "permissions": [
     "allow-list-drives",
+    "allow-get-appearance",
+    "allow-get-about",
+    "allow-open-link",
+    "allow-get-crash-reports",
+    "allow-answer-crash-reports",
+    "allow-set-crash-permission",
+    "allow-record-ui-crash",
     "allow-start-scan",
     "allow-start-cloud-scan",
     "allow-cancel-scan",

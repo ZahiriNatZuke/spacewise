@@ -20,7 +20,8 @@ Built with Tauri 2, Rust and React.
 - **Sends deletions to the Recycle Bin by default**, so you can restore them.
 - **Deletes permanently only in a few cases**, and only after two confirmations (see the guide).
 - **Protects sensitive folders**: protected areas are measured and shown with a padlock, but never offer actions.
-- **Sends no telemetry.** The only network request is the update check, which you can turn off.
+- **Sends no telemetry.** It only connects to check for updates, which you can turn off, and to send an error report if
+  you allow it.
 - **Works without administrator rights.** Windows' own leftovers need admin rights: they are cleaned only when
   you ask, through a separate helper and after the Windows prompt.
 - **Comes as an installer or as a portable zip** that keeps its data next to the program.
@@ -74,7 +75,7 @@ why and how to verify the file.
 
 ## Status
 
-Spacewise is at version 0.4.2. The [user guide](docs/guide.en.md) describes the app as it
+Spacewise is at version 0.5.0. The [user guide](docs/guide.en.md) describes the app as it
 is today.
 
 ## Contributing and security

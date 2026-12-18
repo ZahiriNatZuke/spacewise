@@ -88,11 +88,11 @@ for (const [lang, scheme] of COMBOS) {
     await expect(page.locator('.sched')).toContainText(text[lang].formNew);
     await audit(page, `${label} formulario de tarea programada`);
 
-    await goTo(page, 4);
+    await goTo(page, 5);
     await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
     await audit(page, `${label} historial`);
 
-    await goTo(page, 5);
+    await goTo(page, 6);
     await expect(page.getByRole('heading', { level: 1 })).toHaveText(text[lang].settings);
     for (const group of text[lang].groups) {
       await page.getByRole('button', { name: group, exact: true }).click();
@@ -104,12 +104,45 @@ for (const [lang, scheme] of COMBOS) {
     await page.keyboard.press('Escape');
     await expect(page.getByRole('dialog')).toBeHidden();
 
+    await goTo(page, 7);
+    await expect(page.locator('.about')).toBeVisible();
+    await audit(page, `${label} acerca de`);
+
     // Nube (REQ-028) y su mapa (REQ-029).
     await page.locator('.rail-item', { hasText: 'Google Drive' }).click();
     await audit(page, `${label} nube`);
     await page.getByRole('button', { name: text[lang].viewMap }).click();
     await expect(page.locator('.explorer-block').first()).toBeAttached();
     await audit(page, `${label} mapa de la nube`);
+    expect(found).toEqual([]);
+  });
+}
+
+for (const scheme of ['light', 'dark'] as const) {
+  test(`accesibilidad (axe): limpieza en marcha y aviso de error con tema ${scheme}`, async ({
+    page,
+  }) => {
+    found.length = 0;
+    await openApp(page, { lang: 'es', scheme, crash: true, holdclean: true });
+    const notice = page.getByRole('dialog');
+    await expect(notice).toBeVisible();
+    await audit(page, `${scheme} aviso de error`);
+    await notice.locator('summary').click();
+    await audit(page, `${scheme} aviso de error, informe a la vista`);
+    await page.keyboard.press('Escape');
+    await expect(notice).toBeHidden();
+
+    await scanDriveC(page, 'es');
+    await goTo(page, 3);
+    await page.getByRole('button', { name: text.es.next, exact: true }).click();
+    await confirmScreen(page).locator('.clean-foot .btn-primary').click();
+    const top = page.locator('.run-top');
+    await expect(top).toBeVisible();
+    await audit(page, `${scheme} limpieza en marcha`);
+    // La cabecera se queda a la vista aunque se baje (comentario del dueño).
+    await page.setViewportSize({ width: 1000, height: 560 });
+    await page.locator('.content').evaluate((e) => e.scrollTo(0, e.scrollHeight));
+    await expect(top).toBeInViewport({ ratio: 1 });
     expect(found).toEqual([]);
   });
 }

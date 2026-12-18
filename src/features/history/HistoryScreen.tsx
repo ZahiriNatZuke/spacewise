@@ -169,7 +169,6 @@ function HistoryView({
           <p className="subtitle">{t('view.historySubtitle')}</p>
         </div>
         <div className="history-export">
-          {' '}
           {message !== null && (
             <p role="status" className="history-note">
               <UntrustedText value={message} />

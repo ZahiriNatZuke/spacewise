@@ -25,6 +25,7 @@ fn settings_with(exclusions: Vec<String>) -> Settings {
         language: spacewise_cleaner::language::Language::Es,
         theme: crate::settings::Theme::System,
         exclusions,
+        ..Settings::default()
     }
 }
 

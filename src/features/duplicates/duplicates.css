@@ -5,17 +5,6 @@
   gap: var(--space-3);
 }
 
-.duplicates-head {
-  display: flex;
-  align-items: center;
-  gap: var(--space-3);
-}
-
-.duplicates-head h2 {
-  margin: 0;
-  font-size: var(--font-size-lg);
-}
-
 .duplicates-intro,
 .duplicates-muted {
   margin: 0;
@@ -49,23 +38,70 @@
 }
 
 .duplicates-group {
-  padding: var(--space-3);
   border: var(--stroke-rule) solid var(--color-rule);
   border-radius: var(--radius-control);
   background: var(--color-surface);
 }
 
-.duplicates-group h3 {
-  margin: 0 0 var(--space-2);
-  font-size: var(--font-size-md);
+.duplicates-group > summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1) var(--space-4);
+  padding: var(--space-3);
+  border-radius: var(--radius-control);
+  cursor: pointer;
+}
+
+.duplicates-group > summary:hover {
+  background: var(--color-surface-2);
+}
+
+.duplicates-group > summary::before {
+  content: '';
+  width: var(--space-2);
+  height: var(--space-2);
+  border-block-end: var(--stroke-icon) solid var(--color-ink-2);
+  border-inline-end: var(--stroke-icon) solid var(--color-ink-2);
+  rotate: -45deg;
+}
+
+.duplicates-group[open] > summary::before {
+  rotate: 45deg;
+}
+
+.duplicates-group > summary b {
+  min-inline-size: 0;
+  overflow-wrap: anywhere;
+}
+
+.duplicates-group > summary strong {
+  margin-inline-start: auto;
+  font-weight: var(--font-weight-semibold);
+}
+
+.duplicates-group-foot {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: var(--space-2) var(--space-4);
+  margin: 0;
+  padding: var(--space-3);
+  border-block-start: var(--stroke-rule) solid var(--color-rule);
+  color: var(--color-ink-2);
+  font-size: var(--font-size-sm);
+}
+
+.duplicates-group-foot b {
+  color: var(--color-ink);
 }
 
 .duplicates-group ul {
   display: flex;
   flex-direction: column;
-  gap: var(--space-2);
+  gap: var(--space-3);
   margin: 0;
-  padding: 0;
+  padding: var(--space-1) var(--space-3) var(--space-3);
   list-style: none;
 }
 
@@ -114,13 +150,4 @@
 .duplicates-footer p {
   flex: 1;
   margin: 0;
-}
-
-/* Ancho (--bp-wide, 1400 px): los grupos de duplicados se reparten en tarjetas. */
-@media (width >= 1400px) {
-  .duplicates-groups {
-    display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(var(--size-card-min), 1fr));
-    align-items: start;
-  }
 }

@@ -65,3 +65,24 @@ export function pickedBytes(groups: readonly DuplicateGroupDto[], picked: Readon
   }
   return total;
 }
+
+/** Nombre de archivo de una ruta de Windows. */
+export const fileName = (path: string): string => path.slice(path.lastIndexOf('\\') + 1) || path;
+
+/** Lo marcado de un grupo y cuántas de sus copias se quedan. */
+export function groupPicked(
+  group: DuplicateGroupDto,
+  index: number,
+  picked: ReadonlySet<CopyKey>,
+  removed: ReadonlySet<CopyKey>,
+): { count: number; size: number; staying: number } {
+  const out = { count: 0, size: 0, staying: 0 };
+  group.copies.forEach((copy, c) => {
+    const key = copyKey(index, c);
+    if (picked.has(key)) {
+      out.count++;
+      out.size += copy.on_disk;
+    } else if (!removed.has(key)) out.staying++;
+  });
+  return out;
+}

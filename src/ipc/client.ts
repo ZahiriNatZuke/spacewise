@@ -2,8 +2,10 @@ import { invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
 
 import {
+  APPEARANCE_EVENT,
   CLEANUP_OUTPUT_EVENT,
   CLEANUP_PROGRESS_EVENT,
+  CRASH_EVENT,
   DUPLICATES_PROGRESS_EVENT,
   ERROR_CODES,
   FINISHED_EVENT,
@@ -11,8 +13,10 @@ import {
   PROGRESS_EVENT,
   RECOMMENDATIONS_EVENT,
   SAVED_EVENT,
+  type AppearanceDto,
   type CleanupOutputEvent,
   type CleanupProgressEvent,
+  type CrashReportsDto,
   type DuplicatesProgressEvent,
   type ErrorCode,
   type FinishedEvent,
@@ -80,6 +84,13 @@ export const COMMANDS = [
   'elevation_available',
   'run_elevated_rules',
   'start_scan_elevated',
+  'get_appearance',
+  'get_about',
+  'open_link',
+  'get_crash_reports',
+  'answer_crash_reports',
+  'set_crash_permission',
+  'record_ui_crash',
 ] as const;
 
 export type CommandName = (typeof COMMANDS)[number];
@@ -200,6 +211,21 @@ export function createClient(): IpcApi {
       }),
     onRecommendationsChanged: (handler) =>
       listen<RecommendationsChangedEvent>(RECOMMENDATIONS_EVENT, (e) => {
+        handler(e.payload);
+      }),
+    getAppearance: () => call('get_appearance'),
+    onAppearanceChanged: (handler) =>
+      listen<AppearanceDto>(APPEARANCE_EVENT, (e) => {
+        handler(e.payload);
+      }),
+    getAbout: () => call('get_about'),
+    openLink: (link) => call('open_link', { link }),
+    getCrashReports: () => call('get_crash_reports'),
+    answerCrashReports: (answer, ids) => call('answer_crash_reports', { answer, ids }),
+    setCrashPermission: (permission) => call('set_crash_permission', { permission }),
+    recordUiCrash: (kind) => call('record_ui_crash', { kind }),
+    onCrashPending: (handler) =>
+      listen<CrashReportsDto>(CRASH_EVENT, (e) => {
         handler(e.payload);
       }),
   };

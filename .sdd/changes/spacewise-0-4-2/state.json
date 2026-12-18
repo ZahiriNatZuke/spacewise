@@ -4,9 +4,9 @@
   "title": "Spacewise 0.4.2: vista de terminal en vivo y resultados honestos al parar",
   "mode": "lite",
   "traceability": "strict",
-  "status": "verifying",
+  "status": "closed",
   "createdAt": "2026-12-17T23:18:50.640Z",
-  "updatedAt": "2026-12-18T00:34:57.469Z",
+  "updatedAt": "2026-12-18T01:25:33.667Z",
   "gates": {
     "spec": {
       "status": "approved",
@@ -27,16 +27,16 @@
       "actor": "user"
     },
     "conformance": {
-      "status": "pending",
-      "updatedAt": null,
-      "evidence": null,
-      "actor": null
+      "status": "approved",
+      "updatedAt": "2026-12-18T00:36:37.027Z",
+      "evidence": "Dos revisiones independientes, una por mitad de los requisitos, con los diez hallazgos corregidos, y revisión de seguridad sin hallazgos (review.md)",
+      "actor": "user"
     },
     "memory": {
-      "status": "pending",
-      "updatedAt": null,
-      "evidence": null,
-      "actor": null
+      "status": "approved",
+      "updatedAt": "2026-12-18T01:25:33.393Z",
+      "evidence": "Decisiones de la 0.4.2 y gotcha del menú de sistema en la nota del proyecto del vault",
+      "actor": "user"
     }
   },
   "history": [
@@ -98,6 +98,43 @@
       "at": "2026-12-18T00:34:57.469Z",
       "evidence": "Rust 1107, vitest 702, e2e 31 y 15 de wide, recorrido real 14/14, lint y formato en verde",
       "actor": "user"
+    },
+    {
+      "type": "transition",
+      "from": "verifying",
+      "to": "result-review",
+      "at": "2026-12-18T00:36:26.524Z",
+      "reason": "Verificación completa"
+    },
+    {
+      "type": "gate",
+      "gate": "conformance",
+      "status": "approved",
+      "at": "2026-12-18T00:36:37.027Z",
+      "evidence": "Dos revisiones independientes, una por mitad de los requisitos, con los diez hallazgos corregidos, y revisión de seguridad sin hallazgos (review.md)",
+      "actor": "user"
+    },
+    {
+      "type": "transition",
+      "from": "result-review",
+      "to": "closing",
+      "at": "2026-12-18T01:25:33.147Z",
+      "reason": "PR #23 mezclado en main y tag v0.4.2 subido"
+    },
+    {
+      "type": "gate",
+      "gate": "memory",
+      "status": "approved",
+      "at": "2026-12-18T01:25:33.393Z",
+      "evidence": "Decisiones de la 0.4.2 y gotcha del menú de sistema en la nota del proyecto del vault",
+      "actor": "user"
+    },
+    {
+      "type": "transition",
+      "from": "closing",
+      "to": "closed",
+      "at": "2026-12-18T01:25:33.667Z",
+      "reason": "Cambio terminado; publicación de la v0.4.2 en marcha"
     }
   ]
 }

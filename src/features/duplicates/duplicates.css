@@ -30,11 +30,6 @@
   gap: var(--space-3);
 }
 
-.duplicates-progress progress {
-  inline-size: 100%;
-  accent-color: var(--color-ok);
-}
-
 .duplicates-summary {
   margin: 0;
   font-weight: var(--font-weight-semibold);

@@ -156,7 +156,14 @@ pub fn run_plan(
         unattended: true,
     };
     let report = cleaner
-        .confirm_observed(&request, &CancelToken::new(), None, Some(&sizer), None)
+        .confirm_observed(
+            &request,
+            &CancelToken::new(),
+            None,
+            Some(&sizer),
+            None,
+            None,
+        )
         .map_err(|e| match e {
             ConfirmError::Busy => CleanFail::Busy,
             ConfirmError::Lock(e) => CleanFail::Other(e.to_string()),

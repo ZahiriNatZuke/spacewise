@@ -4,6 +4,53 @@ All notable changes to Spacewise are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 [Semantic Versioning](https://semver.org/).
 
+## [0.4.2] - 2026-12-17
+
+### Added
+
+- **Terminal view while cleaning:** when a tool cleans (npm, uv, pnpm, pip, NuGet, cargo…), its command and what it
+  answers show live between the progress bar and **Stop**. If the tool works without writing anything, the view says so,
+  with the time it has been running and how much space it has freed so far. It does not show when things only go to the
+  Recycle Bin.
+- **History you can see:** a chart with a column per cleanup, and inside each one a bar per thing cleaned, largest first,
+  with what stayed and why. The paths are one click further in.
+- **Time picker** for scheduled tasks: type it, move it with the arrow keys or pick it from a panel.
+- **uv warns that it can take minutes** when its cache is cleaned: it checks its files one by one.
+
+### Changed
+
+- **Going back to a drive is immediate:** the scans of the drives you looked at stay in memory and are still good for
+  cleaning, instead of being read again.
+- **Clicking the drive you are on** no longer takes you to its Summary, except from Settings.
+- **Full width everywhere:** every screen reaches the edge of the window on large monitors, also while scanning, when
+  empty and when something fails.
+- **Waiting shows:** preparing the list locks it and shows a progress bar, allowing a tool says that it is being checked
+  again. The spinning mark is now the bars of the Spacewise logo at work, and progress bars keep moving while a long step
+  runs.
+- **Settings on a single screen:** the links on the left take you to each group and mark the one you are reading. Each
+  control is next to its text.
+- **Scheduled cleanup:** the form has two steady columns with the same space everywhere, and nothing moves when you choose
+  an option.
+
+### Fixed
+
+- **"Nothing was deleted" after stopping a tool** that had already freed space: the result now says how much.
+- **The 15-minute limit** cut tools that were still working. It now counts only the time without any activity.
+- **"Could not read what can be cleaned"** when switching between two drives while one of them was still opening.
+- **A drive already scanned** showed up as if it had never been scanned after scanning another one.
+- **The bar of the selected drive** lost its colors after cancelling a scan or switching drives.
+- **Columns jumped** on large monitors when a row or "Protected" was opened. Each block now stays in its column.
+- **The bar of "Emptying the Recycle Bin"** lines up with its text.
+- **History called almost everything "Another cleanup"** when the drive had no scan open. It now always says what it was.
+- **History counted what a tool was expected to free.** It now shows what was measured on the drive, also when you stopped
+  the tool halfway.
+- **The right side of History fell to the bottom** of the page after exporting the log, or cancelling it.
+- **"Could not read this folder"** in Explore when another drive finished opening in the background.
+- **The form of a scheduled task** lost the space between its parts on large monitors, and its columns started at different
+  heights.
+- **"Try again" on what failed** works while you look at another drive.
+- **Changing screens** kept the scroll of the one you left. Each screen now starts at the top.
+
 ## [0.4.1] - 2026-12-17
 
 ### Added

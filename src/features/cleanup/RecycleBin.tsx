@@ -1,3 +1,4 @@
+import { Loader } from '../../components/Loader';
 import { useState } from 'react';
 
 import { useApp } from '../../app/state';
@@ -87,7 +88,7 @@ export function BinMessage({ drive }: { drive: DriveDto }) {
     return (
       <div role="status" aria-busy="true" className="clean-note bin-working">
         <p>{t('cleanup.bin.workingText', { drive: untrustedLabel(driveDisplayName(drive)) })}</p>
-        <span className="loading-bar" aria-hidden="true" />
+        <Loader />
       </div>
     );
   }

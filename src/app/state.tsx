@@ -11,7 +11,7 @@ import {
 } from 'react';
 import type { ReactNode } from 'react';
 
-import { progressId } from '../features/cleanup/session';
+import { progressId, withOutput } from '../features/cleanup/session';
 import type {
   BinOutcome,
   CleanupNotice,
@@ -123,6 +123,8 @@ export interface AppState {
   bins: Readonly<Record<string, RecycleBinDto | null>>;
   /** Disco cuya Papelera se está vaciando. */
   emptying: string | null;
+  /** Discos analizados en esta sesión: al volver a uno se recupera su análisis (0.4.2). */
+  analyzed: readonly string[];
   /** Cómo acabó el último vaciado. */
   binOutcome: BinOutcome | null;
   /**
@@ -154,6 +156,8 @@ type Action =
   | { type: 'cloud-mapped'; letter: string; scanId: number }
   | { type: 'drives-loaded'; drives: DriveDto[] }
   | { type: 'drives-failed' }
+  /** El motor ya no tiene ese análisis en memoria. */
+  | { type: 'scan-gone'; scanId: number }
   | { type: 'scan-done'; letter: string; scanId: number; stats?: ScanStats }
   | { type: 'size-mode'; mode: SizeMode }
   | { type: 'theme'; theme: ThemeChoice }
@@ -165,7 +169,8 @@ type Action =
   | { type: 'saved-listed'; scans: readonly SavedScanDto[] }
   | { type: 'saved-loading'; letter: string }
   | { type: 'saved-failed'; letter: string }
-  | { type: 'saved-loaded'; letter: string; loaded: LoadedScanDto }
+  /** `stay`: se recuperó al volver al disco, no para explorarlo; la vista no cambia. */
+  | { type: 'saved-loaded'; letter: string; loaded: LoadedScanDto; stay?: boolean }
   | { type: 'saved-forgotten' }
   | { type: 'recommendations-changed'; scanId: number; ids: readonly (number | null)[] };
 
@@ -197,9 +202,12 @@ function remapIds(list: readonly number[], ids: readonly (number | null)[]): num
   return out;
 }
 
-/** Id del árbol que el motor tiene en memoria según lo que sabe la interfaz, o `null`. */
+/** Id del análisis en memoria del disco elegido según lo que sabe la interfaz, o `null`. */
 export function memoryScanId(state: AppState): number | null {
-  return state.readOnly?.scanId ?? Object.values(state.results)[0]?.scanId ?? null;
+  if (state.drive === null) return null;
+  return state.readOnly?.letter === state.drive
+    ? state.readOnly.scanId
+    : (state.results[state.drive]?.scanId ?? null);
 }
 
 /**
@@ -212,7 +220,10 @@ export function reducer(state: AppState, action: Action): AppState {
   return {
     ...next,
     view:
-      next.drive === action.letter && next.view === 'summary' && next.cloud === null
+      action.stay !== true &&
+      next.drive === action.letter &&
+      next.view === 'summary' &&
+      next.cloud === null
         ? 'explorer'
         : next.view,
     loadingSaved: next.loadingSaved === action.letter ? null : next.loadingSaved,
@@ -228,12 +239,13 @@ function reduce(state: AppState, action: Action): AppState {
     case 'cloud-mapped':
       return { ...state, cloudMap: { letter: action.letter, scanId: action.scanId } };
     case 'drive':
-      // Pulsar el disco ya elegido lleva a su Resumen. Pulsar otro conserva la vista de abajo
-      // (Explorar, Limpieza, Historial, Ajustes): se carga la del disco nuevo, sin resetearla.
+      // Elegir un disco conserva la vista, también si ya era el elegido (0.4.2): al alternar entre
+      // dos, un clic de más no debe sacar de Limpieza. Solo desde Ajustes, que no es de ningún
+      // disco, el ya elegido lleva a su Resumen.
       return action.letter === state.drive
-        ? state.view === 'summary' && state.cloud === null
+        ? state.cloud === null && state.view !== 'settings'
           ? state
-          : { ...state, view: 'summary', cloud: null }
+          : { ...state, view: state.view === 'settings' ? 'summary' : state.view, cloud: null }
         : {
             ...state,
             cloud: null,
@@ -264,14 +276,15 @@ function reduce(state: AppState, action: Action): AppState {
     case 'drives-failed':
       return { ...state, drives: { status: 'error' } };
     case 'scan-done': {
-      // El motor conserva un solo árbol: el resto de unidades (y un guardado cargado) sale de
-      // memoria; su último escaneo sigue guardado en disco.
+      // Cada disco conserva su análisis (0.4.2). Si el motor soltó alguno por memoria, `scan-gone`
+      // lo quita y se vuelve a abrir el guardado.
       const scanned =
         state.drives.status === 'ready'
           ? state.drives.drives.find((d) => d.letter === action.letter)
           : undefined;
       const before = state.results[action.letter];
       const results: Record<string, ScanStats> = {
+        ...state.results,
         [action.letter]: {
           ...(action.stats ?? {
             scanId: action.scanId,
@@ -290,21 +303,14 @@ function reduce(state: AppState, action: Action): AppState {
       const base = {
         ...state,
         results,
-        readOnly: null,
+        analyzed: state.analyzed.includes(action.letter)
+          ? state.analyzed
+          : [...state.analyzed, action.letter],
+        readOnly: state.readOnly?.letter === action.letter ? null : state.readOnly,
         // El análisis nuevo deja atrás el guardado que no se pudo abrir.
         savedError: state.savedError === action.letter ? null : state.savedError,
       };
-      if (action.letter !== state.drive) {
-        return state.scanId === null
-          ? base
-          : {
-              ...base,
-              scanId: null,
-              scanStats: null,
-              ...FRESH_SELECTION,
-              notice: planLost(state),
-            };
-      }
+      if (action.letter !== state.drive) return base;
       return action.scanId === state.scanId
         ? { ...base, scanStats: action.stats === undefined ? state.scanStats : stats }
         : {
@@ -314,6 +320,23 @@ function reduce(state: AppState, action: Action): AppState {
             ...FRESH_SELECTION,
             notice: planLost(state),
           };
+    }
+    case 'scan-gone': {
+      const results = Object.fromEntries(
+        Object.entries(state.results).filter(([, stats]) => stats.scanId !== action.scanId),
+      );
+      const readOnly = state.readOnly?.scanId === action.scanId ? null : state.readOnly;
+      return state.scanId === action.scanId
+        ? {
+            ...state,
+            results,
+            readOnly,
+            scanId: null,
+            scanStats: null,
+            ...FRESH_SELECTION,
+            notice: planLost(state),
+          }
+        : { ...state, results, readOnly };
     }
     case 'cleaned': {
       if (action.scanId !== state.scanId || action.ids.length === 0) return state;
@@ -378,8 +401,8 @@ function reduce(state: AppState, action: Action): AppState {
         };
         return {
           ...state,
-          results: { [letter]: stats },
-          readOnly: null,
+          results: { ...state.results, [letter]: stats },
+          readOnly: state.readOnly?.letter === letter ? null : state.readOnly,
           ...(state.drive === letter
             ? {
                 scanId: loaded.scan_id,
@@ -396,11 +419,19 @@ function reduce(state: AppState, action: Action): AppState {
           ? { ...state, scanId: loaded.scan_id }
           : state;
       }
+      const results = Object.fromEntries(
+        Object.entries(state.results).filter(([other]) => other !== letter),
+      );
+      // Se abrió mientras se miraba otro disco: lo que se ve no cambia.
+      if (state.drive !== letter) {
+        const shown = state.scanId !== null && state.scanId === state.readOnly?.scanId;
+        return shown ? state : { ...state, results, readOnly };
+      }
       return {
         ...state,
-        results: {},
+        results,
         readOnly,
-        scanId: state.drive === letter ? loaded.scan_id : null,
+        scanId: loaded.scan_id,
         scanStats: null,
         ...FRESH_SELECTION,
         notice: planLost(state),
@@ -421,7 +452,13 @@ function reduce(state: AppState, action: Action): AppState {
     case 'recommendations-changed': {
       const revision = state.recommendationsRevision + 1;
       // Los ids guardados son del análisis elegido: los de otro no se tocan.
-      if (action.scanId !== state.scanId) return { ...state, recommendationsRevision: revision };
+      if (action.scanId !== state.scanId) {
+        return {
+          ...state,
+          recommendationsRevision: revision,
+          plan: state.plan?.scanId === action.scanId ? null : state.plan,
+        };
+      }
       const { ids } = action;
       const focus = state.focusCandidate === null ? null : (ids[state.focusCandidate] ?? null);
       return {
@@ -513,6 +550,11 @@ function reduce(state: AppState, action: Action): AppState {
         },
       };
     }
+    case 'run-output': {
+      const { run } = state;
+      if (run === null || progressId(run) !== action.event.plan_id) return state;
+      return { ...state, run: { ...run, outputs: withOutput(run.outputs, action.event) } };
+    }
     case 'run-stopping':
       return state.run === null ? state : { ...state, run: { ...state.run, stopping: true } };
     case 'run-finished':
@@ -550,6 +592,7 @@ function reduce(state: AppState, action: Action): AppState {
 }
 
 export const INITIAL_STATE: AppState = {
+  analyzed: [],
   view: 'summary',
   drive: null,
   drives: { status: 'loading' },
@@ -626,7 +669,9 @@ interface AppContextValue {
    * `state.loadingSaved` dice cuál, y `state.savedError` si no se pudo (p. ej. el fichero no pasó la
    * validación y se descartó).
    */
-  loadSaved: (letter: string) => void;
+  loadSaved: (letter: string, stay?: boolean) => void;
+  /** El motor ya no tiene ese análisis: se olvida, y se vuelve a abrir el guardado si lo hay. */
+  scanGone: (scanId: number) => void;
   /** Los escaneos guardados se borraron (Ajustes): un guardado en memoria se fue con ellos. */
   forgetSaved: () => void;
 }
@@ -829,6 +874,7 @@ export function AppProvider({ api, children }: { api: IpcApi; children: ReactNod
   }, [api]);
 
   const setTheme = useCallback((theme: ThemeChoice) => dispatch({ type: 'theme', theme }), []);
+  const scanGone = useCallback((gone: number) => dispatch({ type: 'scan-gone', scanId: gone }), []);
   const setView = useCallback((view: View) => dispatch({ type: 'view', view }), []);
   const selectDrive = useCallback((letter: string) => dispatch({ type: 'drive', letter }), []);
   const selectCloud = useCallback((letter: string) => dispatch({ type: 'cloud', letter }), []);
@@ -883,13 +929,13 @@ export function AppProvider({ api, children }: { api: IpcApi; children: ReactNod
   }, [api, binDrive, inCleanup]);
   const openingSaved = useRef<Promise<void>>(Promise.resolve());
   const loadSaved = useCallback(
-    (letter: string) => {
+    (letter: string, stay = false) => {
       dispatch({ type: 'saved-loading', letter });
       // El motor abre uno a la vez: el de otra unidad espera su turno.
       openingSaved.current = openingSaved.current.then(async () => {
         try {
           const loaded = await api.loadSavedScan(letter);
-          dispatch({ type: 'saved-loaded', letter, loaded });
+          dispatch({ type: 'saved-loaded', letter, loaded, stay });
         } catch {
           // Un fichero que no pasó la validación ya no está: la lista se pone al día.
           dispatch({ type: 'saved-failed', letter });
@@ -899,6 +945,11 @@ export function AppProvider({ api, children }: { api: IpcApi; children: ReactNod
     },
     [api, refreshSaved],
   );
+  // Un disco sin análisis guardado en la lista: quizá no se pudo leer la última vez (0.4.2).
+  const unlisted = state.drive !== null && state.saved[state.drive] === undefined;
+  useEffect(() => {
+    if (unlisted) refreshSaved();
+  }, [unlisted, state.drive, refreshSaved]);
   const forgetSaved = useCallback(() => {
     dispatch({ type: 'saved-forgotten' });
     refreshSaved();
@@ -934,6 +985,7 @@ export function AppProvider({ api, children }: { api: IpcApi; children: ReactNod
       refreshDrives,
       refreshSaved,
       loadSaved,
+      scanGone,
       forgetSaved,
     }),
     [
@@ -956,6 +1008,7 @@ export function AppProvider({ api, children }: { api: IpcApi; children: ReactNod
       refreshDrives,
       refreshSaved,
       loadSaved,
+      scanGone,
       forgetSaved,
     ],
   );

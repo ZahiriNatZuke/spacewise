@@ -14,6 +14,7 @@ import type {
   CleanItemDto,
   ApprovedToolDto,
   CleanReportDto,
+  CleanupOutputEvent,
   CleanupProgressEvent,
   CloudStorageDto,
   DeleteLocalDataDto,
@@ -44,6 +45,7 @@ import type {
   ManualReportDto,
   NodeView,
   OplogPage,
+  RuleNameDto,
   OplogRun,
   OthersView,
   PreviewCommandDto,
@@ -484,6 +486,12 @@ const SHAPES: Record<string, Req> = {
     moved_to_recycle_bin_bytes: num,
     gain,
   }),
+  cleanup_output_event: obj<CleanupOutputEvent>({
+    plan_id: str,
+    id: num,
+    lines: arr(str),
+    freed: opt(num),
+  }),
   cleanup_progress_event: obj<CleanupProgressEvent>({
     plan_id: str,
     done: num,
@@ -579,6 +587,7 @@ const SHAPES: Record<string, Req> = {
     offset: num,
     next: opt(num),
     runs: arr(obj<OplogRun>({ id: str, day: bool, records: arr(any), omitted: opt(num) })),
+    rules: arr(obj<RuleNameDto>({ rule_id: str, name_es: str, name_en: str })),
   }),
   export: obj<ExportDto>({ exported: bool, lines: num }),
   progress_event: obj<ProgressEvent>({

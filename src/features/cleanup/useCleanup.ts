@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef } from 'react';
 
-import type { IpcApi, RecycleBinDto } from '../../ipc/types';
+import type { CleanupOutputEvent, IpcApi, RecycleBinDto } from '../../ipc/types';
 import { cleanedCandidateIds } from './cleanup-model';
 import {
   binProblem,
@@ -23,6 +23,7 @@ export type CleanupAction =
   | { type: 'plan-closed' }
   | { type: 'run-started'; run: CleanupRun }
   | { type: 'run-progress'; event: Parameters<Parameters<IpcApi['onCleanupProgress']>[0]>[0] }
+  | { type: 'run-output'; event: CleanupOutputEvent }
   | { type: 'run-stopping' }
   | { type: 'run-finished'; run: CleanupRun }
   | { type: 'run-failed'; notice: CleanupNotice }
@@ -66,25 +67,33 @@ export function useCleanup(
 
   useEffect(() => {
     let alive = true;
-    let unlisten: (() => void) | null = null;
+    const unlisten: (() => void)[] = [];
+    const keep = (listening: Promise<() => void>) => {
+      void listening.then(
+        (fn) => {
+          if (alive) unlisten.push(fn);
+          else fn();
+        },
+        () => undefined,
+      );
+    };
     try {
-      void api
-        .onCleanupProgress((event) => {
+      keep(
+        api.onCleanupProgress((event) => {
           if (alive) dispatch({ type: 'run-progress', event });
-        })
-        .then(
-          (fn) => {
-            if (alive) unlisten = fn;
-            else fn();
-          },
-          () => undefined,
-        );
+        }),
+      );
+      keep(
+        api.onCleanupOutput((event) => {
+          if (alive) dispatch({ type: 'run-output', event });
+        }),
+      );
     } catch {
-      // Sin el evento se limpia igual; solo falta la cuenta.
+      // Sin los eventos se limpia igual; solo faltan la cuenta y la vista de terminal.
     }
     return () => {
       alive = false;
-      unlisten?.();
+      for (const fn of unlisten) fn();
     };
   }, [api, dispatch]);
 
@@ -98,6 +107,7 @@ export function useCleanup(
         progress: null,
         started: [],
         finished: [],
+        outputs: [],
         stepSince: null,
         stopping: false,
       } as const;
@@ -187,6 +197,7 @@ export function useCleanup(
         progress: null,
         started: [],
         finished: [],
+        outputs: [],
         stepSince: null,
         stopping: false,
       } as const;

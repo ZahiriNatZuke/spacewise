@@ -6,6 +6,7 @@ import { AppProvider, useApp } from '../../app/state';
 import { I18nProvider } from '../../i18n';
 import { createMockIpc } from '../../ipc/mock';
 import type { DeleteLocalDataDto, IpcApi } from '../../ipc/types';
+import { readingGroup } from './groups';
 import { SettingsScreen } from './SettingsScreen';
 
 function withOverrides(api: IpcApi, overrides: Partial<IpcApi>): IpcApi {
@@ -324,27 +325,37 @@ describe('Ajustes: tres grupos (REQ-026)', () => {
     const { api } = createMockIpc();
     const user = userEvent.setup();
     setup(api);
-    const headings = () => screen.getAllByRole('heading', { level: 2 }).map((h) => h.textContent);
     await screen.findByRole('heading', { name: 'Idioma' });
-    expect(headings()).toEqual([
-      'Idioma',
-      'Tema',
-      'Patrones además del color',
-      'Buscar actualizaciones al abrir la app',
-    ]);
-    await openGroup(user, 'Qué se limpia');
-    expect(headings()).toEqual([
-      'Carpetas que no se tocan',
-      'Herramientas permitidas',
-      'Limpieza programada',
-    ]);
-    await openGroup(user, 'Avanzado');
-    expect(headings()).toEqual(
-      expect.arrayContaining(['Tamaño que se muestra', 'Análisis guardados', 'Datos locales']),
+    const headings = (level: number) =>
+      screen.getAllByRole('heading', { level }).map((h) => h.textContent);
+    // Una sola pantalla: los tres grupos y todos sus ajustes a la vez, sin abrir nada.
+    expect(headings(2)).toEqual(['General', 'Qué se limpia', 'Avanzado']);
+    expect(headings(3)).toEqual(
+      expect.arrayContaining([
+        'Idioma',
+        'Tema',
+        'Patrones además del color',
+        'Buscar actualizaciones al abrir la app',
+        'Carpetas que no se tocan',
+        'Herramientas permitidas',
+        'Limpieza programada',
+        'Tamaño que se muestra',
+        'Análisis guardados',
+        'Datos locales',
+      ]),
     );
+    await openGroup(user, 'Avanzado');
     expect(screen.getByRole('button', { name: 'Avanzado' }).getAttribute('aria-current')).toBe(
       'true',
     );
+    expect(document.activeElement).toBe(screen.getByRole('heading', { name: 'Avanzado' }));
+    expect(screen.getByRole('heading', { name: 'Idioma' })).not.toBeNull();
+  });
+
+  it('el índice marca el grupo que se está leyendo', () => {
+    expect(readingGroup([16, 500, 900], false)).toBe('general');
+    expect(readingGroup([-400, 100, 500], false)).toBe('cleaning');
+    expect(readingGroup([-400, 300, 500], true)).toBe('advanced');
   });
 
   it('la limpieza programada ya no se configura aquí: lleva a Limpieza', async () => {

@@ -20,8 +20,8 @@ use std::os::windows::ffi::OsStrExt;
 use std::os::windows::io::{FromRawHandle, OwnedHandle};
 use std::path::Path;
 use std::ptr::null_mut;
-use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -48,6 +48,8 @@ use windows::Win32::System::Threading::{
     STARTUPINFOEXW, STARTUPINFOW, TerminateProcess, UpdateProcThreadAttribute, WaitForSingleObject,
 };
 use windows::core::{PCWSTR, PWSTR};
+
+use crate::live::{LiveSink, LiveText, LiveUpdate, Stream};
 
 /// Result of one launch.
 #[derive(Debug)]
@@ -86,6 +88,10 @@ pub struct Watch<'a> {
     pub lock_markers: &'static [&'static str],
     /// How long a tool may wait on a lock before the job is ended.
     pub lock_grace: Duration,
+    /// The longest a launch may last, even if it is working all the time.
+    pub max_time: Duration,
+    /// Hears what the tool prints while it runs.
+    pub live: Option<&'a LiveSink<'a>>,
 }
 
 /// How often the wait looks at the cancel flag and the lock markers.
@@ -251,6 +257,7 @@ fn read_capped(
     cap: usize,
     markers: &'static [&'static str],
     saw_marker: &AtomicBool,
+    live: Option<(&Mutex<LiveText>, Stream)>,
 ) -> (Vec<u8>, bool) {
     let mut out = Vec::new();
     let mut truncated = false;
@@ -260,6 +267,9 @@ fn read_capped(
     while let Ok(n) = file.read(&mut buf) {
         if n == 0 {
             break;
+        }
+        if let Some((text, stream)) = live {
+            lock(text).push(stream, &buf[..n]);
         }
         if !markers.is_empty() {
             tail.extend_from_slice(&buf[..n]);
@@ -283,6 +293,10 @@ fn read_capped(
         }
     }
     (out, truncated)
+}
+
+fn lock(text: &Mutex<LiveText>) -> MutexGuard<'_, LiveText> {
+    text.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
 /// What the whole job has done so far: CPU time (100 ns units) and file operations. A tool that
@@ -311,9 +325,12 @@ fn job_activity(job: &Handle) -> Option<(i64, u64)> {
 /// it waits is working: it got the lock (uv prunes a big cache without printing anything).
 const WORKING_CPU: i64 = 200_000;
 const WORKING_OPS: u64 = 50;
+/// A silent tool is told to the observer this often, so the screen can say what it has freed.
+const LIVE_EVERY: Duration = Duration::from_secs(1);
 
 /// Launches `exe` with `command_line`, `env_block` and `cwd`, captures its output and waits up
-/// to `timeout`, ending the job early as `watch` says. The environment block must be UTF-16,
+/// to `timeout` without any activity (CPU or file operations) or `watch.max_time` in all, ending
+/// the job early as `watch` says. The environment block must be UTF-16,
 /// `NUL`-separated and double-`NUL` ended.
 ///
 /// # Errors
@@ -399,18 +416,38 @@ pub fn spawn_capture(
     let out_waits = Arc::new(AtomicBool::new(false));
     let err_waits = Arc::new(AtomicBool::new(false));
     let markers = watch.lock_markers;
+    let text = watch
+        .live
+        .map(|_| Arc::new(Mutex::new(LiveText::default())));
+    let tell = |lines: &[String]| {
+        if let Some(live) = watch.live {
+            live(&LiveUpdate { lines });
+        }
+    };
     let out_t = thread::spawn({
         let f = out_r.into_file();
         let saw = Arc::clone(&out_waits);
-        move || read_capped(f, cap, markers, &saw)
+        let text = text.clone();
+        move || {
+            let live = text.as_deref().map(|t| (t, Stream::Out));
+            read_capped(f, cap, markers, &saw, live)
+        }
     });
     let err_t = thread::spawn({
         let f = err_r.into_file();
         let saw = Arc::clone(&err_waits);
-        move || read_capped(f, cap, markers, &saw)
+        let text = text.clone();
+        move || {
+            let live = text.as_deref().map(|t| (t, Stream::Err));
+            read_capped(f, cap, markers, &saw, live)
+        }
     });
 
     let started = Instant::now();
+    tell(&[]);
+    let mut told = started;
+    let mut last_work = started;
+    let mut last_seen: Option<(i64, u64)> = None;
     let mut waiting_since: Option<Instant> = None;
     let mut last_activity: Option<(i64, u64)> = None;
     let mut stopped = None;
@@ -425,9 +462,30 @@ pub fn spawn_capture(
             stopped = Some(Stopped::Cancelled);
             break;
         }
+        if let Some(text) = &text {
+            let mut text = lock(text);
+            let lines = text
+                .take_fresh()
+                .or_else(|| (told.elapsed() >= LIVE_EVERY).then(|| text.lines()));
+            // The reader of the pipe must not wait for the observer.
+            drop(text);
+            if let Some(lines) = lines {
+                tell(&lines);
+                told = Instant::now();
+            }
+        }
+        let now = job_activity(&job);
+        if let Some((cpu, ops)) = now {
+            let moved = last_seen.is_none_or(|(cpu_then, ops_then)| {
+                cpu - cpu_then >= WORKING_CPU || ops != ops_then
+            });
+            if moved {
+                last_work = Instant::now();
+                last_seen = now;
+            }
+        }
         if out_waits.load(Ordering::SeqCst) || err_waits.load(Ordering::SeqCst) {
             // Busy since the last poll: it got the lock and works in silence.
-            let now = job_activity(&job);
             let working = match (last_activity, now) {
                 (Some((cpu, ops)), Some((cpu_now, ops_now))) => {
                     cpu_now - cpu >= WORKING_CPU || ops_now.saturating_sub(ops) >= WORKING_OPS
@@ -448,7 +506,7 @@ pub fn spawn_capture(
             waiting_since = None;
             last_activity = None;
         }
-        if started.elapsed() >= timeout {
+        if last_work.elapsed() >= timeout || started.elapsed() >= watch.max_time {
             timed_out = true;
             break;
         }
@@ -470,6 +528,10 @@ pub fn spawn_capture(
     drop(process);
     let (stdout, stdout_truncated) = out_t.join().unwrap_or_default();
     let (stderr, stderr_truncated) = err_t.join().unwrap_or_default();
+    // What it printed right before it ended.
+    if let Some(lines) = text.and_then(|t| lock(&t).take_fresh()) {
+        tell(&lines);
+    }
     Ok(RawOutcome {
         exit_code,
         timed_out,

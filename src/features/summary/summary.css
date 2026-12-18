@@ -669,9 +669,8 @@
   margin-top: var(--space-2);
 }
 
-.unscanned-loading progress {
-  inline-size: 100%;
-  accent-color: var(--color-ok);
+.unscanned-loading p {
+  margin: 0;
 }
 
 /* Lo recuperable y la Papelera: una línea y su botón; la lista está en Limpieza. */
@@ -722,17 +721,6 @@
   padding-inline: var(--space-2);
   border-start-start-radius: 0;
   border-end-start-radius: 0;
-}
-
-.scan-split .btn-icon {
-  display: block;
-  width: var(--size-icon);
-  height: var(--size-icon);
-  fill: none;
-  stroke: currentColor;
-  stroke-width: var(--stroke-icon);
-  stroke-linecap: round;
-  stroke-linejoin: round;
 }
 
 .scan-menu {

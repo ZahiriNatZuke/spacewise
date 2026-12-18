@@ -2,6 +2,7 @@ import { invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
 
 import {
+  CLEANUP_OUTPUT_EVENT,
   CLEANUP_PROGRESS_EVENT,
   DUPLICATES_PROGRESS_EVENT,
   ERROR_CODES,
@@ -10,6 +11,7 @@ import {
   PROGRESS_EVENT,
   RECOMMENDATIONS_EVENT,
   SAVED_EVENT,
+  type CleanupOutputEvent,
   type CleanupProgressEvent,
   type DuplicatesProgressEvent,
   type ErrorCode,
@@ -170,6 +172,10 @@ export function createClient(): IpcApi {
       call('recycle_duplicates', { scanId, searchId, selections }),
     onCleanupProgress: (handler) =>
       listen<CleanupProgressEvent>(CLEANUP_PROGRESS_EVENT, (e) => {
+        handler(e.payload);
+      }),
+    onCleanupOutput: (handler) =>
+      listen<CleanupOutputEvent>(CLEANUP_OUTPUT_EVENT, (e) => {
         handler(e.payload);
       }),
     onDuplicatesProgress: (handler) =>

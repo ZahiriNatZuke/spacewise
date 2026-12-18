@@ -2,7 +2,6 @@
   display: flex;
   flex-direction: column;
   gap: var(--space-3);
-  max-width: var(--size-page-max);
   color: var(--color-ink);
 }
 .sched h2,
@@ -55,31 +54,73 @@
 .sched-banner {
   border-color: var(--color-warn);
 }
-.sched-form fieldset {
+.sched-form {
+  gap: 0;
+  padding: var(--space-5);
+}
+.sched-form > h2 + p {
+  margin-top: var(--space-1);
+}
+/* Una sola regla para todo el formulario: cada bloque lleva el mismo aire encima y debajo de su
+   filete, a una o a dos columnas. */
+.sched-cols,
+.sched-col {
   display: flex;
   flex-direction: column;
-  gap: var(--space-1);
+  min-width: 0;
+}
+.sched-cols {
+  margin-top: var(--space-5);
+}
+.sched-form :is(fieldset, .time-field) {
   margin: 0;
-  padding: var(--space-3) 0 0;
+  padding: var(--space-5) 0;
   border: 0;
   border-top: var(--stroke-rule) solid var(--color-rule);
 }
-.sched-tune {
-  margin-inline-start: var(--space-6);
+.sched-form fieldset {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-width: 0;
 }
 .sched-form legend {
   float: left;
   padding: 0;
   font-weight: var(--font-weight-semibold);
 }
-.sched-form :is(input[type='text'], input[type='time']) {
-  inline-size: var(--size-field-sm);
-}
 .sched-form label {
   display: flex;
   align-items: center;
   gap: var(--space-2);
   min-height: var(--size-hit-min);
+}
+.sched-days {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(var(--size-day), 1fr));
+  gap: var(--space-2);
+}
+.sched-tune {
+  margin-inline-start: calc(var(--size-check) + var(--space-2));
+}
+/* Rótulos y campos en dos columnas alineadas. */
+.sched-tune-fields {
+  display: grid;
+  grid-template-columns: max-content var(--size-time);
+  gap: var(--space-2) var(--space-4);
+  margin-top: var(--space-2);
+}
+.sched-tune-fields label {
+  display: grid;
+  grid-column: 1 / -1;
+  grid-template-columns: subgrid;
+}
+.sched-form .sched-problem {
+  padding: 0 0 var(--space-5) var(--space-5);
+}
+.sched-form .sched-actions {
+  padding-top: var(--space-5);
+  border-top: var(--stroke-rule) solid var(--color-rule);
 }
 .sched-actions {
   display: flex;
@@ -102,16 +143,11 @@
     display: grid;
     grid-template-columns: repeat(auto-fill, minmax(var(--size-card-min), 1fr));
   }
-  .sched-form {
-    display: block;
-    column-count: 2;
-    column-gap: var(--space-8);
+  .sched-cols {
+    flex-direction: row;
+    gap: var(--space-8);
   }
-  .sched-form > * {
-    break-inside: avoid;
-    margin-bottom: var(--space-3);
-  }
-  .sched-form > :is(.sched-actions, .sched-problem, h2, h3) {
-    column-span: all;
+  .sched-cols > .sched-col {
+    flex: 1 1 0;
   }
 }

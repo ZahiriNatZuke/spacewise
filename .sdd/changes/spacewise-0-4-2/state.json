@@ -1,0 +1,103 @@
+{
+  "schemaVersion": 1,
+  "slug": "spacewise-0-4-2",
+  "title": "Spacewise 0.4.2: vista de terminal en vivo y resultados honestos al parar",
+  "mode": "lite",
+  "traceability": "strict",
+  "status": "verifying",
+  "createdAt": "2026-12-17T23:18:50.640Z",
+  "updatedAt": "2026-12-18T00:34:57.469Z",
+  "gates": {
+    "spec": {
+      "status": "approved",
+      "updatedAt": "2026-12-17T23:22:34.270Z",
+      "evidence": "El dueño confirmó el alcance el 2026-12-17; plan lite revisado en sesión",
+      "actor": "user"
+    },
+    "plan": {
+      "status": "approved",
+      "updatedAt": "2026-12-17T23:22:34.270Z",
+      "evidence": "El dueño confirmó el alcance el 2026-12-17; plan lite revisado en sesión",
+      "actor": "user"
+    },
+    "quality": {
+      "status": "approved",
+      "updatedAt": "2026-12-18T00:34:57.469Z",
+      "evidence": "Rust 1107, vitest 702, e2e 31 y 15 de wide, recorrido real 14/14, lint y formato en verde",
+      "actor": "user"
+    },
+    "conformance": {
+      "status": "pending",
+      "updatedAt": null,
+      "evidence": null,
+      "actor": null
+    },
+    "memory": {
+      "status": "pending",
+      "updatedAt": null,
+      "evidence": null,
+      "actor": null
+    }
+  },
+  "history": [
+    {
+      "type": "transition",
+      "from": null,
+      "to": "understanding",
+      "at": "2026-12-17T23:18:50.640Z",
+      "reason": "SDD change created"
+    },
+    {
+      "type": "transition",
+      "from": "understanding",
+      "to": "specifying",
+      "at": "2026-12-17T23:22:33.694Z",
+      "reason": "Alcance confirmado por el dueño"
+    },
+    {
+      "type": "gate",
+      "gate": "spec",
+      "status": "approved",
+      "at": "2026-12-17T23:22:34.270Z",
+      "evidence": "El dueño confirmó el alcance el 2026-12-17; plan lite revisado en sesión",
+      "actor": "user"
+    },
+    {
+      "type": "gate",
+      "gate": "plan",
+      "status": "approved",
+      "at": "2026-12-17T23:22:34.270Z",
+      "evidence": "El dueño confirmó el alcance el 2026-12-17; plan lite revisado en sesión",
+      "actor": "user"
+    },
+    {
+      "type": "transition",
+      "from": "specifying",
+      "to": "planning",
+      "at": "2026-12-17T23:22:56.724Z",
+      "reason": "Spec y plan aprobados"
+    },
+    {
+      "type": "transition",
+      "from": "planning",
+      "to": "implementing",
+      "at": "2026-12-17T23:22:57.044Z",
+      "reason": "Spec y plan aprobados"
+    },
+    {
+      "type": "transition",
+      "from": "implementing",
+      "to": "verifying",
+      "at": "2026-12-18T00:34:57.231Z",
+      "reason": "Implementación y revisiones terminadas"
+    },
+    {
+      "type": "gate",
+      "gate": "quality",
+      "status": "approved",
+      "at": "2026-12-18T00:34:57.469Z",
+      "evidence": "Rust 1107, vitest 702, e2e 31 y 15 de wide, recorrido real 14/14, lint y formato en verde",
+      "actor": "user"
+    }
+  ]
+}

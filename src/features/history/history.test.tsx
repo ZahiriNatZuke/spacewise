@@ -6,6 +6,7 @@ import { I18nProvider, type Language } from '../../i18n';
 import { createMockIpc } from '../../ipc/mock';
 import type { DriveDto, IpcApi, OplogRecord, OplogRun, RecycleBinDto } from '../../ipc/types';
 import { describeRuns, groupHistory, reasonOf } from './history-model';
+import { runColumns, share, summarizeRun } from './run-summary';
 import { HistoryScreen } from './HistoryScreen';
 
 const GIB = 1024 ** 3;
@@ -49,6 +50,7 @@ async function setup(runs: OplogRun[], { language = 'es', bin, drive = false }: 
         offset,
         ...(end < runs.length ? { next: end } : {}),
         runs: runs.slice(offset, end),
+        rules: [{ rule_id: 'regla-sin-analisis', name_es: 'Caché de uv', name_en: 'uv cache' }],
       });
     },
   };
@@ -315,5 +317,117 @@ describe('HistoryScreen (REQ-025)', () => {
     await user.click(await screen.findByRole('button', { name: /Exportar registro/ }));
     expect(await screen.findByText(/Registro exportado: 25 líneas/)).toBeTruthy();
     expect(mock.controls.calls().find((c) => c.command === 'export_oplog')?.args).toEqual({});
+  });
+});
+
+describe('Historial con gráficos (0.4.2)', () => {
+  const mixed = () =>
+    run([
+      record({ rule: 'a', path: 'C:\\a1', size: 10 }),
+      record({ rule: 'b', path: 'C:\\b1', size: 500, action: 'command', result: 'command_ran' }),
+      record({ rule: 'a', path: 'C:\\a2', size: 90 }),
+      record({ rule: 'a', path: 'C:\\a3', size: 40, result: 'skipped:in_use' }),
+      record({ rule: 'c', path: 'C:\\c1', size: 900, result: 'skipped:in_use' }),
+      record({ rule: 'note', action: 'note', path: null, size: 0, result: 'algo' }),
+    ]);
+
+  it('junta cada regla en una barra, de mayor a menor, y aparta lo que no se limpió', () => {
+    const { done, left, maxBytes } = summarizeRun(describeRuns([mixed()])[0]!);
+    expect(done.map((g) => [g.entry.ruleId, g.doneBytes, g.leftBytes])).toEqual([
+      ['b', 500, 0],
+      ['a', 100, 40],
+    ]);
+    expect(done[1]!.items.map((i) => i.size)).toEqual([90, 40, 10]);
+    expect(left.map((g) => [g.entry.ruleId, g.leftBytes, g.reasons])).toEqual([
+      ['c', 900, ['history.reason.inUse']],
+    ]);
+    expect(maxBytes).toBe(900);
+  });
+
+  it('las columnas van de la más antigua a la más nueva y no mezclan Papelera con liberado', () => {
+    const columns = runColumns(
+      describeRuns([
+        run([emptyBin({ size: 100 })]),
+        run([
+          record({ size: 100 }),
+          record({ action: 'permanent_delete', result: 'freed', size: 7 }),
+        ]),
+        run([record({ size: 3, dry_run: true, result: 'dry_run' })]),
+      ]),
+    );
+    expect(columns.map((c) => [c.freed, c.recycled])).toEqual([
+      [7, 100],
+      [100, 0],
+    ]);
+  });
+
+  it('una cantidad minúscula se ve, y nada es nada', () => {
+    expect([share(0, 100), share(1, 1e9), share(50, 100), share(5, 0)]).toEqual([0, 0.5, 50, 0]);
+  });
+
+  it('pulsar una columna abre esa limpieza y solo esa', async () => {
+    const { user } = await setup([
+      run([record({ path: 'C:\\nueva' })]),
+      run([record({ path: 'C:\\vieja', time: '2026-12-01T10:00:00Z' })]),
+    ]);
+    const [older, newer] = within(await screen.findByRole('figure')).getAllByRole('button');
+    await user.click(older!);
+    expect(screen.getByText('C:\\vieja')).toBeTruthy();
+    expect(screen.queryByText('C:\\nueva')).toBeNull();
+    await user.click(newer!);
+    expect(screen.getByText('C:\\nueva')).toBeTruthy();
+    expect(screen.queryByText('C:\\vieja')).toBeNull();
+    expect(newer!.getAttribute('aria-pressed')).toBe('true');
+  });
+
+  it('el nombre de lo limpiado sale sin ningún análisis abierto', async () => {
+    await setup([run([record({ rule: 'regla-sin-analisis' })])]);
+    const text = (await rows())[0]!.textContent;
+    expect(text).toContain('Caché de uv');
+    expect(text).not.toContain('Otra limpieza');
+  });
+});
+
+describe('cifras medidas, no estimadas', () => {
+  const tool = (fields: Partial<OplogRecord>) =>
+    record({ action: 'command', result: 'command_ran:ok', size: 10 * GIB, ...fields });
+
+  it('de una herramienta cuenta lo que ganó el disco', () => {
+    const [done] = describeRuns([run([tool({ detail: 'exit=0 | disk_freed=1073741824' })])]);
+    expect(done!.toolBytes).toBe(GIB);
+    expect(runColumns([done!])[0]!.freed).toBe(GIB);
+  });
+
+  it('una herramienta parada que ya había liberado espacio sale como limpiada en parte', () => {
+    const stopped = { result: 'command_not_run:cancelled' };
+    const [some, none] = describeRuns([
+      run([tool({ ...stopped, detail: 'disk_freed=2147483648' })]),
+      run([tool({ ...stopped, detail: 'disk_freed=4096' })]),
+    ]);
+    const { done, left } = summarizeRun(some!);
+    expect(left).toEqual([]);
+    expect(done[0]!.doneBytes).toBe(2 * GIB);
+    expect(done[0]!.reasons).toEqual(['cleanup.results.notRun.cancelled']);
+    expect(runColumns([some!])[0]!.freed).toBe(2 * GIB);
+    // Por debajo del umbral es ruido de otros programas.
+    expect(summarizeRun(none!).done).toEqual([]);
+  });
+
+  it('lo enviado a la Papelera conserva su tamaño aunque el disco no ganara nada', () => {
+    const [sent] = describeRuns([run([record({ size: GIB, detail: 'disk_freed=0' })])]);
+    expect(sent!.recycledBytes).toBe(GIB);
+  });
+
+  it('una carpeta limpiada en parte dice cuántos elementos se quedaron', () => {
+    const [part] = describeRuns([
+      run([
+        record({
+          result: 'contents_moved_to_recycle_bin',
+          size: GIB,
+          detail: 'recycled=4 failed=2',
+        }),
+      ]),
+    ]);
+    expect(summarizeRun(part!).done[0]!.stayed).toBe(2);
   });
 });

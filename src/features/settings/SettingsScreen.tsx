@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useState, type ReactNode } from 'react';
 
 import { useApp, type SizeMode, type ThemeChoice } from '../../app/state';
 import { Segmented } from '../../components/Segmented';
@@ -17,6 +17,7 @@ import { useColorPatterns, usePatternsShown } from '../../lib/color-patterns';
 import { ExpertModeSection } from '../expert/ExpertModeSection';
 import { UpdateDialog } from '../update/UpdateDialog';
 import { reasonOf } from './errors';
+import { GROUPS, useGroups, type Group } from './groups';
 import { ApprovedToolsSection } from './ApprovedToolsSection';
 import { ExclusionsSection } from './ExclusionsSection';
 import { SettingRow } from './SettingRow';
@@ -32,8 +33,6 @@ const THEME_LABEL: Record<ThemeChoice, MessageKey> = {
 const LANGUAGES: readonly Language[] = ['es', 'en'];
 const SIZE_MODES: readonly SizeMode[] = ['disk', 'logical'];
 
-type Group = 'general' | 'cleaning' | 'advanced';
-const GROUPS: readonly Group[] = ['general', 'cleaning', 'advanced'];
 const GROUP_LABEL: Record<Group, MessageKey> = {
   general: 'settings.group.general',
   cleaning: 'settings.group.cleaning',
@@ -43,10 +42,37 @@ const GROUP_LABEL: Record<Group, MessageKey> = {
 type Load = { status: 'loading' } | { status: 'error' } | { status: 'ready'; dto: SettingsDto };
 type CheckResult = 'idle' | 'checking' | 'upToDate' | 'disabled' | 'failed';
 
-/** Ajustes en tres grupos (REQ-026): General, Qué se limpia y Avanzado. */
+/** Un grupo de ajustes con su título; el índice de la izquierda lleva a él. */
+function SettingsGroup({
+  name,
+  current,
+  children,
+}: {
+  name: Group;
+  current: boolean;
+  children: ReactNode;
+}) {
+  const { t } = useI18n();
+  const id = `settings-group-${name}`;
+  return (
+    <section
+      className="settings-group"
+      aria-labelledby={id}
+      data-group={name}
+      data-current={current || undefined}
+    >
+      <h2 id={id} tabIndex={-1}>
+        {t(GROUP_LABEL[name])}
+      </h2>
+      <div className="settings-lines">{children}</div>
+    </section>
+  );
+}
+
+/** Todos los ajustes en una sola pantalla (0.4.2); el índice lleva a cada grupo y marca dónde estás. */
 export function SettingsScreen() {
   const { api, state, setSizeMode, setTheme, setView, forgetSaved } = useApp();
-  const [group, setGroup] = useState<Group>('general');
+  const { all, group, goToGroup } = useGroups();
   // Se relee el tamaño de los escaneos guardados tras borrar los datos locales.
   const [savedEpoch, setSavedEpoch] = useState(0);
   const { t, lang, setLang } = useI18n();
@@ -189,150 +215,142 @@ export function SettingsScreen() {
               key={key}
               type="button"
               aria-current={key === group ? 'true' : undefined}
-              onClick={() => setGroup(key)}
+              onClick={() => goToGroup(key)}
             >
               {t(GROUP_LABEL[key])}
             </button>
           ))}
         </nav>
-        <div className="settings-lines" role="group" aria-label={t(GROUP_LABEL[group])}>
-          {group === 'general' && (
-            <>
-              <SettingRow
-                id="settings-language"
-                title={t('settings.language.heading')}
-                control={
-                  <Segmented
-                    label={t('language.label')}
-                    value={lang}
-                    onChange={setLang}
-                    options={LANGUAGES.map((code) => ({
-                      value: code,
-                      lang: code,
-                      label: t(code === 'es' ? 'language.es' : 'language.en'),
-                    }))}
-                  />
-                }
-              />
-              <SettingRow
-                id="settings-theme"
-                title={t('settings.theme.heading')}
-                hint={t('settings.theme.hint')}
-                control={
-                  <Segmented
-                    labelledBy="settings-theme"
-                    value={state.theme}
-                    disabled={read_only}
-                    onChange={(choice) => void chooseTheme(choice)}
-                    options={THEMES.map((choice) => ({
-                      value: choice,
-                      label: t(THEME_LABEL[choice]),
-                    }))}
-                  />
-                }
-              />
-              <SettingRow
-                id="settings-patterns"
-                title={t('settings.patterns.heading')}
-                hint={t(patternsForced ? 'settings.patterns.forced' : 'settings.patterns.hint')}
-                control={
+        <div className="settings-all" ref={all}>
+          <SettingsGroup name="general" current={group === 'general'}>
+            <SettingRow
+              id="settings-language"
+              title={t('settings.language.heading')}
+              control={
+                <Segmented
+                  label={t('language.label')}
+                  value={lang}
+                  onChange={setLang}
+                  options={LANGUAGES.map((code) => ({
+                    value: code,
+                    lang: code,
+                    label: t(code === 'es' ? 'language.es' : 'language.en'),
+                  }))}
+                />
+              }
+            />
+            <SettingRow
+              id="settings-theme"
+              title={t('settings.theme.heading')}
+              hint={t('settings.theme.hint')}
+              control={
+                <Segmented
+                  labelledBy="settings-theme"
+                  value={state.theme}
+                  disabled={read_only}
+                  onChange={(choice) => void chooseTheme(choice)}
+                  options={THEMES.map((choice) => ({
+                    value: choice,
+                    label: t(THEME_LABEL[choice]),
+                  }))}
+                />
+              }
+            />
+            <SettingRow
+              id="settings-patterns"
+              title={t('settings.patterns.heading')}
+              hint={t(patternsForced ? 'settings.patterns.forced' : 'settings.patterns.hint')}
+              control={
+                <input
+                  type="checkbox"
+                  aria-labelledby="settings-patterns"
+                  checked={patterns || patternsForced}
+                  disabled={patternsForced}
+                  onChange={(event) => setPatterns(event.target.checked)}
+                />
+              }
+            />
+            <SettingRow
+              id="settings-updates"
+              title={t('settings.updates.toggle')}
+              hint={t('settings.updates.hint')}
+              control={
+                <>
                   <input
                     type="checkbox"
-                    aria-labelledby="settings-patterns"
-                    checked={patterns || patternsForced}
-                    disabled={patternsForced}
-                    onChange={(event) => setPatterns(event.target.checked)}
+                    aria-labelledby="settings-updates"
+                    checked={settings.updates_enabled}
+                    disabled={read_only}
+                    onChange={(event) =>
+                      void save({ ...settings, updates_enabled: event.target.checked })
+                    }
                   />
-                }
-              />
-              <SettingRow
-                id="settings-updates"
-                title={t('settings.updates.toggle')}
-                hint={t('settings.updates.hint')}
-                control={
-                  <>
-                    <input
-                      type="checkbox"
-                      aria-labelledby="settings-updates"
-                      checked={settings.updates_enabled}
-                      disabled={read_only}
-                      onChange={(event) =>
-                        void save({ ...settings, updates_enabled: event.target.checked })
-                      }
-                    />
-                    <button type="button" disabled={check === 'checking'} onClick={checkNow}>
-                      {t('settings.updates.checkNow')}
-                    </button>
-                  </>
-                }
-              >
-                {checkMessage[check] !== undefined && (
-                  <p role="status">{t(checkMessage[check] as MessageKey)}</p>
-                )}
-              </SettingRow>
-            </>
-          )}
-
-          {group === 'cleaning' && (
-            <>
-              <ExclusionsSection settings={settings} readOnly={read_only} save={save} />
-              <ApprovedToolsSection api={api} />
-              <SettingRow
-                id="settings-schedule"
-                title={t('schedule.title')}
-                hint={t('settings.schedule.hint')}
-                control={
-                  <button type="button" onClick={() => setView('cleanup')}>
-                    {t('settings.schedule.go')}
+                  <button type="button" disabled={check === 'checking'} onClick={checkNow}>
+                    {t('settings.updates.checkNow')}
                   </button>
-                }
-              />
-            </>
-          )}
-
-          {group === 'advanced' && (
-            <>
-              <SettingRow
-                id="settings-size"
-                title={t('settings.size.heading')}
-                hint={t('settings.size.hint')}
-                control={
-                  <Segmented
-                    labelledBy="settings-size"
-                    value={state.sizeMode}
-                    onChange={setSizeMode}
-                    options={SIZE_MODES.map((mode) => ({
-                      value: mode,
-                      label: t(mode === 'disk' ? 'settings.size.disk' : 'settings.size.logical'),
-                    }))}
-                  />
-                }
-              />
-              <ExpertModeSection />
-              <SavedScansSection
-                api={api}
-                epoch={savedEpoch}
-                onDeleted={forgetSaved}
-                busy={deleting}
-              />
-              <SettingRow
-                id="settings-data"
-                title={t('settings.data.heading')}
-                hint={t('settings.data.hint')}
-                control={
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setDeleteError(null);
-                      setConfirming(true);
-                    }}
-                  >
-                    {t('settings.data.delete')}
-                  </button>
-                }
-              />
-            </>
-          )}
+                </>
+              }
+            >
+              {checkMessage[check] !== undefined && (
+                <p role="status">{t(checkMessage[check] as MessageKey)}</p>
+              )}
+            </SettingRow>
+          </SettingsGroup>
+          <SettingsGroup name="cleaning" current={group === 'cleaning'}>
+            <ExclusionsSection settings={settings} readOnly={read_only} save={save} />
+            <ApprovedToolsSection api={api} />
+            <SettingRow
+              id="settings-schedule"
+              title={t('schedule.title')}
+              hint={t('settings.schedule.hint')}
+              control={
+                <button type="button" onClick={() => setView('cleanup')}>
+                  {t('settings.schedule.go')}
+                </button>
+              }
+            />
+          </SettingsGroup>
+          <SettingsGroup name="advanced" current={group === 'advanced'}>
+            <SettingRow
+              id="settings-size"
+              title={t('settings.size.heading')}
+              hint={t('settings.size.hint')}
+              control={
+                <Segmented
+                  labelledBy="settings-size"
+                  value={state.sizeMode}
+                  onChange={setSizeMode}
+                  options={SIZE_MODES.map((mode) => ({
+                    value: mode,
+                    label: t(mode === 'disk' ? 'settings.size.disk' : 'settings.size.logical'),
+                  }))}
+                />
+              }
+            />
+            <ExpertModeSection />
+            <SavedScansSection
+              api={api}
+              epoch={savedEpoch}
+              onDeleted={forgetSaved}
+              busy={deleting}
+            />
+            <SettingRow
+              id="settings-data"
+              title={t('settings.data.heading')}
+              hint={t('settings.data.hint')}
+              control={
+                <button
+                  type="button"
+                  onClick={() => {
+                    setDeleteError(null);
+                    setConfirming(true);
+                  }}
+                >
+                  {t('settings.data.delete')}
+                </button>
+              }
+            />
+          </SettingsGroup>
         </div>
       </div>
 

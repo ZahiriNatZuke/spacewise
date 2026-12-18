@@ -1,3 +1,4 @@
+import { Loader } from '../../components/Loader';
 import { useEffect, useRef, useState } from 'react';
 
 import { useI18n } from '../../i18n';
@@ -76,7 +77,7 @@ export function ApprovedToolsSection({ api }: { api: IpcApi }) {
           <p className="settings-hint" aria-busy="true">
             {t('settings.tools.loading')}
           </p>
-          <span className="loading-bar" aria-hidden="true" />
+          <Loader />
         </>
       )}
       {load.status === 'error' && (

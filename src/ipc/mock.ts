@@ -17,6 +17,7 @@ import {
   type DuplicatesDto,
   type ApprovedToolDto,
   type PlanFileDto,
+  type CleanupOutputEvent,
   type CleanupProgressEvent,
   type DuplicatesProgressEvent,
   type RecycleBinDto,
@@ -650,6 +651,29 @@ export function createMockIpc(options: MockOptions = {}): MockIpc {
   /** The tree in memory is a saved scan (REQ-083): read-only, nothing acts on it (REQ-084). */
   let readOnly = false;
   let readableFinishedAt = 0;
+  /** Trees of other drives set aside, as the engine keeps them (0.4.2): by drive letter. */
+  const parked = new Map<string, { id: number; readOnly: boolean; finishedAt: number }>();
+  /** Makes another tree the readable one and sets aside the one it replaces. */
+  const showTree = (letter: string, id: number, saved: boolean, finishedAt: number): void => {
+    if (readableScan !== 0 && readableLetter !== letter) {
+      parked.set(readableLetter, { id: readableScan, readOnly, finishedAt: readableFinishedAt });
+    }
+    parked.delete(letter);
+    readableScan = id;
+    readableLetter = letter;
+    readOnly = saved;
+    readableFinishedAt = finishedAt;
+  };
+  /** A tree set aside becomes the readable one when it is asked for by its id. */
+  const showParked = (scanId: number): void => {
+    for (const [letter, tree] of [...parked]) {
+      if (tree.id === scanId) showTree(letter, tree.id, tree.readOnly, tree.finishedAt);
+    }
+  };
+  const forgetSavedTrees = (): void => {
+    for (const [letter, tree] of parked) if (tree.readOnly) parked.delete(letter);
+    if (readOnly) readableScan = 0;
+  };
   let nextSaveError: 'disk_full' | 'failed' | null = null;
   const savedScans = new Map<string, SavedScanDto>();
   const totalSize = byId.get(0)?.size ?? 0;
@@ -695,6 +719,7 @@ export function createMockIpc(options: MockOptions = {}): MockIpc {
   const allowed = new Set<number>();
   const approvedTools: ApprovedToolDto[] = structuredClone([...(options.approvedTools ?? [])]);
   const cleanupListeners = new Set<(event: CleanupProgressEvent) => void>();
+  const outputListeners = new Set<(event: CleanupOutputEvent) => void>();
   const recycleBins: Record<string, RecycleBinDto> = structuredClone(
     options.recycleBins ?? { C: { bytes: 2 * GIB, items: 340, capacity: 12 * GIB } },
   );
@@ -803,6 +828,7 @@ export function createMockIpc(options: MockOptions = {}): MockIpc {
   };
   const requireScan = (scanId: number): void => {
     if (cloudMap !== 0 && scanId === cloudMap) return;
+    showParked(scanId);
     if (readableScan === 0) throw new IpcError('NoScan', 'no hay un análisis terminado');
     if (scanId !== readableScan) throw new IpcError('NotFound', 'el análisis ya no existe');
   };
@@ -815,6 +841,7 @@ export function createMockIpc(options: MockOptions = {}): MockIpc {
   };
   /** Like `require_live_scan` (REQ-084): only the live scan of this session can be acted on. */
   const requireLive = (scanId: number): void => {
+    showParked(scanId);
     if (readableScan === 0 || scanId !== readableScan || readOnly) {
       throw new IpcError(
         'Rejected',
@@ -861,10 +888,7 @@ export function createMockIpc(options: MockOptions = {}): MockIpc {
     if (outcome === 'completed' && mapping) {
       cloudMap = currentScan;
     } else if (outcome === 'completed') {
-      readableScan = currentScan;
-      readableLetter = currentLetter;
-      readOnly = false;
-      readableFinishedAt = finishedAt;
+      showTree(currentLetter, currentScan, false, finishedAt);
       nextSaveError = null;
     }
     emitProgress({ done: true, cancelled: outcome === 'cancelled', current_path: undefined });
@@ -1251,7 +1275,7 @@ export function createMockIpc(options: MockOptions = {}): MockIpc {
       enter('delete_local_data');
       guardBusy();
       savedScans.clear();
-      if (readOnly) readableScan = 0;
+      forgetSavedTrees();
       history = { volumes: [] };
       return Promise.resolve({
         removed_files: 4,
@@ -1436,6 +1460,10 @@ export function createMockIpc(options: MockOptions = {}): MockIpc {
             ...(done > 0 ? { finished: items[done - 1]! } : {}),
           });
         }
+        if (item.command === undefined) return;
+        for (const handler of outputListeners) {
+          handler({ plan_id: planId, id: item.id, lines: ['Limpiando la caché'], freed: 0 });
+        }
       });
       for (const i of stored.items) cleanedIds.add(i.candidate_id);
       const bin = recycleBins['C'];
@@ -1522,6 +1550,11 @@ export function createMockIpc(options: MockOptions = {}): MockIpc {
         offset,
         ...(end < runs.length ? { next: end } : {}),
         runs: runs.slice(offset, end),
+        rules: CANDIDATES.flatMap((c) =>
+          c.name_es !== undefined && c.name_en !== undefined
+            ? [{ rule_id: c.rule_id, name_es: c.name_es, name_en: c.name_en }]
+            : [],
+        ),
       });
     },
     exportOplog() {
@@ -1730,11 +1763,17 @@ export function createMockIpc(options: MockOptions = {}): MockIpc {
           finished_at_ms: saved.finished_at_ms,
         });
       }
+      const aside = parked.get(upper);
+      if (aside !== undefined && aside.finishedAt === saved.finished_at_ms) {
+        showTree(upper, aside.id, aside.readOnly, aside.finishedAt);
+        return Promise.resolve({
+          scan_id: aside.id,
+          read_only: aside.readOnly,
+          finished_at_ms: aside.finishedAt,
+        });
+      }
       scanCounter += 1;
-      readableScan = scanCounter;
-      readableLetter = upper;
-      readOnly = true;
-      readableFinishedAt = saved.finished_at_ms;
+      showTree(upper, scanCounter, true, saved.finished_at_ms);
       return Promise.resolve({
         scan_id: readableScan,
         read_only: true,
@@ -1754,7 +1793,7 @@ export function createMockIpc(options: MockOptions = {}): MockIpc {
       guardBusy();
       const files = [...savedScans.values()];
       savedScans.clear();
-      if (readOnly) readableScan = 0;
+      forgetSavedTrees();
       return Promise.resolve({
         files: files.length,
         bytes: files.reduce((sum, f) => sum + f.file_bytes, 0),
@@ -1870,6 +1909,12 @@ export function createMockIpc(options: MockOptions = {}): MockIpc {
       cleanupListeners.add(handler);
       return Promise.resolve(() => {
         cleanupListeners.delete(handler);
+      });
+    },
+    onCleanupOutput(handler) {
+      outputListeners.add(handler);
+      return Promise.resolve(() => {
+        outputListeners.delete(handler);
       });
     },
     onDuplicatesProgress(handler) {

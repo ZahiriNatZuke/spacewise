@@ -465,7 +465,7 @@ describe('un resultado por disco', () => {
     expect(within(head).getByText(/Analizado hoy a las/)).toBeTruthy();
   });
 
-  it('si D: termina bien, C: enseña su último escaneo guardado y no un aviso de descarte', async () => {
+  it('si D: termina bien, C: conserva su análisis y no pide otro (0.4.2)', async () => {
     const mock = await scanC();
     await userEvent.click(screen.getByRole('button', { name: /Datos/ }));
     await userEvent.click(await screen.findByRole('button', { name: /Analizar ahora/ }));
@@ -475,8 +475,9 @@ describe('un resultado por disco', () => {
     });
     await screen.findByRole('group', { name: 'En qué se usa el disco' });
     await userEvent.click(screen.getAllByRole('button', { name: /Windows/ })[0]!);
-    // C: conserva en disco su último análisis completo (REQ-080), con su fecha.
-    expect(await screen.findByText(OLD)).toBeTruthy();
+    expect(await screen.findByRole('group', { name: 'En qué se usa el disco' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Elegir qué limpiar' })).toBeTruthy();
+    expect(screen.queryByText(OLD)).toBeNull();
     expect(screen.queryByText(/descart/)).toBeNull();
     expect(screen.queryByText('Este disco aún no se ha analizado')).toBeNull();
     // Y al volver a D: su resultado sigue ahí.

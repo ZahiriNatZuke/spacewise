@@ -40,6 +40,27 @@
   border-color: var(--color-rule-strong);
 }
 
+.settings-all {
+  display: grid;
+  gap: var(--space-8);
+  min-width: 0;
+}
+
+.settings-group {
+  scroll-margin-top: var(--space-4);
+}
+
+.settings-group > h2 {
+  margin: 0 0 var(--space-3);
+  font-size: var(--font-size-lg);
+  color: var(--color-ink-2);
+  outline: none;
+}
+
+.settings-group[data-current] > h2 {
+  color: var(--color-ink);
+}
+
 .settings-lines {
   border-top: var(--stroke-rule) solid var(--color-rule-strong);
 }
@@ -48,7 +69,7 @@
   display: flex;
   flex-direction: column;
   gap: var(--space-2);
-  padding-block: var(--space-3);
+  padding-block: var(--space-4);
   border-bottom: var(--stroke-rule) solid var(--color-rule);
 }
 
@@ -63,7 +84,7 @@
   gap: var(--space-5);
 }
 
-.settings-line h2 {
+.settings-line :is(h2, h3) {
   margin: 0;
   font-size: var(--font-size-md);
   font-weight: var(--font-weight-semibold);
@@ -201,16 +222,15 @@
   }
 }
 
-/* Ancho (--bp-wide, 1400 px): las líneas de cada grupo corren en dos columnas. */
+/* Ancho (--bp-wide, 1400 px): una sola lista; cada control queda al lado de su texto, en la misma
+   vertical para todos, en vez de en la otra punta de la ventana. */
 @media (width >= 1400px) {
-  .settings-lines {
+  .settings-line {
     display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    column-gap: var(--space-8);
-    align-items: start;
-    border-top: 0;
+    grid-template-columns: var(--size-measure) minmax(0, 1fr);
+    gap: var(--space-8);
   }
-  .settings-lines > .settings-section {
-    border-top: var(--stroke-rule) solid var(--color-rule-strong);
+  .settings-control {
+    justify-self: start;
   }
 }

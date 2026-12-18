@@ -90,7 +90,7 @@ pub struct ScanHistoryDto {
 /// None today: a missing folder is an empty history and a bad file is marked `unreadable`.
 pub fn get_scan_history(state: &AppState) -> IpcResult<ScanHistoryDto> {
     let mut history = read_dir(&state.data_dir.history_dir());
-    if let Some(loaded) = state.hub.in_memory() {
+    for loaded in state.hub.all_in_memory() {
         let letter = loaded.letter.map(|l| l.to_ascii_uppercase().to_string());
         for volume in &mut history.volumes {
             if Some(&volume.letter) == letter.as_ref() {

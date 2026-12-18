@@ -19,6 +19,7 @@ use spacewise_cleaner::command::{
 use spacewise_cleaner::decide::Order;
 use spacewise_cleaner::delete::CleanOutcome;
 use spacewise_cleaner::engine::{Executor, SystemExecutor};
+use spacewise_cleaner::live::LiveUpdate;
 use spacewise_cleaner::lock::{CleanupLock, TryAcquire};
 use spacewise_cleaner::oplog::OpLog;
 use spacewise_cleaner::plan::{PlannedCommand, PlannedItem};
@@ -134,6 +135,8 @@ struct FakeBackend {
     /// `(rule, requested, permanent_confirmed)` of every file item the executor was given.
     file_calls: Mutex<Vec<(String, String, bool)>>,
     command_calls: AtomicU32,
+    /// The tool prints a line, frees space in silence and is stopped by the person.
+    stopped_tool: AtomicBool,
     preview: Mutex<Option<Preview>>,
     hook: Mutex<Option<Hook>>,
     /// Manual orders (expert mode, duplicates) that reached the engine: never run here, so the
@@ -167,6 +170,7 @@ impl FakeBackend {
             panic_in_executor: AtomicBool::new(false),
             file_calls: Mutex::new(Vec::new()),
             command_calls: AtomicU32::new(0),
+            stopped_tool: AtomicBool::new(false),
             preview: Mutex::new(None),
             hook: Mutex::new(None),
             manual_calls: AtomicU32::new(0),
@@ -216,9 +220,18 @@ impl Executor for Recording<'_> {
     fn run_command(
         &self,
         _command: &PlannedCommand,
-        _expect: &RunExpectation,
+        expect: &RunExpectation<'_>,
     ) -> Result<RunOutcome, CommandError> {
         self.0.command_calls.fetch_add(1, Ordering::SeqCst);
+        if self.0.stopped_tool.load(Ordering::SeqCst) {
+            let live = expect.live.expect("the app listens to the tool");
+            live(&LiveUpdate { lines: &[] });
+            live(&LiveUpdate {
+                lines: &["Pruning cache".to_owned()],
+            });
+            expect.cancel.as_ref().expect("cancel token").cancel();
+            return Err(CommandError::Cancelled);
+        }
         Ok(RunOutcome {
             exit_code: Some(0),
             timed_out: false,

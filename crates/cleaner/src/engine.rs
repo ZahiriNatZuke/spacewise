@@ -16,6 +16,7 @@ use crate::command::{CommandError, RunExpectation, RunOutcome, Runner};
 use crate::decide::{Order, Requested};
 use crate::delete::{CleanOutcome, clean_item};
 use crate::dry_run::{CleanReport, ItemReport, ItemResult};
+use crate::live::{LiveSink, LiveUpdate};
 use crate::lock::{CleanupGuard, CleanupLock, LockError, TryAcquire};
 use crate::oplog::{OpAction, OpLog, OpRecord};
 use crate::plan::{PlanId, PlanStore, PlannedAction, PlannedCommand, PlannedItem};
@@ -61,6 +62,9 @@ impl CancelToken {
     }
 }
 
+/// Hears what the tool of an item prints while it runs (0.4.2).
+pub type ItemLive<'a> = dyn Fn(&PlannedItem, &LiveUpdate<'_>) + 'a;
+
 /// An item is about to start: what an observer of [`Cleaner::confirm_observed`] receives.
 #[derive(Debug, Clone, Copy)]
 pub struct ItemStart<'a> {
@@ -103,7 +107,7 @@ pub trait Executor {
     fn run_command(
         &self,
         command: &PlannedCommand,
-        expect: &RunExpectation,
+        expect: &RunExpectation<'_>,
     ) -> Result<RunOutcome, CommandError>;
 }
 
@@ -136,7 +140,7 @@ impl Executor for SystemExecutor<'_> {
     fn run_command(
         &self,
         command: &PlannedCommand,
-        expect: &RunExpectation,
+        expect: &RunExpectation<'_>,
     ) -> Result<RunOutcome, CommandError> {
         match self.runner {
             Some(runner) => runner.run_expecting(&command.program, &command.argv, expect),
@@ -294,7 +298,7 @@ impl<'a> Cleaner<'a> {
         request: &ConfirmRequest<'_>,
         cancel: &CancelToken,
     ) -> Result<CleanReport, ConfirmError> {
-        self.confirm_observed(request, cancel, None, None, None)
+        self.confirm_observed(request, cancel, None, None, None, None)
     }
 
     /// [`Cleaner::confirm`], telling `observer` each item before it starts. The observer only
@@ -309,6 +313,7 @@ impl<'a> Cleaner<'a> {
         observer: Option<&dyn Fn(&ItemStart<'_>)>,
         sizer: Option<&SentSizer<'_>>,
         meter: Option<&FreeMeter<'_>>,
+        live: Option<&ItemLive<'_>>,
     ) -> Result<CleanReport, ConfirmError> {
         let id = PlanId::from_ui(request.plan_id);
         let plan = self
@@ -380,7 +385,7 @@ impl<'a> Cleaner<'a> {
             let result = if request.dry_run {
                 ItemResult::DryRun
             } else {
-                self.execute(item, wants_permanent, request, cancel)
+                self.execute(item, wants_permanent, request, cancel, live)
             };
             let mut line = ItemReport::new(item, action, result);
             let after = measure();
@@ -423,12 +428,15 @@ impl<'a> Cleaner<'a> {
         wants_permanent: bool,
         request: &ConfirmRequest<'_>,
         cancel: &CancelToken,
+        live: Option<&ItemLive<'_>>,
     ) -> ItemResult {
         if let Some(command) = &item.command {
+            let told = live.map(|live| move |update: &LiveUpdate<'_>| live(item, update));
             let expect = RunExpectation {
                 sha256: command.sha256.clone(),
                 allow_manual_approval: !request.unattended,
                 cancel: Some(cancel.clone()),
+                live: told.as_ref().map(|told| told as &LiveSink<'_>),
             };
             return ItemResult::from_command(self.executor.run_command(command, &expect));
         }

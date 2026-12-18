@@ -166,3 +166,16 @@ fn req025_what_was_cleaned_since_the_scan_is_the_same_without_run_ids() {
     let without = cleaned::get_cleaned_since(&cx.state, scan_id).expect("without ids");
     assert_eq!(with, without);
 }
+
+/// 0.4.2: without a scan in memory every row read «Otra limpieza».
+#[test]
+fn the_page_names_its_rules_without_a_scan() {
+    let cx = cx(vec![]);
+    let mut gone = new("a", r"C:\b");
+    gone["rule"] = json!("rule-of-another-version");
+    log_lines(&cx, &[new("a", r"C:\a"), gone]);
+    let rules = page(&cx, None, 0, 10).rules;
+    assert_eq!(rules.len(), 1);
+    assert_eq!(rules[0].rule_id, "crashdumps");
+    assert!(!rules[0].name_es.is_empty() && !rules[0].name_en.is_empty());
+}

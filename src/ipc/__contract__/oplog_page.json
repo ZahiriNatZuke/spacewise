@@ -2,6 +2,13 @@
   "full": {
     "next": 1,
     "offset": 0,
+    "rules": [
+      {
+        "name_en": "uv cache",
+        "name_es": "Caché de uv",
+        "rule_id": "uv-cache"
+      }
+    ],
     "runs": [
       {
         "day": false,

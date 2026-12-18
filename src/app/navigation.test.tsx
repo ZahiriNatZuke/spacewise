@@ -66,6 +66,19 @@ describe('recorrido por las cinco vistas con el simulador', () => {
   });
 });
 
+it('al cambiar de pantalla, la nueva empieza arriba', async () => {
+  const user = userEvent.setup();
+  const { container } = render(<App api={createMockIpc().api} language="en" />);
+  await heading('Summary');
+  await user.keyboard('{Alt>}5{/Alt}');
+  await heading('Settings');
+  const panel = container.querySelector('.content') as HTMLElement;
+  panel.scrollTop = 600;
+  await user.keyboard('{Alt>}1{/Alt}');
+  await heading('Summary');
+  expect(panel.scrollTop).toBe(0);
+});
+
 describe('Programar (REQ-026)', () => {
   it('se abre desde Limpieza, lleva el foco al título y vuelve a la lista', async () => {
     const user = userEvent.setup();
@@ -180,7 +193,7 @@ describe('migración de la 0.2.1', () => {
   });
 });
 
-describe('pulsar un disco del riel lleva a su Resumen desde cualquier pantalla', () => {
+describe('pulsar un disco del riel no saca de la pantalla en la que se está (0.4.2)', () => {
   const VIEW_KEYS = [
     ['Explore', '2', 'Explore'],
     ['Cleanup', '3', /^Clean /],
@@ -189,7 +202,8 @@ describe('pulsar un disco del riel lleva a su Resumen desde cualquier pantalla',
   ] as const;
 
   for (const [name, key, title] of VIEW_KEYS) {
-    it(`desde ${name}, el disco ya elegido abre su Resumen`, async () => {
+    const stays = name !== 'Settings';
+    it(`desde ${name}, el disco ya elegido ${stays ? 'se queda en ella' : 'abre su Resumen'}`, async () => {
       const user = userEvent.setup();
       render(<App api={createMockIpc().api} language="en" />);
       await heading('Summary');
@@ -200,7 +214,7 @@ describe('pulsar un disco del riel lleva a su Resumen desde cualquier pantalla',
       await heading(title);
       await user.click(rail().getByRole('button', { name: /(^|\()C:/ }));
 
-      await heading('Summary');
+      await heading(stays ? title : 'Summary');
       expect(
         rail()
           .getByRole('button', { name: /(^|\()C:/ })

@@ -32,6 +32,8 @@ Hecho con Tauri 2, Rust y React.
 
 ![Limpieza: las limpiezas en grupos, con lo que pasa si se hace cada una y su tamaño](docs/screenshot-cleanup.es.png)
 
+![Historial: un gráfico con todas las limpiezas y, en la que está abierta, una barra por cada cosa limpiada](docs/screenshot-history.es.png)
+
 Las capturas usan datos de ejemplo.
 
 ## Documentación
@@ -73,7 +75,7 @@ modo. La guía de firma explica por qué y cómo verificar el fichero.
 
 ## Estado
 
-Spacewise está en la versión 0.4.1. La [guía de usuario](docs/guide.es.md) describe la
+Spacewise está en la versión 0.4.2. La [guía de usuario](docs/guide.es.md) describe la
 app tal como es hoy.
 
 ## Contribuir y seguridad

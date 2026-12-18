@@ -562,7 +562,9 @@
       "not_verified": "Won't be cleaned: {tool} could not be verified. It is not counted in the total.",
       "blocked": "Won't be cleaned now: a configuration file would change which program runs as {tool}. It is not counted in the total.",
       "heldOne": "One cleanup ({size}) can't be done now and is not counted in the total: its row says why.",
-      "heldMany": "{count} cleanups ({size}) can't be done now and are not counted in the total: each row says why."
+      "heldMany": "{count} cleanups ({size}) can't be done now and are not counted in the total: each row says why.",
+      "asking": "Preparing the permission for {tool}. Answer in the Windows dialog.",
+      "rechecking": "Permission given. Checking {tool} again…"
     },
     "feed": {
       "title": "What is already done",
@@ -591,7 +593,8 @@
       "stripPartly": "The cleanup of {drive} was only partly done.",
       "stripDone": "The cleanup of {drive} has finished.",
       "see": "View",
-      "seeResult": "View result"
+      "seeResult": "View result",
+      "uvSlow": "uv checks the files of its cache one by one: if there are many it can take several minutes, and it writes almost nothing meanwhile."
     },
     "done": {
       "driveOf": "Cleanup of {drive}",
@@ -633,9 +636,18 @@
       "retry": "Retry what failed",
       "leave": "Leave it there for now",
       "back": "Back to Cleanup",
-      "leftRow": "You stopped before the end: {count} of {total} folders."
+      "leftRow": "You stopped before the end: {count} of {total} folders.",
+      "stoppedFreed": "you stopped it half way; before that it freed {size}"
     },
-    "schedule": "Schedule…"
+    "schedule": "Schedule…",
+    "terminal": {
+      "title": "Terminal view",
+      "output": "What the tools answer",
+      "working": "{tool} is working.",
+      "quiet": "{tool} has not written anything yet, but it is still working.",
+      "nothing": "{tool} did not write anything.",
+      "freed": "{size} freed so far"
+    }
   },
   "schedule": {
     "title": "Scheduled cleanup",
@@ -657,6 +669,9 @@
     "weekly": "Chosen days",
     "days": "Days",
     "time": "Time",
+    "timePick": "Pick the time from a panel",
+    "hours": "Hour",
+    "minutes": "Minutes",
     "when": "{frequency}. Next run: {next}",
     "missingTask": "The Windows task is missing or unreadable; save it again to recreate it.",
     "rules": "Cleans:",
@@ -862,6 +877,21 @@
     "TB": "TB"
   },
   "history": {
+    "chart": {
+      "intro": "{count} cleanups. Pick a column to see what it was.",
+      "introLatest": "The {count} most recent cleanups. Pick a column to see what it was.",
+      "freed": "{size} freed",
+      "nothing": "nothing was freed",
+      "legendFreed": "Freed",
+      "legendRecycled": "To the Recycle Bin"
+    },
+    "detail": {
+      "done": "Cleaned",
+      "left": "Not cleaned",
+      "stayed": "{size} stayed",
+      "pathOne": "{count} path",
+      "paths": "{count} paths"
+    },
     "dayUnknown": "No date",
     "loading": "Reading the history…",
     "error": "The history could not be read.",

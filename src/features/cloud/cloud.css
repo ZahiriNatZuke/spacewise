@@ -1,7 +1,6 @@
 .cloud-screen {
   display: grid;
   gap: var(--space-6);
-  max-width: var(--size-page-max);
 }
 
 .cloud-here {

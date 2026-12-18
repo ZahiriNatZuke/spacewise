@@ -142,8 +142,8 @@ pub fn set_settings_notify(
     Ok(dto)
 }
 
-/// REQ-097: once the exclusions changed, the recommendations of the tree in memory (live or saved)
-/// follow them without a new scan, and every stored preview goes: its sizes and its «contents
+/// REQ-097: once the exclusions changed, the recommendations of the trees in memory (live or
+/// saved) follow them without a new scan, and every stored preview goes: its sizes and its «contents
 /// only» items came from the old list, so a plan built before can no longer run nor be approved
 /// for a scheduled task. A scan that is running applies the new list itself when it ends.
 fn apply_new_exclusions(state: &AppState, notify: &dyn Fn(&RecommendationsChangedEvent)) {
@@ -151,8 +151,8 @@ fn apply_new_exclusions(state: &AppState, notify: &dyn Fn(&RecommendationsChange
         .hub
         .apply_exclusions_to_loaded(state.platform.as_ref());
     state.plans.clear();
-    if let Some(event) = changed {
-        notify(&event);
+    for event in &changed {
+        notify(event);
     }
 }
 
@@ -223,12 +223,14 @@ pub fn delete_local_data_notify(
     // The saved scans went with the folder (REQ-085): a saved tree in memory goes too.
     state.hub.forget_saved();
     // The exclusions went back to none: a live scan in memory shows the full estimates again.
-    if let Some(event) = state
+    let changed = state
         .hub
-        .apply_exclusions_to_loaded(state.platform.as_ref())
-    {
+        .apply_exclusions_to_loaded(state.platform.as_ref());
+    if !changed.is_empty() {
         state.plans.clear();
-        notify(&event);
+    }
+    for event in &changed {
+        notify(event);
     }
     let tasks_failed_count = tasks.failed.len() as u64;
     Ok(DeleteLocalDataDto {

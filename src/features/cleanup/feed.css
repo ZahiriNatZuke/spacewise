@@ -100,6 +100,73 @@
 }
 
 /* 0.4.1: la Papelera se está vaciando. */
+.bin-working {
+  flex-direction: column;
+}
+
 .bin-working p {
-  margin: 0 0 var(--space-2);
+  margin: 0;
+}
+
+/* 0.4.2: algo que tarda, con su texto y una barra debajo, alineados a la izquierda. */
+.working {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-2);
+}
+
+.working p {
+  margin: 0;
+}
+
+.clean-body[inert],
+.clean-head[inert] {
+  opacity: var(--dim-opacity);
+}
+
+/* 0.4.2: vista de terminal de las herramientas que limpian. */
+.run-term {
+  border: var(--stroke-rule) solid var(--color-rule);
+  border-radius: var(--radius-control);
+  background: var(--color-surface);
+}
+
+.run-term-text {
+  max-height: var(--size-terminal);
+  overflow: auto;
+  padding: var(--space-3) var(--space-4);
+  font-family: var(--font-family-mono);
+  font-size: var(--font-size-xs);
+  line-height: 1.6;
+  color: var(--color-ink-2);
+  scrollbar-width: thin;
+}
+
+.run-term-text p {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.run-term-entry + .run-term-entry {
+  margin-top: var(--space-3);
+}
+
+.run-term-command {
+  color: var(--color-ink);
+}
+
+.run-term-quiet {
+  font-style: italic;
+}
+
+.run-term-state {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1) var(--space-2);
+  margin: 0;
+  padding: var(--space-2) var(--space-4);
+  border-top: var(--stroke-rule) solid var(--color-rule);
+  font-size: var(--font-size-sm);
 }

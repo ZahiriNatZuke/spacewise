@@ -737,6 +737,7 @@ fn an_observer_hears_each_item_before_it_starts_and_none_that_does_not() {
             Some(&observer),
             None,
             None,
+            None,
         )
         .unwrap();
     assert_eq!(*heard.borrow(), [(0, 3, 0, 0), (1, 3, 1, 1)]);
@@ -776,6 +777,7 @@ fn each_item_gets_what_the_drive_won_while_it_ran_and_the_next_one_hears_it() {
             Some(&observer),
             None,
             Some(&meter),
+            None,
         )
         .unwrap();
     let won: Vec<Option<u64>> = report.items.iter().map(|i| i.disk_freed).collect();

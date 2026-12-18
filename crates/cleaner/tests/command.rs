@@ -525,6 +525,7 @@ fn the_time_limit_kills_the_process_and_records_exit_code_and_stderr() {
         &v,
         spacewise_cleaner::command::RunConfig {
             timeout: Duration::from_secs(2),
+            max_time: Duration::from_secs(120),
             output_cap: 64 * 1024,
             lock_grace: spacewise_cleaner::command::LOCK_GRACE,
         },
@@ -551,6 +552,7 @@ fn quick_lock_runner<'a>(
         v,
         spacewise_cleaner::command::RunConfig {
             timeout: Duration::from_secs(60),
+            max_time: Duration::from_secs(120),
             output_cap: 64 * 1024,
             lock_grace: Duration::from_secs(1),
         },
@@ -625,6 +627,98 @@ fn a_tool_that_got_the_lock_and_works_in_silence_is_not_stopped() {
     assert!(out.stdout.contains("Removed 9 files"));
 }
 
+fn limits(timeout: u64, max_time: u64) -> spacewise_cleaner::command::RunConfig {
+    spacewise_cleaner::command::RunConfig {
+        timeout: Duration::from_secs(timeout),
+        max_time: Duration::from_secs(max_time),
+        ..spacewise_cleaner::command::RunConfig::default()
+    }
+}
+
+/// 0.4.2: the limit counts only the time a tool does nothing; one that works is not cut.
+#[test]
+fn a_tool_that_works_longer_than_the_idle_limit_is_not_cut() {
+    let m = Machine::new();
+    install(&m.bin, "uv.exe");
+    let host = m.host(&[&m.bin]);
+    let v = Approve;
+    let r = Runner::new(
+        &host,
+        Resolver::new(host.search_path(), &[]),
+        &v,
+        limits(2, 60),
+    );
+    let out = r.run("uv", &s(&["--fake-silent-work"])).unwrap();
+    assert!(!out.timed_out);
+    assert_eq!(out.exit_code, Some(0));
+    assert!(out.stdout.contains("Removed 5 files"));
+}
+
+#[test]
+fn a_tool_that_never_ends_is_cut_at_the_total_limit_even_if_it_works() {
+    let m = Machine::new();
+    install(&m.bin, "uv.exe");
+    let host = m.host(&[&m.bin]);
+    let v = Approve;
+    let r = Runner::new(
+        &host,
+        Resolver::new(host.search_path(), &[]),
+        &v,
+        limits(60, 1),
+    );
+    let out = r.run("uv", &s(&["--fake-silent-work"])).unwrap();
+    assert!(out.timed_out);
+}
+
+/// 0.4.2: the screen shows what the tool says while it runs, not when it ends.
+#[test]
+fn what_a_tool_prints_is_told_while_it_runs() {
+    let m = Machine::new();
+    install(&m.bin, "uv.exe");
+    let host = m.host(&[&m.bin]);
+    let heard = std::cell::RefCell::new(Vec::<(Duration, Vec<String>)>::new());
+    let started = Instant::now();
+    let live = |u: &spacewise_cleaner::live::LiveUpdate<'_>| {
+        heard
+            .borrow_mut()
+            .push((started.elapsed(), u.lines.to_vec()));
+    };
+    let v = Approve;
+    runner(&host, &v)
+        .run_expecting(
+            "uv",
+            &s(&["--fake-steps"]),
+            &spacewise_cleaner::command::RunExpectation {
+                sha256: None,
+                allow_manual_approval: true,
+                cancel: None,
+                live: Some(&live),
+            },
+        )
+        .unwrap();
+    let heard = heard.into_inner();
+    let says = |lines: &[String], text: &str| lines.iter().any(|l| l == text);
+    assert!(heard[0].1.is_empty(), "the start is told before any output");
+    assert!(
+        heard
+            .iter()
+            .any(|(_, l)| says(l, "step one") && !says(l, "step two")),
+        "nothing was told while it ran: {heard:?}"
+    );
+    assert!(
+        says(&heard.last().unwrap().1, "step two"),
+        "the end is told"
+    );
+    // In silence it is still told, about once a second.
+    let first = heard.iter().position(|(_, l)| says(l, "step one")).unwrap();
+    assert!(
+        heard[first + 1..]
+            .iter()
+            .any(|(_, l)| says(l, "step one") && !says(l, "step two")),
+        "silence was not told: {heard:?}"
+    );
+}
+
 /// 0.4.1: «Detener» used to wait for the running tool to end by itself.
 #[test]
 fn stopping_the_cleanup_ends_the_running_tool_at_once() {
@@ -650,6 +744,7 @@ fn stopping_the_cleanup_ends_the_running_tool_at_once() {
                 sha256: None,
                 allow_manual_approval: true,
                 cancel: Some(cancel),
+                live: None,
             },
         )
         .unwrap_err();
@@ -688,6 +783,7 @@ fn output_is_capped_without_blocking_the_child() {
         &v,
         spacewise_cleaner::command::RunConfig {
             timeout: Duration::from_secs(60),
+            max_time: Duration::from_secs(120),
             output_cap: 1000,
             lock_grace: spacewise_cleaner::command::LOCK_GRACE,
         },

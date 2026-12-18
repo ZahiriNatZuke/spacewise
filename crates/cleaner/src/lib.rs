@@ -12,6 +12,7 @@ pub mod engine;
 pub mod env;
 pub mod ffi;
 pub mod language;
+pub mod live;
 pub mod lock;
 pub mod manual;
 pub mod oplog;

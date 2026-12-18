@@ -118,6 +118,9 @@ that drive shows its last scan with its date, and **Explore** can open its map.
 
 A saved scan is for looking, not for cleaning: files may have changed since then. To clean, click **Scan now**.
 
+While the app stays open, the scans made in it are kept in memory: you can go from one drive to another and back without
+waiting, and they are still good for cleaning. With huge drives, the oldest one may have to be opened again.
+
 ### Scanning as administrator
 
 The arrow next to **Scan now** opens **Scan as administrator…**. It reads the drive's file index instead of going folder by
@@ -193,7 +196,11 @@ The button that cleans says what is about to happen, for example "Move 5.5 GB to
 While it cleans you see the progress and a list of what is done, with what each step freed. **Stop** ends at once the
 tool that is running; if a folder is being moved, it finishes that folder, and nothing else starts. If a tool keeps waiting
 because another program is using its cache (for example uv with other uv programs open), Spacewise stops it after a few
-seconds and tells you it was in use. You can go to another
+seconds and tells you it was in use.
+
+When a tool cleans, the **terminal view** shows its command and what it answers. If it works without writing anything, it
+says how long it has been running and how much space it has freed; uv can take several minutes. If you stop it halfway,
+the result says what it freed until then. You can go to another
 screen: a notice at the top tells you how it is going and lets you come back.
 
 ### The result
@@ -256,8 +263,12 @@ Three cases worth understanding:
 
 ### History
 
-**History** shows how the drive has filled up, which folders grew or shrank since the scan before, and every cleanup, by
-day. **Export log…** saves the whole log to a file.
+**History** shows how the drive has filled up, which folders grew or shrank since the scan before, and every
+cleanup. A chart on top, with a column per cleanup, tells what is already free from what is still in the Recycle Bin:
+pick one to open it. Inside, each thing has its bar, largest first, with what was cleaned, what was not and why. Each bar
+opens to show its paths.
+
+**Export log…** saves the whole log to a file.
 
 What Spacewise moved to the Recycle Bin is restored like any deleted file: click **Open the Recycle Bin**, find the item
 and choose "Restore". If you already emptied it, that is not possible. The log is in your data folder
@@ -289,6 +300,8 @@ reason if it was not done. If a folder was in use and was cleaned only in part, 
 open the app, a notice shows the result you have not seen.
 
 ## 7. Settings
+
+Everything is on a single screen. The links on the left take you to each group.
 
 **General**
 

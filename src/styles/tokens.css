@@ -10,6 +10,7 @@
 :root {
   color-scheme: light dark;
   --font-family: 'Archivo', 'Segoe UI Variable Text', sans-serif;
+  --font-family-mono: 'Cascadia Mono', Consolas, monospace;
   --font-size-xs: 12px;
   --font-size-sm: 13px;
   --font-size-md: 14px;
@@ -57,6 +58,10 @@
   --size-field: 192px;
   --size-field-lg: 336px;
   --size-dot: 7px;
+  --size-time: 76px; /* hora HH:MM y cifras cortas */
+  --size-runs-chart: 160px; /* alto del gráfico de limpiezas */
+  --size-day: 112px; /* casilla de un día de la semana */
+  --stroke-radio-on: 5px;
   --size-delta: 80px;
   --letter-spacing-caps: 0.04em;
   --color-glint: rgb(255 255 255 / 0.55);
@@ -70,7 +75,6 @@
   --size-dialog: 460px;
   --size-form: 560px;
   --size-page: 820px; /* columna de texto de una sola columna (formularios, listas cortas) */
-  --size-page-max: 1760px; /* tope del contenido en ventanas enormes */
   --size-measure: 72ch; /* medida legible del texto corrido */
   --size-card-min: 360px; /* ancho mínimo de una tarjeta en una rejilla que se reparte sola */
   /* Puntos de corte de la ventana (ancho del viewport). Una media query no admite var(): en el CSS
@@ -114,11 +118,13 @@
   --duration-stow: 420ms;
   --duration-stow-stagger: 30ms;
   --duration-reduced: 80ms;
-  --duration-spin: 900ms; /* giro del icono de carga */
-  --duration-indeterminate: 1400ms; /* barra de carga indeterminada */
   --duration-pulse: 2200ms; /* pulso lento con «reducir animaciones» */
-  --size-loading-bar: 3px;
-  --size-loading-bar-width: 160px;
+  --size-terminal: 220px; /* alto de la vista de terminal de una limpieza */
+  --size-loader: 56px; /* marca animada de las pantallas de carga */
+  --size-loader-sm: 24px;
+  --size-progress: 8px;
+  --duration-loader: 1500ms;
+  --duration-sweep: 1700ms;
   --dim-opacity: 0.35;
   --color-bg: #e9ecea;
   --color-content-bg: #e9ecea;

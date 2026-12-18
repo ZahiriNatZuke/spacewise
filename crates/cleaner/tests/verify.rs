@@ -777,6 +777,7 @@ fn f5_4_with_the_fake_process_alive_package_files_fail_with_a_sharing_violation(
                 &verifier,
                 RunConfig {
                     timeout: Duration::from_secs(4),
+                    max_time: Duration::from_secs(120),
                     output_cap: 64 * 1024,
                     lock_grace: spacewise_cleaner::command::LOCK_GRACE,
                 },

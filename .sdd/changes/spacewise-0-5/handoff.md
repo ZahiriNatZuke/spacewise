@@ -2,24 +2,27 @@
 
 ## Current state
 
-- SDD status:
-- Last completed gate:
-- Current revision:
+- SDD status: verifying. Falta T14: el token del servicio y el envío real.
+- Last completed gate: plan.
+- Current revision: `34806f7` en `main` (PR #25), publicada como `v0.5.0`. Absorbe el PR #24.
 
 ## What changed
 
-- Summarize completed work without reproducing the full Git history.
+- Todo lo de `CHANGELOG.md` para la 0.5.0, y el servicio `services/reports`, ya desplegado en Cloudflare como
+  `spacewise-reports`, sin token todavía.
 
 ## Decisions
 
-- Record decisions that a future session cannot reliably derive from code alone.
+- El token vive solo en el servicio. Hasta que esté, responde 503 y la app reintenta una vez y borra el informe.
+- Ponerlo no pide otra versión de la app: la dirección ya va compilada desde la variable `SPACEWISE_REPORTS_URL`.
+- El permiso de los informes solo lo cambian sus propias órdenes, nunca `set_settings`.
 
 ## Next action
 
-- State the single best next step and any prerequisite context.
+- Guardar `GITHUB_TOKEN` como secreto del servicio, enviar un informe dos veces, ver un solo asunto con dos apariciones y
+  cerrarlo. Después, marcar T14 y T13, aprobar las puertas y cerrar.
 
 ## Memory
 
-- Canonical note:
-- Indexes updated:
-
+- Canonical note: `projects/spacewise/overview.md` en el vault, decisiones del 2026-12-18.
+- Indexes updated: el puntero de `MEMORY.md` ya lleva a esa nota.

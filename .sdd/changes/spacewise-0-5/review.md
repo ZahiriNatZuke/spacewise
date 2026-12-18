@@ -4,8 +4,12 @@
 
 - Level: deep
 - Judges: result-reviewer-1, result-reviewer-2
-- Security reviewer: security-reviewer-1 (informes, enlaces, apariencia y servicio)
-- Verdict: conforms-with-notes. El primer juez dio `does-not-conform` por F-01; corregido con prueba.
+- Security reviewer: yes
+- Verdict: conforms-with-notes
+
+El primer juez dio `does-not-conform` por F-01; está corregido con su prueba. La revisión de seguridad cubrió los informes,
+los enlaces, la apariencia y el servicio. El segundo juez leyó solo una parte: lo que dejó sin ver lo cubren las pruebas
+ejecutadas en `verification.md`.
 
 ## Specification comparison
 

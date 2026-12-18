@@ -8,7 +8,7 @@
 //! spacewise-app contract`, then adjust `types.ts` until vitest is green.
 #![allow(clippy::expect_used, clippy::unwrap_used)]
 
-use crate::ipc::oplog::{OplogPage, OplogRun};
+use crate::ipc::oplog::{OplogPage, OplogRun, RuleNameDto};
 use crate::ipc::plan_files::{PlanFileDto, PlanFilesPage};
 use std::collections::BTreeMap;
 use std::path::PathBuf;
@@ -28,9 +28,9 @@ use spacewise_scanner::view::{CategoryBytes, ExplorerView, NodeView, OthersView}
 
 use crate::ipc::app::{DeleteLocalDataDto, SettingsDto};
 use crate::ipc::clean::{
-    ApprovedToolDto, CleanItemDto, CleanReportDto, CleanupProgressEvent, EmptiedBinDto, ExportDto,
-    GainDto, PreviewCommandDto, PreviewContainedDto, PreviewDto, PreviewItemDto, PreviewSkippedDto,
-    ReasonDto, RecycleBinDto,
+    ApprovedToolDto, CleanItemDto, CleanReportDto, CleanupOutputEvent, CleanupProgressEvent,
+    EmptiedBinDto, ExportDto, GainDto, PreviewCommandDto, PreviewContainedDto, PreviewDto,
+    PreviewItemDto, PreviewSkippedDto, ReasonDto, RecycleBinDto,
 };
 use crate::ipc::cleaned::CleanedSinceDto;
 use crate::ipc::cloud::{
@@ -849,6 +849,15 @@ fn cases() -> Vec<Case> {
                 finished: Some(item(true)),
             },
         ),
+        plain(
+            "cleanup_output_event",
+            &CleanupOutputEvent {
+                plan_id: "plan1".to_owned(),
+                id: 2,
+                lines: vec!["Pruning cache".to_owned()],
+                freed: Some(2048),
+            },
+        ),
         case(
             "recycle_bin",
             &Some(RecycleBinDto {
@@ -913,6 +922,11 @@ fn cases() -> Vec<Case> {
                     day: false,
                     records: vec![json!({ "event": "item", "result": recycled_token() })],
                     omitted: Some(4),
+                }],
+                rules: vec![RuleNameDto {
+                    rule_id: "uv-cache".to_owned(),
+                    name_es: "Caché de uv".to_owned(),
+                    name_en: "uv cache".to_owned(),
                 }],
             },
         ),

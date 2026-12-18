@@ -119,6 +119,9 @@ ese disco enseña su último análisis con su fecha, y **Explorar** puede abrir 
 Un análisis guardado es para mirar, no para limpiar: desde entonces los archivos pueden haber cambiado. Para limpiar,
 pulsa **Analizar ahora**.
 
+Mientras la app sigue abierta, los análisis hechos en ella quedan en memoria: puedes ir de un disco a otro y volver sin
+esperar, y siguen valiendo para limpiar. Con discos enormes, el más antiguo puede tener que abrirse otra vez.
+
 ### Analizar como administrador
 
 La flecha junto a **Analizar ahora** abre **Analizar como administrador…**. Lee el índice de archivos de la unidad en
@@ -196,7 +199,11 @@ El botón que limpia dice lo que va a pasar, por ejemplo «Mover 5,5 GB a la Pap
 Mientras limpia ves el avance y una lista de lo que ya terminó, con lo que liberó cada paso. **Detener** corta al
 momento la herramienta que esté en marcha; si está moviendo una carpeta, termina esa carpeta, y no empieza lo demás. Si
 una herramienta se queda esperando porque otro programa usa su caché (por ejemplo uv con otros programas de uv
-abiertos), Spacewise la corta a los pocos segundos y te dice que estaba en uso. Puedes irte a otra
+abiertos), Spacewise la corta a los pocos segundos y te dice que estaba en uso.
+
+Cuando limpia una herramienta, la **vista de terminal** enseña su comando y lo que responde. Si trabaja sin escribir
+nada, dice cuánto lleva y cuánto espacio va liberando; la de uv puede tardar varios minutos. Si la paras a medias, el
+resultado dice lo que liberó hasta entonces. Puedes irte a otra
 pantalla: un aviso arriba te dice cómo va y te deja volver.
 
 ### El resultado
@@ -260,7 +267,11 @@ Tres casos que conviene entender:
 ### Historial
 
 **Historial** enseña cómo se ha ido llenando el disco, qué carpetas crecieron o menguaron desde el análisis anterior y
-cada limpieza, por días. **Exportar registro…** guarda el registro completo en un archivo.
+cada limpieza. Arriba, un gráfico con una columna por limpieza separa lo ya liberado de lo que sigue en la Papelera:
+pulsa una para abrirla. Dentro, cada cosa tiene su barra, de mayor a menor, con lo que se limpió y lo que no, y por qué.
+Cada barra se abre para ver sus rutas.
+
+**Exportar registro…** guarda el registro completo en un archivo.
 
 Lo que Spacewise movió a la Papelera se restaura como cualquier archivo borrado: pulsa **Abrir la Papelera**, busca el
 elemento y elige «Restaurar». Si ya la vaciaste, no se puede. El registro está en tu carpeta de datos
@@ -292,6 +303,8 @@ el motivo si no se hizo. Si una carpeta estaba en uso y se limpió solo en parte
 abrir la app, un aviso te enseña el resultado que no hayas visto.
 
 ## 7. Ajustes
+
+Todo está en una sola pantalla. Los accesos de la izquierda llevan a cada grupo.
 
 **General**
 

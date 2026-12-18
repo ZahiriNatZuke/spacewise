@@ -34,6 +34,9 @@ async function pickApi(): Promise<IpcApi> {
     Object.assign(window, {
       __mockCalls: () => controls.calls().map((c) => c.command),
       __mockProgress: controls.emitProgress,
+      __mockFinish: controls.finishScan,
+      __mockFail: controls.failAlways,
+      __mockHeal: controls.clearFailures,
     });
     // Solo para las pruebas de navegador de T34: `?update=1.2.3` simula una versión nueva.
     const update = params.get('update');

@@ -27,4 +27,11 @@ describe('CSS sin literales', () => {
       .filter((line) => COLOR.test(line) || SIZE.test(line));
     expect(offenders, path).toEqual([]);
   });
+
+  // 0.4.2: con columnas que reparte el navegador, desplegar algo mandaba bloques a otra columna.
+  it.each(Object.entries(files))('%s no reparte bloques en columnas automáticas', (_path, css) => {
+    expect(css.replace(/\/\*[\s\S]*?\*\//g, '')).not.toMatch(
+      /(?:^|[\s;{])column(?:s|-count|-width)\s*:/,
+    );
+  });
 });

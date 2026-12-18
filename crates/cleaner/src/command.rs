@@ -25,6 +25,7 @@ use spacewise_rules::model::ToolId;
 use crate::child_env::{
     BlockKind, Blocked, ChildEnv, ChildEnvError, HostEnv, WorkDir, check_ancestors, preview_block,
 };
+use crate::live::LiveSink;
 use crate::pnpm_store;
 use crate::python_lookup::{PythonHints, pip_candidates};
 
@@ -623,8 +624,11 @@ impl CommandError {
 /// Time and output limits of a launch.
 #[derive(Debug, Clone, Copy)]
 pub struct RunConfig {
-    /// Maximum run time; afterwards the process tree is killed.
+    /// Maximum time without any activity (CPU or file operations); afterwards the process tree is
+    /// killed. A tool that works is not cut (0.4.2).
     pub timeout: Duration,
+    /// Maximum run time in all, for a tool that never ends by itself.
+    pub max_time: Duration,
     /// Maximum bytes kept of each of `stdout` and `stderr`.
     pub output_cap: usize,
     /// How long a tool may wait on another program's lock before it is stopped.
@@ -635,6 +639,7 @@ impl Default for RunConfig {
     fn default() -> Self {
         Self {
             timeout: Duration::from_secs(15 * 60),
+            max_time: Duration::from_secs(2 * 60 * 60),
             output_cap: 64 * 1024,
             lock_grace: LOCK_GRACE,
         }
@@ -642,8 +647,8 @@ impl Default for RunConfig {
 }
 
 /// What a stored plan expects at launch time (T17).
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct RunExpectation {
+#[derive(Clone)]
+pub struct RunExpectation<'a> {
     /// SHA-256 the preview showed (`None` when it showed none). The launch compares it with
     /// the one the verifier computes now and does not start the process if they differ.
     pub sha256: Option<String>,
@@ -652,6 +657,8 @@ pub struct RunExpectation {
     pub allow_manual_approval: bool,
     /// Stopping the cleanup ends the running tool at once (0.4.1), not after it finishes.
     pub cancel: Option<crate::engine::CancelToken>,
+    /// Hears what the tool prints while it runs (0.4.2).
+    pub live: Option<&'a LiveSink<'a>>,
 }
 
 /// Lowercase text tools print while they wait for a lock another process holds: uv 0.9+ (`Cache
@@ -967,7 +974,7 @@ impl<'a> Runner<'a> {
         &self,
         program: &str,
         argv: &[String],
-        expect: &RunExpectation,
+        expect: &RunExpectation<'_>,
     ) -> Result<RunOutcome, CommandError> {
         self.run_inner(program, argv, Some(expect))
     }
@@ -976,7 +983,7 @@ impl<'a> Runner<'a> {
         &self,
         program: &str,
         argv: &[String],
-        expect: Option<&RunExpectation>,
+        expect: Option<&RunExpectation<'_>>,
     ) -> Result<RunOutcome, CommandError> {
         let tool = parse_program(program)?;
         validate_argv(argv)?;
@@ -1036,7 +1043,10 @@ impl<'a> Runner<'a> {
             work.path(),
             &self.config,
             tool_name(tool),
-            cancel.map(crate::engine::CancelToken::flag),
+            (
+                cancel.map(crate::engine::CancelToken::flag),
+                expect.and_then(|e| e.live),
+            ),
         )?;
         outcome.sha256.clone_from(&verification.sha256);
         outcome.approved_by_user = verification.approved_by_user;
@@ -1058,7 +1068,10 @@ fn launch(
     cwd: &Path,
     cfg: &RunConfig,
     tool: &str,
-    cancel: Option<&std::sync::atomic::AtomicBool>,
+    (cancel, live): (
+        Option<&std::sync::atomic::AtomicBool>,
+        Option<&LiveSink<'_>>,
+    ),
 ) -> Result<RunOutcome, CommandError> {
     use crate::ffi::process::{Stopped, Watch};
     let raw = crate::ffi::process::spawn_capture(
@@ -1072,6 +1085,8 @@ fn launch(
             cancel,
             lock_markers: LOCK_WAIT_MARKERS,
             lock_grace: cfg.lock_grace,
+            max_time: cfg.max_time,
+            live,
         },
     )?;
     match raw.stopped {
@@ -1105,7 +1120,10 @@ fn launch(
     _cwd: &Path,
     _cfg: &RunConfig,
     _tool: &str,
-    _cancel: Option<&std::sync::atomic::AtomicBool>,
+    _watch: (
+        Option<&std::sync::atomic::AtomicBool>,
+        Option<&LiveSink<'_>>,
+    ),
 ) -> Result<RunOutcome, CommandError> {
     Err(CommandError::Io(std::io::Error::new(
         std::io::ErrorKind::Unsupported,

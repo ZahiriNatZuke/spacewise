@@ -1,3 +1,4 @@
+import { readTime } from '../../lib/time';
 import type {
   BrakeDto,
   ScheduleDto,
@@ -78,11 +79,9 @@ function decimal(text: string): number | null {
 }
 
 export function parseTime(text: string): { hour: number; minute: number } | null {
-  const match = /^(\d{2}):(\d{2})$/.exec(text);
-  if (match === null) return null;
-  const hour = Number(match[1]);
-  const minute = Number(match[2]);
-  return hour <= 23 && minute <= 59 ? { hour, minute } : null;
+  // Con Enter se guarda sin salir del campo: vale lo mismo que al salir («830» es 8:30).
+  const total = readTime(text);
+  return total === null ? null : { hour: Math.floor(total / 60), minute: total % 60 };
 }
 
 /** Valida el formulario y arma lo que se envía; el backend vuelve a validar todo. */

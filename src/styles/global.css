@@ -139,15 +139,20 @@ textarea {
   font-size: var(--font-size-xs);
 }
 
+/* Icono de trazo dentro de un botón. */
+.btn-icon {
+  display: block;
+  width: var(--size-icon);
+  height: var(--size-icon);
+  fill: none;
+  stroke: currentColor;
+  stroke-width: var(--stroke-icon);
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
 /* Campos de texto: superficie y filete, como los botones. */
-:where(
-  input[type='text'],
-  input[type='search'],
-  input[type='number'],
-  input[type='time'],
-  select,
-  textarea
-) {
+:where(input[type='text'], input[type='search'], input[type='number'], select, textarea) {
   min-height: var(--size-btn);
   padding: 0 var(--space-2);
   color: var(--color-ink);
@@ -183,8 +188,26 @@ textarea {
 }
 
 /* Casilla propia (maqueta base.css .chk): 18 px, trazo de 1,5 px, rellena en tinta con check. */
+/* Opción: el mismo tamaño y trazo que la casilla, para que su texto quede a la misma altura. */
 input[type='radio'] {
-  accent-color: var(--color-ink);
+  appearance: none;
+  flex: none;
+  width: var(--size-check);
+  height: var(--size-check);
+  margin: 0;
+  border: var(--stroke-icon) solid var(--color-ink-3);
+  border-radius: var(--radius-dot);
+  background: var(--color-surface);
+  cursor: pointer;
+}
+
+input[type='radio']:checked {
+  border: var(--stroke-radio-on) solid var(--color-ink);
+}
+
+input[type='radio']:disabled {
+  opacity: var(--dim-opacity);
+  cursor: not-allowed;
 }
 
 input[type='checkbox'] {
@@ -261,45 +284,89 @@ input[type='checkbox']:disabled {
   stroke-linejoin: round;
 }
 
-/* Carga: el icono gira y, debajo, corre una barra indeterminada. Con «reducir animaciones» no hay
-   giro ni barra que cruza: solo un pulso lento de opacidad, para que algo se siga moviendo. */
-.state[aria-busy='true'] .state-icon {
-  animation: loading-spin var(--duration-spin) linear infinite;
+/* Cargando: las tres barras de la marca cambian de largo, cada una con su duración y su recorrido.
+   Como los ritmos no encajan entre sí, el conjunto no se repite a la vista. */
+.loader {
+  --loader-w: var(--size-loader-sm);
+  --loader-h: var(--size-mark-bar);
+  display: inline-grid;
+  gap: calc(var(--loader-h) * 0.7);
+  inline-size: var(--loader-w);
+  flex: none;
 }
 
-.loading-bar {
-  position: relative;
-  width: var(--size-loading-bar-width);
-  max-width: 100%;
-  height: var(--size-loading-bar);
-  overflow: hidden;
-  background: var(--color-rule);
-  border-radius: var(--radius-control);
+.loader[data-size='lg'] {
+  --loader-w: var(--size-loader);
+  --loader-h: var(--size-mini-bar);
+  margin-block-end: var(--space-2);
 }
 
-.loading-bar::after {
-  content: '';
-  position: absolute;
-  inset-block: 0;
-  inset-inline-start: 0;
-  width: 40%;
+.loader i {
+  display: block;
+  block-size: var(--loader-h);
+  background: var(--color-ink-3);
+  transform-origin: left;
+  animation: loader-a var(--duration-loader) ease-in-out infinite;
+}
+
+.loader i:first-child {
   background: var(--color-action);
-  border-radius: inherit;
-  animation: loading-slide var(--duration-indeterminate) ease-in-out infinite;
 }
 
-@keyframes loading-spin {
-  to {
-    transform: rotate(360deg);
+.loader i:nth-child(2) {
+  transform: scaleX(0.7);
+  animation-name: loader-b;
+  animation-duration: calc(var(--duration-loader) * 1.31);
+}
+
+.loader i:nth-child(3) {
+  transform: scaleX(0.45);
+  animation-name: loader-c;
+  animation-duration: calc(var(--duration-loader) * 0.83);
+}
+
+@keyframes loader-a {
+  0%,
+  100% {
+    transform: scaleX(1);
+  }
+  22% {
+    transform: scaleX(0.42);
+  }
+  46% {
+    transform: scaleX(0.86);
+  }
+  68% {
+    transform: scaleX(0.28);
   }
 }
 
-@keyframes loading-slide {
-  from {
-    transform: translateX(-100%);
+@keyframes loader-b {
+  0%,
+  100% {
+    transform: scaleX(0.7);
   }
-  to {
-    transform: translateX(250%);
+  30% {
+    transform: scaleX(0.22);
+  }
+  55% {
+    transform: scaleX(1);
+  }
+  78% {
+    transform: scaleX(0.5);
+  }
+}
+
+@keyframes loader-c {
+  0%,
+  100% {
+    transform: scaleX(0.45);
+  }
+  35% {
+    transform: scaleX(0.92);
+  }
+  70% {
+    transform: scaleX(0.18);
   }
 }
 
@@ -313,15 +380,63 @@ input[type='checkbox']:disabled {
   }
 }
 
+/* Progreso: el relleno crece con suavidad y el destello cruza la barra entera, así se ve que trabaja
+   aunque el paso tarde y la cifra no cambie. */
+.progress-bar {
+  position: relative;
+  block-size: var(--size-progress);
+  overflow: hidden;
+  background: var(--color-track);
+  border-radius: var(--radius-control);
+}
+
+.progress-bar i {
+  display: block;
+  block-size: 100%;
+  background: var(--color-ok);
+  transform-origin: left;
+  transition: transform var(--duration-level-change) var(--ease-out);
+}
+
+.progress-bar::after {
+  content: '';
+  position: absolute;
+  inset-block: 0;
+  inset-inline-start: 0;
+  inline-size: 30%;
+  background: linear-gradient(
+    90deg,
+    transparent,
+    color-mix(in srgb, var(--color-action) 75%, transparent),
+    transparent
+  );
+  animation: progress-sweep var(--duration-sweep) ease-in-out infinite;
+}
+
+@keyframes progress-sweep {
+  from {
+    transform: translateX(-100%);
+  }
+  to {
+    transform: translateX(340%);
+  }
+}
+
+/* «Reducir animaciones»: nada se desplaza, solo un pulso lento para que se vea que sigue. */
 @media (prefers-reduced-motion: reduce) {
-  .state[aria-busy='true'] .state-icon,
-  .loading-bar::after {
-    transform: none;
+  .loader i,
+  .progress-bar i {
+    animation: none !important;
+  }
+
+  .loader,
+  .progress-bar::after {
     animation: loading-pulse var(--duration-pulse) ease-in-out infinite !important;
   }
 
-  .loading-bar::after {
-    width: 100%;
+  .progress-bar::after {
+    inline-size: 100%;
+    background: var(--color-glint);
   }
 }
 
@@ -834,7 +949,7 @@ input[type='checkbox']:disabled {
 
 /* Con contraste forzado Windows quita los colores de fondo: el gráfico conserva los suyos. */
 @media (forced-colors: active) {
-  :is(.stow-seg, .swatch, .explorer-swatch, .explorer-svg, .rail-mini, .clean-bar) {
+  :is(.stow-seg, .swatch, .explorer-swatch, .explorer-svg, .rail-mini, .progress-bar, .loader i) {
     forced-color-adjust: none;
   }
 
@@ -900,6 +1015,6 @@ input[type='checkbox']:disabled {
   max-width: var(--size-measure);
 }
 
-.rail .loading-bar {
+.rail .loader {
   margin-inline: var(--space-2);
 }

@@ -16,7 +16,8 @@ import {
   SHADER_CACHE_RULES,
 } from './cleanup-model';
 import { FileListDialog } from './FileListDialog';
-import { ByHand, CopyLine, Icon, useAmount } from './parts';
+import { ByHand, CopyLine, Icon, useAmount, Working } from './parts';
+import { UV_RULE } from './RunningScreen';
 import type { CleanupPlan } from './session';
 
 /** Carpetas que se ven en cada fila; el resto, en la lista de archivos. */
@@ -363,6 +364,7 @@ export function ReviewScreen({ plan }: { plan: CleanupPlan }) {
         {row.tool !== null && (
           <p className="confirm-what">
             {t('cleanup.confirm.toolDecides', { tool: untrustedLabel(row.tool) })}
+            {row.items.some((i) => i.rule_id === UV_RULE) && ` ${t('cleanup.run.uvSlow')}`}
           </p>
         )}
         <span className="confirm-acts">
@@ -620,6 +622,7 @@ export function ReviewScreen({ plan }: { plan: CleanupPlan }) {
                 : t('cleanup.notice.failed', { error: untrustedLabel(notice.message) })}
             </p>
           )}
+          {state.preparing && <Working text={t('cleanup.preparing')} />}
           <p role="status">
             {waiting ? t('cleanup.confirm.busy') : hint}
             {pending.length > 0 &&

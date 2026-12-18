@@ -3,9 +3,12 @@
 //! Every line of 0.4 carries the id of its run. Older lines have none, so they are grouped by
 //! local day. Pages hold whole cleanups: a figure of the history never covers half of one.
 
+use std::collections::HashSet;
+
 use serde::Serialize;
 use serde_json::Value;
 use spacewise_cleaner::oplog::{MAX_FILES, local_day};
+use spacewise_rules::load::load_embedded;
 
 use super::clean::{read_log_file, with_mutex};
 use super::cleaned::letter_of;
@@ -45,6 +48,37 @@ pub struct OplogPage {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub next: Option<u32>,
     pub runs: Vec<OplogRun>,
+    /// Names of the rules in `runs`: the history reads well with no scan in memory.
+    pub rules: Vec<RuleNameDto>,
+}
+
+/// Name of a rule in both languages.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct RuleNameDto {
+    pub rule_id: String,
+    pub name_es: String,
+    pub name_en: String,
+}
+
+/// The names this version has for the rules of these runs.
+fn names_of(runs: &[OplogRun]) -> Vec<RuleNameDto> {
+    let used: HashSet<&str> = runs
+        .iter()
+        .flat_map(|run| &run.records)
+        .filter_map(|record| text(record, "rule"))
+        .collect();
+    let Ok(rules) = load_embedded() else {
+        return Vec::new();
+    };
+    rules
+        .active()
+        .filter(|rule| used.contains(rule.id.as_str()))
+        .map(|rule| RuleNameDto {
+            rule_id: rule.id.clone(),
+            name_es: rule.name_es.clone(),
+            name_en: rule.name_en.clone(),
+        })
+        .collect()
 }
 
 fn text<'a>(record: &'a Value, name: &str) -> Option<&'a str> {
@@ -174,6 +208,7 @@ pub fn get_oplog(
             next: (end < pager.total && !pager.runs.is_empty())
                 .then(|| u32::try_from(end).ok())
                 .flatten(),
+            rules: names_of(&pager.runs),
             runs: pager.runs,
         })
     })

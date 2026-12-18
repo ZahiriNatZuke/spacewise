@@ -75,6 +75,8 @@ export interface ToolChecks {
   checking: boolean;
   /** Candidato cuyo permiso se está pidiendo ahora. */
   approving: number | null;
+  /** Candidato con el permiso recién dado: su herramienta se está comprobando otra vez (0.4.2). */
+  rechecking: number | null;
   /** El último permiso pedido no se dio (el diálogo se canceló o falló). */
   refused: number | null;
   approve: (candidateId: number) => void;
@@ -98,6 +100,7 @@ export function useToolCheck(
     null,
   );
   const [approving, setApproving] = useState<number | null>(null);
+  const [rechecking, setRechecking] = useState<number | null>(null);
   const [refused, setRefused] = useState<number | null>(null);
 
   useEffect(() => {
@@ -105,11 +108,14 @@ export function useToolCheck(
     let alive = true;
     api.buildPreview(scanId, ids).then(
       (preview) => {
-        if (alive) setResult({ key, checks: checksOf(ids, preview) });
+        if (!alive) return;
+        setResult({ key, checks: checksOf(ids, preview) });
+        setRechecking(null);
       },
       () => {
-        if (alive)
-          setResult({ key, checks: new Map(ids.map((id) => [id, { kind: 'unchecked' }])) });
+        if (!alive) return;
+        setResult({ key, checks: new Map(ids.map((id) => [id, { kind: 'unchecked' }])) });
+        setRechecking(null);
       },
     );
     return () => {
@@ -133,6 +139,7 @@ export function useToolCheck(
       ask().then(
         () => {
           setApproving(null);
+          setRechecking(candidateId);
           setRound((n) => n + 1);
         },
         () => {
@@ -151,8 +158,9 @@ export function useToolCheck(
   );
   return {
     checks,
-    checking: scanId !== null && ids.length > 0 && current === null,
+    checking: scanId !== null && ids.length > 0 && (current === null || rechecking !== null),
     approving,
+    rechecking,
     refused,
     approve,
   };

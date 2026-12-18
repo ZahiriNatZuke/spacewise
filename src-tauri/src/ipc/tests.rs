@@ -663,11 +663,13 @@ fn recommendations_come_from_the_rules_with_ids_and_pages() {
     let past = read::get_recommendations(&f.state, scan_id, page.total, 10).expect("past");
     assert!(past.items.is_empty());
 
-    // The same tree behind a removable drive: informative only, and the old scan is gone.
+    // The same tree behind a removable drive: informative only. The scan of C: is set aside, not
+    // gone: the window can still read it (0.4.2).
     let (second, _, _) = scan_and_wait(&f, "R");
     assert_ne!(second, scan_id);
+    assert!(read::get_recommendations(&f.state, scan_id, 0, 10).is_ok());
     assert_eq!(
-        code(read::get_recommendations(&f.state, scan_id, 0, 10)),
+        code(read::get_recommendations(&f.state, second + 1, 0, 10)),
         ErrorCode::NotFound
     );
     let removable = read::get_recommendations(&f.state, second, 0, 50).expect("removable");

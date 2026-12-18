@@ -364,6 +364,7 @@ fn req096_removal_orders_keep_a_copy_and_need_expert_mode_for_personal_ones() {
 fn load_saved_r(cx: &Cx) -> (u64, u64) {
     scan(cx, "R");
     let live = scan(cx, "C");
+    cx.state.hub.drop_parked();
     let loaded = crate::ipc::saved::load_saved_scan(&cx.state, "R").expect("load R");
     assert!(loaded.read_only);
     assert_ne!(loaded.scan_id, live);
@@ -396,6 +397,7 @@ fn req084_duplicates_are_never_searched_or_recycled_on_a_saved_scan() {
     let live = scan(&cx, "C");
     let found = manual::find_duplicates(&cx.state, &NoSink, live, 64 * 1024).expect("search");
     let a = index_of(&found.groups[0], "a.bin");
+    cx.state.hub.drop_parked();
     let saved = crate::ipc::saved::load_saved_scan(&cx.state, "R").expect("load R");
     assert!(saved.read_only);
     assert_eq!(
@@ -411,7 +413,8 @@ fn req084_duplicates_are_never_searched_or_recycled_on_a_saved_scan() {
         group: 0,
         copies: vec![a],
     }];
-    // Neither the saved scan nor the live scan the search ran on (no longer in memory).
+    // Neither the saved scan nor the live scan the search ran on, no longer in memory.
+    cx.state.hub.drop_parked();
     for scan_id in [saved.scan_id, live] {
         assert_eq!(
             code(manual::recycle_duplicates(

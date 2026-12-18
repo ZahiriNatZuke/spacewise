@@ -69,6 +69,17 @@ describe('crear la tarea', () => {
     ).toBeTruthy();
   });
 
+  it('con Enter en la hora guarda lo escrito aunque falten los dos puntos', async () => {
+    const { mock, user } = await setup();
+    await openNew(user);
+    const time = screen.getByRole('textbox', { name: /^Hora/ });
+    await user.clear(time);
+    await user.type(time, '830{Enter}');
+    await waitFor(() => expect(calls(mock, 'create_scheduled')).toHaveLength(1));
+    const input = calls(mock, 'create_scheduled')[0]?.args.input as ScheduledInput;
+    expect(input.schedule).toEqual({ kind: 'daily', hour: 8, minute: 30 });
+  });
+
   it('la lista de reglas solo ofrece reglas seguras y muestra la verificación de las command', async () => {
     const { user } = await setup();
     await openNew(user);

@@ -828,3 +828,178 @@ describe('Papelera (REQ-012)', () => {
     await screen.findByText(/cambió desde la pregunta/);
   });
 });
+
+describe('0.4.2: esperas que se ven', () => {
+  it('al continuar se bloquea la lista y sale una barra de carga hasta que está el plan', async () => {
+    let release: () => void = () => undefined;
+    let hold = false;
+    const env = await open({}, (api) => ({
+      buildPreview: async (...args) => {
+        if (hold) await new Promise<void>((resolve) => (release = resolve));
+        return api.buildPreview(...args);
+      },
+    }));
+    await waitFor(() => expect(screen.queryByText(/^Comprobando/)).toBeNull());
+    hold = true;
+    await env.user.click(screen.getByRole('button', { name: 'Continuar' }));
+    const body = document.querySelector<HTMLElement>('.clean-body')!;
+    await waitFor(() => expect(body.hasAttribute('inert')).toBe(true));
+    expect(foot().textContent).toContain('Preparando la lista');
+    expect(foot().querySelector('.loader')).toBeTruthy();
+    hold = false;
+    await act(async () => {
+      release();
+      await Promise.resolve();
+    });
+    await screen.findByRole('heading', { level: 1, name: 'Esto es lo que se va a limpiar' });
+  });
+
+  it('tras dar permiso a una herramienta se ve que se comprueba otra vez, no el aviso viejo', async () => {
+    let release: () => void = () => undefined;
+    let hold = false;
+    const env = await open({}, (api) => ({
+      confirmUnknownTool: async (...args) => {
+        const answer = await api.confirmUnknownTool(...args);
+        hold = true;
+        return answer;
+      },
+      buildPreview: async (...args) => {
+        if (hold) await new Promise<void>((resolve) => (release = resolve));
+        return api.buildPreview(...args);
+      },
+    }));
+    const button = await screen.findByRole('button', { name: /^Dar permiso a/ });
+    await env.user.click(button);
+    const row = document.querySelector<HTMLElement>('.clean-row[data-rule="windows-update"]')!;
+    await within(row).findByText(/Permiso dado\. Comprobando/);
+    expect(row.querySelector('.loader')).toBeTruthy();
+    expect(row.textContent).not.toContain('no conoce esta versión');
+    hold = false;
+    await act(async () => {
+      release();
+      await Promise.resolve();
+    });
+    await waitFor(() => expect(row.textContent).toContain('está verificado'));
+  });
+});
+
+describe('0.4.2: vista de terminal', () => {
+  it('sale entre la barra y «Detener», con el comando y lo que responde', async () => {
+    const run = held();
+    const env = await open({}, run.override);
+    await running(env);
+    const term = await screen.findByRole('region', { name: 'Vista de terminal' });
+    expect(term.textContent).toContain('Limpiando la caché');
+    expect(term.querySelector('.run-term-command')!.textContent!.length).toBeGreaterThan(4);
+    const after = Node.DOCUMENT_POSITION_FOLLOWING;
+    const bar = document.querySelector('.progress-bar')!;
+    const stop = screen.getByRole('button', { name: 'Detener' });
+    expect(bar.compareDocumentPosition(term) & after).toBeTruthy();
+    expect(term.compareDocumentPosition(stop) & after).toBeTruthy();
+    await run.finish();
+  });
+
+  it('no sale si solo se manda a la Papelera', async () => {
+    const run = held();
+    const env = await open({}, run.override);
+    await env.user.click(box(/Caché de npm/));
+    await confirm(env);
+    await env.user.click(within(foot()).getByRole('button', { name: /^Mover 3 GB/ }));
+    await screen.findByRole('button', { name: 'Detener' });
+    expect(screen.queryByRole('region', { name: 'Vista de terminal' })).toBeNull();
+    await run.finish();
+  });
+
+  it('una herramienta callada se dice que trabaja, con lo liberado; y uv avisa de que tarda', async () => {
+    const run = held();
+    type Output = Parameters<Parameters<IpcApi['onCleanupOutput']>[0]>[0];
+    type Progress = Parameters<Parameters<IpcApi['onCleanupProgress']>[0]>[0];
+    const outputs: ((event: Output) => void)[] = [];
+    const steps: ((event: Progress) => void)[] = [];
+    let lastStep: Progress | null = null;
+    const env = await open({}, (api) => ({
+      ...run.override(api),
+      onCleanupOutput: (handler) => {
+        outputs.push(handler);
+        return Promise.resolve(() => undefined);
+      },
+      onCleanupProgress: (handler) => {
+        steps.push(handler);
+        return api.onCleanupProgress((event) => {
+          lastStep = event;
+          handler(event);
+        });
+      },
+    }));
+    await running(env);
+    const step = lastStep!;
+    act(() => {
+      for (const handler of steps) handler({ ...step, rule_id: 'uv-cache' });
+      for (const handler of outputs) {
+        handler({ plan_id: step.plan_id, id: step.id, lines: [], freed: 2 * GIB });
+      }
+    });
+    const term = await screen.findByRole('region', { name: 'Vista de terminal' });
+    expect(term.textContent).toContain('no ha escrito nada todavía, pero sigue trabajando');
+    expect(term.textContent).toContain('2 GB liberados hasta ahora');
+    expect(screen.getByText(/uv revisa uno a uno/)).toBeTruthy();
+    await run.finish();
+  });
+
+  it('pararla después de liberar 2 GB no dice que no se borró nada', async () => {
+    const run = held();
+    const env = await open({}, run.override);
+    await running(env);
+    await run.finish((report) => {
+      const tool = report.items.find((i) => i.action === 'command')!;
+      report.cancelled = true;
+      report.items = [{ ...tool, result: 'command_not_run:cancelled', disk_freed: 2 * GIB }];
+      report.gain = { kind: 'measured', bytes: 2 * GIB, incomplete: false };
+    });
+    await screen.findByRole('heading', { level: 1, name: 'Paraste la limpieza' });
+    const main = screen.getByRole('main').textContent;
+    expect(main).not.toContain('No se borró nada');
+    expect(main).toContain('antes de parar liberó 2 GB');
+  });
+});
+
+describe('0.4.2: con dos discos analizados', () => {
+  async function failedOnC() {
+    const run = held();
+    const env = await open({}, run.override);
+    // También D, y de vuelta a C para limpiar.
+    await env.user.click(screen.getByRole('button', { name: /Datos \(D:\)/ }));
+    await env.user.click(await screen.findByRole('button', { name: /Analizar ahora/ }));
+    await screen.findByRole('heading', { level: 2, name: 'Se vuelve a crear solo' });
+    await env.user.click(screen.getByRole('button', { name: /Windows \(C:\)/ }));
+    await screen.findByRole('heading', { level: 2, name: 'Se vuelve a crear solo' });
+    await running(env);
+    await run.finish((report) => {
+      report.items[0]!.result = 'skipped:in_use';
+    });
+    await screen.findByRole('button', { name: 'Reintentar lo que falló' });
+    await env.user.click(screen.getByRole('button', { name: /Datos \(D:\)/ }));
+    return env;
+  }
+
+  it('«Reintentar» lo de C mirando D sigue valiendo', async () => {
+    const env = await failedOnC();
+    const before = env.count('run_cleanup');
+    await env.user.click(await screen.findByRole('button', { name: 'Reintentar lo que falló' }));
+    await waitFor(() => expect(env.count('run_cleanup')).toBe(before + 1));
+    expect(screen.queryByText(/no son de un análisis hecho en esta sesión/)).toBeNull();
+  });
+
+  it('si la lista de C cambia mirando D, ya no se ofrece reintentar', async () => {
+    const env = await failedOnC();
+    await screen.findByRole('button', { name: 'Reintentar lo que falló' });
+    const settings = (await env.api.getSettings()).settings;
+    await act(async () => {
+      await env.api.setSettings({ ...settings, exclusions: ['C:\\Temp'] });
+    });
+    await waitFor(() =>
+      expect(screen.queryByRole('button', { name: 'Reintentar lo que falló' })).toBeNull(),
+    );
+    expect(env.count('run_cleanup')).toBe(1);
+  });
+});

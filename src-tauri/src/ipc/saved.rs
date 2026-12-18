@@ -153,7 +153,7 @@ pub fn list_saved_scans(state: &AppState) -> Vec<SavedScanDto> {
 }
 
 /// `load_saved_scan(letter)`: reads the saved scan of a drive into the single tree slot
-/// (REQ-041, REQ-083). The tree in memory is dropped first; its own saved file is untouched. The
+/// (REQ-041, REQ-083). The tree in memory is set aside (0.4.2); its own saved file is untouched. The
 /// recommendations are computed on the loaded tree with the current settings, as estimates.
 /// When the drive's scan of this session is already in memory, that one is returned.
 ///

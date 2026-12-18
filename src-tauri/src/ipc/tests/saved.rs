@@ -120,7 +120,7 @@ fn cancelled_and_failed_scans_never_touch_the_saved_file() {
 }
 
 #[test]
-fn loading_a_saved_scan_drops_the_live_tree_but_not_its_file() {
+fn loading_a_saved_scan_sets_the_live_tree_aside_and_keeps_its_file() {
     let f = fixture();
     populate(&f.tree);
     let (_, finished, _) = scan_and_wait(&f, "R");
@@ -129,13 +129,14 @@ fn loading_a_saved_scan_drops_the_live_tree_but_not_its_file() {
     assert_eq!(finished.outcome, Outcome::Completed);
     let c_file = fs::read(saved_path(&f, 'C')).expect("saved C");
 
+    f.state.hub.drop_parked();
     let loaded = saved::load_saved_scan(&f.state, "r").expect("load R");
     assert!(loaded.read_only);
     assert_ne!(loaded.scan_id, live);
-    // One tree in memory (REQ-041): the live scan of C: is gone, its saved file is not.
+    // The live scan of C: is not the current one any more; its saved file is untouched.
     assert_eq!(
-        code(read::get_node(&f.state, live, 0, None)),
-        ErrorCode::NotFound
+        f.state.hub.in_memory().map(|l| l.scan_id),
+        Some(loaded.scan_id)
     );
     assert_eq!(fs::read(saved_path(&f, 'C')).expect("saved C"), c_file);
 
@@ -161,6 +162,90 @@ fn loading_a_saved_scan_drops_the_live_tree_but_not_its_file() {
     // Loading the same saved scan again reuses the tree in memory.
     let again = saved::load_saved_scan(&f.state, "R").expect("load again");
     assert_eq!(again.scan_id, loaded.scan_id);
+}
+
+/// 0.4.2: going C: → R: → C: read the big drive again each time.
+#[test]
+fn going_back_to_a_drive_opened_before_does_not_read_it_again() {
+    let f = fixture();
+    populate(&f.tree);
+    scan_and_wait(&f, "R");
+    let (live, _, _) = scan_and_wait(&f, "C");
+    let r = saved::load_saved_scan(&f.state, "R").expect("load R");
+
+    let c = saved::load_saved_scan(&f.state, "C").expect("back to C");
+    assert_eq!(c.scan_id, live);
+    assert!(!c.read_only, "the live scan is still live");
+    assert!(scan::require_live_scan(&f.state, live).is_ok());
+    let again = saved::load_saved_scan(&f.state, "R").expect("back to R");
+    assert_eq!(again.scan_id, r.scan_id);
+    // «Reintentar» of C: while R: is looked at: both were scanned now, so both still count.
+    assert!(scan::require_live_scan(&f.state, live).is_ok());
+    assert!(scan::require_live_scan(&f.state, r.scan_id).is_ok());
+
+    // A new scan of C: replaces the one set aside.
+    let (newer, _, _) = scan_and_wait(&f, "C");
+    saved::load_saved_scan(&f.state, "R").expect("load R");
+    let c = saved::load_saved_scan(&f.state, "C").expect("back to C");
+    assert_eq!(c.scan_id, newer);
+}
+
+/// 0.4.2: with C: and R: opened in turns, the window still asked for the scan the engine had just
+/// replaced and said «No se pudo leer qué se puede limpiar».
+#[test]
+fn the_scan_of_the_other_drive_is_still_readable_and_becomes_the_current_one() {
+    let f = fixture();
+    populate(&f.tree);
+    scan_and_wait(&f, "R");
+    let (live, _, _) = scan_and_wait(&f, "C");
+    let r = saved::load_saved_scan(&f.state, "R").expect("load R");
+
+    assert!(read::get_recommendations(&f.state, live, 0, 50).is_ok());
+    assert!(scan::require_live_scan(&f.state, live).is_ok());
+    assert!(read::get_node(&f.state, r.scan_id, 0, None).is_ok());
+
+    // Another scan does not drop the one of the drive looked at before.
+    scan_and_wait(&f, "R");
+    assert!(read::get_node(&f.state, live, 0, None).is_ok());
+}
+
+/// 0.4.2: what the user excludes is not offered either in a scan set aside (REQ-097).
+#[test]
+fn new_exclusions_reach_the_scans_set_aside() {
+    let f = fixture();
+    populate(&f.tree);
+    let (live, _, _) = scan_and_wait(&f, "C");
+    let before = read::get_recommendations(&f.state, live, 0, 50).expect("page");
+    let path = before
+        .items
+        .iter()
+        .find(|c| c.rule_id == "crashdumps")
+        .expect("crashdumps")
+        .path
+        .clone();
+    scan_and_wait(&f, "R");
+    f.state.hub.set_exclusions(vec![path]);
+    let changed = f
+        .state
+        .hub
+        .apply_exclusions_to_loaded(f.state.platform.as_ref());
+    // The window holds ids of that scan too: it has to know they changed.
+    assert!(changed.iter().any(|event| event.scan_id == live));
+    let after = read::get_recommendations(&f.state, live, 0, 50).expect("page");
+    assert!(after.items.iter().all(|c| c.rule_id != "crashdumps"));
+}
+
+#[test]
+fn deleting_the_saved_scans_drops_the_ones_set_aside_too() {
+    let f = fixture();
+    populate(&f.tree);
+    scan_and_wait(&f, "R");
+    scan_and_wait(&f, "C");
+    f.state.hub.drop_parked();
+    let r = saved::load_saved_scan(&f.state, "R").expect("load R");
+    saved::load_saved_scan(&f.state, "C").expect("back to C");
+    saved::delete_saved_scans(&f.state).expect("delete");
+    assert!(saved::load_saved_scan(&f.state, "R").is_err(), "{r:?}");
 }
 
 #[test]
@@ -329,6 +414,7 @@ fn deleting_saved_scans_frees_them_and_drops_a_saved_tree() {
     // A saved tree in memory goes with its file.
     scan_and_wait(&f, "R");
     scan_and_wait(&f, "C");
+    f.state.hub.drop_parked();
     let loaded = saved::load_saved_scan(&f.state, "R").expect("load");
     saved::delete_saved_scans(&f.state).expect("delete");
     assert_eq!(
@@ -364,6 +450,7 @@ fn free_up_is_rejected_on_a_saved_scan() {
     assert_eq!(finished.outcome, Outcome::Completed);
     let (_, finished, _) = scan_and_wait(&f, "C");
     assert_eq!(finished.outcome, Outcome::Completed);
+    f.state.hub.drop_parked();
     let loaded = saved::load_saved_scan(&f.state, "R").expect("load R");
     assert!(loaded.read_only);
     // REQ-084, REQ-088: «Liberar espacio» needs the live scan; nothing is listed or freed.
@@ -457,6 +544,7 @@ fn a_saved_scan_follows_the_exclusions_saved_after_it_loaded() {
     populate(&f.tree);
     let _ = scan_and_wait(&f, "R");
     let _ = scan_and_wait(&f, "C");
+    f.state.hub.drop_parked();
     let loaded = saved::load_saved_scan(&f.state, "R").expect("load R");
     assert!(loaded.read_only);
     let page = read::get_recommendations(&f.state, loaded.scan_id, 0, 50).expect("page");

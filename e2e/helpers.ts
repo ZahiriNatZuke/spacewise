@@ -7,6 +7,9 @@ declare global {
     __mockCalls?: () => string[];
     __pwned?: unknown;
     __mockProgress?: (partial?: Record<string, unknown>) => void;
+    __mockFinish?: (outcome?: string) => void;
+    __mockFail?: (command: string, code: string) => void;
+    __mockHeal?: () => void;
   }
 }
 

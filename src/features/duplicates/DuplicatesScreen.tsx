@@ -1,6 +1,8 @@
 // «Buscar duplicados» sobre el análisis vivo (REQ-095, REQ-096). La búsqueda y el envío a la
 // Papelera los hace el backend; aquí solo viajan el id del análisis, el de la búsqueda y los
 // índices de grupos y copias.
+import { Loader } from '../../components/Loader';
+import { ProgressBar } from '../../components/ProgressBar';
 import { useEffect, useRef, useState } from 'react';
 
 import { StateMessage } from '../../components/StateMessage';
@@ -205,12 +207,13 @@ export function DuplicatesScreen({
               phase: t(PHASE[search.progress?.phase ?? 'sizes']),
             })}
           </p>
+          {(search.progress === null || search.progress.files_total === 0) && <Loader />}
           {search.progress !== null && search.progress.files_total > 0 && (
             <>
-              <progress
-                aria-label={t('duplicates.progressLabel')}
-                value={search.progress.files_done}
-                max={search.progress.files_total}
+              <ProgressBar
+                label={t('duplicates.progressLabel')}
+                done={search.progress.files_done}
+                total={search.progress.files_total}
               />
               <p className="duplicates-muted">
                 {t('duplicates.progress', {

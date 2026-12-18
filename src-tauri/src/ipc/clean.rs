@@ -18,10 +18,13 @@ use spacewise_cleaner::engine::{
     CancelToken, Cleaner, ConfirmError, ConfirmRequest, DriveReading, EmptyBinError, ItemStart,
     RejectedRequest,
 };
+use spacewise_cleaner::live::LiveUpdate;
 use spacewise_cleaner::lock::{CleanupGuard, TryAcquire};
 use spacewise_cleaner::manual::scan_bytes_at;
 use spacewise_cleaner::oplog::{MAX_FILES, OpRecord};
-use spacewise_cleaner::plan::{CleanupPlan, PlanBuilder, PlanError, PlanId, PlannedAction};
+use spacewise_cleaner::plan::{
+    CleanupPlan, PlanBuilder, PlanError, PlanId, PlannedAction, PlannedItem,
+};
 use spacewise_cleaner::pnpm_store::{argv_for, missing};
 use spacewise_cleaner::recycle_bin::BinRoot;
 use spacewise_cleaner::revalidate::RemovableGrant;
@@ -35,7 +38,7 @@ use spacewise_rules::normalize::normalize;
 use spacewise_rules::policy::Actionability;
 use spacewise_rules::resolve::Resolver;
 use spacewise_scanner::volumes::VolumeClass;
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 
 use super::error::{IpcError, IpcResult};
 use super::plan_files::PlanSource;
@@ -211,6 +214,39 @@ pub struct CleanupProgressEvent {
     /// The item that just finished, with its result and exact figure (0.4.1).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub finished: Option<CleanItemDto>,
+}
+
+/// Event: what the tool of the running item prints (0.4.2).
+pub const CLEANUP_OUTPUT_EVENT: &str = "cleanup://output";
+
+/// Payload of [`CLEANUP_OUTPUT_EVENT`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct CleanupOutputEvent {
+    pub plan_id: String,
+    /// Id inside the plan of the item whose tool runs.
+    pub id: u32,
+    /// Its last lines, oldest first, without control characters: the whole tail each time. It is
+    /// the text of another program: shown as untrusted, never logged.
+    pub lines: Vec<String>,
+    /// How much the free space of its drive grew since the tool started; omitted when it could
+    /// not be measured.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub freed: Option<u64>,
+}
+
+/// A tool the person stopped counts as having freed something from here on: below it, the change
+/// in free space is the noise of the other programs.
+const STOPPED_FREED_MIN: u64 = 1024 * 1024;
+
+/// Whether the tool of `item` was stopped half way and had already freed space (0.4.2).
+fn stopped_after_freeing(item: &ItemReport) -> bool {
+    matches!(
+        item.result,
+        ItemResult::CommandNotRun {
+            reason: CommandNotRun::Cancelled,
+            ..
+        }
+    ) && item.disk_freed.is_some_and(|b| b >= STOPPED_FREED_MIN)
 }
 
 /// What the drive won, measured on it before and after (REQ-010 of 0.4).
@@ -839,14 +875,22 @@ pub fn run_cleanup(
     candidate_ids: &[u32],
     permanent_ids: &[u32],
 ) -> IpcResult<CleanReportDto> {
-    run_cleanup_notify(state, plan_id, candidate_ids, permanent_ids, &|_| {})
+    run_cleanup_notify(
+        state,
+        plan_id,
+        candidate_ids,
+        permanent_ids,
+        &|_| {},
+        &|_| {},
+    )
 }
 
 /// `run_cleanup(plan_id, candidate_ids, permanent_ids)`: runs the chosen candidates of a stored
 /// plan. With a non-empty `permanent_ids` it opens the native second confirmation of REQ-050
 /// first (number and size from the plan); without the ticked box and the primary button nothing
 /// runs. The permanent flag reaches the engine only after that dialog. `progress` hears each item
-/// before it starts; the free space of the drive is read before and after the run.
+/// before it starts and `output` what its tool prints; the free space of the drive is read before
+/// and after the run.
 ///
 /// # Errors
 /// `InvalidArgument` (sizes), `Rejected` (the order does not match the plan), `Busy` (another
@@ -857,6 +901,7 @@ pub fn run_cleanup_notify(
     candidate_ids: &[u32],
     permanent_ids: &[u32],
     progress: &dyn Fn(&CleanupProgressEvent),
+    output: &dyn Fn(&CleanupOutputEvent),
 ) -> IpcResult<CleanReportDto> {
     let id = plan_id_arg(plan_id)?;
     let chosen_ids = validate::id_list("candidate_ids", candidate_ids, validate::MAX_PREVIEW_IDS)?;
@@ -909,15 +954,27 @@ pub fn run_cleanup_notify(
             finished: start.previous.map(clean_item_dto),
         });
     };
+    // Free space of the drive of the tool that runs, read when it started.
+    let base = Cell::new((None, None));
+    let live = |item: &PlannedItem, update: &LiveUpdate<'_>| {
+        let free = drive_of(&item.path).and_then(|letter| state.platform.free_bytes(letter));
+        if base.get().0 != Some(item.id) {
+            base.set((Some(item.id), free));
+        }
+        output(&CleanupOutputEvent {
+            plan_id: id.as_str().to_owned(),
+            id: item.id,
+            lines: update.lines.to_vec(),
+            freed: free
+                .zip(base.get().1)
+                .map(|(now, then)| now.saturating_sub(then)),
+        });
+    };
     // Free space and Recycle Bin of each item's own drive, read right before and right after it
     // (0.4.1). The bin of each drive is looked up once.
     let roots = RefCell::new(std::collections::HashMap::new());
     let meter = |path: &str| {
-        let letter = path
-            .chars()
-            .next()
-            .filter(char::is_ascii_alphabetic)?
-            .to_ascii_uppercase();
+        let letter = drive_of(path)?;
         let free = state.platform.free_bytes(letter)?;
         let bin = roots
             .borrow_mut()
@@ -961,6 +1018,7 @@ pub fn run_cleanup_notify(
             Some(&observer),
             Some(&sizer),
             Some(&meter),
+            Some(&live),
         )
     })?
     .map_err(confirm_error)?;
@@ -971,7 +1029,7 @@ pub fn run_cleanup_notify(
             r,
             ItemResult::CommandRan { .. } | ItemResult::PartiallyFreed { .. }
         )
-    });
+    }) || report.items.iter().any(stopped_after_freeing);
     let gain = GainDto::of(
         before,
         free(),
@@ -979,6 +1037,14 @@ pub fn run_cleanup_notify(
         unsized_too,
     );
     Ok(clean_report_dto(&report, gain))
+}
+
+/// The drive letter of a path of a plan.
+fn drive_of(path: &str) -> Option<char> {
+    path.chars()
+        .next()
+        .filter(char::is_ascii_alphabetic)
+        .map(|c| c.to_ascii_uppercase())
 }
 
 /// The drive of the chosen file items when it is removable: asks the native confirmation that

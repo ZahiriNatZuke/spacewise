@@ -6,6 +6,7 @@ import type {
   CandidateDto,
   CleanItemDto,
   CleanReportDto,
+  CleanupOutputEvent,
   CleanupProgressEvent,
   DriveDto,
   ElevatedReportDto,
@@ -48,6 +49,8 @@ export interface PlanRun {
   started: readonly string[];
   /** Lo que ya terminó, con su resultado y su cifra exacta, en orden (0.4.1): la lista en vivo. */
   finished: readonly CleanItemDto[];
+  /** Lo que han escrito las herramientas de esta limpieza, en orden (0.4.2): la vista de terminal. */
+  outputs: readonly CleanupOutputEvent[];
   /** Cuándo empezó el paso en curso (ms), para decir cuánto lleva. */
   stepSince: number | null;
   stopping: boolean;
@@ -64,6 +67,7 @@ export interface AdminRun {
   progress: CleanupProgressEvent | null;
   started: readonly string[];
   finished: readonly CleanItemDto[];
+  outputs: readonly CleanupOutputEvent[];
   stepSince: number | null;
   stopping: boolean;
   report: ElevatedReportDto | null;
@@ -77,6 +81,16 @@ export const ADMIN_PLAN_ID = 'admin';
 /** El `plan_id` que lleva el progreso de esta limpieza. */
 export function progressId(run: CleanupRun): string | undefined {
   return run.kind === 'admin' ? ADMIN_PLAN_ID : run.plan.preview?.plan_id;
+}
+
+/** Lo nuevo de una herramienta reemplaza lo suyo: el evento trae siempre sus últimas líneas enteras. */
+export function withOutput(
+  outputs: readonly CleanupOutputEvent[],
+  event: CleanupOutputEvent,
+): readonly CleanupOutputEvent[] {
+  return outputs.some((o) => o.id === event.id)
+    ? outputs.map((o) => (o.id === event.id ? event : o))
+    : [...outputs, event];
 }
 
 export function driveOfRun(run: CleanupRun): DriveDto {

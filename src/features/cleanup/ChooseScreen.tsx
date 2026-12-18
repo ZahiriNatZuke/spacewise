@@ -15,7 +15,7 @@ import { ScanProgress } from '../summary/ScanProgress';
 import { isScanActive, scanStateFor } from '../summary/useScan';
 import { isExecutable, reasonText } from './cleanup-model';
 import { MissingFolders } from './MissingFolders';
-import { ByHand, Icon, SettingsButton, useAmount, useWhen } from './parts';
+import { ByHand, Icon, SettingsButton, useAmount, useWhen, Working } from './parts';
 import { RecycleBinSection } from './RecycleBin';
 import {
   isSelectable,
@@ -111,6 +111,17 @@ function ToolLine({ check, id, tools }: { check: ToolCheck; id: number; tools: T
     check.reasons.length > 0
       ? check.reasons.map((r) => reasonText(t, r)).join('; ')
       : (check.reason ?? '');
+  if (check.kind === 'approval' && (tools.rechecking === id || tools.approving === id)) {
+    return (
+      <div className="clean-tool">
+        <Working
+          text={t(tools.rechecking === id ? 'cleanup.tool.rechecking' : 'cleanup.tool.asking', {
+            tool,
+          })}
+        />
+      </div>
+    );
+  }
   if (check.kind === 'approval') {
     return (
       <div className="clean-tool" data-tone="warn">
@@ -122,8 +133,7 @@ function ToolLine({ check, id, tools }: { check: ToolCheck; id: number; tools: T
         )}
         <button
           type="button"
-          aria-busy={tools.approving === id || undefined}
-          disabled={tools.approving !== null}
+          disabled={tools.approving !== null || tools.rechecking !== null}
           onClick={() => tools.approve(id)}
         >
           {t('cleanup.confirm.allow', { tool })}
@@ -322,6 +332,7 @@ export function ChooseScreen({
   }, [all, focus, focusHandled]);
 
   const select = (list: readonly CandidateDto[], on: boolean) => {
+    if (state.preparing) return;
     const next = new Set(selected);
     for (const c of list) {
       if (!isSelectable(c, elevationOn) || heldBack(tools.checks.get(c.id))) continue;
@@ -427,7 +438,7 @@ export function ChooseScreen({
 
   return (
     <div className="clean" ref={listRef}>
-      <header className="clean-head">
+      <header className="clean-head" inert={state.preparing}>
         <div>
           <h1 tabIndex={-1}>
             {t('cleanup.title')} <UntrustedText value={name} />
@@ -453,7 +464,8 @@ export function ChooseScreen({
           )}
         </div>
       </header>
-      <div className="clean-body">
+      {/* Lo elegido ya se está preparando: hasta que acabe no se puede cambiar (0.4.2). */}
+      <div className="clean-body" inert={state.preparing}>
         {scanningHere && (
           <ScanProgress
             drive={drive}
@@ -478,102 +490,124 @@ export function ChooseScreen({
           />
         )}
         {all !== null && rows.length === 0 && <StateMessage title={t('cleanup.empty')} />}
-        {group('recreate')}
-        {group('look')}
-        <RecycleBinSection drive={drive} />
-        {group(
-          'admin',
-          <div className="clean-action-row">
-            <p role="status">
-              {adminChosen.length === 0
-                ? t('cleanup.admin.none')
-                : t('cleanup.admin.chosen', { size: bytes(sizes.total(adminChosen)) })}
-            </p>
-            <button
-              type="button"
-              onClick={() => {
-                if (scanId === null) return;
-                if (adminChosen.length === 0) {
-                  listRef.current
-                    ?.querySelector<HTMLElement>('[data-group="admin"] input[type="checkbox"]')
-                    ?.focus();
-                  return;
-                }
-                const rules = new Set(adminChosen.map((c) => c.rule_id));
-                // Van todas las carpetas de la regla, también las que ya están vacías.
-                const candidates = (all ?? []).filter(
-                  (c) => c.actionability.kind === 'elevated' && rules.has(c.rule_id),
-                );
-                cleanup.startAdmin({ scanId, drive, candidates, revision });
-              }}
-            >
-              {t(adminChosen.length === 0 ? 'cleanup.pick' : 'cleanup.admin.run')}
-            </button>
-          </div>,
-        )}
-        {data !== null && data !== 'error' && <MissingFolders api={api} disabled={data.disabled} />}
-        {manual.length > 0 && (
-          <details className="clean-more">
-            <summary>{t('cleanup.group.manual', { count: number(manual.length) })}</summary>
-            <p>{t('cleanup.group.manualText')}</p>
-            <ul className="clean-rows">
-              {manual.map((row) =>
-                rowOf(
-                  row,
-                  <>
-                    <ByHand
-                      candidate={row.head}
-                      command={row.head.guide_text ?? row.head.official_action}
-                    />
-                    {row.head.has_settings_action && <SettingsButton api={api} id={row.head.id} />}
-                  </>,
-                ),
+        {/* Columnas fijas (0.4.2): al desplegar una fila crece la suya y nada salta a otra. */}
+        <div className="clean-cols">
+          <div className="clean-col">{group('recreate')}</div>
+          <div className="clean-cols-rest">
+            <div className="clean-col">
+              {group('look')}
+              <RecycleBinSection drive={drive} />
+            </div>
+            <div className="clean-col">
+              {group(
+                'admin',
+                <div className="clean-action-row">
+                  <p role="status">
+                    {adminChosen.length === 0
+                      ? t('cleanup.admin.none')
+                      : t('cleanup.admin.chosen', { size: bytes(sizes.total(adminChosen)) })}
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (scanId === null) return;
+                      if (adminChosen.length === 0) {
+                        listRef.current
+                          ?.querySelector<HTMLElement>(
+                            '[data-group="admin"] input[type="checkbox"]',
+                          )
+                          ?.focus();
+                        return;
+                      }
+                      const rules = new Set(adminChosen.map((c) => c.rule_id));
+                      // Van todas las carpetas de la regla, también las que ya están vacías.
+                      const candidates = (all ?? []).filter(
+                        (c) => c.actionability.kind === 'elevated' && rules.has(c.rule_id),
+                      );
+                      cleanup.startAdmin({ scanId, drive, candidates, revision });
+                    }}
+                  >
+                    {t(adminChosen.length === 0 ? 'cleanup.pick' : 'cleanup.admin.run')}
+                  </button>
+                </div>,
               )}
-            </ul>
-          </details>
-        )}
-        {zones.length + info.length > 0 && (
-          <details className="clean-more">
-            <summary>
-              {t(protectedCount === 1 ? 'cleanup.group.protectedOne' : 'cleanup.group.protected', {
-                count: number(protectedCount),
-              })}
-            </summary>
-            {info.length > 0 && (
-              <ul className="clean-rows">
-                {info.map((row) =>
-                  rowOf(
-                    row,
-                    <>
-                      <p className="clean-why">
-                        {t(
-                          row.head.protected
-                            ? 'cleanup.informative.protected'
-                            : `cleanup.informative.${row.head.actionability.reason ?? 'dangerous'}`,
-                        )}
-                      </p>
-                      <ByHand candidate={row.head} command={row.head.official_action} />
-                      {row.head.has_settings_action && (
-                        <SettingsButton api={api} id={row.head.id} />
+              {data !== null && data !== 'error' && (
+                <MissingFolders api={api} disabled={data.disabled} />
+              )}
+              {manual.length > 0 && (
+                <details className="clean-more">
+                  <summary>{t('cleanup.group.manual', { count: number(manual.length) })}</summary>
+                  <p>{t('cleanup.group.manualText')}</p>
+                  <ul className="clean-rows">
+                    {manual.map((row) =>
+                      rowOf(
+                        row,
+                        <>
+                          <ByHand
+                            candidate={row.head}
+                            command={row.head.guide_text ?? row.head.official_action}
+                          />
+                          {row.head.has_settings_action && (
+                            <SettingsButton api={api} id={row.head.id} />
+                          )}
+                        </>,
+                      ),
+                    )}
+                  </ul>
+                </details>
+              )}
+              {zones.length + info.length > 0 && (
+                <details className="clean-more">
+                  <summary>
+                    {t(
+                      protectedCount === 1
+                        ? 'cleanup.group.protectedOne'
+                        : 'cleanup.group.protected',
+                      {
+                        count: number(protectedCount),
+                      },
+                    )}
+                  </summary>
+                  {info.length > 0 && (
+                    <ul className="clean-rows">
+                      {info.map((row) =>
+                        rowOf(
+                          row,
+                          <>
+                            <p className="clean-why">
+                              {t(
+                                row.head.protected
+                                  ? 'cleanup.informative.protected'
+                                  : `cleanup.informative.${row.head.actionability.reason ?? 'dangerous'}`,
+                              )}
+                            </p>
+                            <ByHand candidate={row.head} command={row.head.official_action} />
+                            {row.head.has_settings_action && (
+                              <SettingsButton api={api} id={row.head.id} />
+                            )}
+                          </>,
+                        ),
                       )}
-                    </>,
-                  ),
-                )}
-              </ul>
-            )}
-            <ul className="clean-zones">
-              {zones.slice(0, ZONES_SHOWN).map((zone) => (
-                <li key={zone.node_id}>
-                  <UntrustedText value={zoneName(zone)} />
-                  <span className="num">{bytes(zone.on_disk)}</span>
-                </li>
-              ))}
-            </ul>
-            {zones.length > ZONES_SHOWN && (
-              <p>{t('cleanup.group.moreZones', { count: number(zones.length - ZONES_SHOWN) })}</p>
-            )}
-          </details>
-        )}
+                    </ul>
+                  )}
+                  <ul className="clean-zones">
+                    {zones.slice(0, ZONES_SHOWN).map((zone) => (
+                      <li key={zone.node_id}>
+                        <UntrustedText value={zoneName(zone)} />
+                        <span className="num">{bytes(zone.on_disk)}</span>
+                      </li>
+                    ))}
+                  </ul>
+                  {zones.length > ZONES_SHOWN && (
+                    <p>
+                      {t('cleanup.group.moreZones', { count: number(zones.length - ZONES_SHOWN) })}
+                    </p>
+                  )}
+                </details>
+              )}
+            </div>
+          </div>
+        </div>
       </div>
       {(hasRows || notice !== null) && (
         <footer className="clean-foot">
@@ -583,14 +617,12 @@ export function ChooseScreen({
                 {notice}
               </p>
             )}
-            {hasRows && (
+            {state.preparing && <Working text={t('cleanup.preparing')} />}
+            {!state.preparing && tools.checking && <Working text={t('cleanup.tool.checkingAll')} />}
+            {hasRows && !state.preparing && !tools.checking && (
               // Solo se anuncia la cifra, no la lista.
               <p role="status" aria-atomic="true">
-                {state.preparing ? (
-                  t('cleanup.preparing')
-                ) : tools.checking ? (
-                  t('cleanup.tool.checkingAll')
-                ) : chosenRows.length === 0 ? (
+                {chosenRows.length === 0 ? (
                   t('cleanup.pickHint')
                 ) : (
                   <>

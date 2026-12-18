@@ -136,6 +136,7 @@ impl ToolVerifier for Fixed {
 pub fn cfg() -> RunConfig {
     RunConfig {
         timeout: std::time::Duration::from_secs(60),
+        max_time: std::time::Duration::from_secs(120),
         output_cap: 256 * 1024,
         lock_grace: spacewise_cleaner::command::LOCK_GRACE,
     }

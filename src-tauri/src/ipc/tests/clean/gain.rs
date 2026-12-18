@@ -34,9 +34,16 @@ fn req009_each_item_is_announced_before_it_starts() {
         &["crashdumps", "pnpm-store-prune", "d3d-shader-cache"],
     );
     let heard = Mutex::new(Vec::new());
-    clean::run_cleanup_notify(&cx.state, &p.plan_id, &all_ids(&p), &[], &|event| {
-        heard.lock().unwrap().push(event.clone());
-    })
+    clean::run_cleanup_notify(
+        &cx.state,
+        &p.plan_id,
+        &all_ids(&p),
+        &[],
+        &|event| {
+            heard.lock().unwrap().push(event.clone());
+        },
+        &|_| {},
+    )
     .expect("run");
     let heard = heard.into_inner().unwrap();
     let seen: Vec<_> = heard
@@ -79,6 +86,41 @@ fn req010_a_tool_is_measured_or_said_to_be_unmeasured() {
             (kind, bytes, tool),
             "{values:?}"
         );
+    }
+}
+
+/// 0.4.2: `uv cache prune` freed 2 GB in six minutes, was stopped, and the screen said that
+/// nothing had been deleted.
+#[test]
+fn a_tool_stopped_half_way_says_what_it_had_freed_and_is_heard_while_it_runs() {
+    const MIB: u64 = 1024 * 1024;
+    for (won, kind) in [(2_000 * MIB, "measured"), (MIB / 2, "none")] {
+        let cx = cx(vec![]);
+        cx.backend.stopped_tool.store(true, Ordering::SeqCst);
+        let scan_id = scan(&cx, "C");
+        let p = preview(&cx, scan_id, &["pnpm-store-prune"]);
+        // Run, item, start of the tool, its line, item, run.
+        let at = |extra: u64| Some(5_000 * MIB + extra);
+        free(&cx, &[at(0), at(0), at(0), at(won), at(won), at(won)]);
+        let heard = Mutex::new(Vec::new());
+        let report = clean::run_cleanup_notify(
+            &cx.state,
+            &p.plan_id,
+            &all_ids(&p),
+            &[],
+            &|_| {},
+            &|event| heard.lock().unwrap().push(event.clone()),
+        )
+        .expect("run");
+        assert_eq!(report.items[0].result, "command_not_run:cancelled");
+        assert_eq!(report.items[0].disk_freed, Some(won));
+        assert_eq!(report.gain.kind, kind);
+        let heard = heard.into_inner().unwrap();
+        assert_eq!(heard.len(), 2);
+        assert_eq!((heard[0].lines.len(), heard[0].freed), (0, Some(0)));
+        assert_eq!(heard[1].lines, ["Pruning cache"]);
+        assert_eq!(heard[1].freed, Some(won));
+        assert_eq!((heard[1].id, &heard[1].plan_id), (0, &p.plan_id));
     }
 }
 

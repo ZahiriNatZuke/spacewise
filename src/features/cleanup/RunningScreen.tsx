@@ -1,10 +1,15 @@
+import { ProgressBar } from '../../components/ProgressBar';
 import { useApp } from '../../app/state';
 import { useI18n } from '../../i18n';
 import { driveDisplayName } from '../../lib/drive-label';
 import { UntrustedText } from '../../lib/UntrustedText';
 import { ruleName } from '../rule-name';
 import { RunFeed } from './RunFeed';
+import { RunTerminal } from './RunTerminal';
 import { driveOfRun, planRows, type CleanupRun } from './session';
+
+/** La caché de uv puede tener millones de archivos: la poda tarda minutos sin escribir nada. */
+export const UV_RULE = 'uv-cache';
 
 /** Por dónde va la limpieza: filas empezadas y cuántas son, o `null` si aún no empezó ninguna. */
 export function runCount(run: CleanupRun): { at: number; total: number } | null {
@@ -55,6 +60,14 @@ export function RunningScreen({ run }: { run: CleanupRun }) {
     const c = run.plan.candidates.find((x) => x.id === planned?.candidate_id);
     return c === undefined ? done.rule_id : ruleName(c, lang, t);
   };
+  // Solo lo que ejecuta una herramienta: mover carpetas a la Papelera no tiene nada que enseñar.
+  const entries = run.outputs.flatMap((output) => {
+    const command = plan?.preview?.items.find((i) => i.id === output.id)?.command;
+    return command === undefined
+      ? []
+      : [{ ...output, tool: command.tool, command: command.command_line }];
+  });
+  const running = entries.some((e) => e.id === item?.id) ? item!.id : null;
   return (
     <div className="clean clean-wide" aria-busy="true">
       <h1 tabIndex={-1}>{t(toBin ? 'cleanup.run.toBin' : 'cleanup.run.cleaning', numbers)}</h1>
@@ -64,20 +77,13 @@ export function RunningScreen({ run }: { run: CleanupRun }) {
         {drive}
         <span className="visually-hidden">{t('cleanup.run.of', numbers)}</span>
       </p>
-      <div
-        className="clean-bar"
-        role="progressbar"
-        aria-label={t('cleanup.run.progress')}
-        aria-valuemin={0}
-        aria-valuemax={run.progress?.total ?? 0}
-        aria-valuenow={run.progress?.done ?? 0}
-      >
-        <i
-          style={{
-            transform: `scaleX(${(run.progress?.done ?? 0) / Math.max(1, run.progress?.total ?? 1)})`,
-          }}
-        />
-      </div>
+      <ProgressBar
+        label={t('cleanup.run.progress')}
+        done={run.progress?.done ?? 0}
+        total={run.progress?.total ?? 0}
+      />
+      {ruleId === UV_RULE && <p className="clean-steps">{t('cleanup.run.uvSlow')}</p>}
+      <RunTerminal entries={entries} running={running} stepSince={run.stepSince} />
       <div className="clean-acts">
         <button
           type="button"
@@ -90,7 +96,11 @@ export function RunningScreen({ run }: { run: CleanupRun }) {
         </button>
         {run.stopping && <p role="status">{t('cleanup.run.stopText')}</p>}
       </div>
-      <RunFeed finished={run.finished} nameOf={nameOf} stepSince={run.stepSince} />
+      <RunFeed
+        finished={run.finished}
+        nameOf={nameOf}
+        stepSince={running === null ? run.stepSince : null}
+      />
     </div>
   );
 }

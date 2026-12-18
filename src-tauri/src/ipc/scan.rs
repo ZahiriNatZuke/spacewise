@@ -293,7 +293,7 @@ pub enum ScanSource {
     Cloud,
 }
 
-/// The tree in memory, live or saved: one at a time (REQ-041, REQ-080). The map of a cloud drive
+/// The tree in memory, live or saved: one is the current one (REQ-080). The map of a cloud drive
 /// is kept apart from it.
 pub struct Loaded {
     pub scan_id: u64,
@@ -526,13 +526,57 @@ struct HubState {
     /// A saved scan is being read into memory (`load_saved`).
     loading: bool,
     loaded: Option<Arc<Loaded>>,
+    /// Scans of other drives opened before in this session, newest last: going back to one of them
+    /// does not read it again (0.4.2). At most [`PARKED_BYTES`] in all.
+    parked: Vec<Arc<Loaded>>,
     /// The map of the cloud drive ([`ScanSource::Cloud`]); [`ScanHub::loaded`] reads it by its id.
     cloud: Option<Arc<Loaded>>,
     /// Completed scans whose files are still being written in the background.
     saving: u32,
 }
 
+/// Memory the scans of the other drives may hold, so a
+/// session with several big drives does not grow without end (REQ-041). One over it is read again.
+const PARKED_BYTES: usize = 768 * 1024 * 1024;
+
 impl HubState {
+    /// Makes `loaded` the scan in memory; the one it replaces is kept if it is of another drive.
+    fn show(&mut self, loaded: Arc<Loaded>) {
+        let old = self.loaded.replace(loaded);
+        self.park(old);
+    }
+
+    /// Keeps `old` at hand, dropping the oldest ones over the budget.
+    fn park(&mut self, old: Option<Arc<Loaded>>) {
+        self.parked.extend(old.filter(|l| l.letter.is_some()));
+        let current = self.loaded.as_ref().and_then(|l| l.letter);
+        let mut seen: Vec<Option<char>> = vec![current];
+        let mut room = PARKED_BYTES;
+        let mut keep = Vec::new();
+        for l in self.parked.drain(..).rev() {
+            let bytes = l.tree.memory_bytes();
+            if !seen.contains(&l.letter) && bytes <= room {
+                room -= bytes;
+                seen.push(l.letter);
+                keep.push(l);
+            }
+        }
+        keep.reverse();
+        self.parked = keep;
+    }
+
+    /// The scan `id`, shown or set aside: a set-aside one becomes the scan shown, so the window can
+    /// go back to a drive while another one loads (0.4.2).
+    fn find(&mut self, id: u64) -> Option<Arc<Loaded>> {
+        if let Some(l) = self.loaded.as_ref().filter(|l| l.scan_id == id) {
+            return Some(Arc::clone(l));
+        }
+        let at = self.parked.iter().position(|l| l.scan_id == id)?;
+        let found = self.parked.remove(at);
+        self.show(Arc::clone(&found));
+        Some(found)
+    }
+
     fn busy(&self) -> bool {
         self.running.is_some() || self.loading
     }
@@ -722,15 +766,17 @@ impl ScanHub {
         })
     }
 
-    /// Applies the exclusions saved now to the tree in memory, live or saved (REQ-097). A scan
+    /// Applies the exclusions saved now to the trees in memory, live or saved (REQ-097). A scan
     /// that is running or a saved scan that is loading applies them itself when it ends. Returns
-    /// the new ids when the candidates in memory changed.
+    /// the new ids of each tree whose candidates changed: the window may hold ids of any of them.
     pub fn apply_exclusions_to_loaded(
         &self,
         platform: &dyn Platform,
-    ) -> Option<RecommendationsChangedEvent> {
-        let loaded = self.lock().loaded.clone()?;
-        self.apply_latest_exclusions(&loaded, platform)
+    ) -> Vec<RecommendationsChangedEvent> {
+        self.all_in_memory()
+            .iter()
+            .filter_map(|l| self.apply_latest_exclusions(l, platform))
+            .collect()
     }
 
     /// Starts a scan on its own thread and returns its id.
@@ -754,7 +800,7 @@ impl ScanHub {
                 id,
                 cancel: cancel.clone(),
             });
-            // The previous tree stays loaded until the new scan completes: a cancelled or failed
+            // The previous trees stay loaded until the new scan completes: a cancelled or failed
             // scan never discards the last finished result.
             id
         };
@@ -780,7 +826,7 @@ impl ScanHub {
                         if loaded.source == ScanSource::Cloud {
                             state.cloud = Some(Arc::clone(loaded));
                         } else {
-                            state.loaded = Some(Arc::clone(loaded));
+                            state.show(Arc::clone(loaded));
                             state.saving += 1;
                         }
                     }
@@ -879,32 +925,41 @@ impl ScanHub {
     /// # Errors
     /// `NoScan` when nothing has finished, `NotFound` when `id` is an older scan.
     pub fn loaded(&self, id: u64) -> IpcResult<Arc<Loaded>> {
-        let state = self.lock();
+        let mut state = self.lock();
         if let Some(map) = state.cloud.as_ref().filter(|l| l.scan_id == id) {
             return Ok(Arc::clone(map));
         }
-        match &state.loaded {
-            None => Err(IpcError::no_scan()),
-            Some(l) if l.scan_id == id => Ok(Arc::clone(l)),
-            Some(_) => Err(IpcError::not_found("ese análisis ya no está disponible")),
+        match state.find(id) {
+            Some(l) => Ok(l),
+            None if state.loaded.is_none() => Err(IpcError::no_scan()),
+            None => Err(IpcError::not_found("ese análisis ya no está disponible")),
         }
     }
 
-    /// The scan in memory, live or saved, if there is one. Only to read it.
+    /// The current scan, live or saved, if there is one.
+    #[cfg(test)]
     #[must_use]
     pub fn in_memory(&self) -> Option<Arc<Loaded>> {
         self.lock().loaded.clone()
     }
 
+    /// The scans in memory of every drive, the current one first. Only to read them.
+    #[must_use]
+    pub fn all_in_memory(&self) -> Vec<Arc<Loaded>> {
+        let state = self.lock();
+        state.loaded.iter().chain(&state.parked).cloned().collect()
+    }
+
     /// The scan `id`, only if it is the live scan of this session: the guard of every cleanup
-    /// and every future action (REQ-084). A saved scan, an older scan or no scan at all is
+    /// and every future action (REQ-084). One set aside counts too and becomes the current
+    /// one (0.4.2): it is still the last live scan of its drive. A saved scan, an older scan or no scan at all is
     /// `Rejected`: its data may have changed on disk since, so it must be scanned again.
     ///
     /// # Errors
-    /// `Rejected` unless `id` is the live scan in memory.
+    /// `Rejected` unless `id` is a live scan in memory.
     pub fn require_live(&self, id: u64) -> IpcResult<Arc<Loaded>> {
-        match &self.lock().loaded {
-            Some(l) if l.scan_id == id && l.source == ScanSource::Live => Ok(Arc::clone(l)),
+        match self.lock().find(id) {
+            Some(l) if l.source == ScanSource::Live => Ok(l),
             _ => Err(not_live()),
         }
     }
@@ -921,16 +976,16 @@ impl ScanHub {
     }
 
     /// Replaces the tree in memory by the one `read` returns (a saved scan, REQ-083). The tree
-    /// in memory is dropped *before* reading, so two trees never coexist (REQ-041); while it
-    /// reads no scan can start. When `reuse` accepts the tree already in memory, that one is
-    /// returned and nothing is read.
+    /// in memory is set aside within a memory budget (0.4.2); while it reads no scan can start.
+    /// When `reuse` accepts a tree already in memory, of this drive or set aside, that one is
+    /// returned and nothing is read: a live scan stays live.
     ///
     /// # Errors
-    /// `Busy` while a scan runs or another load is in progress; whatever `read` returns (then
-    /// nothing stays in memory).
+    /// `Busy` while a scan runs or another load is in progress; whatever `read` returns (then no
+    /// scan is the current one).
     pub fn load_saved(
         &self,
-        reuse: impl FnOnce(&Loaded) -> bool,
+        reuse: impl Fn(&Loaded) -> bool,
         read: impl FnOnce(u64) -> IpcResult<Loaded>,
     ) -> IpcResult<Arc<Loaded>> {
         let id = {
@@ -941,7 +996,13 @@ impl ScanHub {
             if let Some(l) = state.loaded.as_ref().filter(|l| reuse(l)) {
                 return Ok(Arc::clone(l));
             }
-            state.loaded = None;
+            if let Some(at) = state.parked.iter().position(|l| reuse(l)) {
+                let found = state.parked.remove(at);
+                state.show(Arc::clone(&found));
+                return Ok(found);
+            }
+            let old = state.loaded.take();
+            state.park(old);
             state.loading = true;
             self.0.next_id.fetch_add(1, Ordering::Relaxed) + 1
         };
@@ -950,13 +1011,20 @@ impl ScanHub {
         let mut state = self.lock();
         state.loading = false;
         let loaded = Arc::new(result?);
-        state.loaded = Some(Arc::clone(&loaded));
+        state.show(Arc::clone(&loaded));
         Ok(loaded)
     }
 
-    /// Drops the tree in memory if it is a saved scan (its files were deleted).
+    /// Forgets the scans set aside, as after closing the app: the next load reads the file.
+    #[cfg(test)]
+    pub fn drop_parked(&self) {
+        self.lock().parked.clear();
+    }
+
+    /// Drops every tree in memory that is a saved scan (its files were deleted).
     pub fn forget_saved(&self) {
         let mut state = self.lock();
+        state.parked.retain(|l| l.source != ScanSource::Saved);
         if state
             .loaded
             .as_ref()

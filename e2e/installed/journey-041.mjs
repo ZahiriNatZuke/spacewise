@@ -9,6 +9,8 @@
 //   - la casilla del aviso nativo de borrado definitivo;
 //   - la señal al vaciar la Papelera (se cancela en el diálogo de Windows: no se vacía nada);
 //   - la barra de título (doble clic y menú de sistema).
+// Y de la 0.4.2: la vista de terminal mientras corre uv, y alternar dos discos analizados en Limpieza
+// (sin error, sin volver a leer, con los colores y sin saltar de pantalla), con la memoria que ocupa.
 // Uso: node e2e/installed/journey-041.mjs [--app=<Spacewise.exe>] [--drive=D] [--uv-python=<python.exe>]
 // Salida: target/installed-journey-041/report.json y capturas. No forma parte del CI.
 
@@ -97,6 +99,7 @@ public static string At(IntPtr h){ RECT r; GetWindowRect(h, out r); return "@"+r
 [StructLayout(LayoutKind.Sequential)] public struct PT { public int X, Y; }
 [DllImport("user32.dll")] static extern bool ClientToScreen(IntPtr h, ref PT p);
 public static string Origin(uint[] pids){ string r=""; EnumWindows((h,l)=>{ uint p; GetWindowThreadProcessId(h,out p); if(r=="" && Array.IndexOf(pids,p)>=0 && IsWindowVisible(h)){ var c=new StringBuilder(64); GetClassName(h,c,64); var n=c.ToString(); if(n!="#32768" && n!="#32770"){ var o=new PT(); ClientToScreen(h, ref o); r="#"+o.X+","+o.Y; } } return true;},IntPtr.Zero); return r; }
+public static void CloseMenu(uint[] pids){ EnumWindows((h,l)=>{ uint p; GetWindowThreadProcessId(h,out p); if(Array.IndexOf(pids,p)>=0 && IsWindowVisible(h)){ var c=new StringBuilder(64); GetClassName(h,c,64); if(c.ToString()!="#32768") SendMessage(h,0x1F,IntPtr.Zero,IntPtr.Zero); } return true;},IntPtr.Zero); }
 public static string Items(IntPtr h){ var m=SendMessage(h,0x1E1,IntPtr.Zero,IntPtr.Zero); if(m==IntPtr.Zero) return ""; var r=new List<string>(); int n=GetMenuItemCount(m); for(uint i=0;i<n;i++){ var b=new StringBuilder(128); GetMenuStringW(m,i,b,128,0x400); if(b.Length>0){ bool on=(GetMenuState(m,i,0x400)&0x3)==0; r.Add(b.ToString().Replace("&","")+"="+on);} } return string.Join("|",r); }
 public static List<IntPtr> Find(uint[] pids, string cls){ var r=new List<IntPtr>(); EnumWindows((h,l)=>{ uint p; GetWindowThreadProcessId(h,out p); if(Array.IndexOf(pids,p)>=0){ var c=new StringBuilder(64); GetClassName(h,c,64); if(c.ToString()==cls) r.Add(h);} return true;},IntPtr.Zero); return r; } }
 '@
@@ -104,7 +107,7 @@ $end=(Get-Date).AddSeconds(${seconds}); $out=''; $empty=$false
 while((Get-Date) -lt $end -and $out -eq ''){
   $pids=[uint32[]]@(Get-CimInstance Win32_Process -Filter "Name='Spacewise.exe'" | Where-Object ExecutablePath -eq ${quote(APP)} | ForEach-Object { [uint32]$_.ProcessId })
   foreach($h in [SwWin]::Find($pids, '${cls}')){
-    if('${cls}' -eq '#32768'){ $out=[SwWin]::Items($h); if($out -ne ''){ $out=$out+[SwWin]::At($h)+[SwWin]::Origin($pids); break }; continue }
+    if('${cls}' -eq '#32768'){ $out=[SwWin]::Items($h); if($out -ne ''){ $out=$out+[SwWin]::At($h)+[SwWin]::Origin($pids); [SwWin]::CloseMenu($pids); break }; continue }
     $d=[System.Windows.Automation.AutomationElement]::FromHandle($h)
     $all=@($d.FindAll([System.Windows.Automation.TreeScope]::Descendants,[System.Windows.Automation.Condition]::TrueCondition))
     $bs=@($all | Where-Object { @('ControlType.Button','ControlType.MenuItem','ControlType.CheckBox','ControlType.SplitButton') -contains $_.Current.ControlType.ProgrammaticName -or $_.Current.ClassName -like 'CC*Button' -or $_.Current.ClassName -eq 'Button' -or $_.Current.ClassName -eq 'CCCheckBox' })
@@ -402,8 +405,16 @@ try {
     const t0 = Date.now();
     await page.locator('.clean.confirm .clean-foot .btn-primary').click();
     // Mientras uv espera: el paso en curso dice cuánto lleva.
-    await page.getByText(/^Este paso lleva \d+ s$/).waitFor({ timeout: 15_000 });
+    // Desde la 0.4.2 lo dice la vista de terminal, con el comando.
+    const term = page.locator('.run-term');
+    await term.waitFor({ timeout: 15_000 });
     await sleep(2500);
+    const terminal = (await term.innerText()).replace(/\s+/g, ' ');
+    check(/cache prune/.test(terminal), `la terminal no enseña el comando: ${terminal}`);
+    check(
+      /está trabajando\. Este paso lleva \d+ s/.test(terminal),
+      `no dice cuánto lleva: ${terminal}`,
+    );
     await shot('06-paso-en-curso');
     const running = (await page.locator('main').innerText()).replace(/\s+/g, ' ');
     await page.locator('.cleanup[data-step="result"]').waitFor({ timeout: 60_000 });
@@ -535,7 +546,9 @@ try {
       Math.abs(Number(mx) - want.x) <= 2 && Math.abs(Number(my) - want.y) <= 2,
       `el menú salió en ${mx},${my} y el clic fue en ${want.x},${want.y}`,
     );
-    await page.keyboard.press('Escape');
+    // Con el menú abierto el hilo principal espera y ningún comando contesta: tiene que haberse cerrado.
+    const answers = await Promise.race([invoke('list_drives'), sleep(5_000)]);
+    check(answers !== undefined, 'el menú de sistema sigue abierto: la app no contesta');
     check(
       /Maximizar|Restaurar/.test(menu) && /Cerrar/.test(menu),
       `el menú de sistema no salió: ${menu}`,
@@ -555,6 +568,31 @@ try {
     },
     { soft: true },
   );
+  await step(`Alternar ${DRIVE}: y ${OTHER}: en Limpieza`, SCAN_CAP + 60_000, async () => {
+    await diskOf(OTHER).first().click();
+    await go(1);
+    await button('Analizar ahora').first().click();
+    await button('Elegir qué limpiar').waitFor({ timeout: SCAN_CAP });
+    await go(3);
+    const times = [];
+    for (const letter of [DRIVE, OTHER, OTHER, DRIVE, OTHER, DRIVE]) {
+      const t0 = Date.now();
+      await diskOf(letter).first().click();
+      await page.locator('main h1', { hasText: `(${letter}:)` }).waitFor({ timeout: 10_000 });
+      // Puede estar plegada: el perfil de prueba solo tiene en el otro disco cosas «a mano».
+      await page.locator('.clean-row').first().waitFor({ state: 'attached', timeout: 10_000 });
+      await diskOf(letter).locator('[data-category]').first().waitFor({ timeout: 10_000 });
+      times.push(Date.now() - t0);
+      const said = await page.locator('main').innerText();
+      check(/^Limpiar/.test(said.trim()), `saltó de pantalla: ${said.slice(0, 80)}`);
+      check(!/No se pudo leer|Analiza el disco/.test(said), `sin análisis: ${said.slice(0, 200)}`);
+    }
+    await shot('12-alternar');
+    const mb = ps(
+      `[math]::Round((Get-Process Spacewise | Where-Object { $_.Path -eq ${quote(APP)} } | Measure-Object PrivateMemorySize64 -Sum).Sum / 1MB)`,
+    );
+    return `cambios en ${times.join(', ')} ms; la app ocupa ${mb} MB con los dos`;
+  });
   await step('Sin errores en la consola', 5_000, async () => {
     check(consoleErrors.length === 0, consoleErrors.slice(0, 3).join(' // '));
   });

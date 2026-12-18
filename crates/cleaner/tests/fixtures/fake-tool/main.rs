@@ -87,6 +87,22 @@ fn main() {
             }
             println!("Removed 9 files");
         }
+        // Prints, works for a while and prints again: what a person watches live.
+        "--fake-steps" => {
+            println!("\u{1b}[32mstep one\u{1b}[0m");
+            let _ = std::io::stdout().flush();
+            std::thread::sleep(std::time::Duration::from_millis(1500));
+            println!("step two");
+        }
+        // Works without printing for longer than the idle limit of the test.
+        "--fake-silent-work" => {
+            let end = std::time::Instant::now() + std::time::Duration::from_millis(4000);
+            let mut n = 0_u64;
+            while std::time::Instant::now() < end {
+                n = std::hint::black_box(n.wrapping_mul(31).wrapping_add(7));
+            }
+            println!("Removed 5 files");
+        }
         "--fake-fail" => {
             eprintln!("boom");
             std::process::exit(3);

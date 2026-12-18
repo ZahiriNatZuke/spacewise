@@ -37,7 +37,7 @@ export function feedLine(item: CleanItemDto): {
 }
 
 /** Segundos desde `since`, al segundo. */
-function useElapsed(since: number | null): number | null {
+export function useElapsed(since: number | null): number | null {
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
     if (since === null) return undefined;

@@ -1,3 +1,4 @@
+import { Loader } from '../../components/Loader';
 import { useEffect, useMemo, useState } from 'react';
 
 import { memoryScanId, useApp } from '../../app/state';
@@ -5,12 +6,12 @@ import { StateMessage } from '../../components/StateMessage';
 import { useI18n, type MessageKey } from '../../i18n';
 import { localeOf } from '../../i18n/format';
 import { UntrustedText } from '../../lib/UntrustedText';
-import type { DriveDto, NodeView, SavedScanDto } from '../../ipc/types';
+import type { DriveDto, SavedScanDto } from '../../ipc/types';
 import { useAmount, useWhen } from '../cleanup/parts';
 import { useRecommendations } from '../cleanup/useRecommendations';
 import { CloudPanel } from '../cloud/CloudPanel';
 import { canScan, DriveList, unsupportedFormat } from './DriveList';
-import { buildSegments, type Segment, type SegmentKey } from './model';
+import { buildSegments, savedSegments, type Segment, type SegmentKey } from './model';
 import { BinLine, Recoverable, recoverable } from './Recoverable';
 import { ScanMenu, useElevatedScan } from './ScanMenu';
 import { ScanProgress } from './ScanProgress';
@@ -34,25 +35,6 @@ function mediaKey(drive: DriveDto): MessageKey {
     return 'drives.removable';
   if (drive.media === 'network' || drive.class === 'network') return 'drives.network';
   return MEDIA_LABEL[drive.media ?? 'unknown'] ?? 'summary.fixed';
-}
-
-/** La barra de un escaneo guardado, con el disco tal como estaba al escanearlo. */
-function savedSegments(saved: SavedScanDto, drive: DriveDto, mode: 'disk' | 'logical'): Segment[] {
-  const root: NodeView = {
-    id: ROOT_ID,
-    name: `${saved.letter}:\\`,
-    kind: 'dir',
-    category: 'other',
-    logical: saved.logical_bytes,
-    on_disk: saved.allocated_bytes,
-    protected: false,
-  };
-  return buildSegments(
-    root,
-    { ...drive, total_bytes: saved.total_bytes, free_bytes: saved.free_bytes },
-    mode,
-    saved.category_bytes,
-  );
 }
 
 /** Lo que se sabe de un disco por un análisis anterior. */
@@ -402,7 +384,8 @@ export function SummaryScreen() {
             )}
           {loading && (
             <div className="unscanned-loading" role="status">
-              <progress aria-label={t('summary.exploring')} />
+              <p>{t('summary.exploring')}</p>
+              <Loader size="lg" />
               <p className="unscanned-text">{t('summary.exploringText')}</p>
             </div>
           )}

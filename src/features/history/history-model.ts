@@ -8,6 +8,7 @@ import {
   untrustedAfterOf,
   type ResultKind,
 } from '../cleanup/cleanup-model';
+import { STOPPED_FREED_MIN } from '../cleanup/results-model';
 
 /** Dos registros seguidos de la misma regla y acción son la misma limpieza si distan menos que esto. */
 export const SAME_RUN_MS = 10 * 60 * 1000;
@@ -97,6 +98,20 @@ const MOVED: ReadonlySet<ResultKind> = new Set([
   'partiallyFreed',
 ]);
 
+export const DEST_LABEL: Record<Destination, MessageKey> = {
+  recycle: 'history.dest.recycle',
+  permanent: 'history.dest.permanent',
+  tool: 'history.dest.tool',
+  bin: 'history.dest.bin',
+  cloud: 'history.dest.cloud',
+  note: 'history.dest.note',
+};
+
+/** Salió de su sitio, o lo limpió su herramienta. */
+export function isDone(item: HistoryItem): boolean {
+  return MOVED.has(item.kind) || item.kind === 'commandRan';
+}
+
 /** Errores de Windows con un motivo propio: 5 (acceso denegado), 32 y 33 (en uso). */
 function windowsReason(code: string): MessageKey {
   if (code === '5') return 'history.reason.accessDenied';
@@ -126,17 +141,30 @@ function driveOf(path: string | null): string | null {
   return match?.[1] === undefined ? null : match[1].toUpperCase();
 }
 
+/** Lo que ganó el disco, que el motor apunta al final del detalle; enviar a la Papelera no gana nada. */
+function diskFreed(record: OplogRecord, detail: string | null): number | null {
+  if (recordText(record, 'action', 'op') === 'recycle') return null;
+  const match = detail?.match(/(?:^| \| )disk_freed=(\d{1,15})$/);
+  return match?.[1] === undefined ? null : Number(match[1]);
+}
+
 function itemOf(record: OplogRecord): HistoryItem {
   const result = recordText(record, 'result') ?? '';
   const detail = recordText(record, 'detail');
-  const size = record['size'];
-  const kind = resultKind(result);
+  const before = record['size'];
+  const won = diskFreed(record, detail);
+  // Una herramienta parada que ya había liberado espacio: la misma cuenta que el resultado (0.4.2).
+  const stopped = result === 'command_not_run:cancelled' && (won ?? 0) >= STOPPED_FREED_MIN;
+  const kind = stopped ? 'partiallyFreed' : resultKind(result);
+  const measured =
+    won !== null && (kind === 'commandRan' || kind === 'freed' || kind === 'partiallyFreed');
   return {
     path: recordText(record, 'path'),
-    size: typeof size === 'number' && size > 0 ? size : 0,
+    // `size` es lo que ocupaba antes; lo que se ganó es lo medido en el disco.
+    size: measured ? won : typeof before === 'number' && before > 0 ? before : 0,
     kind,
     reason:
-      kind === 'skipped' || kind === 'failed' || kind === 'notRun'
+      stopped || kind === 'skipped' || kind === 'failed' || kind === 'notRun'
         ? reasonOf(result, detail)
         : null,
     untrustedAfter: untrustedAfterOf(detail),
@@ -224,6 +252,8 @@ export interface HistoryRun {
   /** Lo que dicen haber liberado las herramientas, si se lanzó alguna. */
   toolBytes: number | null;
   emptiedBin: boolean;
+  /** Lo que liberó vaciar la Papelera. */
+  binBytes: number;
   /** Elementos que no se limpiaron. */
   left: number;
   dryRun: boolean;
@@ -250,9 +280,7 @@ export function describeRuns(runs: readonly OplogRun[]): HistoryRun[] {
         restorable ||= !emptied.has(ALL_DRIVES) && !emptied.has(entry.drive ?? ALL_DRIVES);
       }
     }
-    const tools = real.filter(
-      (e) => e.destination === 'tool' && e.items.some((i) => i.kind === 'commandRan'),
-    );
+    const tools = real.filter((e) => e.destination === 'tool' && e.items.some(isDone));
     const untouched = (item: HistoryItem) =>
       !MOVED.has(item.kind) && item.kind !== 'commandRan' && item.kind !== 'nothing';
     return {
@@ -265,6 +293,7 @@ export function describeRuns(runs: readonly OplogRun[]): HistoryRun[] {
       permanentBytes: sum('permanent'),
       cloudBytes: sum('cloud'),
       toolBytes: tools.length === 0 ? null : tools.reduce((n, e) => n + e.movedBytes, 0),
+      binBytes: sum('bin'),
       emptiedBin: real.some(
         (e) => e.destination === 'bin' && e.items.some((i) => MOVED.has(i.kind)),
       ),

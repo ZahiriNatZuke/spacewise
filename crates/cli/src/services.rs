@@ -124,7 +124,12 @@ pub fn with_system<R>(f: impl FnOnce(&Services<'_>) -> R) -> Result<R, String> {
         &host,
         spacewise_cleaner::command::Resolver::from_host(&host),
         &verifier,
-        RunConfig::default(),
+        // Windows ends the task at 2 h (`EXECUTION_TIME_LIMIT`): a tool must end before, so the
+        // result is still written.
+        RunConfig {
+            max_time: std::time::Duration::from_secs(90 * 60),
+            ..RunConfig::default()
+        },
     );
     let executor = SystemExecutor {
         ctx: &ctx,

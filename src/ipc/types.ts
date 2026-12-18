@@ -490,6 +490,19 @@ export interface CleanupProgressEvent {
   finished?: CleanItemDto;
 }
 
+/** Event: what the tool of the running item prints. */
+export const CLEANUP_OUTPUT_EVENT = 'cleanup://output';
+
+export interface CleanupOutputEvent {
+  plan_id: string;
+  /** Id inside the plan of the item whose tool runs. */
+  id: number;
+  /** Its last lines, oldest first: the whole tail each time. Text of another program: untrusted. */
+  lines: string[];
+  /** How much its drive's free space grew since it started. Absent when it could not be measured. */
+  freed?: number;
+}
+
 /** What the drive won, read from its free space before and after. */
 export interface GainDto {
   /**
@@ -590,6 +603,14 @@ export interface OplogPage {
   /** Offset of the next page; omitted in the last one. */
   next?: number;
   runs: OplogRun[];
+  /** Names of the rules in `runs`; a rule this version no longer has is missing. */
+  rules: RuleNameDto[];
+}
+
+export interface RuleNameDto {
+  rule_id: string;
+  name_es: string;
+  name_en: string;
 }
 
 export interface ExportDto {
@@ -1096,6 +1117,7 @@ export interface IpcApi {
   ): Promise<ManualReportDto>;
   /** Each item of the running cleanup, before it starts. */
   onCleanupProgress(handler: (event: CleanupProgressEvent) => void): Promise<Unlisten>;
+  onCleanupOutput(handler: (event: CleanupOutputEvent) => void): Promise<Unlisten>;
   onDuplicatesProgress(handler: (event: DuplicatesProgressEvent) => void): Promise<Unlisten>;
   /** Sync roots and the Google Drive cache, measured now (REQ-087). */
   getCloudStorage(): Promise<CloudStorageDto>;

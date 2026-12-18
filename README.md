@@ -31,6 +31,8 @@ Built with Tauri 2, Rust and React.
 
 ![Cleanup: the cleanups in groups, with what happens if you do each one and its size](docs/screenshot-cleanup.en.png)
 
+![History: a chart with every cleanup and, in the open one, a bar for each thing cleaned](docs/screenshot-history.en.png)
+
 The screenshots use sample data.
 
 ## Documentation
@@ -72,7 +74,7 @@ why and how to verify the file.
 
 ## Status
 
-Spacewise is at version 0.4.1. The [user guide](docs/guide.en.md) describes the app as it
+Spacewise is at version 0.4.2. The [user guide](docs/guide.en.md) describes the app as it
 is today.
 
 ## Contributing and security

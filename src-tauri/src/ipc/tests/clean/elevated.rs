@@ -432,6 +432,7 @@ fn req084_admin_rules_are_rejected_on_a_saved_scan() {
     scan(&cx, "R");
     let live = scan(&cx, "C");
     let id = candidate(&cx, live, "wer-reports");
+    cx.state.hub.drop_parked();
     let loaded = crate::ipc::saved::load_saved_scan(&cx.state, "R").expect("load R");
     assert!(loaded.read_only);
     let err = run_elevated_rules(&cx.state, loaded.scan_id, &[id], &|_| ()).expect_err("saved");

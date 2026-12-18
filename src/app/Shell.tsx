@@ -1,5 +1,6 @@
+import { Loader } from '../components/Loader';
 import { driveDisplayName } from '../lib/drive-label';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 
 import { StateMessage } from '../components/StateMessage';
@@ -20,7 +21,7 @@ import { CloudScreen } from '../features/cloud/CloudScreen';
 import { StaleTasksNotice } from '../features/schedule/StaleTasksNotice';
 import { HistoryScreen } from '../features/history/HistoryScreen';
 import type { FolderGoal } from '../features/history/UsageHistory';
-import { buildSegments, type Segment } from '../features/summary/model';
+import { buildSegments, savedSegments, type Segment } from '../features/summary/model';
 import { SummaryScreen } from '../features/summary/SummaryScreen';
 import { formatElapsed } from '../features/summary/scan-model';
 import { UntrustedText } from '../lib/UntrustedText';
@@ -163,11 +164,17 @@ export function Shell() {
     queueCandidate,
     markCleaned,
     loadSaved,
+    scanGone,
     scan,
   } = useApp();
   const scheme = useColorScheme(state.theme);
   const reduced = useReducedMotion();
   const mainRef = useRef<HTMLElement>(null);
+  const contentRef = useRef<HTMLDivElement>(null);
+  // Todas las pantallas comparten el panel que se desplaza: al cambiar, la nueva empieza arriba.
+  useLayoutEffect(() => {
+    if (contentRef.current !== null) contentRef.current.scrollTop = 0;
+  }, [state.view, state.cloud]);
   // Limpieza trae el título de cada paso, y el de Historial nombra el disco.
   const cloud = state.clouds.find((d) => d.letter === state.cloud) ?? null;
   const showHead = cloud === null && state.view !== 'cleanup' && state.view !== 'history';
@@ -194,7 +201,9 @@ export function Shell() {
   );
   const { scanId, sizeMode } = state;
   const freed =
-    state.readOnly === null && state.cleaned?.scanId === scanId ? state.cleaned?.freed : undefined;
+    state.readOnly?.scanId !== scanId && state.cleaned?.scanId === scanId
+      ? state.cleaned?.freed
+      : undefined;
   useEffect(() => {
     if (scanId === null || drive === null) return;
     let alive = true;
@@ -208,12 +217,17 @@ export function Shell() {
           });
         }
       },
-      () => undefined,
+      (error: unknown) => {
+        const code =
+          typeof error === 'object' && error !== null && 'code' in error ? error.code : null;
+        if (alive && (code === 'NotFound' || code === 'NoScan')) scanGone(scanId);
+      },
     );
     return () => {
       alive = false;
     };
-  }, [api, scanId, drive, sizeMode, freed]);
+    // Al acabar de abrir o analizar otro disco se vuelve a pedir: así el motor sabe cuál se mira.
+  }, [api, scanId, drive, sizeMode, freed, scanGone, state.loadingSaved, scan.state.status]);
   // El árbol en memoria es un escaneo guardado (REQ-083): se explora, pero no se limpia (REQ-084).
   const readOnly =
     state.readOnly !== null && state.readOnly.scanId === scanId ? state.readOnly : null;
@@ -224,11 +238,14 @@ export function Shell() {
   const moved = () => {
     if (state.scanId !== null) markCleaned(state.scanId, [], 0);
   };
-  // Explorar abre el mapa guardado sin pedir otro clic (REQ-023). No con algo en marcha: el motor
-  // tiene un solo árbol en memoria y la limpieza o el análisis lo están usando.
+  // Explorar abre el mapa guardado sin pedir otro clic (REQ-023), y el Resumen y Limpieza recuperan
+  // el de un disco analizado en esta sesión (0.4.2). No con algo en marcha: la limpieza o el
+  // análisis están usando el que hay en memoria.
+  const back = state.drive !== null && state.analyzed.includes(state.drive);
   const openSaved =
     state.cloud === null &&
-    state.view === 'explorer' &&
+    (state.view === 'explorer' ||
+      (back && (state.view === 'summary' || state.view === 'cleanup'))) &&
     state.scanId === null &&
     savedHere !== undefined &&
     !exploring &&
@@ -238,7 +255,7 @@ export function Shell() {
       ? savedHere.letter
       : null;
   useEffect(() => {
-    if (openSaved !== null) loadSaved(openSaved);
+    if (openSaved !== null) loadSaved(openSaved, true);
   }, [openSaved, loadSaved]);
   const scanNow = () => {
     if (drive === null) return;
@@ -248,7 +265,12 @@ export function Shell() {
   const miniSegments =
     mini !== null && mini.scanId === scanId && mini.letter === state.drive
       ? mini.segments.filter((seg) => seg.key !== 'free' && seg.bytes > 0)
-      : null;
+      : savedHere !== undefined && drive !== null
+        ? // Sin el análisis en memoria, los colores del último guardado.
+          savedSegments(savedHere, drive, state.sizeMode).filter(
+            (seg) => seg.key !== 'free' && seg.bytes > 0,
+          )
+        : null;
 
   // `tokens.css` pinta según `data-tema` en <html> cuando se fuerza; sin él sigue a Windows.
   useEffect(() => {
@@ -295,7 +317,7 @@ export function Shell() {
               <p className="rail-note" aria-busy="true">
                 {t('drives.loading')}
               </p>
-              <span className="loading-bar" aria-hidden="true" />
+              <Loader />
             </>
           )}
           {state.drives.status === 'error' && (
@@ -395,7 +417,7 @@ export function Shell() {
       {/* Solo `.content` se desplaza: la franja del modo experto queda fuera, siempre a la vista. */}
       <main id="contenido" className="content-area" ref={mainRef} tabIndex={-1}>
         <ExpertBanner />
-        <div className="content">
+        <div className="content" ref={contentRef}>
           <StaleTasksNotice api={api} />
           <RunStrip />
           {showHead && (

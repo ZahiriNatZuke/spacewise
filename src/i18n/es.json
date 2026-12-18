@@ -562,7 +562,9 @@
       "not_verified": "No se va a limpiar: no se pudo verificar {tool}. No cuenta en la cifra.",
       "blocked": "No se va a limpiar ahora: un archivo de configuración cambiaría qué programa se ejecuta como {tool}. No cuenta en la cifra.",
       "heldOne": "Una limpieza ({size}) no se puede hacer ahora y no cuenta en la cifra: su fila dice por qué.",
-      "heldMany": "{count} limpiezas ({size}) no se pueden hacer ahora y no cuentan en la cifra: cada fila dice por qué."
+      "heldMany": "{count} limpiezas ({size}) no se pueden hacer ahora y no cuentan en la cifra: cada fila dice por qué.",
+      "asking": "Preparando el permiso de {tool}. Responde en la ventana de Windows.",
+      "rechecking": "Permiso dado. Comprobando {tool} otra vez…"
     },
     "feed": {
       "title": "Lo que ya terminó",
@@ -591,7 +593,8 @@
       "stripPartly": "La limpieza de {drive} quedó a medias.",
       "stripDone": "Terminó la limpieza de {drive}.",
       "see": "Ver",
-      "seeResult": "Ver resultado"
+      "seeResult": "Ver resultado",
+      "uvSlow": "uv revisa uno a uno los archivos de su caché: si son muchos puede tardar varios minutos, y mientras apenas escribe nada."
     },
     "done": {
       "driveOf": "Limpieza de {drive}",
@@ -633,9 +636,18 @@
       "retry": "Reintentar lo que falló",
       "leave": "Dejarlo ahí por ahora",
       "back": "Volver a Limpieza",
-      "leftRow": "Paraste antes de acabar: {count} de {total} carpetas."
+      "leftRow": "Paraste antes de acabar: {count} de {total} carpetas.",
+      "stoppedFreed": "la paraste a medias; antes de parar liberó {size}"
     },
-    "schedule": "Programar…"
+    "schedule": "Programar…",
+    "terminal": {
+      "title": "Vista de terminal",
+      "output": "Lo que responden las herramientas",
+      "working": "{tool} está trabajando.",
+      "quiet": "{tool} no ha escrito nada todavía, pero sigue trabajando.",
+      "nothing": "{tool} no escribió nada.",
+      "freed": "{size} liberados hasta ahora"
+    }
   },
   "schedule": {
     "title": "Limpieza programada",
@@ -657,6 +669,9 @@
     "weekly": "Días elegidos",
     "days": "Días",
     "time": "Hora",
+    "timePick": "Elegir la hora en un panel",
+    "hours": "Hora",
+    "minutes": "Minutos",
     "when": "{frequency}. Próxima ejecución: {next}",
     "missingTask": "La tarea de Windows falta o no se puede leer; guárdala de nuevo para recrearla.",
     "rules": "Limpia:",
@@ -862,6 +877,21 @@
     "TB": "TB"
   },
   "history": {
+    "chart": {
+      "intro": "{count} limpiezas. Pulsa una columna para ver qué fue.",
+      "introLatest": "Las {count} limpiezas más recientes. Pulsa una columna para ver qué fue.",
+      "freed": "{size} liberados",
+      "nothing": "no se liberó nada",
+      "legendFreed": "Liberado",
+      "legendRecycled": "A la Papelera"
+    },
+    "detail": {
+      "done": "Se limpió",
+      "left": "No se limpió",
+      "stayed": "quedaron {size}",
+      "pathOne": "{count} ruta",
+      "paths": "{count} rutas"
+    },
     "dayUnknown": "Sin fecha",
     "loading": "Leyendo el historial…",
     "error": "No se pudo leer el historial.",

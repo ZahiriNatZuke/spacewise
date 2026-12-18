@@ -201,11 +201,13 @@ export function CloudScreen({ drive }: { drive: DriveDto }) {
 
       <div className="settings-lines">
         <SettingRow
+          level={2}
           id="cloud-less"
           title={t('cloud.screen.lessTitle')}
           hint={t('cloud.drivefsGuidance')}
         />
         <SettingRow
+          level={2}
           id="cloud-account"
           title={t('cloud.screen.accountTitle')}
           hint={t('cloud.screen.accountHint')}
@@ -222,6 +224,7 @@ export function CloudScreen({ drive }: { drive: DriveDto }) {
           )}
         </SettingRow>
         <SettingRow
+          level={2}
           id="cloud-map"
           title={t('cloud.map.heading')}
           hint={t('cloud.map.hint')}

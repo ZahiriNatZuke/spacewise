@@ -11,7 +11,14 @@ import { ruleName } from '../rule-name';
 import { reasonText, resultKind, untrustedAfterOfItem } from './cleanup-model';
 import { Icon, useAmount } from './parts';
 import { BinMessage, EmptyBinButton } from './RecycleBin';
-import { isFailed, isInRecycleBin, resultOf, wentInPart, type ResultRow } from './results-model';
+import {
+  freedBeforeStop,
+  isFailed,
+  isInRecycleBin,
+  resultOf,
+  wentInPart,
+  type ResultRow,
+} from './results-model';
 import { driveOfRun, type AdminRun, type CleanupRun, type PlanRun } from './session';
 
 /** El disco de la limpieza como está ahora; si ya no está, como estaba. */
@@ -67,7 +74,11 @@ function PlanResult({ run }: { run: PlanRun }) {
   const report = run.report!;
   const result = resultOf(run);
   const { rows, done, failed, waiting } = result;
-  const stopped = report.cancelled && rows.some((row) => row.left > 0);
+  // También si lo que se paró era lo último: no queda nada sin empezar, pero se paró (0.4.2).
+  const stopped =
+    report.cancelled &&
+    (rows.some((row) => row.left > 0) ||
+      report.items.some((item) => item.result === 'command_not_run:cancelled'));
   const nameOf = (row: ResultRow) =>
     row.head === undefined ? row.ruleId : ruleName(row.head, lang, t);
   const emptied = state.binOutcome?.letter === drive.letter ? state.binOutcome.emptied : undefined;
@@ -131,6 +142,8 @@ function PlanResult({ run }: { run: PlanRun }) {
   };
 
   const whyOf = (item: CleanItemDto): string => {
+    const freed = freedBeforeStop(item);
+    if (freed !== null) return t('cleanup.done.stoppedFreed', { size: bytes(freed) });
     if (item.reasons !== undefined && item.reasons.length > 0)
       return item.reasons.map((r) => reasonText(t, r)).join('; ');
     const key = reasonOf(item.result, item.detail ?? null);
@@ -216,7 +229,8 @@ function PlanResult({ run }: { run: PlanRun }) {
                   <Icon name="warn" />
                   <span>
                     {t(
-                      bad.length + row.left < row.items.length || bad.some(wentInPart)
+                      bad.length + row.left < row.items.length ||
+                        bad.some((i) => wentInPart(i) || freedBeforeStop(i) !== null)
                         ? 'cleanup.done.partlyRow'
                         : 'cleanup.done.failedRow',
                     )}

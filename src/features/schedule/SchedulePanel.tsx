@@ -14,6 +14,7 @@ import {
   type Verification,
   type Weekday,
 } from '../../ipc/types';
+import { TimeField } from '../../components/TimeField';
 import { UntrustedText } from '../../lib/UntrustedText';
 import { ruleName } from '../rule-name';
 import { LastResult, useResultSummary } from './LastResult';
@@ -400,7 +401,10 @@ export function SchedulePanel({ api, drive, scanId, onBack }: SchedulePanelProps
         />
       )}
       {load.status === 'ready' && tasks.length === 0 && editing === null && (
-        <StateMessage title={t('schedule.empty')} />
+        <StateMessage
+          title={t('schedule.empty')}
+          action={{ label: t('schedule.new'), onClick: startNew, disabled: busy, primary: true }}
+        />
       )}
 
       {tasks.length > 0 && (
@@ -489,7 +493,7 @@ export function SchedulePanel({ api, drive, scanId, onBack }: SchedulePanelProps
         </ModalDialog>
       )}
 
-      {editing === null && load.status === 'ready' && (
+      {editing === null && load.status === 'ready' && tasks.length > 0 && (
         <button type="button" className="btn-primary" disabled={busy} onClick={startNew}>
           {t('schedule.new')}
         </button>
@@ -504,152 +508,161 @@ export function SchedulePanel({ api, drive, scanId, onBack }: SchedulePanelProps
             </p>
           )}
 
-          <fieldset>
-            <legend>{t('schedule.frequency')}</legend>
-            <label>
-              <input
-                type="radio"
-                name="frequency"
-                checked={form.frequency === 'daily'}
-                onChange={() => setForm({ ...form, frequency: 'daily' })}
-              />
-              {t('schedule.daily')}
-            </label>
-            <label>
-              <input
-                type="radio"
-                name="frequency"
-                checked={form.frequency === 'weekly'}
-                onChange={() => setForm({ ...form, frequency: 'weekly' })}
-              />
-              {t('schedule.weekly')}
-            </label>
-          </fieldset>
+          {/* Cuándo y qué: columnas fijas, para que elegir una opción no cambie nada de sitio. */}
+          <div className="sched-cols">
+            <div className="sched-col">
+              <fieldset>
+                <legend>{t('schedule.frequency')}</legend>
+                <label>
+                  <input
+                    type="radio"
+                    name="frequency"
+                    checked={form.frequency === 'daily'}
+                    onChange={() => setForm({ ...form, frequency: 'daily' })}
+                  />
+                  {t('schedule.daily')}
+                </label>
+                <label>
+                  <input
+                    type="radio"
+                    name="frequency"
+                    checked={form.frequency === 'weekly'}
+                    onChange={() => setForm({ ...form, frequency: 'weekly' })}
+                  />
+                  {t('schedule.weekly')}
+                </label>
+              </fieldset>
 
-          {form.frequency === 'weekly' && (
-            <fieldset aria-invalid={hasProblem('days')}>
-              <legend>{t('schedule.days')}</legend>
-              {WEEKDAYS.map((day) => (
-                <label key={day}>
+              {form.frequency === 'weekly' && (
+                <fieldset aria-invalid={hasProblem('days')}>
+                  <legend>{t('schedule.days')}</legend>
+                  <div className="sched-days">
+                    {WEEKDAYS.map((day) => (
+                      <label key={day}>
+                        <input
+                          type="checkbox"
+                          checked={form.days.includes(day)}
+                          onChange={() => toggle('days', day)}
+                        />
+                        {t(DAY_LABEL[day])}
+                      </label>
+                    ))}
+                  </div>
+                </fieldset>
+              )}
+
+              <TimeField
+                label={t('schedule.time')}
+                value={form.time}
+                invalid={hasProblem('time')}
+                onChange={(time) => setForm((now) => ({ ...now, time }))}
+              />
+            </div>
+            <div className="sched-col">
+              <fieldset>
+                <legend>{t('schedule.mode.label')}</legend>
+                <label>
+                  <input
+                    type="radio"
+                    name="mode"
+                    checked={form.mode === 'scan_only'}
+                    onChange={() => setForm({ ...form, mode: 'scan_only' })}
+                  />
+                  {t('schedule.mode.scanOnly')}
+                </label>
+                <label>
+                  <input
+                    type="radio"
+                    name="mode"
+                    checked={form.mode === 'clean'}
+                    onChange={() => setForm({ ...form, mode: 'clean' })}
+                  />
+                  {t('schedule.mode.clean')}
+                </label>
+                <p className="sched-note">{t('schedule.mode.help')}</p>
+              </fieldset>
+
+              <fieldset aria-invalid={hasProblem('rules')}>
+                <legend>{t('schedule.rulesLegend')}</legend>
+                {ruleIds.length === 0 && <p className="sched-note">{t('schedule.rulesNone')}</p>}
+                {ruleIds.map((id) => {
+                  const option = options.find((o) => o.id === id);
+                  return (
+                    <label key={id}>
+                      <input
+                        type="checkbox"
+                        checked={form.rules.includes(id)}
+                        onChange={() => toggle('rules', id)}
+                      />
+                      <UntrustedText value={nameOf(id)} />
+                      {option?.method === 'command' && (
+                        <span className="sched-note">
+                          {' '}
+                          {option.verification === null
+                            ? t('schedule.verification.none')
+                            : t(VERIFICATION_LABEL[option.verification])}
+                        </span>
+                      )}
+                    </label>
+                  );
+                })}
+                <p className="sched-note">{t('schedule.rulesHelp')}</p>
+                {form.mode === 'clean' && (
+                  <p className="sched-note">{t('schedule.approval.help')}</p>
+                )}
+              </fieldset>
+
+              <fieldset>
+                <legend>{t('schedule.brake.legend')}</legend>
+                <label>
                   <input
                     type="checkbox"
-                    checked={form.days.includes(day)}
-                    onChange={() => toggle('days', day)}
+                    checked={form.brakeEnabled}
+                    onChange={(e) => setForm({ ...form, brakeEnabled: e.target.checked })}
                   />
-                  {t(DAY_LABEL[day])}
+                  {t('schedule.brake.enabled')}
                 </label>
-              ))}
-            </fieldset>
-          )}
-
-          <label>
-            {t('schedule.time')}
-            <input
-              type="time"
-              value={form.time}
-              aria-invalid={hasProblem('time')}
-              onChange={(e) => setForm({ ...form, time: e.target.value })}
-            />
-          </label>
-
-          <fieldset>
-            <legend>{t('schedule.mode.label')}</legend>
-            <label>
-              <input
-                type="radio"
-                name="mode"
-                checked={form.mode === 'scan_only'}
-                onChange={() => setForm({ ...form, mode: 'scan_only' })}
-              />
-              {t('schedule.mode.scanOnly')}
-            </label>
-            <label>
-              <input
-                type="radio"
-                name="mode"
-                checked={form.mode === 'clean'}
-                onChange={() => setForm({ ...form, mode: 'clean' })}
-              />
-              {t('schedule.mode.clean')}
-            </label>
-            <p className="sched-note">{t('schedule.mode.help')}</p>
-          </fieldset>
-
-          <fieldset aria-invalid={hasProblem('rules')}>
-            <legend>{t('schedule.rulesLegend')}</legend>
-            {ruleIds.length === 0 && <p className="sched-note">{t('schedule.rulesNone')}</p>}
-            {ruleIds.map((id) => {
-              const option = options.find((o) => o.id === id);
-              return (
-                <label key={id}>
-                  <input
-                    type="checkbox"
-                    checked={form.rules.includes(id)}
-                    onChange={() => toggle('rules', id)}
-                  />
-                  <UntrustedText value={nameOf(id)} />
-                  {option?.method === 'command' && (
-                    <span className="sched-note">
-                      {' '}
-                      {option.verification === null
-                        ? t('schedule.verification.none')
-                        : t(VERIFICATION_LABEL[option.verification])}
-                    </span>
-                  )}
-                </label>
-              );
-            })}
-            <p className="sched-note">{t('schedule.rulesHelp')}</p>
-            {form.mode === 'clean' && <p className="sched-note">{t('schedule.approval.help')}</p>}
-          </fieldset>
-
-          <fieldset>
-            <legend>{t('schedule.brake.legend')}</legend>
-            <label>
-              <input
-                type="checkbox"
-                checked={form.brakeEnabled}
-                onChange={(e) => setForm({ ...form, brakeEnabled: e.target.checked })}
-              />
-              {t('schedule.brake.enabled')}
-            </label>
-            {form.brakeEnabled && (
-              <details className="sched-tune" open={brakeProblem || undefined}>
-                <summary>{t('schedule.brake.tune')}</summary>
-                <label>
-                  {t('schedule.brake.factor')}
-                  <input
-                    type="text"
-                    inputMode="numeric"
-                    value={form.factor}
-                    aria-invalid={hasProblem('factor')}
-                    onChange={(e) => setForm({ ...form, factor: e.target.value })}
-                  />
-                </label>
-                <label>
-                  {t('schedule.brake.minGib')}
-                  <input
-                    type="text"
-                    inputMode="decimal"
-                    value={form.minGib}
-                    aria-invalid={hasProblem('minGib')}
-                    onChange={(e) => setForm({ ...form, minGib: e.target.value })}
-                  />
-                </label>
-                <label>
-                  {t('schedule.brake.runs')}
-                  <input
-                    type="text"
-                    inputMode="numeric"
-                    value={form.runs}
-                    aria-invalid={hasProblem('runs')}
-                    onChange={(e) => setForm({ ...form, runs: e.target.value })}
-                  />
-                </label>
-              </details>
-            )}
-            <p className="sched-note">{t('schedule.brake.help')}</p>
-          </fieldset>
+                {form.brakeEnabled && (
+                  <details className="sched-tune" open={brakeProblem || undefined}>
+                    <summary>{t('schedule.brake.tune')}</summary>
+                    <div className="sched-tune-fields">
+                      <label>
+                        {t('schedule.brake.factor')}
+                        <input
+                          type="text"
+                          inputMode="numeric"
+                          value={form.factor}
+                          aria-invalid={hasProblem('factor')}
+                          onChange={(e) => setForm({ ...form, factor: e.target.value })}
+                        />
+                      </label>
+                      <label>
+                        {t('schedule.brake.minGib')}
+                        <input
+                          type="text"
+                          inputMode="decimal"
+                          value={form.minGib}
+                          aria-invalid={hasProblem('minGib')}
+                          onChange={(e) => setForm({ ...form, minGib: e.target.value })}
+                        />
+                      </label>
+                      <label>
+                        {t('schedule.brake.runs')}
+                        <input
+                          type="text"
+                          inputMode="numeric"
+                          value={form.runs}
+                          aria-invalid={hasProblem('runs')}
+                          onChange={(e) => setForm({ ...form, runs: e.target.value })}
+                        />
+                      </label>
+                    </div>
+                  </details>
+                )}
+                <p className="sched-note">{t('schedule.brake.help')}</p>
+              </fieldset>
+            </div>
+          </div>
 
           {problems.length > 0 && (
             <ul className="sched-problem" role="alert">

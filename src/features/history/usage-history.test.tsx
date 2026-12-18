@@ -29,7 +29,7 @@ function setup(
   const mock = createMockIpc();
   const api: IpcApi = {
     ...mock.api,
-    getOplog: (_letter, offset) => Promise.resolve({ total: 0, offset, runs: [] }),
+    getOplog: (_letter, offset) => Promise.resolve({ total: 0, offset, runs: [], rules: [] }),
     getScanHistory: () =>
       history === 'fail' ? Promise.reject(new Error('no')) : Promise.resolve(history),
   };

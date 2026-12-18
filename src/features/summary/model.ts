@@ -1,6 +1,13 @@
 // Lógica pura del resumen de una unidad: segmentos de la barra y umbral de «Otros» (REQ-011, REQ-014).
 import type { SizeMode } from '../../app/state';
-import type { CandidateDto, Category, CategoryBytes, DriveDto, NodeView } from '../../ipc/types';
+import type {
+  CandidateDto,
+  Category,
+  CategoryBytes,
+  DriveDto,
+  NodeView,
+  SavedScanDto,
+} from '../../ipc/types';
 
 const MIB = 1024 * 1024;
 export const OTHERS_FRACTION_PPM = 10_000; // 1 % de la capacidad
@@ -114,4 +121,27 @@ export function segmentKeyOf(category: Category | undefined): SegmentKey {
 export function byBarOrder(items: readonly CandidateDto[]): CandidateDto[] {
   const rank = (c: CandidateDto) => SEGMENT_ORDER.indexOf(segmentKeyOf(c.category));
   return [...items].sort((a, b) => rank(a) - rank(b) || b.freeable_bytes - a.freeable_bytes);
+}
+
+/** La barra de un escaneo guardado, con el disco tal como estaba al escanearlo. */
+export function savedSegments(
+  saved: SavedScanDto,
+  drive: DriveDto,
+  mode: 'disk' | 'logical',
+): Segment[] {
+  const root: NodeView = {
+    id: 0,
+    name: `${saved.letter}:\\`,
+    kind: 'dir',
+    category: 'other',
+    logical: saved.logical_bytes,
+    on_disk: saved.allocated_bytes,
+    protected: false,
+  };
+  return buildSegments(
+    root,
+    { ...drive, total_bytes: saved.total_bytes, free_bytes: saved.free_bytes },
+    mode,
+    saved.category_bytes,
+  );
 }

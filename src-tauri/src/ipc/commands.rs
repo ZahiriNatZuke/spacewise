@@ -11,8 +11,8 @@ use tauri::{AppHandle, Emitter, Runtime, State};
 
 use super::app::{self, DeleteLocalDataDto, PickedFolderDto, SettingsDto};
 use super::clean::{
-    self, ApprovedToolDto, CLEANUP_PROGRESS_EVENT, CleanReportDto, EmptiedBinDto, ExportDto,
-    PreviewDto, RecycleBinDto,
+    self, ApprovedToolDto, CLEANUP_OUTPUT_EVENT, CLEANUP_PROGRESS_EVENT, CleanReportDto,
+    EmptiedBinDto, ExportDto, PreviewDto, RecycleBinDto,
 };
 use super::cleaned::{self, CleanedSinceDto};
 use super::cloud::{self, CloudStorageDto, FreeUpDto, FreeUpReportDto};
@@ -217,11 +217,21 @@ pub fn run_cleanup<R: Runtime>(
     permanent_ids: Vec<u32>,
 ) -> IpcResult<CleanReportDto> {
     guard::run(|| {
-        clean::run_cleanup_notify(&state, &plan_id, &candidate_ids, &permanent_ids, &|event| {
-            if let Err(error) = app.emit(CLEANUP_PROGRESS_EVENT, event) {
-                tracing::warn!(%error, "no se pudo emitir el progreso de la limpieza");
-            }
-        })
+        clean::run_cleanup_notify(
+            &state,
+            &plan_id,
+            &candidate_ids,
+            &permanent_ids,
+            &|event| {
+                if let Err(error) = app.emit(CLEANUP_PROGRESS_EVENT, event) {
+                    tracing::warn!(%error, "no se pudo emitir el progreso de la limpieza");
+                }
+            },
+            // Without it the cleanup goes on; only the live view misses a step.
+            &|event| {
+                let _ = app.emit(CLEANUP_OUTPUT_EVENT, event);
+            },
+        )
     })
 }
 

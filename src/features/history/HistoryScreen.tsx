@@ -1,19 +1,15 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 
 import { StateMessage } from '../../components/StateMessage';
-import { useI18n, type MessageKey } from '../../i18n';
+import { useI18n } from '../../i18n';
 import type { DriveDto, IpcApi, OplogRun, RecycleBinDto } from '../../ipc/types';
 import { driveDisplayName } from '../../lib/drive-label';
 import { UntrustedText } from '../../lib/UntrustedText';
 import { untrustedLabel } from '../../lib/untrusted-text';
-import { RESULT_LABEL } from '../cleanup/cleanup-model';
 import { RULES, ruleName } from '../rule-name';
-import {
-  describeRuns,
-  type Destination,
-  type HistoryEntry,
-  type HistoryRun,
-} from './history-model';
+import { describeRuns, type HistoryEntry, type HistoryRun } from './history-model';
+import { CleanupsChart } from './CleanupsChart';
+import { RunDetail } from './RunDetail';
 import { UsageHistory, type FolderGoal } from './UsageHistory';
 import './history.css';
 
@@ -21,15 +17,6 @@ import './history.css';
 const PAGE = 20;
 /** Nombres de limpieza que caben en la fila; el resto se cuenta. */
 const MAX_NAMES = 4;
-
-const DEST_LABEL: Record<Destination, MessageKey> = {
-  recycle: 'history.dest.recycle',
-  permanent: 'history.dest.permanent',
-  tool: 'history.dest.tool',
-  bin: 'history.dest.bin',
-  cloud: 'history.dest.cloud',
-  note: 'history.dest.note',
-};
 
 interface HistoryScreenProps {
   api: IpcApi;
@@ -71,6 +58,8 @@ function HistoryView({
   const [total, setTotal] = useState<number | null>(null);
   const [failed, setFailed] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
+  /** Nombres de las reglas que salen en las páginas leídas: no dependen de que haya análisis. */
+  const [served, setServed] = useState<ReadonlyMap<string, { es: string; en: string }>>(new Map());
   const [names, setNames] = useState<ReadonlyMap<string, { es: string; en: string }>>(new Map());
 
   useEffect(() => {
@@ -80,6 +69,12 @@ function HistoryView({
         if (!alive) return;
         setRuns((before) => (offset === 0 ? page.runs : [...before, ...page.runs]));
         setTotal(page.total);
+        setServed((before) => {
+          const all = new Map(before);
+          for (const rule of page.rules)
+            all.set(rule.rule_id, { es: rule.name_es, en: rule.name_en });
+          return all;
+        });
         setNext(page.next ?? null);
         setFailed(false);
       },
@@ -116,12 +111,30 @@ function HistoryView({
 
   const rows = useMemo(() => describeRuns(runs), [runs]);
 
+  const list = useRef<HTMLUListElement>(null);
+  const [opened, setOpened] = useState<ReadonlySet<string>>(new Set());
+  const toggle = (key: string) =>
+    setOpened((now) => {
+      const next = new Set(now);
+      if (!next.delete(key)) next.add(key);
+      return next;
+    });
+  /** Desde el gráfico: abre esa limpieza, cierra las demás y la trae a la vista. */
+  const show = (key: string) => {
+    setOpened(new Set([key]));
+    requestAnimationFrame(() => {
+      const row = list.current?.querySelector<HTMLElement>(`[data-run="${CSS.escape(key)}"]`);
+      row?.scrollIntoView?.({ block: 'nearest' });
+      row?.querySelector<HTMLElement>('[aria-expanded]')?.focus({ preventScroll: true });
+    });
+  };
+
   const title = (entry: HistoryEntry): string => {
     if (entry.destination === 'bin') return t('history.what.bin');
     if (entry.destination === 'cloud') return t('history.what.cloud');
     if (entry.destination === 'note') return t('history.what.note');
     if (entry.ruleId === null) return t('history.unknownRule');
-    const known = names.get(entry.ruleId);
+    const known = names.get(entry.ruleId) ?? served.get(entry.ruleId);
     if (known !== undefined) return untrustedLabel(known[lang]);
     return RULES[entry.ruleId] === undefined
       ? t('history.unknownRule')
@@ -155,46 +168,58 @@ function HistoryView({
           </h1>
           <p className="subtitle">{t('view.historySubtitle')}</p>
         </div>
-        <button type="button" onClick={() => void exportLog()}>
-          {t('history.export')}
-        </button>
-      </header>
-      {message !== null && (
-        <p role="status" className="history-note">
-          <UntrustedText value={message} />
-        </p>
-      )}
-      <section className="history-block" aria-labelledby="history-cleanups">
-        <h2 id="history-cleanups">{t('history.logHeading')}</h2>
-        {failed && (
-          <StateMessage
-            kind={cleaning ? 'loading' : 'error'}
-            title={t(cleaning ? 'history.cleaning' : 'history.error')}
-          />
-        )}
-        {!failed && total === null && <StateMessage kind="loading" title={t('history.loading')} />}
-        {total === 0 && (
-          <StateMessage title={t('history.empty.title')} text={t('history.empty.text')} />
-        )}
-        {rows.length > 0 && (
-          <ul className="history-runs">
-            {rows.map((run) => (
-              <RunRow
-                key={run.key}
-                run={run}
-                title={title}
-                onOpenBin={run.restorable && !binEmpty ? openBin : undefined}
-              />
-            ))}
-          </ul>
-        )}
-        {next !== null && total !== null && (
-          <button type="button" className="history-more" onClick={() => setOffset(next)}>
-            {t('history.more', { count: number(total - runs.length) })}
+        <div className="history-export">
+          {' '}
+          {message !== null && (
+            <p role="status" className="history-note">
+              <UntrustedText value={message} />
+            </p>
+          )}
+          <button type="button" onClick={() => void exportLog()}>
+            {t('history.export')}
           </button>
-        )}
-      </section>
-      <UsageHistory api={api} letter={letter} mapId={mapId} onOpenFolder={onOpenFolder} />
+        </div>
+      </header>
+      <div className="history-cols">
+        <section className="history-block" aria-labelledby="history-cleanups">
+          <h2 id="history-cleanups">{t('history.logHeading')}</h2>
+          {failed && (
+            <StateMessage
+              kind={cleaning ? 'loading' : 'error'}
+              title={t(cleaning ? 'history.cleaning' : 'history.error')}
+            />
+          )}
+          {!failed && total === null && (
+            <StateMessage kind="loading" title={t('history.loading')} />
+          )}
+          {total === 0 && (
+            <StateMessage title={t('history.empty.title')} text={t('history.empty.text')} />
+          )}
+          <CleanupsChart runs={rows} opened={opened} more={next !== null} onOpen={show} />
+          {rows.length > 0 && (
+            <ul className="history-runs" ref={list}>
+              {rows.map((run) => (
+                <RunRow
+                  key={run.key}
+                  run={run}
+                  title={title}
+                  open={opened.has(run.key)}
+                  onToggle={() => toggle(run.key)}
+                  onOpenBin={run.restorable && !binEmpty ? openBin : undefined}
+                />
+              ))}
+            </ul>
+          )}
+          {next !== null && total !== null && (
+            <button type="button" className="history-more" onClick={() => setOffset(next)}>
+              {t('history.more', { count: number(total - runs.length) })}
+            </button>
+          )}
+        </section>
+        <div className="history-col">
+          <UsageHistory api={api} letter={letter} mapId={mapId} onOpenFolder={onOpenFolder} />
+        </div>
+      </div>
     </div>
   );
 }
@@ -202,14 +227,17 @@ function HistoryView({
 function RunRow({
   run,
   title,
+  open,
+  onToggle,
   onOpenBin,
 }: {
   run: HistoryRun;
+  open: boolean;
+  onToggle: () => void;
   title: (entry: HistoryEntry) => string;
   onOpenBin?: () => void;
 }) {
   const { t, lang, bytes, number, date, dateTime } = useI18n();
-  const [open, setOpen] = useState(false);
   const detailId = `history-run-${run.key}`;
   const when =
     run.time === null ? t('history.dayUnknown') : run.day ? date(run.time) : dateTime(run.time);
@@ -246,7 +274,7 @@ function RunRow({
   ].filter((fact) => fact !== null);
 
   return (
-    <li className="history-run" data-open={open}>
+    <li className="history-run" data-open={open} data-run={run.key}>
       <div className="history-run-head">
         <div>
           <p className="history-when num">{when}</p>
@@ -265,7 +293,7 @@ function RunRow({
             className="link-btn"
             aria-expanded={open}
             aria-controls={open ? detailId : undefined}
-            onClick={() => setOpen(!open)}
+            onClick={onToggle}
           >
             {open ? t('history.hide') : t('history.show')}
             <span className="visually-hidden">{` (${when})`}</span>
@@ -273,53 +301,7 @@ function RunRow({
         </div>
       </div>
       {open && (
-        <div className="history-detail" id={detailId}>
-          {run.entries.map((entry) => (
-            <section key={entry.key}>
-              <h3>
-                {title(entry)}
-                <span>
-                  {[
-                    t(DEST_LABEL[entry.destination]),
-                    entry.kind === 'partial'
-                      ? t('history.partial')
-                      : // «A la Papelera» ya dice que fue bien.
-                        entry.movedBytes > 0
-                        ? null
-                        : t(RESULT_LABEL[entry.kind]),
-                    entry.dryRun && !run.dryRun ? t('history.dryRun') : null,
-                  ]
-                    .filter((part) => part !== null)
-                    .join(' · ')}
-                </span>
-              </h3>
-              <ul className="history-items">
-                {entry.items.map((item, index) => (
-                  <li key={index}>
-                    <span className="history-path">
-                      {item.path !== null && <UntrustedText value={item.path} />}
-                    </span>
-                    <span className="num">{item.size > 0 ? bytes(item.size) : ''}</span>
-                    <span>
-                      {t(RESULT_LABEL[item.kind])}
-                      {item.reason !== null && ` (${t(item.reason)})`}
-                    </span>
-                    {item.untrustedAfter !== null && (
-                      <span role="alert" className="history-warn">
-                        {t('cleanup.results.untrustedAfter', { reason: '' })}
-                        <UntrustedText value={item.untrustedAfter} />
-                      </span>
-                    )}
-                  </li>
-                ))}
-              </ul>
-            </section>
-          ))}
-          {run.omitted > 0 && (
-            <p className="history-note">{t('history.omitted', { count: number(run.omitted) })}</p>
-          )}
-          {onOpenBin !== undefined && <p className="history-note">{t('history.restoreHint')}</p>}
-        </div>
+        <RunDetail id={detailId} run={run} title={title} restoreHint={onOpenBin !== undefined} />
       )}
     </li>
   );

@@ -43,6 +43,16 @@ export function wentInPart(item: CleanItemDto): boolean {
   return resultKind(item.result) === 'contentsRecycled' && (item.contents_recycled ?? 0) > 0;
 }
 
+/** Por debajo, lo que cambia el disco mientras corre es ruido de otros programas. */
+export const STOPPED_FREED_MIN = 1024 * 1024;
+
+/** Lo que una herramienta ya había liberado cuando la persona la paró (0.4.2), o `null`. */
+export function freedBeforeStop(item: CleanItemDto): number | null {
+  return item.result === 'command_not_run:cancelled' && (item.disk_freed ?? 0) >= STOPPED_FREED_MIN
+    ? item.disk_freed!
+    : null;
+}
+
 export interface RunResult {
   rows: readonly ResultRow[];
   /** Limpiadas, enteras o hasta donde se llegó. */

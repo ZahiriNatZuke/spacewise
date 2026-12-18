@@ -1,3 +1,4 @@
+import { Loader } from '../../components/Loader';
 import { useState } from 'react';
 
 import { useI18n } from '../../i18n';
@@ -17,6 +18,16 @@ export function Icon({ name }: { name: keyof typeof PATHS }) {
     <svg className="clean-icon" data-icon={name} viewBox="0 0 16 16" aria-hidden="true">
       <path d={PATHS[name]} />
     </svg>
+  );
+}
+
+/** Algo que tarda y no da porcentaje: qué se está haciendo y una barra que se mueve (0.4.2). */
+export function Working({ text }: { text: string }) {
+  return (
+    <div role="status" className="working">
+      <p>{text}</p>
+      <Loader />
+    </div>
   );
 }
 

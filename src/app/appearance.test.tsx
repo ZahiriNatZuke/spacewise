@@ -32,8 +32,10 @@ describe('acento y material en la ventana (REQ-009, REQ-017)', () => {
     await waitFor(() =>
       expect(contrast(accent(), HARDEST_SURFACE.light)).toBeGreaterThanOrEqual(MIN_CONTRAST),
     );
+    expect(root.style.getPropertyValue('--color-rail')).not.toBe('');
     act(() => controls.setAppearance({ accent: null }));
     expect(accent()).toBe('');
+    expect(root.style.getPropertyValue('--color-rail')).toBe('');
   });
 
   it('el material sale de lo que Windows puso de verdad, no de lo pedido', async () => {

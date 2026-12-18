@@ -88,7 +88,7 @@ en **Ajustes → Privacidad**.
 - **Qué no lleva nunca:** rutas, nombres de archivos o carpetas, tu nombre de usuario, el nombre del equipo, ni un
   identificador que una un informe con otro. Si el mensaje del error pudiera contener algo así, se cambia por «message
   omitted» antes de guardarlo.
-- **Adónde va:** a un servicio pequeño del proyecto, alojado en Cloudflare (`workers.dev`), que lo publica como un asunto
+- **Adónde va:** a un servicio pequeño del proyecto, alojado en Cloudflare (`spacewise-reports.kernelshift.tech`), que lo publica como un asunto
   en la página **pública** de Spacewise en GitHub. El servicio no guarda tu dirección IP ni lleva registro de las
   peticiones; Cloudflare, como cualquier servidor, la ve al recibir la conexión y la usa para limitar el abuso. Su código
   está en `services/reports/` del repositorio.

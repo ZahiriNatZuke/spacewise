@@ -80,6 +80,9 @@ jobs:
           SPACEWISE_REPORTS_URL: ${{ vars.SPACEWISE_REPORTS_URL }}
         run: |
           $ErrorActionPreference = 'Stop'
+          if ($env:SPACEWISE_REPORTS_URL -match 'workers\.dev') {
+            throw 'SPACEWISE_REPORTS_URL must not be a workers.dev address: it names the account'
+          }
           $conf = Join-Path $env:RUNNER_TEMP 'tauri-no-updater-artifacts.json'
           Set-Content -Path $conf -Value '{"bundle":{"createUpdaterArtifacts":false}}' -Encoding utf8
           pnpm tauri build --ci --config $conf -- --locked

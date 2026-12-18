@@ -2,7 +2,9 @@
   "name": "spacewise-reports",
   "main": "src/worker.mjs",
   "compatibility_date": "2026-12-01",
-  "workers_dev": true,
+  // The address is compiled into the app: never the workers.dev one, which names the account.
+  "workers_dev": false,
+  "routes": [{ "pattern": "spacewise-reports.kernelshift.tech", "custom_domain": true }],
   "preview_urls": false,
   "observability": { "enabled": false },
   "vars": {

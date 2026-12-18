@@ -87,7 +87,7 @@ once** or **Always send**. Before you answer you can see the exact text that wou
 - **What it never carries:** paths, file or folder names, your user name, the computer name, or an identifier that links
   one report to another. If the error message could contain something like that, it is replaced with "message omitted"
   before it is stored.
-- **Where it goes:** to a small service of the project, hosted on Cloudflare (`workers.dev`), which publishes it as an
+- **Where it goes:** to a small service of the project, hosted on Cloudflare (`spacewise-reports.kernelshift.tech`), which publishes it as an
   issue on the **public** page of Spacewise on GitHub. The service does not store your IP address or keep a log of the
   requests; Cloudflare, like any server, sees it when it receives the connection and uses it to limit abuse. Its code is in
   `services/reports/` in the repository.

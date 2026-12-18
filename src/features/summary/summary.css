@@ -298,13 +298,9 @@
   content: '';
 }
 
-.stow-tick:first-child::after {
-  left: 0;
-}
-
-.stow-tick:last-child::after {
-  right: 0;
-  left: auto;
+/* Los extremos no llevan marca: quedaría suelta sobre la esquina redondeada de la barra. */
+.stow-tick:is(:first-child, :last-child)::after {
+  content: none;
 }
 
 .stow-bar {

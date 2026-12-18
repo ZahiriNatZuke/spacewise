@@ -241,13 +241,13 @@
     },
     "accent": {
       "heading": "Color de acento",
-      "hint": "Para los enlaces y lo que está elegido.",
+      "hint": "Para los enlaces, lo que está elegido y el tono de toda la ventana.",
       "spacewise": "Spacewise",
       "windows": "Windows"
     },
     "material": {
       "heading": "Fondo de la ventana",
-      "hint": "Mica y acrílico dejan ver un poco el escritorio en la barra lateral y en la de título.",
+      "hint": "En la barra lateral y la de título. Mica toma los colores de tu fondo de pantalla; acrílico deja ver borroso lo que hay detrás.",
       "solid": "Sólido",
       "mica": "Mica",
       "acrylic": "Acrílico",

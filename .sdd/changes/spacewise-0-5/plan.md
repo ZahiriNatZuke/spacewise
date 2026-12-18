@@ -59,7 +59,7 @@ externos. Sin él publicado, la app guarda el informe y no falla.
   - Files or modules: `README*`, `SECURITY*`, `docs/`, `src/i18n/{es,en}.json`, `CHANGELOG.md`
   - Verification: revisión; flujo app, servicio y GitHub en los dos idiomas
   - Depends on: T9, T10, T11
-- [ ] T14 — Publicar el servicio: token como secreto, dirección que compila la app y envío real (REQ-014)
+- [x] T14 — Publicar el servicio: token como secreto, dirección que compila la app y envío real (REQ-014)
   - Files or modules: cuenta de Cloudflare, `services/reports/README.md`
   - Verification: un issue creado, repetido y cerrado de extremo a extremo
   - Depends on: T11
@@ -72,7 +72,7 @@ externos. Sin él publicado, la app guarda el informe y no falla.
   - Files or modules: `src/styles`, todas las pantallas de `src/features`
   - Verification: capturas en claro y oscuro a 1000, 1280 y 1920 px; recorrido y accesibilidad
   - Depends on: T5, T6
-- [ ] T13 — Revisión, recorrido en la app instalada y publicación (REQ-001, REQ-014)
+- [x] T13 — Revisión, recorrido en la app instalada y publicación (REQ-001, REQ-014)
   - Files or modules: `verification.md`, `review.md`
   - Verification: comandos de `.sdd/project.json`, CI y comprobación de lo publicado
   - Depends on: T1, T2, T3, T5, T6, T7, T8, T9, T10, T11, T12, T14, T15, T16

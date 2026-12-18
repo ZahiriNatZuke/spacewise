@@ -2,25 +2,24 @@
 
 ## Current state
 
-- SDD status: verifying. Falta T14: el token del servicio y el envío real.
-- Last completed gate: plan.
+- SDD status: closed.
+- Last completed gate: memory.
 - Current revision: `34806f7` en `main` (PR #25), publicada como `v0.5.0`. Absorbe el PR #24.
 
 ## What changed
 
 - Todo lo de `CHANGELOG.md` para la 0.5.0, y el servicio `services/reports`, ya desplegado en Cloudflare como
-  `spacewise-reports`, sin token todavía.
+  `spacewise-reports` y probado hasta GitHub (asunto #26, cerrado).
 
 ## Decisions
 
-- El token vive solo en el servicio. Hasta que esté, responde 503 y la app reintenta una vez y borra el informe.
-- Ponerlo no pide otra versión de la app: la dirección ya va compilada desde la variable `SPACEWISE_REPORTS_URL`.
+- El token vive solo en el servicio. Si falta o caduca, responde 503 y la app reintenta una vez y borra el informe.
+- Cambiarlo no pide otra versión de la app: la dirección ya va compilada desde la variable `SPACEWISE_REPORTS_URL`.
 - El permiso de los informes solo lo cambian sus propias órdenes, nunca `set_settings`.
 
 ## Next action
 
-- Guardar `GITHUB_TOKEN` como secreto del servicio, enviar un informe dos veces, ver un solo asunto con dos apariciones y
-  cerrarlo. Después, marcar T14 y T13, aprobar las puertas y cerrar.
+- Nada pendiente. El servicio no reabre asuntos cerrados: un fallo que se repite tras cerrarlo solo suma en el mismo asunto.
 
 ## Memory
 

@@ -66,3 +66,10 @@
 - Descarga anónima: sumas de los seis ficheros, firmas del instalador y del portable (y rechazo de un byte cambiado), y
   `latest.json` en 0.5.0 con la firma del instalador.
 - El portable publicado arranca en el escritorio oculto y pasa `e2e/installed/v05.mjs`. Sin rutas de perfil en los `.exe`.
+
+## Real delivery (REQ-014)
+
+- El servicio tiene su secreto `GITHUB_TOKEN`. Dos informes iguales por HTTP: un solo asunto (#26) con dos apariciones.
+- El portable publicado, con un informe de prueba en su carpeta, lo enseñó, lo envió con «Solo esta vez» y lo borró: el mismo
+  asunto pasó a tres. Está cerrado como prueba.
+- El informe se dejó en la carpeta a mano; no se provocó un fallo del motor en la versión publicada.

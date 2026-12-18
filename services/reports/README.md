@@ -40,6 +40,10 @@ only "Issues: read and write".
 
 `wrangler` is not a dependency of the project: run it on demand. The account id is not in the repo.
 
+The service answers only at `https://spacewise-reports.kernelshift.tech` (`routes` in `wrangler.jsonc`), and the repository
+variable `SPACEWISE_REPORTS_URL` holds that address. Never use the `workers.dev` one: it carries the name of the account
+and ends up inside the published app. `release.yml` refuses it.
+
 ## Switch off
 
 Set `ENABLED` to anything but `"true"` and deploy. The service answers 410 before reading the

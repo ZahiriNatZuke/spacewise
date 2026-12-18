@@ -131,6 +131,10 @@ puede leer, y suele ser más rápido. Si el índice de una unidad no se puede le
 El siguiente análisis como administrador de esa unidad lee solo lo que cambió desde el anterior, mientras Windows
 conserve el registro de esos cambios; si no, vuelve a leer el índice entero.
 
+Si tienes Windows Sandbox o contenedores de Windows, sus capas (`C:\ProgramData\Microsoft\Windows\Containers\Layers` y
+`BaseImages`) solo se miden así. El análisis normal no entra en ellas, porque abrirlas hace que Windows acumule memoria
+hasta que reinicias, y salen en «Sistema y no contabilizado».
+
 ### Nube
 
 Si un disco guarda la caché de Google Drive, el Resumen dice cuánto ocupa y cómo reducirla. La caché no se toca desde

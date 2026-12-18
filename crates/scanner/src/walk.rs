@@ -62,6 +62,36 @@ pub struct ScanConfig {
     pub buffer_bytes: usize,
     /// Read the target of junctions and symlinks for display (REQ-003).
     pub resolve_reparse_targets: bool,
+    /// Absolute folders that are listed but never opened ([`container_layers`]).
+    pub never_enter: Vec<PathBuf>,
+}
+
+/// Folders where Windows keeps the layers of Windows Sandbox and of its containers.
+///
+/// Listing them, from any program, makes the Windows filter `wcifs.sys` keep one open file per
+/// folder in the `System` process until the PC restarts: about 92 000 and 250 MB of kernel memory
+/// for each pass over one layer (measured on Windows 11, 2026-12-18). There is no way of opening
+/// them that avoids it, so the walk leaves them out. The MFT scan measures them: it opens no folder.
+#[must_use]
+pub fn container_layers() -> Vec<PathBuf> {
+    let Some(data) = std::env::var_os("ProgramData") else {
+        return Vec::new();
+    };
+    let containers = Path::new(&data).join(r"Microsoft\Windows\Containers");
+    vec![containers.join("Layers"), containers.join("BaseImages")]
+}
+
+/// `path` (extended) is one of `folders` (extended) or is inside one; ASCII case is ignored.
+fn is_within_any(path: &[u16], folders: &[Vec<u16>]) -> bool {
+    let lower = |c: &u16| match u8::try_from(*c) {
+        Ok(b) => u16::from(b.to_ascii_lowercase()),
+        Err(_) => *c,
+    };
+    folders.iter().any(|folder| {
+        path.get(..folder.len())
+            .is_some_and(|head| head.iter().map(lower).eq(folder.iter().map(lower)))
+            && matches!(path.get(folder.len()), None | Some(&0x5C))
+    })
 }
 
 impl Default for ScanConfig {
@@ -75,6 +105,7 @@ impl Default for ScanConfig {
             progress_interval: Duration::from_millis(500),
             buffer_bytes: DEFAULT_BUFFER_BYTES,
             resolve_reparse_targets: true,
+            never_enter: container_layers(),
         }
     }
 }
@@ -135,6 +166,8 @@ impl std::error::Error for ScanError {}
 
 struct Shared<'a> {
     cfg: &'a ScanConfig,
+    /// [`ScanConfig::never_enter`] as extended paths.
+    never_enter: Vec<Vec<u16>>,
     cancel: &'a CancelToken,
     reporter: Reporter<'a>,
     store: Mutex<Store>,
@@ -213,6 +246,10 @@ pub fn scan(
             root_entry.status = EntryStatus::Skipped(r);
         }
     }
+    let never_enter: Vec<Vec<u16>> = config.never_enter.iter().map(|p| to_extended(p)).collect();
+    if root_entry.status == EntryStatus::Ok && is_within_any(&path, &never_enter) {
+        root_entry.status = EntryStatus::Skipped(SkipReason::ContainerLayers);
+    }
     let enter_root = root_entry.status == EntryStatus::Ok;
 
     let threads = config.threads.unwrap_or(match config.strategy {
@@ -235,6 +272,7 @@ pub fn scan(
 
     let shared = Shared {
         cfg: config,
+        never_enter,
         cancel,
         reporter: Reporter::new(progress, clock, config.progress_interval),
         store: Mutex::new(Store {
@@ -496,6 +534,9 @@ fn publish<'s>(scope: &rayon::Scope<'s>, sh: &'s Shared<'s>, task: &DirTask, bat
                 e.status = EntryStatus::Truncated(TruncateReason::MaxDepth);
             }
             Decision::Enter => match join_within(&task.path, name_in(e), cfg.max_path_chars) {
+                Some(p) if is_within_any(&p, &sh.never_enter) => {
+                    e.status = EntryStatus::Skipped(SkipReason::ContainerLayers);
+                }
                 Some(p) => {
                     let cat = categorize::classify_dir(task.category, name_in(e));
                     children.push((i, p, cat));

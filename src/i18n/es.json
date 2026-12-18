@@ -241,7 +241,7 @@
     },
     "accent": {
       "heading": "Color de acento",
-      "hint": "Para los enlaces, lo que está elegido, la barra lateral y la de título.",
+      "hint": "Para los enlaces, lo que está elegido y el tono de toda la ventana.",
       "spacewise": "Spacewise",
       "windows": "Windows"
     },

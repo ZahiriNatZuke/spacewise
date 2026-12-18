@@ -53,9 +53,16 @@ export function readableAccent(
   return null;
 }
 
-/** Los colores propios del marco por tema; una prueba los compara con `tokens.css`. */
-export const FRAME = {
+/** Los fondos y el marco propios por tema, lo que se tiñe con el color de Windows; una prueba los compara con `tokens.css`. */
+export const TINTABLE = {
   light: {
+    '--color-bg': '#edf1ef',
+    '--color-content-bg': '#edf1ef',
+    '--color-surface': '#fbfcfb',
+    '--color-surface-2': '#f1f5f3',
+    '--color-track': '#dfe6e3',
+    '--color-rule': '#d6dedb',
+    '--color-rule-strong': '#b7c2be',
     '--color-rail': '#173a33',
     '--color-rail-ink': '#e4efe9',
     '--color-rail-ink-2': '#a9c3ba',
@@ -63,6 +70,13 @@ export const FRAME = {
     '--color-rail-active': '#2b5a50',
   },
   dark: {
+    '--color-bg': '#101615',
+    '--color-content-bg': '#101615',
+    '--color-surface': '#19211f',
+    '--color-surface-2': '#212b29',
+    '--color-track': '#283331',
+    '--color-rule': '#293532',
+    '--color-rule-strong': '#3f4e4a',
     '--color-rail': '#0e2723',
     '--color-rail-ink': '#dcebe5',
     '--color-rail-ink-2': '#8fb0a5',
@@ -91,10 +105,10 @@ function fromHsl(hue: number, saturation: number, light: number): Rgb {
 }
 
 /**
- * El marco con el tono del color de Windows. Cada pieza guarda la luminosidad de la propia, así que
+ * Los fondos y el marco con el tono del color de Windows. Cada pieza guarda la luminosidad de la propia, así que
  * los contrastes entre ellas no cambian con ningún color. `null` si el color no es válido.
  */
-export function tintedFrame(
+export function tintedPalette(
   color: string,
   scheme: 'light' | 'dark',
 ): Record<string, string> | null {
@@ -102,7 +116,7 @@ export function tintedFrame(
   if (base === null) return null;
   const tone = hueAndSaturation(base);
   return Object.fromEntries(
-    Object.entries(FRAME[scheme]).map(([name, own]) => {
+    Object.entries(TINTABLE[scheme]).map(([name, own]) => {
       const rgb = parse(own)!;
       const target = luminance(rgb);
       const saturation = Math.min(tone.saturation, hueAndSaturation(rgb).saturation);

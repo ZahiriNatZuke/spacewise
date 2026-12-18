@@ -314,7 +314,7 @@ Everything is on a single screen. The links on the left take you to each group.
 
 - **Language:** Español or English.
 - **Theme:** System (the default, follows Windows light or dark mode), Light or Dark.
-- **Accent color:** the one of links, of what is selected, of the side bar and of the title bar. It can be the Spacewise green or the one you have in Windows.
+- **Accent color:** the one of links, of what is selected and of the tone of the whole window. It can be the Spacewise green or the one you have in Windows.
 - **Window background:** **Solid**, **Mica** or **Acrylic**. Mica takes the colors of your wallpaper and acrylic
   shows a blur of what is behind, in the side bar and the title bar; the content stays on a plain background, so it reads well. They need Windows 11 22H2 and the
   Windows transparency effects turned on; otherwise the solid one stays and the app says why.

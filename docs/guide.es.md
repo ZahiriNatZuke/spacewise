@@ -316,7 +316,7 @@ Todo está en una sola pantalla. Los accesos de la izquierda llevan a cada grupo
 
 - **Idioma:** Español o English.
 - **Tema:** Sistema (por defecto, sigue el modo claro u oscuro de Windows), Claro u Oscuro.
-- **Color de acento:** el de los enlaces, lo que está elegido, la barra lateral y la de título. Puede ser el verde de Spacewise o el que tengas en Windows.
+- **Color de acento:** el de los enlaces, lo que está elegido y el tono de toda la ventana. Puede ser el verde de Spacewise o el que tengas en Windows.
 - **Fondo de la ventana:** **Sólido**, **Mica** o **Acrílico**. Mica toma los colores de tu fondo de pantalla y
   acrílico deja ver borroso lo que hay detrás, en la barra lateral y la de título; el contenido sigue sobre un fondo liso, para que se lea bien. Hace falta Windows 11 22H2 y
   tener encendidos los efectos de transparencia de Windows; si no, se queda el sólido y te dice por qué.

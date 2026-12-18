@@ -36,6 +36,20 @@ unsafe extern "system" {
         caption: *const u16,
         message_type: u32,
     ) -> i32;
+    fn SystemParametersInfoW(action: u32, param: u32, data: *mut c_void, win_ini: u32) -> i32;
+}
+
+/// `HIGHCONTRASTW` of `SystemParametersInfoW(SPI_GETHIGHCONTRAST)`.
+#[repr(C)]
+struct HighContrast {
+    size: u32,
+    flags: u32,
+    default_scheme: *mut u16,
+}
+
+#[link(name = "bcrypt")]
+unsafe extern "system" {
+    fn BCryptGenRandom(algorithm: *mut c_void, buffer: *mut u8, len: u32, flags: u32) -> i32;
 }
 
 #[link(name = "advapi32")]
@@ -55,6 +69,14 @@ unsafe extern "system" {
 pub const HKEY_CURRENT_USER: isize = 0x8000_0001_u32 as i32 as isize;
 /// `HKEY_LOCAL_MACHINE`.
 pub const HKEY_LOCAL_MACHINE: isize = 0x8000_0002_u32 as i32 as isize;
+/// `RRF_RT_REG_DWORD`.
+const RRF_RT_REG_DWORD: u32 = 0x0000_0010;
+/// `SPI_GETHIGHCONTRAST`.
+const SPI_GETHIGHCONTRAST: u32 = 0x0042;
+/// `HCF_HIGHCONTRASTON`.
+const HCF_HIGHCONTRASTON: u32 = 0x0000_0001;
+/// `BCRYPT_USE_SYSTEM_PREFERRED_RNG`.
+const BCRYPT_USE_SYSTEM_PREFERRED_RNG: u32 = 0x0000_0002;
 /// `RRF_RT_REG_SZ`.
 const RRF_RT_REG_SZ: u32 = 0x0000_0002;
 /// Longest registry string read, in UTF-16 units.
@@ -158,6 +180,73 @@ pub fn registry_string(hive: isize, sub_key: &str, value: &str) -> Option<String
     // `len_bytes` includes the terminating NUL.
     let units = (len_bytes as usize / 2).saturating_sub(1).min(buffer.len());
     Some(String::from_utf16_lossy(&buffer[..units]))
+}
+
+/// Reads a `REG_DWORD` value (read-only). `None` when the key or value is missing.
+#[must_use]
+pub fn registry_dword(hive: isize, sub_key: &str, value: &str) -> Option<u32> {
+    let sub_key = wide(sub_key);
+    let value = wide(value);
+    let mut data = 0u32;
+    let mut len_bytes = 4u32;
+    // SAFETY: both names are NUL-terminated UTF-16 that outlive the call and `data` is a writable
+    // 4-byte buffer whose size is in `len_bytes`; the type pointer may be null.
+    let status = unsafe {
+        RegGetValueW(
+            hive,
+            sub_key.as_ptr(),
+            value.as_ptr(),
+            RRF_RT_REG_DWORD,
+            std::ptr::null_mut(),
+            (&raw mut data).cast::<c_void>(),
+            &raw mut len_bytes,
+        )
+    };
+    (status == 0).then_some(data)
+}
+
+/// Whether the High Contrast theme of Windows is on. `false` when it cannot be read.
+#[must_use]
+pub fn high_contrast_on() -> bool {
+    let mut info = HighContrast {
+        size: std::mem::size_of::<HighContrast>() as u32,
+        flags: 0,
+        default_scheme: std::ptr::null_mut(),
+    };
+    // SAFETY: `info` is a `HIGHCONTRASTW` with its size set; the call fills `flags` and leaves the
+    // scheme pointer alone when it is null, which is how this asks for the flags only.
+    let ok = unsafe {
+        SystemParametersInfoW(
+            SPI_GETHIGHCONTRAST,
+            info.size,
+            (&raw mut info).cast::<c_void>(),
+            0,
+        )
+    };
+    ok != 0 && info.flags & HCF_HIGHCONTRASTON != 0
+}
+
+/// Fills `buffer` with bytes from the system random generator.
+///
+/// # Errors
+/// The generator failed.
+pub fn random_bytes(buffer: &mut [u8]) -> io::Result<()> {
+    let len = u32::try_from(buffer.len()).map_err(|_| io::Error::other("buffer too long"))?;
+    // SAFETY: `buffer` is valid for `len` bytes of writes; a null algorithm with the system
+    // preferred flag is the documented way to ask for the default generator.
+    let status = unsafe {
+        BCryptGenRandom(
+            std::ptr::null_mut(),
+            buffer.as_mut_ptr(),
+            len,
+            BCRYPT_USE_SYSTEM_PREFERRED_RNG,
+        )
+    };
+    if status == 0 {
+        Ok(())
+    } else {
+        Err(io::Error::other(format!("BCryptGenRandom: {status:#x}")))
+    }
 }
 
 #[cfg(test)]

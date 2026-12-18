@@ -41,14 +41,27 @@ import type {
 } from '../ipc/types';
 import { removeFolderMaps } from './migrations';
 
-export type View = 'summary' | 'explorer' | 'cleanup' | 'history' | 'settings';
-export const VIEWS: readonly View[] = ['summary', 'explorer', 'cleanup', 'history', 'settings'];
+export type View =
+  'summary' | 'explorer' | 'cleanup' | 'duplicates' | 'history' | 'settings' | 'about';
+export const VIEWS: readonly View[] = [
+  'summary',
+  'explorer',
+  'cleanup',
+  'duplicates',
+  'history',
+  'settings',
+  'about',
+];
+
+/** Lo que es de la app y no de un disco. */
+export const APP_VIEWS: ReadonlySet<View> = new Set<View>(['settings', 'about']);
 
 /** Tamaño que usan totales y barras: en disco (por defecto) o lógico (REQ-007). */
 export type SizeMode = 'disk' | 'logical';
 
 /** Tema elegido: seguir a Windows (por defecto) o forzar claro u oscuro (REQ-017). */
 export type ThemeChoice = Settings['theme'];
+export type AccentChoice = Settings['accent'];
 export const SIZE_MODE_KEY = 'spacewise.sizeMode';
 
 export type DrivesState =
@@ -60,6 +73,8 @@ export interface ScanStats {
   files: number;
   elapsedMs: number;
   finishedAtMs: number;
+  /** Leído con permisos de administrador: repetirlo así no enseñaría nada más. */
+  elevated?: boolean;
   /** Espacio usado del disco al terminar: con él se compara el mapa, y no con el de ahora. */
   usedBytes?: number;
 }
@@ -87,6 +102,7 @@ export interface AppState {
   cloudMap: { letter: string; scanId: number } | null;
   sizeMode: SizeMode;
   theme: ThemeChoice;
+  accent: AccentChoice;
   /** Id del último escaneo completado de la unidad elegida, o `null` si no hay. */
   scanId: number | null;
   /**
@@ -161,6 +177,7 @@ type Action =
   | { type: 'scan-done'; letter: string; scanId: number; stats?: ScanStats }
   | { type: 'size-mode'; mode: SizeMode }
   | { type: 'theme'; theme: ThemeChoice }
+  | { type: 'accent'; accent: AccentChoice }
   | { type: 'queue-candidate'; id: number }
   | { type: 'focus-handled' }
   | { type: 'pick'; ids: readonly number[] }
@@ -243,9 +260,9 @@ function reduce(state: AppState, action: Action): AppState {
       // dos, un clic de más no debe sacar de Limpieza. Solo desde Ajustes, que no es de ningún
       // disco, el ya elegido lleva a su Resumen.
       return action.letter === state.drive
-        ? state.cloud === null && state.view !== 'settings'
+        ? state.cloud === null && !APP_VIEWS.has(state.view)
           ? state
-          : { ...state, view: state.view === 'settings' ? 'summary' : state.view, cloud: null }
+          : { ...state, view: APP_VIEWS.has(state.view) ? 'summary' : state.view, cloud: null }
         : {
             ...state,
             cloud: null,
@@ -398,6 +415,7 @@ function reduce(state: AppState, action: Action): AppState {
           files: 0,
           elapsedMs: 0,
           finishedAtMs: loaded.finished_at_ms,
+          elevated: loaded.elevated,
         };
         return {
           ...state,
@@ -547,6 +565,7 @@ function reduce(state: AppState, action: Action): AppState {
               ? run.finished
               : [...run.finished, action.event.finished],
           stepSince: Date.now(),
+          since: run.since ?? Date.now(),
         },
       };
     }
@@ -558,7 +577,13 @@ function reduce(state: AppState, action: Action): AppState {
     case 'run-stopping':
       return state.run === null ? state : { ...state, run: { ...state.run, stopping: true } };
     case 'run-finished':
-      return { ...state, run: action.run };
+      return {
+        ...state,
+        run: {
+          ...action.run,
+          took: state.run?.since == null ? null : Date.now() - state.run.since,
+        },
+      };
     case 'run-failed': {
       const { run } = state;
       // Cancelar el diálogo de Windows, o que hubiera otra limpieza, deja el plan como estaba.
@@ -588,6 +613,8 @@ function reduce(state: AppState, action: Action): AppState {
       return { ...state, sizeMode: action.mode };
     case 'theme':
       return state.theme === action.theme ? state : { ...state, theme: action.theme };
+    case 'accent':
+      return state.accent === action.accent ? state : { ...state, accent: action.accent };
   }
 }
 
@@ -601,6 +628,7 @@ export const INITIAL_STATE: AppState = {
   cloudMap: null,
   sizeMode: 'disk',
   theme: 'system',
+  accent: 'spacewise',
   scanId: null,
   results: {},
   saved: {},
@@ -644,6 +672,8 @@ interface AppContextValue {
   setSizeMode: (mode: SizeMode) => void;
   /** Cambia el tema al momento; Ajustes lo guarda en el backend. */
   setTheme: (theme: ThemeChoice) => void;
+  /** Lo mismo con el color de acento. */
+  setAccent: (accent: AccentChoice) => void;
   /** Un escaneo de la unidad elegida terminó bien: lo usan explorador, limpieza y programación. */
   setScanId: (letter: string, scanId: number, stats?: ScanStats) => void;
   /** Escaneo de la sesión (una unidad a la vez); sigue aunque se cambie de unidad o de vista. */
@@ -707,6 +737,7 @@ export function AppProvider({ api, children }: { api: IpcApi; children: ReactNod
           files: event.files,
           elapsedMs: event.elapsed_ms,
           finishedAtMs: event.finished_at_ms,
+          elevated: event.elevated,
         },
       });
     }, []),
@@ -861,7 +892,9 @@ export function AppProvider({ api, children }: { api: IpcApi; children: ReactNod
     try {
       void api.getSettings().then(
         (dto) => {
-          if (!cancelled) dispatch({ type: 'theme', theme: dto.settings.theme });
+          if (cancelled) return;
+          dispatch({ type: 'theme', theme: dto.settings.theme });
+          dispatch({ type: 'accent', accent: dto.settings.accent });
         },
         () => undefined,
       );
@@ -874,6 +907,7 @@ export function AppProvider({ api, children }: { api: IpcApi; children: ReactNod
   }, [api]);
 
   const setTheme = useCallback((theme: ThemeChoice) => dispatch({ type: 'theme', theme }), []);
+  const setAccent = useCallback((accent: AccentChoice) => dispatch({ type: 'accent', accent }), []);
   const scanGone = useCallback((gone: number) => dispatch({ type: 'scan-gone', scanId: gone }), []);
   const setView = useCallback((view: View) => dispatch({ type: 'view', view }), []);
   const selectDrive = useCallback((letter: string) => dispatch({ type: 'drive', letter }), []);
@@ -974,6 +1008,7 @@ export function AppProvider({ api, children }: { api: IpcApi; children: ReactNod
       cloudScan,
       setSizeMode,
       setTheme,
+      setAccent,
       setScanId,
       scan,
       scanLive,
@@ -999,6 +1034,7 @@ export function AppProvider({ api, children }: { api: IpcApi; children: ReactNod
       cloudScan,
       setSizeMode,
       setTheme,
+      setAccent,
       setScanId,
       queueCandidate,
       focusHandled,

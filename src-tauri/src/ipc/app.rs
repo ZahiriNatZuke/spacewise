@@ -115,6 +115,12 @@ pub fn set_settings_notify(
     }
     let ctx = state.platform.validation_context();
     let mut held = state.lock_settings();
+    // The permission to send reports only changes through its own commands: a screen holding older
+    // settings must never bring back a permission that was withdrawn.
+    let new = &Settings {
+        crash_reports: held.settings.crash_reports,
+        ..new.clone()
+    };
     settings::save(&state.data_dir.settings_file(), new, &ctx, held.read_only)
         .map_err(map_error)?;
     let mut stored = settings::normalized(new).map_err(map_error)?;
@@ -127,6 +133,8 @@ pub fn set_settings_notify(
     }
     held.settings = stored;
     held.rejected = None;
+    state.reports.permission_was_saved();
+    state.reports.recorder.set_language(held.settings.language);
     let dto = SettingsDto {
         settings: held.settings.clone(),
         read_only: held.read_only,
@@ -321,6 +329,8 @@ fn remove_portable_tasks(state: &AppState) -> TasksOutcome {
 fn delete_under_locks(
     state: &AppState,
 ) -> IpcResult<(crate::data_dir::DeleteReport, TasksOutcome)> {
+    // Before anything is removed: a send in flight must not touch the files after this.
+    state.reports.data_deleted();
     let tasks = remove_user_tasks(state);
     if let Some(log) = &state.log {
         log.close();
@@ -344,5 +354,6 @@ fn delete_under_locks(
         held.read_only = false;
         held.rejected = None;
     }
+    state.reports.sync(state);
     Ok((report, tasks))
 }

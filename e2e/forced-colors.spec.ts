@@ -26,7 +26,7 @@ test('contraste forzado de Windows: lo elegido se distingue y el gráfico conser
   await expect(views.first()).toBeVisible();
   expect(await paint(views.nth(0))).not.toBe(await paint(views.nth(1)));
 
-  await goTo(page, 5);
+  await goTo(page, 6);
   const patterns = page.getByRole('checkbox', { name: 'Patrones además del color' });
   await expect(patterns).toBeChecked();
   await expect(patterns).toBeDisabled();

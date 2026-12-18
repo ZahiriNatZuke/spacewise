@@ -1,6 +1,7 @@
 /**
- * Barra de progreso (0.4.2): el relleno crece con suavidad y un destello la recorre entera mientras
- * se trabaja, también cuando el paso actual tarda y la cifra no se mueve.
+ * Barra de progreso: el relleno crece con suavidad y una luz recorre solo lo ya completado, en su
+ * mismo color. Sin avance todavía, la luz recorre la barra vacía: siempre hay un único efecto y se
+ * ve que trabaja aunque el paso tarde (0.5).
  */
 export function ProgressBar({
   label,
@@ -20,8 +21,9 @@ export function ProgressBar({
       aria-valuemin={0}
       aria-valuemax={total}
       aria-valuenow={done}
+      data-empty={part === 0 || undefined}
     >
-      <i style={{ transform: `scaleX(${part})` }} />
+      <i style={{ inlineSize: `${part === 0 ? 100 : part * 100}%` }} />
     </div>
   );
 }

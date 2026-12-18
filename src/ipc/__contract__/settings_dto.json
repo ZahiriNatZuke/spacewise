@@ -6,6 +6,8 @@
     "rejected": "reason",
     "scheduling": true,
     "settings": {
+      "accent": "windows",
+      "crash_reports": "always",
       "exclusions": [
         "%LOCALAPPDATA%\\Keep\\**"
       ],
@@ -13,9 +15,10 @@
       "markers": {
         "Projects": "D:\\Projects"
       },
+      "material": "mica",
       "theme": "dark",
       "updates_enabled": true,
-      "version": 5
+      "version": 6
     }
   }
 }

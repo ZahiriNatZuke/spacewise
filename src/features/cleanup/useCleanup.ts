@@ -109,6 +109,8 @@ export function useCleanup(
         finished: [],
         outputs: [],
         stepSince: null,
+        since: null,
+        took: null,
         stopping: false,
       } as const;
       dispatch({ type: 'run-started', run: { ...run, report: null } });
@@ -199,6 +201,8 @@ export function useCleanup(
         finished: [],
         outputs: [],
         stepSince: null,
+        since: null,
+        took: null,
         stopping: false,
       } as const;
       dispatch({ type: 'run-started', run: { ...run, report: null } });

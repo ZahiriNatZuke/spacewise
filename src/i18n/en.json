@@ -15,9 +15,11 @@
     "summary": "Summary",
     "explorer": "Explore",
     "cleanup": "Cleanup",
+    "duplicates": "Duplicates",
     "settings": "Settings",
-    "offline": "It only goes online to check for updates. Nothing from your drive leaves this computer.",
-    "history": "History"
+    "offline": "It goes online to look for updates and, if you allow it, to send errors. Nothing on your disk leaves this computer.",
+    "history": "History",
+    "about": "About"
   },
   "drives": {
     "loading": "Looking for drives…",
@@ -40,6 +42,7 @@
     "summaryTitle": "Summary",
     "explorerTitle": "Explore",
     "cleanupTitle": "Cleanup",
+    "duplicatesTitle": "Duplicates",
     "selectDrive": "Pick a drive to start.",
     "settingsTitle": "Settings",
     "noScan": "Scan a drive in Summary to explore it.",
@@ -154,7 +157,7 @@
     },
     "updates": {
       "toggle": "Check for updates when the app opens",
-      "hint": "It is the only connection the app makes. It never installs anything without asking.",
+      "hint": "It never installs anything without asking.",
       "checkNow": "Check now",
       "checking": "Checking…",
       "upToDate": "You have the latest version.",
@@ -216,7 +219,8 @@
       "label": "Settings groups",
       "general": "General",
       "cleaning": "What gets cleaned",
-      "advanced": "Advanced"
+      "advanced": "Advanced",
+      "privacy": "Privacy"
     },
     "tools": {
       "heading": "Allowed tools",
@@ -234,6 +238,35 @@
     "schedule": {
       "hint": "Set it up in Cleanup, with “Schedule…”.",
       "go": "Go to Cleanup"
+    },
+    "accent": {
+      "heading": "Accent color",
+      "hint": "For links and whatever is selected.",
+      "spacewise": "Spacewise",
+      "windows": "Windows"
+    },
+    "material": {
+      "heading": "Window background",
+      "hint": "Mica and acrylic let a little of the desktop show through the sidebar and the title bar.",
+      "solid": "Solid",
+      "mica": "Mica",
+      "acrylic": "Acrylic",
+      "blocked": {
+        "windows": "This version of Windows does not have it. The background stays solid.",
+        "transparency": "Transparency effects are off in Windows. Turn them on in Settings, Personalization, Colors.",
+        "contrast": "With a Windows contrast theme the background stays solid."
+      }
+    },
+    "crash": {
+      "heading": "Send error reports",
+      "hint": "If Spacewise fails, it sends the error to its public GitHub page. It never carries paths, file names or who you are.",
+      "ask": "Ask",
+      "always": "Always",
+      "never": "Never",
+      "what": "See what is sent",
+      "fields": "The Spacewise version and whether it is installed or portable, the Windows build, the processor type, the language, which part of the program failed, the fixed error message and a random number for that report. Nothing else.",
+      "failed": "The change could not be saved.",
+      "session": "Spacewise could not save your choice: it only holds until you close the app. Next time, what was set before comes back."
     }
   },
   "update": {
@@ -573,9 +606,7 @@
       "toBin": "{size} to the Recycle Bin",
       "overflowed": "Did not fit in the Recycle Bin: Windows deleted it for good ({size})",
       "nothing": "There was nothing to clean",
-      "failed": "Not cleaned:",
-      "elapsedSeconds": "This step has taken {s} s",
-      "elapsedMinutes": "This step has taken {m} min {s} s"
+      "failed": "Not cleaned:"
     },
     "run": {
       "starting": "Starting to clean",
@@ -594,7 +625,9 @@
       "stripDone": "The cleanup of {drive} has finished.",
       "see": "View",
       "seeResult": "View result",
-      "uvSlow": "uv checks the files of its cache one by one: if there are many it can take several minutes, and it writes almost nothing meanwhile."
+      "uvSlow": "uv checks the files of its cache one by one: if there are many it can take several minutes, and it writes almost nothing meanwhile.",
+      "stepTime": "This step",
+      "totalTime": "In total"
     },
     "done": {
       "driveOf": "Cleanup of {drive}",
@@ -637,7 +670,8 @@
       "leave": "Leave it there for now",
       "back": "Back to Cleanup",
       "leftRow": "You stopped before the end: {count} of {total} folders.",
-      "stoppedFreed": "you stopped it half way; before that it freed {size}"
+      "stoppedFreed": "you stopped it half way; before that it freed {size}",
+      "took": "took {time}"
     },
     "schedule": "Schedule…",
     "terminal": {
@@ -645,8 +679,8 @@
       "output": "What the tools answer",
       "working": "{tool} is working.",
       "quiet": "{tool} has not written anything yet, but it is still working.",
-      "nothing": "{tool} did not write anything.",
-      "freed": "{size} freed so far"
+      "freed": "{size} freed so far",
+      "figure": "The tool may count shared files twice. The figure to trust is the one in the list: what the drive gained."
     }
   },
   "schedule": {
@@ -854,9 +888,9 @@
     "recoverable": {
       "none": "There is nothing to clean on this drive.",
       "admin": "Only something that needs administrator permission is left.",
-      "recreate": "{size} could be freed from what comes back by itself",
+      "recreate": "You could free {size} of what comes back by itself",
       "look": "And {size} more if you check first.",
-      "onlyLook": "{size} could be freed if you check first",
+      "onlyLook": "You could free {size} if you check first",
       "go": "Choose what to clean",
       "bin": "In the Recycle Bin: {size}"
     },
@@ -1083,11 +1117,14 @@
   },
   "duplicates": {
     "find": "Find duplicates",
-    "heading": "Duplicate files",
-    "back": "Back to Explore",
-    "intro": "Files with the same size and the same content (SHA-256). Cloud files, system data, hard links and links are left out. Nothing is touched until you choose and confirm.",
+    "intro": "Files with the same content. Nothing is touched until you choose and confirm, and at least one copy always stays.",
     "minSize": "Smallest file",
     "search": "Search",
+    "searchAgain": "Search again",
+    "elsewhere": "Still working on the duplicates of another drive. You can search this one when it finishes.",
+    "needScan": "The drive needs a scan",
+    "needScanText": "Duplicates are searched on a fresh scan, so files that changed since are never offered.",
+    "waitScan": "The scan is running. You can search for duplicates when it ends.",
     "searching": "Searching: {phase}",
     "phase": {
       "sizes": "grouping by size",
@@ -1099,16 +1136,26 @@
     "cancel": "Cancel search",
     "cancelled": "Search cancelled: these are the groups found so far.",
     "none": "No duplicates found.",
-    "summary": "{groups} groups · {size} could be freed",
+    "summary": "Groups: {groups} · could free {size}",
     "dropped": "{count} more groups were not listed.",
-    "skipped": "Left out: {cloud} in the cloud, {system} system, {hardlinks} hard links, {reparse} links, {excluded} excluded, {unreadable} unreadable.",
-    "group": "{count} copies of {size} · {recoverable} can be freed",
+    "skipped": "Left out: {list}.",
+    "skippedWhy": {
+      "cloud": "{count} in the cloud",
+      "system": "{count} from the system",
+      "hardlinks": "{count} that already share space",
+      "reparse": "{count} links to another folder",
+      "excluded": "{count} excluded in Settings",
+      "unreadable": "{count} that could not be read"
+    },
+    "group": "{count} copies of {size}",
+    "frees": "Frees up to {size}",
+    "groupPicked": "Selected: {count} of {total}. Staying: {staying}.",
+    "groupFrees": "Frees {size}",
     "modified": "modified {date}",
     "personal": "Personal data",
     "needsExpert": "needs expert mode",
     "removed": "In the Recycle Bin",
-    "keepOne": "At least one copy of each group stays.",
-    "selected": "{count} selected · {size}",
+    "selected": "Selected: {count} · {size}",
     "tooMany": "At most 50 copies per order.",
     "recycle": "Send selected to Recycle Bin",
     "recycling": "Sending…",
@@ -1119,5 +1166,44 @@
     "recycleError": "Not sent: {reason}",
     "pick": "Send {name} to the Recycle Bin",
     "showMore": "Show more groups"
+  },
+  "about": {
+    "title": "About Spacewise",
+    "version": "Version",
+    "checkUpdates": "Check for updates",
+    "installed": "{version}, installed",
+    "portable": "{version}, portable",
+    "windows": "Windows",
+    "build": "Build {build}, {arch}",
+    "developer": "Developer",
+    "code": "Code",
+    "codeHint": "It is open: anyone can read it.",
+    "license": "License",
+    "readLicense": "Read the license",
+    "help": "Help us improve",
+    "bug": "Something not working?",
+    "bugHint": "Tell us what you were doing and what happened.",
+    "bugGo": "Report a problem",
+    "idea": "Missing something?",
+    "ideaHint": "Tell us what you would like it to do.",
+    "ideaGo": "Suggest an idea",
+    "helpNote": "GitHub opens in your browser with the form already started. You need an account.",
+    "openFailed": "The browser could not be opened."
+  },
+  "crash": {
+    "title": "Spacewise had an error",
+    "ask": "Do you want to send it so it can be fixed?",
+    "public": "It is published on GitHub and anyone can read it. It carries no paths, file names or who you are.",
+    "show": "See everything that is sent",
+    "change": "You can change this any time in Settings, under Privacy.",
+    "never": "Never send",
+    "once": "Just this once",
+    "always": "Always send",
+    "failed": "Your answer could not be saved. Try again.",
+    "session_title": "Your choice could not be saved",
+    "session_ok": "Got it",
+    "screenTitle": "Spacewise had an error",
+    "screenText": "The window stopped working. Opening it again takes you back to the start.",
+    "reload": "Open again"
   }
 }

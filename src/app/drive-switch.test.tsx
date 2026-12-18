@@ -50,7 +50,7 @@ describe('cambiar de disco con un análisis en marcha', () => {
     render(<App api={mock.api} language="en" />);
     await user.click(await screen.findByRole('button', { name: /Scan now/ }));
     await screen.findByRole('progressbar');
-    await user.keyboard('{Alt>}4{/Alt}');
+    await user.keyboard('{Alt>}5{/Alt}');
     await heading(/^History of /);
     await user.click(driveButton('D'));
     await heading(/^History of /);
@@ -69,8 +69,9 @@ describe('cambiar de disco mantiene la vista de abajo', () => {
   const VIEWS = [
     ['Explore', '2', 'Explore'],
     ['Cleanup', '3', /^Clean /],
-    ['History', '4', /^History of /],
-    ['Settings', '5', 'Settings'],
+    ['Duplicates', '4', 'Duplicates'],
+    ['History', '5', /^History of /],
+    ['Settings', '6', 'Settings'],
   ] as const;
 
   for (const [name, key, title] of VIEWS) {

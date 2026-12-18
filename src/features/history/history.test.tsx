@@ -6,7 +6,7 @@ import { I18nProvider, type Language } from '../../i18n';
 import { createMockIpc } from '../../ipc/mock';
 import type { DriveDto, IpcApi, OplogRecord, OplogRun, RecycleBinDto } from '../../ipc/types';
 import { describeRuns, groupHistory, reasonOf } from './history-model';
-import { runColumns, share, summarizeRun } from './run-summary';
+import { niceTicks, runColumns, share, summarizeRun } from './run-summary';
 import { HistoryScreen } from './HistoryScreen';
 
 const GIB = 1024 ** 3;
@@ -429,5 +429,25 @@ describe('cifras medidas, no estimadas', () => {
       ]),
     ]);
     expect(summarizeRun(part!).done[0]!.stayed).toBe(2);
+  });
+});
+
+describe('eje del gráfico de limpiezas', () => {
+  it.each([
+    [2.2 * GIB, [0, GIB, 2 * GIB, 3 * GIB]],
+    [GIB, [0, 0.5 * GIB, GIB]],
+    [700, [0, 500, 1000]],
+    [0, [0]],
+  ])('%d se lee con marcas redondas que lo cubren', (max, ticks) => {
+    expect(niceTicks(max)).toEqual(ticks);
+  });
+
+  it('nunca pasa de cuatro tramos ni deja una columna fuera', () => {
+    for (let max = 1; max < 1024 ** 4; max *= 1.37) {
+      const ticks = niceTicks(max);
+      expect(ticks.at(-1)!).toBeGreaterThanOrEqual(max * 0.999);
+      expect(ticks.length).toBeLessThanOrEqual(5);
+      expect(ticks.length).toBeGreaterThanOrEqual(2);
+    }
   });
 });

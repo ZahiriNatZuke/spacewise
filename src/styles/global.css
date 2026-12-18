@@ -5,6 +5,13 @@
   box-sizing: border-box;
 }
 
+/* Interlineado en píxeles enteros. Con fracciones (14 px × 1,45 = 20,3) las cajas caen entre dos
+   píxeles y el texto de un botón se redondea aparte de su borde: queda alto o bajo según dónde esté.
+   Para cambiarlo se pone `--leading`, nunca `line-height`. */
+:where(*) {
+  line-height: round(var(--leading) * 100%, var(--stroke-rule));
+}
+
 html,
 body,
 #root {
@@ -29,7 +36,7 @@ body {
   color: var(--color-ink);
   font-family: var(--font-family);
   font-size: var(--font-size-md);
-  line-height: var(--line-height-normal);
+  --leading: var(--line-height-normal);
 }
 
 :focus-visible {
@@ -42,6 +49,8 @@ input,
 select,
 textarea {
   font: inherit;
+  /* `font` también hereda el interlineado: se vuelve a calcular con el propio. */
+  line-height: round(var(--leading) * 100%, var(--stroke-rule));
 }
 
 /* Botón base de la maqueta (base.css .btn). :where() deja la especificidad en cero: cualquier clase
@@ -59,9 +68,7 @@ textarea {
   color: var(--color-ink);
   font-size: var(--font-size-sm);
   font-weight: var(--font-weight-medium);
-  /* Interlineado fijo: con `normal` el texto de un botón depende de las métricas de la fuente y
-     puede quedar pegado arriba. */
-  line-height: 1.25;
+  --leading: 1.25;
   text-align: center;
   cursor: pointer;
   transition:
@@ -202,7 +209,7 @@ input[type='radio'] {
 }
 
 input[type='radio']:checked {
-  border: var(--stroke-radio-on) solid var(--color-ink);
+  border: var(--stroke-radio-on) solid var(--color-accent);
 }
 
 input[type='radio']:disabled {
@@ -225,30 +232,30 @@ input[type='checkbox'] {
 }
 
 input[type='checkbox']:checked {
-  border-color: var(--color-ink);
-  background: var(--color-ink);
+  border-color: var(--color-accent);
+  background: var(--color-accent);
 }
 
 input[type='checkbox']:checked::after {
   content: '';
   width: var(--size-check-mark-w);
   height: var(--size-check-mark-h);
-  border: var(--stroke-check-mark) solid var(--color-surface);
+  border: var(--stroke-check-mark) solid var(--color-accent-ink);
   border-top: 0;
   border-right: 0;
   transform: translateY(calc(var(--stroke-rule) * -1)) rotate(-45deg);
 }
 
 input[type='checkbox']:indeterminate {
-  border-color: var(--color-ink);
-  background: var(--color-ink);
+  border-color: var(--color-accent);
+  background: var(--color-accent);
 }
 
 /* Parte de lo que agrupa está marcado: una raya en vez del visto. */
 input[type='checkbox']:indeterminate::after {
   content: '';
   width: var(--size-check-mark-w);
-  border-top: var(--stroke-check-mark) solid var(--color-surface);
+  border-top: var(--stroke-check-mark) solid var(--color-accent-ink);
 }
 
 input[type='checkbox']:disabled {
@@ -305,11 +312,12 @@ input[type='checkbox']:disabled {
   display: block;
   block-size: var(--loader-h);
   background: var(--color-ink-3);
+  transition: background var(--duration-level-change) var(--ease-out);
   transform-origin: left;
   animation: loader-a var(--duration-loader) ease-in-out infinite;
 }
 
-.loader i:first-child {
+.loader i[data-lit] {
   background: var(--color-action);
 }
 
@@ -380,10 +388,9 @@ input[type='checkbox']:disabled {
   }
 }
 
-/* Progreso: el relleno crece con suavidad y el destello cruza la barra entera, así se ve que trabaja
-   aunque el paso tarde y la cifra no cambie. */
+/* Progreso: el relleno crece con suavidad y la luz recorre solo lo completado, en su mismo color. Sin
+   avance recorre la barra vacía. */
 .progress-bar {
-  position: relative;
   block-size: var(--size-progress);
   overflow: hidden;
   background: var(--color-track);
@@ -391,26 +398,29 @@ input[type='checkbox']:disabled {
 }
 
 .progress-bar i {
+  position: relative;
   display: block;
   block-size: 100%;
+  overflow: hidden;
   background: var(--color-ok);
-  transform-origin: left;
-  transition: transform var(--duration-level-change) var(--ease-out);
+  border-radius: inherit;
+  transition: inline-size var(--duration-level-change) var(--ease-out);
 }
 
-.progress-bar::after {
+.progress-bar[data-empty] i {
+  background: none;
+}
+
+.progress-bar i::after {
   content: '';
   position: absolute;
-  inset-block: 0;
-  inset-inline-start: 0;
-  inline-size: 30%;
-  background: linear-gradient(
-    90deg,
-    transparent,
-    color-mix(in srgb, var(--color-action) 75%, transparent),
-    transparent
-  );
+  inset: 0;
+  background: linear-gradient(90deg, transparent, var(--color-sweep), transparent);
   animation: progress-sweep var(--duration-sweep) ease-in-out infinite;
+}
+
+.progress-bar[data-empty] i::after {
+  background: linear-gradient(90deg, transparent, var(--color-ok), transparent);
 }
 
 @keyframes progress-sweep {
@@ -418,25 +428,19 @@ input[type='checkbox']:disabled {
     transform: translateX(-100%);
   }
   to {
-    transform: translateX(340%);
+    transform: translateX(100%);
   }
 }
 
 /* «Reducir animaciones»: nada se desplaza, solo un pulso lento para que se vea que sigue. */
 @media (prefers-reduced-motion: reduce) {
-  .loader i,
-  .progress-bar i {
+  .loader i {
     animation: none !important;
   }
 
   .loader,
-  .progress-bar::after {
+  .progress-bar i::after {
     animation: loading-pulse var(--duration-pulse) ease-in-out infinite !important;
-  }
-
-  .progress-bar::after {
-    inline-size: 100%;
-    background: var(--color-glint);
   }
 }
 
@@ -493,7 +497,6 @@ input[type='checkbox']:disabled {
   flex-direction: column;
   gap: var(--stroke-gap);
   padding: var(--space-2) var(--space-3) var(--space-3);
-  background: var(--color-rail);
   color: var(--color-rail-ink);
   overflow-y: auto;
   scrollbar-width: thin;
@@ -535,7 +538,7 @@ input[type='checkbox']:disabled {
   margin: 0;
   padding: var(--space-2);
   font-size: var(--font-size-caps);
-  line-height: var(--line-height-snug);
+  --leading: var(--line-height-snug);
   color: var(--color-rail-ink-2);
 }
 
@@ -568,18 +571,9 @@ input[type='checkbox']:disabled {
   background: var(--color-rail-active);
 }
 
-/* Barrita de color a la izquierda del elemento activo. */
-.rail-item[aria-current='page']::before,
-.rail-item[aria-pressed='true']::before {
-  content: '';
-  position: absolute;
-  inset-inline-start: var(--stroke-gap);
-  inset-block: 50% auto;
-  width: var(--size-rail-bar-w);
-  height: var(--size-rail-bar);
-  transform: translateY(-50%);
-  border-radius: var(--stroke-gap);
-  background: var(--color-action);
+.rail-item[aria-current='page'],
+.rail-item[aria-pressed='true'] .rail-item-name {
+  font-weight: var(--font-weight-semibold);
 }
 
 .rail-item[aria-pressed='true'] :is(.rail-item-detail, .rail-item-size),
@@ -623,6 +617,7 @@ input[type='checkbox']:disabled {
   display: flex;
   height: var(--size-mini-bar);
   background: var(--color-rail-hover);
+  border-radius: var(--size-mini-bar);
   overflow: hidden;
 }
 
@@ -756,7 +751,7 @@ input[type='checkbox']:disabled {
   font-size: var(--font-size-xl);
   font-weight: var(--font-weight-bold);
   font-stretch: var(--font-width-heading);
-  line-height: var(--line-height-tight);
+  --leading: var(--line-height-tight);
   letter-spacing: var(--tracking-display);
 }
 
@@ -784,7 +779,6 @@ input[type='checkbox']:disabled {
   align-items: center;
   justify-content: space-between;
   min-width: 0;
-  background: var(--color-rail);
   color: var(--color-rail-ink);
   user-select: none;
 }

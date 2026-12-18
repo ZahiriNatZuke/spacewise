@@ -1,5 +1,14 @@
 {
   "full": {
+    "accent": [
+      "spacewise",
+      "windows"
+    ],
+    "appearance_blocked": [
+      "windows",
+      "transparency",
+      "contrast"
+    ],
     "category": [
       "games",
       "apps",
@@ -11,6 +20,16 @@
       "cloud",
       "unaccounted",
       "free"
+    ],
+    "crash_kind": [
+      "panic",
+      "startup",
+      "ui"
+    ],
+    "crash_reports": [
+      "ask",
+      "always",
+      "never"
     ],
     "error_code": [
       "InvalidArgument",
@@ -48,6 +67,11 @@
     "item_result_in_recycle_bin": [
       "moved_to_recycle_bin",
       "contents_moved_to_recycle_bin"
+    ],
+    "material": [
+      "solid",
+      "mica",
+      "acrylic"
     ],
     "method": [
       "command",

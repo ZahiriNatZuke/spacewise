@@ -1,0 +1,36 @@
+/* Aviso de un error fatal. Solo variables de tokens.css. */
+.crash-note {
+  font-size: var(--font-size-sm);
+  color: var(--color-ink-2);
+}
+.crash-error {
+  color: var(--color-danger);
+}
+.crash-payload {
+  margin-block: var(--space-2);
+}
+.crash-payload summary {
+  width: fit-content;
+  color: var(--color-accent);
+  font-weight: var(--font-weight-semibold);
+  cursor: pointer;
+}
+.crash-payload pre {
+  max-height: var(--size-payload);
+  margin: var(--space-2) 0 0;
+  padding: var(--space-3);
+  overflow: auto;
+  font-size: var(--font-size-xs);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  background: var(--color-surface-2);
+  border: var(--stroke-rule) solid var(--color-rule);
+  border-radius: var(--radius-control);
+  user-select: text;
+}
+.crash-screen {
+  display: grid;
+  place-items: center;
+  height: 100%;
+  background: var(--color-content-bg);
+}

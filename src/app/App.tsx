@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 
 import { I18nProvider, type Language } from '../i18n';
 import { loadLanguage, saveLanguage } from '../i18n/backend-language';
+import { CrashBoundary } from '../features/crash/CrashBoundary';
 import { ExpertModeProvider } from '../features/expert/expert-mode';
 import type { IpcApi } from '../ipc/types';
 import { dismissSplash } from './splash';
@@ -60,11 +61,13 @@ export function App({ api, language }: { api: IpcApi; language?: Language }) {
   }
   return (
     <I18nProvider initial={loaded.language} onChange={onChange}>
-      <AppProvider api={api}>
-        <ExpertModeProvider api={api}>
-          <Shell />
-        </ExpertModeProvider>
-      </AppProvider>
+      <CrashBoundary api={api}>
+        <AppProvider api={api}>
+          <ExpertModeProvider api={api}>
+            <Shell />
+          </ExpertModeProvider>
+        </AppProvider>
+      </CrashBoundary>
     </I18nProvider>
   );
 }

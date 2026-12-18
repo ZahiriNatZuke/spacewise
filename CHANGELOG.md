@@ -4,6 +4,35 @@ All notable changes to Spacewise are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 [Semantic Versioning](https://semver.org/).
 
+## [0.5.0] - 2026-12-18
+
+### Added
+
+- **Duplicates has its own section** in the side bar. Each group comes closed, with the file name, how many copies there
+  are and how much it frees.
+- **About:** the version, the code, the license, and two ways to help: report a problem or suggest an idea. They open
+  GitHub with the form started.
+- **Error reports, only if you allow it:** when Spacewise crashes it asks whether to send the error, and shows the exact
+  text first. No paths, file names or who you are. You can change it in **Settings → Privacy**.
+- **Window background:** solid, Mica or acrylic, in Settings. Only the side bar and the title bar let the desktop through.
+- **Accent color:** the Spacewise green or the one you have in Windows.
+
+### Changed
+
+- **A fresher look:** content on rounded panels inside a green frame, softer borders and shadows, and short transitions that
+  respect the Windows setting to reduce motion.
+- **History charts redone:** green for what is already free, blue for the Recycle Bin, a scale that reads, and every value
+  when you point at it. What grew shows in red and what shrank in green.
+- **Cleaning keeps the essentials in view:** the title, the times, the progress and **Stop** stay at the top while the list
+  scrolls.
+- **Privacy has its own group in Settings**, with updates and error reports.
+
+### Fixed
+
+- **NuGet could not be cleaned:** its tool could not find its own folders. It now empties its caches.
+- **"See more as administrator" after scanning as administrator** is no longer offered: there is nothing more to see.
+- **Text off center in buttons**, in every screen.
+
 ## [0.4.2] - 2026-12-17
 
 ### Added

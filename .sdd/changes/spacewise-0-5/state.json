@@ -1,0 +1,109 @@
+{
+  "schemaVersion": 1,
+  "slug": "spacewise-0-5",
+  "title": "Spacewise 0.5.0: comentarios de interfaz, NuGet, Acerca de y reportes a GitHub",
+  "mode": "standard",
+  "traceability": "strict",
+  "status": "verifying",
+  "createdAt": "2026-12-18T02:31:25.661Z",
+  "updatedAt": "2026-12-18T03:44:09.722Z",
+  "gates": {
+    "spec": {
+      "status": "approved",
+      "updatedAt": "2026-12-18T02:50:45.717Z",
+      "evidence": "El dueño aprobó alcance y maquetas con cambios el 2026-12-18; cambios y hallazgos de la revisión incorporados",
+      "actor": "user"
+    },
+    "plan": {
+      "status": "approved",
+      "updatedAt": "2026-12-18T02:50:46.150Z",
+      "evidence": "Revisión adversarial independiente del 2026-12-18; el hallazgo que bloqueaba y los 10 restantes, incorporados",
+      "actor": "user"
+    },
+    "quality": {
+      "status": "pending",
+      "updatedAt": null,
+      "evidence": null,
+      "actor": null
+    },
+    "conformance": {
+      "status": "pending",
+      "updatedAt": null,
+      "evidence": null,
+      "actor": null
+    },
+    "memory": {
+      "status": "pending",
+      "updatedAt": null,
+      "evidence": null,
+      "actor": null
+    }
+  },
+  "history": [
+    {
+      "type": "transition",
+      "from": null,
+      "to": "understanding",
+      "at": "2026-12-18T02:31:25.661Z",
+      "reason": "SDD change created"
+    },
+    {
+      "type": "transition",
+      "from": "understanding",
+      "to": "researching",
+      "at": "2026-12-18T02:50:45.280Z",
+      "reason": "investigación y especificación escritas y contrastadas con el código"
+    },
+    {
+      "type": "transition",
+      "from": "researching",
+      "to": "specifying",
+      "at": "2026-12-18T02:50:45.498Z",
+      "reason": "investigación y especificación escritas y contrastadas con el código"
+    },
+    {
+      "type": "gate",
+      "gate": "spec",
+      "status": "approved",
+      "at": "2026-12-18T02:50:45.717Z",
+      "evidence": "El dueño aprobó alcance y maquetas con cambios el 2026-12-18; cambios y hallazgos de la revisión incorporados",
+      "actor": "user"
+    },
+    {
+      "type": "transition",
+      "from": "specifying",
+      "to": "planning",
+      "at": "2026-12-18T02:50:45.931Z",
+      "reason": "spec aprobada"
+    },
+    {
+      "type": "gate",
+      "gate": "plan",
+      "status": "approved",
+      "at": "2026-12-18T02:50:46.150Z",
+      "evidence": "Revisión adversarial independiente del 2026-12-18; el hallazgo que bloqueaba y los 10 restantes, incorporados",
+      "actor": "user"
+    },
+    {
+      "type": "transition",
+      "from": "planning",
+      "to": "plan-review",
+      "at": "2026-12-18T02:50:57.702Z",
+      "reason": "revisión hecha"
+    },
+    {
+      "type": "transition",
+      "from": "plan-review",
+      "to": "implementing",
+      "at": "2026-12-18T02:50:57.951Z",
+      "reason": "plan aprobado"
+    },
+    {
+      "type": "transition",
+      "from": "implementing",
+      "to": "verifying",
+      "at": "2026-12-18T03:44:09.722Z",
+      "reason": "Código, documentos y pruebas listos; falta la publicación"
+    }
+  ]
+}

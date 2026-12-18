@@ -357,9 +357,11 @@ fn req094_the_elevated_scan_gives_the_tree_of_the_normal_one() {
     let (cx, calls) = with_helper(cx(vec![]), |_| {});
     assert!(elevation_available(&cx.state));
     let walked = scan(&cx, "C");
+    assert!(!cx.state.hub.loaded(walked).expect("loaded").elevated);
     let want = total(&cx, walked);
     let (scan_id, finished) = scan_elevated(&cx);
     assert_eq!(finished.outcome, Outcome::Completed);
+    assert!(finished.elevated);
     assert_eq!(total(&cx, scan_id), want);
     assert_eq!(asked(&calls), ["open C:", "mft C"]);
 }
@@ -407,6 +409,7 @@ fn req094_a_drive_without_a_readable_mft_gets_the_normal_scan() {
     let (scan_id, finished) = scan_elevated(&cx);
     assert_eq!(finished.outcome, Outcome::Completed);
     assert!(finished.files > 0);
+    assert!(!finished.elevated, "the normal scan stood in");
     assert_eq!(total(&cx, scan_id), want);
     assert_eq!(asked(&calls), ["open C:", "mft C"]);
 }
@@ -495,6 +498,7 @@ fn req094_the_saved_elevated_scan_is_the_base_of_the_next_one() {
     let walked = persist::read_header(&file).expect("saved");
     assert_eq!(walked.meta.usn_journal_id, None);
     assert_eq!(walked.meta.last_usn, None);
+    assert!(!walked.meta.elevated);
 
     let (first, finished) = scan_elevated(&cx);
     assert_eq!(finished.outcome, Outcome::Completed);
@@ -507,6 +511,7 @@ fn req094_the_saved_elevated_scan_is_the_base_of_the_next_one() {
     let saved = persist::read_header(&file).expect("saved");
     assert_eq!(saved.meta.usn_journal_id, Some(START.journal_id));
     assert_eq!(saved.meta.last_usn, Some(START.next_usn));
+    assert!(saved.meta.elevated);
 
     cx.tree.file(r"nueva\n.bin", &[1; 3_000]).expect("new");
     let (second, finished) = scan_elevated(&cx);

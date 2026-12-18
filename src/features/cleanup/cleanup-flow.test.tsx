@@ -517,7 +517,13 @@ describe('progreso y resultado', () => {
     expect(done).toHaveLength(1);
     expect(done[0]!.dataset.ok).toBe('true');
     expect(done[0]!.textContent).toMatch(/a la Papelera|Liberó/);
-    expect(screen.getByText(/^Este paso lleva \d+ s$/)).toBeTruthy();
+    const times = document.querySelector('.run-times')!;
+    expect(times.textContent).toMatch(/^Este paso\d+ sEn total\d+ s$/);
+    // Lo que manda queda en la parte fija; la lista, fuera de ella.
+    const top = document.querySelector('.run-top')!;
+    expect(top.contains(screen.getByRole('progressbar'))).toBe(true);
+    expect(top.contains(screen.getByRole('button', { name: 'Detener' }))).toBe(true);
+    expect(top.contains(feed)).toBe(false);
     await run.finish();
   });
 
@@ -884,7 +890,7 @@ describe('0.4.2: esperas que se ven', () => {
 });
 
 describe('0.4.2: vista de terminal', () => {
-  it('sale entre la barra y «Detener», con el comando y lo que responde', async () => {
+  it('sale bajo la barra, fija arriba, con el comando del paso en marcha y lo que responde', async () => {
     const run = held();
     const env = await open({}, run.override);
     await running(env);
@@ -893,9 +899,10 @@ describe('0.4.2: vista de terminal', () => {
     expect(term.querySelector('.run-term-command')!.textContent!.length).toBeGreaterThan(4);
     const after = Node.DOCUMENT_POSITION_FOLLOWING;
     const bar = document.querySelector('.progress-bar')!;
-    const stop = screen.getByRole('button', { name: 'Detener' });
     expect(bar.compareDocumentPosition(term) & after).toBeTruthy();
-    expect(term.compareDocumentPosition(stop) & after).toBeTruthy();
+    expect(document.querySelector('.run-top')!.contains(term)).toBe(true);
+    expect(term.querySelectorAll('.run-term-command')).toHaveLength(1);
+    expect(screen.getByText(/La cifra buena es la de la lista/)).toBeTruthy();
     await run.finish();
   });
 

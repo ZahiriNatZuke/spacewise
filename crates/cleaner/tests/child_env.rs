@@ -489,3 +489,65 @@ fn a_blocked_launch_never_starts_the_process_and_cleans_its_folder() {
     assert!(touched.exists());
     assert_eq!(std::fs::read_dir(m.run_dir()).unwrap().count(), 0);
 }
+
+// --- NuGet needs the program folders (0.5.0) ---
+
+#[test]
+fn only_dotnet_gets_the_program_folders_and_never_the_inherited_ones() {
+    let host = HostEnv::from_vars([
+        ("SystemRoot", "C:\\Windows"),
+        ("ProgramFiles", "C:\\evil"),
+        ("ProgramFiles(x86)", "C:\\evil"),
+    ]);
+    let dir = Path::new("C:\\t");
+    let dotnet = ChildEnv::build(ToolId::Dotnet, &host, dir, None).unwrap();
+    for name in ["ProgramFiles", "ProgramFiles(x86)"] {
+        let value = dotnet.get(name).unwrap();
+        assert!(Path::new(value).is_absolute(), "{name}");
+        assert_ne!(value, OsStr::new("C:\\evil"), "{name}");
+        for tool in [ToolId::Uv, ToolId::Npm, ToolId::Pip] {
+            let env = ChildEnv::build(tool, &host, dir, None).unwrap();
+            assert!(env.get(name).is_none(), "{name} reached {tool:?}");
+        }
+    }
+}
+
+/// The real `dotnet` with the environment of the app. The four caches point to a temporary
+/// folder: the ones of the user are never touched.
+#[test]
+fn real_dotnet_clears_redirected_nuget_caches_with_the_built_environment() {
+    let dir = Path::new(&std::env::var_os("ProgramFiles").unwrap()).join("dotnet");
+    if !dir.join("sdk").is_dir() {
+        eprintln!("skipped: no .NET SDK on this machine");
+        return;
+    }
+    let env = ChildEnv::build(ToolId::Dotnet, &HostEnv::from_process(), &dir, None).unwrap();
+    let tmp = tempfile::tempdir().unwrap();
+    let mut command = std::process::Command::new(dir.join("dotnet.exe"));
+    command
+        .args(["nuget", "locals", "all", "--clear"])
+        .current_dir(tmp.path())
+        .env_clear();
+    for name in env.names() {
+        command.env(name, env.get(name).unwrap());
+    }
+    for (name, folder) in [
+        ("NUGET_PACKAGES", "packages"),
+        ("NUGET_HTTP_CACHE_PATH", "http"),
+        ("NUGET_SCRATCH", "scratch"),
+        ("NUGET_PLUGINS_CACHE_PATH", "plugins"),
+    ] {
+        let path = tmp.path().join(folder);
+        std::fs::create_dir(&path).unwrap();
+        command.env(name, path);
+    }
+    let cached = tmp.path().join("packages").join("x.txt");
+    std::fs::write(&cached, "x").unwrap();
+    let out = command.output().unwrap();
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert!(!cached.exists());
+}

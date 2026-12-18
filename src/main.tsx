@@ -7,6 +7,7 @@ import { initColorPatterns } from './lib/color-patterns';
 import type { IpcApi } from './ipc/types';
 import './styles/tokens.css';
 import './styles/global.css';
+import './styles/panels.css';
 
 /** Dentro de Tauri se usa el cliente real; en `pnpm dev` en un navegador, el simulador. */
 async function pickApi(): Promise<IpcApi> {
@@ -43,6 +44,8 @@ async function pickApi(): Promise<IpcApi> {
     if (update !== null) controls.setAvailableUpdate(update);
     // Solo para las pruebas de navegador: `?portable=1` simula la versión portable.
     if (params.has('portable')) controls.setPortable(true);
+    // Solo para las pruebas de navegador: `?crash=1` arranca con un informe de error pendiente.
+    if (params.has('crash')) controls.crash('panic');
     // Solo para las pruebas de navegador: `?cloud=1` añade una unidad virtual de Google Drive.
     if (params.has('cloud')) {
       const disks = await api.listDrives();
@@ -67,6 +70,16 @@ async function pickApi(): Promise<IpcApi> {
     if (params.has('hostile')) {
       const { hostileApi } = await import('./ipc/hostile');
       return hostileApi(api);
+    }
+    // Solo para las pruebas de navegador: `?holdclean=1` deja la limpieza en su último paso.
+    if (params.has('holdclean')) {
+      const held: Partial<IpcApi> = {
+        runCleanup: async (...args) => {
+          await api.runCleanup(...args);
+          return new Promise(() => undefined);
+        },
+      };
+      return Object.assign(Object.create(api) as IpcApi, held);
     }
     return api;
   }

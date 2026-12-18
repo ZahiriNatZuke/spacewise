@@ -1,0 +1,5 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Seguridad / Security
+    url: https://github.com/ZahiriNatZuke/spacewise/security/advisories/new
+    about: 'Vulnerabilidades: no las publiques aqui. / Vulnerabilities: do not post them here.'

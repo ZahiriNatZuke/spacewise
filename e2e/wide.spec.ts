@@ -33,7 +33,7 @@ test.describe('ventana enorme (2560x1440)', () => {
     page,
   }) => {
     await openApp(page, { lang: 'es', scheme: 'dark', cloud: true });
-    for (const view of [1, 2, 3, 4, 5] as const) {
+    for (const view of [1, 2, 3, 4, 5, 6] as const) {
       await goTo(page, view);
       await expectFullWidth(page, `sin análisis, vista ${view}`);
     }
@@ -68,9 +68,9 @@ test.describe('ventana enorme (2560x1440)', () => {
     await page.getByRole('button', { name: text.es.schedule }).click();
     await expect(page.getByRole('button', { name: text.es.newTask })).toBeVisible();
     await expectFullWidth(page, 'programar');
-    await goTo(page, 4);
-    await expectFullWidth(page, 'historial');
     await goTo(page, 5);
+    await expectFullWidth(page, 'historial');
+    await goTo(page, 6);
     await expectFullWidth(page, 'ajustes');
     await page.locator('.rail-item', { hasText: 'Google Drive' }).click();
     await expectFullWidth(page, 'nube');
@@ -226,7 +226,7 @@ test('Historial: abrir una limpieza o exportar no mueve la otra columna', async 
   await page.setViewportSize({ width: 2560, height: 1400 });
   await openApp(page, { lang: 'es', scheme: 'dark' });
   await scanDriveC(page, 'es');
-  await goTo(page, 4);
+  await goTo(page, 5);
   const usage = page.getByRole('heading', { name: 'Cuánto se ha llenado' });
   const place = async () => {
     const box = (await usage.boundingBox())!;

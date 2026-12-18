@@ -1,6 +1,6 @@
 {
   "name": "spacewise",
-  "version": "0.4.2",
+  "version": "0.5.0",
   "private": true,
   "description": "Disk analyzer and cleaner for Windows",
   "license": "MIT",
@@ -18,6 +18,7 @@
     "format": "prettier --check .",
     "typecheck": "tsc -b --noEmit",
     "clean:target": "node scripts/clean-target.mjs",
+    "test:reports": "node --test \"services/reports/test/*.test.mjs\"",
     "check:scripts": "node scripts/fixtures/run.mjs && node --test scripts/clean-target.test.mjs && node scripts/check-exact-versions.mjs && node scripts/check-i18n-keys.mjs && node scripts/check-personal-paths.mjs && node scripts/check-workflows.mjs && node scripts/check-signing-key.mjs && node scripts/check-unsafe.mjs && node scripts/check-nsis-exec.mjs",
     "e2e:installed": "node e2e/installed/journey.mjs",
     "screenshot": "playwright test -c playwright.screenshot.config.ts"

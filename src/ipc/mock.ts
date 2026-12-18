@@ -46,6 +46,9 @@ import {
   type ScheduledInput,
   type Settings,
   type SettingsDto,
+  type AppearanceDto,
+  type CrashReportDto,
+  type CrashReportsDto,
   type UpdateInfoDto,
   type TaskResultDto,
 } from './types';
@@ -86,6 +89,14 @@ export interface MockControls {
   finishScan(outcome?: ScanOutcome, message?: string): void;
   /** While true, the scheduling commands answer `UnsupportedInPortable` (REQ-079). */
   setPortable(portable: boolean): void;
+  /** What Windows reports about its accent and its materials. */
+  setAppearance(next: Partial<Pick<AppearanceDto, 'accent' | 'blocked'>>): void;
+  /** Whether this build can send crash reports. */
+  setCrashAvailable(available: boolean): void;
+  /** Si la elección del permiso de informes se pudo escribir. */
+  setCrashSaved(saved: boolean): void;
+  /** A fatal error left a report. */
+  crash(kind: CrashReportDto['kind']): void;
   /** A portable copy that can schedule: own data folder on a fixed drive (REQ-100). */
   setPortableScheduling(on: boolean): void;
   /** The release carries a signed portable zip the portable copy can stage (REQ-101). */
@@ -590,6 +601,26 @@ interface Plan {
 
 // ---- The mock --------------------------------------------------------------------------------
 
+/** Un informe con la forma del contrato de `services/reports`. */
+function crashPayload(id: string, kind: string): string {
+  return JSON.stringify(
+    {
+      schema: 1,
+      id,
+      version: '0.5.0',
+      install: 'installed',
+      windows: 26200,
+      arch: 'x86_64',
+      lang: 'es',
+      kind,
+      place: 'crates/scanner/src/tree.rs:412',
+      message: 'index out of bounds: the len is 3 but the index is 7',
+    },
+    null,
+    2,
+  );
+}
+
 export function createMockIpc(options: MockOptions = {}): MockIpc {
   const autoFinish = options.autoFinishScan ?? true;
   const CANDIDATES: readonly CandidateDto[] = [
@@ -676,6 +707,8 @@ export function createMockIpc(options: MockOptions = {}): MockIpc {
   };
   let nextSaveError: 'disk_full' | 'failed' | null = null;
   const savedScans = new Map<string, SavedScanDto>();
+  /** Escaneos hechos con permisos de administrador. */
+  const elevatedScans = new Set<number>();
   const totalSize = byId.get(0)?.size ?? 0;
   const savedScan = (letter: string, finishedAtMs: number): SavedScanDto => {
     const drive = DRIVES.find((d) => d.letter === letter);
@@ -703,15 +736,57 @@ export function createMockIpc(options: MockOptions = {}): MockIpc {
   }
   let planCounter = 0;
   let settings: Settings = {
-    version: 5,
+    version: 6,
     markers: {},
     updates_enabled: true,
     language: 'es',
     theme: 'system',
+    accent: 'spacewise',
+    crash_reports: 'ask',
+    material: 'solid',
     exclusions: [],
   };
   let history: ScanHistoryDto = mockHistory();
   let nextPickedFolder: string | null = null;
+  // eslint-disable-next-line no-restricted-syntax -- dato simulado de Windows, no un estilo
+  let windowsAccent: string | null = '#8764b8';
+  let materialBlocked: AppearanceDto['blocked'] = null;
+  const appearance = (): AppearanceDto => ({
+    accent: windowsAccent,
+    material: materialBlocked === null ? settings.material : 'solid',
+    blocked: materialBlocked,
+  });
+  const appearanceListeners = new Set<(event: AppearanceDto) => void>();
+  const tellAppearance = () => {
+    appearanceListeners.forEach((handler) => {
+      handler(appearance());
+    });
+  };
+  let crashAvailable = true;
+  let crashSaved = true;
+  let crashes: CrashReportDto[] = [];
+  const crashListeners = new Set<(event: CrashReportsDto) => void>();
+  const crashReports = (): CrashReportsDto => ({
+    available: crashAvailable,
+    permission: settings.crash_reports,
+    saved: crashSaved,
+    reports: structuredClone(crashes),
+  });
+  // Como el backend: responder o cambiar el permiso también avisa.
+  const tellCrashes = () => {
+    const dto = crashReports();
+    crashListeners.forEach((handler) => {
+      handler(dto);
+    });
+    return dto;
+  };
+  const addCrash = (kind: CrashReportDto['kind']) => {
+    if (!crashAvailable || settings.crash_reports === 'never') return;
+    const id = `${crashes.length + 1}`.padStart(32, '0');
+    crashes.push({ id, kind, payload: crashPayload(id, kind) });
+    if (settings.crash_reports === 'always') crashes = [];
+    tellCrashes();
+  };
   let availableUpdate: string | null = null;
   let expert = false;
   let searchCounter = 0;
@@ -899,6 +974,7 @@ export function createMockIpc(options: MockOptions = {}): MockIpc {
       files: outcome === 'completed' ? fileCount : 0,
       elapsed_ms: 38_000,
       finished_at_ms: finishedAt,
+      elevated: elevatedScans.has(currentScan),
       ...(message === undefined ? {} : { message }),
     };
     finishedListeners.forEach((handler) => {
@@ -1089,7 +1165,10 @@ export function createMockIpc(options: MockOptions = {}): MockIpc {
         throw new IpcError('Rejected', 'no es NTFS; se analiza sin permisos de administrador');
       }
       if (dialog === 'cancel') throw new IpcError('Cancelled', 'cancelado por el usuario');
-      return raw.startScan(letter);
+      // `startScan` avisa del final en una microtarea: la marca va antes.
+      const started = raw.startScan(letter);
+      elevatedScans.add(currentScan);
+      return started;
     },
     elevationAvailable() {
       enter('elevation_available');
@@ -1216,14 +1295,20 @@ export function createMockIpc(options: MockOptions = {}): MockIpc {
         );
       }
       const previous = settings.exclusions;
+      const material = settings.material;
       settings = {
         version: next.version,
         markers: { ...next.markers },
         updates_enabled: next.updates_enabled,
         language: next.language,
         theme: next.theme,
+        accent: next.accent,
+        // Como el backend: el permiso solo cambia por sus propias órdenes.
+        crash_reports: settings.crash_reports,
+        material: next.material,
         exclusions: next.exclusions.map((p) => p.trim().replace(/\//g, '\\').replace(/\\+$/, '')),
       };
+      if (material !== settings.material) tellAppearance();
       // REQ-097: como el backend, otras exclusiones recalculan las recomendaciones en memoria (aquí
       // no cambian: los ids quedan igual) y las vistas previas guardadas dejan de valer.
       const changed =
@@ -1761,6 +1846,7 @@ export function createMockIpc(options: MockOptions = {}): MockIpc {
           scan_id: readableScan,
           read_only: readOnly,
           finished_at_ms: saved.finished_at_ms,
+          elevated: elevatedScans.has(readableScan),
         });
       }
       const aside = parked.get(upper);
@@ -1770,6 +1856,7 @@ export function createMockIpc(options: MockOptions = {}): MockIpc {
           scan_id: aside.id,
           read_only: aside.readOnly,
           finished_at_ms: aside.finishedAt,
+          elevated: elevatedScans.has(aside.id),
         });
       }
       scanCounter += 1;
@@ -1778,6 +1865,7 @@ export function createMockIpc(options: MockOptions = {}): MockIpc {
         scan_id: readableScan,
         read_only: true,
         finished_at_ms: saved.finished_at_ms,
+        elevated: false,
       });
     },
     getSavedScansSize() {
@@ -1990,6 +2078,56 @@ export function createMockIpc(options: MockOptions = {}): MockIpc {
         recommendationsListeners.delete(handler);
       });
     },
+    getAppearance() {
+      enter('get_appearance');
+      return Promise.resolve(appearance());
+    },
+    onAppearanceChanged(handler) {
+      appearanceListeners.add(handler);
+      return Promise.resolve(() => {
+        appearanceListeners.delete(handler);
+      });
+    },
+    getAbout() {
+      enter('get_about');
+      return Promise.resolve({
+        version: '0.5.0',
+        install: portable ? 'portable' : 'installed',
+        windows_build: 26200,
+        arch: 'x86_64',
+      });
+    },
+    openLink(link) {
+      enter('open_link', { link });
+      return Promise.resolve();
+    },
+    getCrashReports() {
+      enter('get_crash_reports');
+      return Promise.resolve(crashReports());
+    },
+    answerCrashReports(answer, ids) {
+      enter('answer_crash_reports', { answer, ids });
+      if (answer !== 'once') settings = { ...settings, crash_reports: answer };
+      crashes = answer === 'never' ? [] : crashes.filter((c) => !ids.includes(c.id));
+      return Promise.resolve(tellCrashes());
+    },
+    setCrashPermission(permission) {
+      enter('set_crash_permission', { permission });
+      settings = { ...settings, crash_reports: permission };
+      if (permission === 'never') crashes = [];
+      return Promise.resolve(tellCrashes());
+    },
+    recordUiCrash(kind) {
+      enter('record_ui_crash', { kind });
+      addCrash('ui');
+      return Promise.resolve();
+    },
+    onCrashPending(handler) {
+      crashListeners.add(handler);
+      return Promise.resolve(() => {
+        crashListeners.delete(handler);
+      });
+    },
   };
 
   // A throw inside a method must reject, like a failed `invoke`, never throw synchronously.
@@ -2023,6 +2161,18 @@ export function createMockIpc(options: MockOptions = {}): MockIpc {
     setPickedFolder(folder) {
       nextPickedFolder = folder;
     },
+    setAppearance(next) {
+      if (next.accent !== undefined) windowsAccent = next.accent;
+      if (next.blocked !== undefined) materialBlocked = next.blocked;
+      tellAppearance();
+    },
+    setCrashSaved(value) {
+      crashSaved = value;
+    },
+    setCrashAvailable(value) {
+      crashAvailable = value;
+    },
+    crash: addCrash,
     setPortable(value) {
       portable = value;
     },

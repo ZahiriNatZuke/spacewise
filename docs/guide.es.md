@@ -91,8 +91,8 @@ Cuando compruebes que la nueva funciona, borra la carpeta antigua.
 ## 3. Primer análisis y pantalla Resumen
 
 Al abrir Spacewise ves a la izquierda la lista de **Discos** (con cuánto espacio libre queda en cada uno), la **Nube** si
-tienes Google Drive para computadoras, y las secciones **Resumen**, **Explorar**, **Limpieza**, **Historial** y
-**Ajustes**.
+tienes Google Drive para computadoras, y las secciones **Resumen**, **Explorar**, **Limpieza**,
+**Duplicados**, **Historial**, **Ajustes** y **Acerca de**. Con el teclado, Alt y un número del 1 al 7 abre cada una.
 
 1. Elige un disco.
 2. Pulsa **Analizar ahora**. Verás cuánto se ha leído y «Lo más grande hasta ahora». Puedes pulsar **Cancelar análisis**
@@ -155,8 +155,12 @@ pulsa **Abrir el mapa guardado**.
 - Lo demasiado pequeño para dibujarlo va junto, como «N elementos pequeños».
 - El candado marca lo protegido: Spacewise no lo toca.
 
-**Buscar duplicados** encuentra archivos con el mismo contenido. No se toca nada hasta que eliges y confirmas, y lo
-elegido va a la Papelera.
+### Duplicados
+
+**Duplicados** tiene su propia sección en la barra de la izquierda. Encuentra archivos con el mismo contenido en el disco
+elegido. Cada grupo sale cerrado, con el nombre del archivo, cuántas copias hay y cuánto se libera; ábrelo para ver dónde
+está cada copia y marcar las que sobran. No se toca nada hasta que eliges y confirmas, siempre queda al menos una copia y
+lo elegido va a la Papelera. Hace falta un análisis hecho ahora.
 
 ## 5. Limpieza
 
@@ -200,6 +204,8 @@ Mientras limpia ves el avance y una lista de lo que ya terminó, con lo que libe
 momento la herramienta que esté en marcha; si está moviendo una carpeta, termina esa carpeta, y no empieza lo demás. Si
 una herramienta se queda esperando porque otro programa usa su caché (por ejemplo uv con otros programas de uv
 abiertos), Spacewise la corta a los pocos segundos y te dice que estaba en uso.
+
+El título, los tiempos, la barra de avance y **Detener** se quedan siempre arriba; solo se desplaza la lista.
 
 Cuando limpia una herramienta, la **vista de terminal** enseña su comando y lo que responde. Si trabaja sin escribir
 nada, dice cuánto lleva y cuánto espacio va liberando; la de uv puede tardar varios minutos. Si la paras a medias, el
@@ -267,8 +273,8 @@ Tres casos que conviene entender:
 ### Historial
 
 **Historial** enseña cómo se ha ido llenando el disco, qué carpetas crecieron o menguaron desde el análisis anterior y
-cada limpieza. Arriba, un gráfico con una columna por limpieza separa lo ya liberado de lo que sigue en la Papelera:
-pulsa una para abrirla. Dentro, cada cosa tiene su barra, de mayor a menor, con lo que se limpió y lo que no, y por qué.
+cada limpieza. Arriba, un gráfico con una columna por limpieza separa lo ya liberado (verde) de lo que fue a la Papelera
+(azul): pulsa una para abrirla. Lo que creció sale en rojo con un más y lo que bajó, en verde con un menos. Dentro, cada cosa tiene su barra, de mayor a menor, con lo que se limpió y lo que no, y por qué.
 Cada barra se abre para ver sus rutas.
 
 **Exportar registro…** guarda el registro completo en un archivo.
@@ -310,9 +316,12 @@ Todo está en una sola pantalla. Los accesos de la izquierda llevan a cada grupo
 
 - **Idioma:** Español o English.
 - **Tema:** Sistema (por defecto, sigue el modo claro u oscuro de Windows), Claro u Oscuro.
+- **Color de acento:** el de los enlaces y lo que está elegido. Puede ser el verde de Spacewise o el que tengas en Windows.
+- **Fondo de la ventana:** **Sólido**, **Mica** o **Acrílico**. Los dos últimos dejan ver un poco el escritorio en la barra
+  lateral y en la de título; el contenido sigue sobre un fondo liso, para que se lea bien. Hace falta Windows 11 22H2 y
+  tener encendidos los efectos de transparencia de Windows; si no, se queda el sólido y te dice por qué.
 - **Patrones además del color:** añade rayas y puntos a las barras y al mapa, para distinguirlos sin depender del color.
   Con un tema de contraste de Windows están siempre puestos.
-- **Buscar actualizaciones al abrir la app:** ver [Actualizaciones](#8-actualizaciones).
 
 **Qué se limpia**
 
@@ -322,6 +331,12 @@ Todo está en una sola pantalla. Los accesos de la izquierda llevan a cada grupo
 
 Las carpetas de proyectos y de Steam se detectan solas. Si Steam o tus herramientas de desarrollo están instalados y no se
 encuentra su carpeta, **Limpieza** lo avisa con el botón **Elegir carpeta**.
+
+**Privacidad**
+
+- **Enviar informes de error:** **Preguntar**, **Siempre** o **Nunca**, y qué se envía. Ver
+  [Privacidad, problemas y reportes](#10-privacidad-problemas-y-reportes).
+- **Buscar actualizaciones al abrir la app:** ver [Actualizaciones](#8-actualizaciones).
 
 **Avanzado**
 
@@ -335,8 +350,8 @@ encuentra su carpeta, **Limpieza** lo avisa con el botón **Elegir carpeta**.
 
 ## 8. Actualizaciones
 
-En Ajustes, «Buscar actualizaciones al abrir la app» se enciende o se apaga a tu gusto, y **Buscar ahora** lo comprueba en
-el momento. Apagado, la app no busca nada por su cuenta. **Nunca se instala nada sin tu confirmación**: si hay una versión
+En **Ajustes → Privacidad**, «Buscar actualizaciones al abrir la app» se enciende o se apaga a tu gusto, y **Buscar ahora**
+lo comprueba en el momento; también puedes hacerlo desde **Acerca de**. Apagado, la app no busca nada por su cuenta. **Nunca se instala nada sin tu confirmación**: si hay una versión
 nueva ves sus novedades y eliges **Instalar** o **Ahora no**. Cada actualización va firmada y la app rechaza las que no
 cuadren.
 
@@ -388,8 +403,13 @@ operaciones de limpieza quedan en `<datos>\operations\`.
 
 ## 10. Privacidad, problemas y reportes
 
-**Privacidad.** Sin telemetría; lo único que sale de tu equipo es la comprobación de actualizaciones, y se puede
-apagar. Todo lo demás se queda en tu PC. Detalle en [Privacidad](privacy.es.md).
+**Privacidad.** Sin telemetría. De tu equipo solo sale la comprobación de actualizaciones, que se puede apagar, y un
+informe de error si lo permites. Todo lo demás se queda en tu PC. Detalle en [Privacidad](privacy.es.md).
+
+**Si Spacewise falla de golpe**, al volver a abrirlo (o en el momento, si sigue abierto) un aviso lo cuenta y pregunta si
+quieres enviar el error para que se arregle: **No enviar nunca**, **Solo esta vez** o **Enviar siempre**. **Ver todo lo que
+se envía** enseña el texto exacto. No lleva rutas, nombres de archivos ni quién eres, y se publica en la página de
+Spacewise en GitHub. Cerrar el aviso sin elegir no envía nada.
 
 **Solución de problemas**
 
@@ -403,6 +423,7 @@ apagar. Todo lo demás se queda en tu PC. Detalle en [Privacidad](privacy.es.md)
   carpeta de tu perfil, como `C:\Users\usuario\Apps\Spacewise`.
 - **«Hay otra limpieza en curso».** Solo puede haber una limpieza a la vez; espera a que termine.
 
-**Reportar un fallo.** Abre un asunto en [GitHub Issues de `ZahiriNatZuke/spacewise`](https://github.com/ZahiriNatZuke/spacewise/issues).
+**Reportar un fallo o proponer una idea.** En **Acerca de**, **Informar de un error** y **Proponer una idea** abren GitHub con
+el formulario empezado; hace falta una cuenta. También puedes abrir un asunto a mano en [GitHub Issues de `ZahiriNatZuke/spacewise`](https://github.com/ZahiriNatZuke/spacewise/issues).
 Cuenta qué hacías, qué esperabas y qué pasó, sin rutas ni datos personales. Si el fallo es de **seguridad**, no lo
 publiques: usa los Security Advisories de GitHub como explica [SECURITY.es.md](../SECURITY.es.md).

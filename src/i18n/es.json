@@ -15,9 +15,11 @@
     "summary": "Resumen",
     "explorer": "Explorar",
     "cleanup": "Limpieza",
+    "duplicates": "Duplicados",
     "settings": "Ajustes",
-    "offline": "Solo se conecta a internet para buscar actualizaciones. Nada de tu disco sale de este equipo.",
-    "history": "Historial"
+    "offline": "Se conecta a internet para buscar actualizaciones y, si lo permites, para enviar errores. Nada de tu disco sale de este equipo.",
+    "history": "Historial",
+    "about": "Acerca de"
   },
   "drives": {
     "loading": "Buscando discos…",
@@ -40,6 +42,7 @@
     "summaryTitle": "Resumen",
     "explorerTitle": "Explorar",
     "cleanupTitle": "Limpieza",
+    "duplicatesTitle": "Duplicados",
     "selectDrive": "Elige un disco para empezar.",
     "settingsTitle": "Ajustes",
     "noScan": "Analiza un disco en Resumen para explorarlo.",
@@ -154,7 +157,7 @@
     },
     "updates": {
       "toggle": "Buscar actualizaciones al abrir la app",
-      "hint": "Es la única conexión que hace la app. Nunca instala nada sin preguntarte.",
+      "hint": "Nunca instala nada sin preguntarte.",
       "checkNow": "Buscar ahora",
       "checking": "Buscando…",
       "upToDate": "Tienes la última versión.",
@@ -216,7 +219,8 @@
       "label": "Grupos de ajustes",
       "general": "General",
       "cleaning": "Qué se limpia",
-      "advanced": "Avanzado"
+      "advanced": "Avanzado",
+      "privacy": "Privacidad"
     },
     "tools": {
       "heading": "Herramientas permitidas",
@@ -234,6 +238,35 @@
     "schedule": {
       "hint": "Se configura desde Limpieza, con «Programar…».",
       "go": "Ir a Limpieza"
+    },
+    "accent": {
+      "heading": "Color de acento",
+      "hint": "Para los enlaces y lo que está elegido.",
+      "spacewise": "Spacewise",
+      "windows": "Windows"
+    },
+    "material": {
+      "heading": "Fondo de la ventana",
+      "hint": "Mica y acrílico dejan ver un poco el escritorio en la barra lateral y en la de título.",
+      "solid": "Sólido",
+      "mica": "Mica",
+      "acrylic": "Acrílico",
+      "blocked": {
+        "windows": "Esta versión de Windows no lo tiene. Se queda el fondo sólido.",
+        "transparency": "Windows tiene apagados los efectos de transparencia. Se encienden en Configuración, Personalización, Colores.",
+        "contrast": "Con un tema de contraste de Windows se queda el fondo sólido."
+      }
+    },
+    "crash": {
+      "heading": "Enviar informes de error",
+      "hint": "Si Spacewise falla, manda el error a su página pública de GitHub. Nunca lleva rutas, nombres de archivos ni quién eres.",
+      "ask": "Preguntar",
+      "always": "Siempre",
+      "never": "Nunca",
+      "what": "Ver qué se envía",
+      "fields": "La versión de Spacewise y si es instalada o portable, la compilación de Windows, el tipo de procesador, el idioma, qué parte del programa falló, el mensaje fijo del error y un número al azar de ese informe. Nada más.",
+      "failed": "No se pudo guardar el cambio.",
+      "session": "Spacewise no pudo guardar tu elección: vale solo hasta que cierres la app. La próxima vez volverá lo que había antes."
     }
   },
   "update": {
@@ -573,9 +606,7 @@
       "toBin": "{size} a la Papelera",
       "overflowed": "No cabía en la Papelera: Windows lo borró para siempre ({size})",
       "nothing": "No había nada que limpiar",
-      "failed": "No se limpió:",
-      "elapsedSeconds": "Este paso lleva {s} s",
-      "elapsedMinutes": "Este paso lleva {m} min {s} s"
+      "failed": "No se limpió:"
     },
     "run": {
       "starting": "Empezando a limpiar",
@@ -594,7 +625,9 @@
       "stripDone": "Terminó la limpieza de {drive}.",
       "see": "Ver",
       "seeResult": "Ver resultado",
-      "uvSlow": "uv revisa uno a uno los archivos de su caché: si son muchos puede tardar varios minutos, y mientras apenas escribe nada."
+      "uvSlow": "uv revisa uno a uno los archivos de su caché: si son muchos puede tardar varios minutos, y mientras apenas escribe nada.",
+      "stepTime": "Este paso",
+      "totalTime": "En total"
     },
     "done": {
       "driveOf": "Limpieza de {drive}",
@@ -637,7 +670,8 @@
       "leave": "Dejarlo ahí por ahora",
       "back": "Volver a Limpieza",
       "leftRow": "Paraste antes de acabar: {count} de {total} carpetas.",
-      "stoppedFreed": "la paraste a medias; antes de parar liberó {size}"
+      "stoppedFreed": "la paraste a medias; antes de parar liberó {size}",
+      "took": "tardó {time}"
     },
     "schedule": "Programar…",
     "terminal": {
@@ -645,8 +679,8 @@
       "output": "Lo que responden las herramientas",
       "working": "{tool} está trabajando.",
       "quiet": "{tool} no ha escrito nada todavía, pero sigue trabajando.",
-      "nothing": "{tool} no escribió nada.",
-      "freed": "{size} liberados hasta ahora"
+      "freed": "{size} liberados hasta ahora",
+      "figure": "La herramienta puede contar dos veces los archivos compartidos. La cifra buena es la de la lista: lo que ganó el disco."
     }
   },
   "schedule": {
@@ -1083,11 +1117,14 @@
   },
   "duplicates": {
     "find": "Buscar duplicados",
-    "heading": "Archivos duplicados",
-    "back": "Volver a Explorar",
-    "intro": "Archivos con el mismo tamaño y el mismo contenido (SHA-256). Quedan fuera los archivos de nube, los datos del sistema, los enlaces duros y los vínculos. No se toca nada hasta que eliges y confirmas.",
+    "intro": "Archivos con el mismo contenido. No se toca nada hasta que eliges y confirmas, y siempre queda al menos una copia.",
     "minSize": "Archivo más pequeño",
     "search": "Buscar",
+    "searchAgain": "Buscar otra vez",
+    "elsewhere": "Se está trabajando con los duplicados de otro disco. Cuando termine podrás buscar en este.",
+    "needScan": "Hace falta analizar el disco",
+    "needScanText": "Los duplicados se buscan sobre un análisis hecho ahora, para no ofrecer archivos que ya cambiaron.",
+    "waitScan": "El análisis está en marcha. Al terminar podrás buscar duplicados.",
     "searching": "Buscando: {phase}",
     "phase": {
       "sizes": "agrupando por tamaño",
@@ -1099,16 +1136,26 @@
     "cancel": "Cancelar la búsqueda",
     "cancelled": "Búsqueda cancelada: estos son los grupos encontrados hasta ahora.",
     "none": "No se encontraron duplicados.",
-    "summary": "{groups} grupos · se podrían liberar {size}",
+    "summary": "Grupos: {groups} · se podrían liberar {size}",
     "dropped": "No se listaron {count} grupos más.",
-    "skipped": "Fuera de la búsqueda: {cloud} en la nube, {system} del sistema, {hardlinks} enlaces duros, {reparse} vínculos, {excluded} excluidos, {unreadable} ilegibles.",
-    "group": "{count} copias de {size} · se podrían liberar {recoverable}",
+    "skipped": "Quedaron fuera: {list}.",
+    "skippedWhy": {
+      "cloud": "{count} en la nube",
+      "system": "{count} del sistema",
+      "hardlinks": "{count} que ya comparten espacio",
+      "reparse": "{count} accesos a otra carpeta",
+      "excluded": "{count} excluidos en Ajustes",
+      "unreadable": "{count} que no se pudieron leer"
+    },
+    "group": "{count} copias de {size}",
+    "frees": "Libera hasta {size}",
+    "groupPicked": "Marcadas: {count} de {total}. Se quedan: {staying}.",
+    "groupFrees": "Liberas {size}",
     "modified": "modificado el {date}",
     "personal": "Datos personales",
     "needsExpert": "necesita el modo experto",
     "removed": "En la Papelera",
-    "keepOne": "Queda al menos una copia de cada grupo.",
-    "selected": "{count} elegidas · {size}",
+    "selected": "Elegidas: {count} · {size}",
     "tooMany": "Como mucho 50 copias por orden.",
     "recycle": "Enviar las elegidas a la Papelera",
     "recycling": "Enviando…",
@@ -1119,5 +1166,44 @@
     "recycleError": "No se envió: {reason}",
     "pick": "Enviar {name} a la Papelera",
     "showMore": "Ver más grupos"
+  },
+  "about": {
+    "title": "Acerca de Spacewise",
+    "version": "Versión",
+    "checkUpdates": "Buscar actualizaciones",
+    "installed": "{version}, instalada",
+    "portable": "{version}, portable",
+    "windows": "Windows",
+    "build": "Compilación {build}, {arch}",
+    "developer": "Desarrollador",
+    "code": "Código",
+    "codeHint": "Es abierto: cualquiera puede leerlo.",
+    "license": "Licencia",
+    "readLicense": "Leer la licencia",
+    "help": "Ayúdanos a mejorar",
+    "bug": "¿Algo falla?",
+    "bugHint": "Cuéntanos qué hacías y qué pasó.",
+    "bugGo": "Informar de un error",
+    "idea": "¿Te falta algo?",
+    "ideaHint": "Dinos qué te gustaría que hiciera.",
+    "ideaGo": "Proponer una idea",
+    "helpNote": "Se abre GitHub en el navegador con el formulario empezado. Hace falta una cuenta.",
+    "openFailed": "No se pudo abrir el navegador."
+  },
+  "crash": {
+    "title": "Spacewise tuvo un error",
+    "ask": "¿Quieres enviarlo para que se pueda arreglar?",
+    "public": "Se publica en GitHub y cualquiera puede leerlo. No lleva rutas, nombres de archivos ni quién eres.",
+    "show": "Ver todo lo que se envía",
+    "change": "Se cambia cuando quieras en Ajustes, en Privacidad.",
+    "never": "No enviar nunca",
+    "once": "Solo esta vez",
+    "always": "Enviar siempre",
+    "failed": "No se pudo guardar tu respuesta. Prueba otra vez.",
+    "session_title": "Tu elección no se pudo guardar",
+    "session_ok": "Entendido",
+    "screenTitle": "Spacewise tuvo un error",
+    "screenText": "La ventana dejó de funcionar. Al abrirla de nuevo vuelves al principio.",
+    "reload": "Abrir de nuevo"
   }
 }

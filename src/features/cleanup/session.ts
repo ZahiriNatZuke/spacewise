@@ -53,6 +53,10 @@ export interface PlanRun {
   outputs: readonly CleanupOutputEvent[];
   /** Cuándo empezó el paso en curso (ms), para decir cuánto lleva. */
   stepSince: number | null;
+  /** Cuándo empezó el primer paso: lo que tarde la persona en responder a Windows no cuenta. */
+  since: number | null;
+  /** Cuánto tardó en total, al terminar (ms). */
+  took: number | null;
   stopping: boolean;
   report: CleanReportDto | null;
 }
@@ -69,6 +73,8 @@ export interface AdminRun {
   finished: readonly CleanItemDto[];
   outputs: readonly CleanupOutputEvent[];
   stepSince: number | null;
+  since: number | null;
+  took: number | null;
   stopping: boolean;
   report: ElevatedReportDto | null;
 }

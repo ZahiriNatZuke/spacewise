@@ -4,6 +4,7 @@ import { useApp } from '../../app/state';
 import { useI18n } from '../../i18n';
 import type { CleanItemDto, DriveDto, ElevatedRuleResultDto, GainDto } from '../../ipc/types';
 import { driveDisplayName } from '../../lib/drive-label';
+import { formatDuration } from '../../lib/duration';
 import { UntrustedText } from '../../lib/UntrustedText';
 import { untrustedLabel } from '../../lib/untrusted-text';
 import { reasonOf } from '../history/history-model';
@@ -214,6 +215,7 @@ function PlanResult({ run }: { run: PlanRun }) {
     <div className="clean clean-wide">
       <p className="clean-meta" data-other-drive={drive.letter !== state.drive || undefined}>
         {t('cleanup.done.driveOf', { drive: untrustedLabel(driveDisplayName(drive)) })}
+        {run.took !== null && ` · ${t('cleanup.done.took', { time: formatDuration(run.took) })}`}
       </p>
       <h1 tabIndex={-1}>{title}</h1>
       <p role="status">{text.filter((s) => s !== null).join(' ')}</p>
@@ -372,6 +374,7 @@ function AdminResult({ run }: { run: AdminRun }) {
     <div className="clean clean-wide">
       <p className="clean-meta" data-other-drive={drive.letter !== state.drive || undefined}>
         {t('cleanup.done.driveOf', { drive: untrustedLabel(driveDisplayName(drive)) })}
+        {run.took !== null && ` · ${t('cleanup.done.took', { time: formatDuration(run.took) })}`}
       </p>
       <h1 tabIndex={-1}>{title}</h1>
       <p role="status">

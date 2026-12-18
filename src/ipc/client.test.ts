@@ -42,7 +42,7 @@ describe('command names', () => {
       .map((m) => m[1])
       .filter((n) => n !== 'splash_painted');
     expect(commandsRs).toContain('"splash_painted"');
-    expect(names).toHaveLength(56);
+    expect(names).toHaveLength(63);
     expect([...COMMANDS]).toEqual(names);
   });
 });
@@ -89,6 +89,9 @@ describe('client calls invoke with the exact name and arguments', () => {
           updates_enabled: true,
           language: 'es',
           theme: 'system',
+          accent: 'spacewise',
+          crash_reports: 'ask',
+          material: 'solid',
           exclusions: [],
         }),
       'set_settings',
@@ -99,10 +102,30 @@ describe('client calls invoke with the exact name and arguments', () => {
           updates_enabled: true,
           language: 'es',
           theme: 'system',
+          accent: 'spacewise',
+          crash_reports: 'ask',
+          material: 'solid',
           exclusions: [],
         },
       },
     ],
+    ['getAppearance', (c) => c.getAppearance(), 'get_appearance', undefined],
+    ['getAbout', (c) => c.getAbout(), 'get_about', undefined],
+    ['openLink', (c) => c.openLink('bug'), 'open_link', { link: 'bug' }],
+    ['getCrashReports', (c) => c.getCrashReports(), 'get_crash_reports', undefined],
+    [
+      'answerCrashReports',
+      (c) => c.answerCrashReports('once', ['a']),
+      'answer_crash_reports',
+      { answer: 'once', ids: ['a'] },
+    ],
+    [
+      'setCrashPermission',
+      (c) => c.setCrashPermission('never'),
+      'set_crash_permission',
+      { permission: 'never' },
+    ],
+    ['recordUiCrash', (c) => c.recordUiCrash('render'), 'record_ui_crash', { kind: 'render' }],
     ['checkForUpdate', (c) => c.checkForUpdate(), 'check_for_update', undefined],
     ['installUpdate', (c) => c.installUpdate(), 'install_update', undefined],
     ['deleteLocalData', (c) => c.deleteLocalData(), 'delete_local_data', undefined],

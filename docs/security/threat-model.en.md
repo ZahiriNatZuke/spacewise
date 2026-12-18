@@ -20,8 +20,8 @@ service, **E** elevation of privilege (or of capability: doing something the use
 
 Disk analyzer and cleaner for Windows 10 22H2+ and 11 x64, without admin (`asInvoker`, REQ-036): a Tauri 2 app
 (WebView2 + React) and a headless CLI (`spacewise-cli`) sharing the Rust engine (`scanner`, `rules`, `cleaner`).
-It ships as a per-user NSIS installer and as a portable zip (REQ-079). Its only network connection is the update
-check against GitHub Releases (REQ-048).
+It ships as a per-user NSIS installer and as a portable zip (REQ-079). Its network connections are the update
+check against GitHub Releases (REQ-048) and, with permission, error reports (section 13).
 
 ## 2. Assets
 
@@ -422,3 +422,24 @@ This section extends boundaries F4, F5, F6 and F8 and adds F9. Everything above 
 | REQ-098, REQ-099 | T11 |
 | REQ-101 | T12 |
 | REQ-105 | T-FIX-SCHED |
+
+## 13. Changes in 0.5.0 (`.sdd/changes/spacewise-0-5/`)
+
+Adds F10. The requirements cited are those of the 0.5.0 specification.
+
+### F10 — App ↔ report service ↔ GitHub (new)
+
+The app sends an error report to a service of its own on Cloudflare Workers, which creates or updates an issue of the public
+repository. The GitHub token lives only in the service.
+
+| Threat | STRIDE | Mitigation |
+|---|---|---|
+| F10-1 The report leaks paths, names or who the user is | Information disclosure | Closed list of fields. The message only carries fixed text of the program or a known Rust template with numbers; anything else is "message omitted". The place is relative to the project or the name of the dependency. The interface only sends a kind, never text (REQ-012) |
+| F10-2 A report leaves without permission | Information disclosure | Asked the first time; the permission is read again right before connecting; "Never" deletes what is pending; going back to "Ask" turns retries into pending reports. Saving another setting cannot bring back a withdrawn permission (REQ-013) |
+| F10-3 Theft of the GitHub token | Spoofing | It is not in the app, the repository or the CI: only as a secret of the service. Least permission: issues of this repository. The service writes no logs and returns no detail (REQ-014) |
+| F10-4 Someone other than the app floods the repository with issues or publishes their own text | Tampering / Denial of service | An open app cannot authenticate itself, so the damage is bounded: 10 requests per minute and origin (per /64 in IPv6), 10 new issues per hour and 50 per day, counted even when GitHub fails; only known messages are published, inside a code block that cannot be closed and mentions nobody. `ENABLED` switches it off (REQ-014) |
+| F10-5 The interface opens an address chosen by an attacker | Elevation of privilege | `open_link` takes an identifier from a closed list; Rust builds the address (REQ-011) |
+| F10-6 The window material lets the desktop through and gets in the way of reading | Denial of service | Only the frame is translucent; the content is opaque. With high contrast or without transparency the solid one stays (REQ-017) |
+
+**Accepted residual risk.** Whoever knows the address of the service can spend the daily quota with fake reports and make
+real ones get lost. It does not touch anyone's files or data. Cloudflare sees the IP address of the sender, like any server.

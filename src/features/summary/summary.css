@@ -2,17 +2,18 @@
 .summary {
   display: flex;
   flex-direction: column;
-  gap: var(--space-6);
+  gap: var(--space-4);
   min-width: 0;
 }
 
 /* Cabecera del disco (maqueta .head): nombre y datos a la izquierda, «Escanear» discreto a la derecha. */
 .disk-head {
   display: flex;
-  align-items: flex-end;
+  align-items: flex-start;
   justify-content: space-between;
   gap: var(--space-6);
   min-width: 0;
+  margin-block-end: var(--space-2);
 }
 
 .disk-id {
@@ -24,7 +25,7 @@
   font-size: var(--font-size-xl);
   font-weight: var(--font-weight-bold);
   font-stretch: var(--font-width-heading);
-  line-height: var(--line-height-tight);
+  --leading: var(--line-height-tight);
 }
 
 .disk-meta {
@@ -311,8 +312,9 @@
   display: flex;
   gap: var(--stroke-gap);
   height: var(--size-stow-bar);
+  overflow: hidden;
   background: var(--color-track);
-  box-shadow: inset 0 0 0 var(--stroke-rule) var(--color-rule);
+  border-radius: var(--radius-control);
 }
 
 /* Costillas cada 10 GiB: la regla que da escala a la barra. */
@@ -441,6 +443,7 @@
   flex: none;
   width: var(--size-swatch);
   height: var(--size-swatch);
+  border-radius: var(--radius-check);
 }
 
 /* Leyenda horizontal: en dos filas a 1280 px; las categorías vacías no salen. */
@@ -448,7 +451,8 @@
   display: flex;
   flex-wrap: wrap;
   gap: var(--space-1);
-  margin: var(--space-3) 0 0;
+  /* El botón de cada categoría tiene relleno: así su color cae bajo el borde de la barra. */
+  margin: var(--space-3) calc(-1 * var(--space-2)) 0;
   padding: 0;
   list-style: none;
 }
@@ -650,8 +654,8 @@
   padding: 0;
   border: 0;
   background: none;
-  color: var(--color-ink);
-  font: inherit;
+  color: var(--color-accent);
+  text-underline-offset: var(--space-1);
   font-weight: var(--font-weight-semibold);
   text-decoration: underline;
 }
@@ -679,8 +683,6 @@
   align-items: center;
   justify-content: space-between;
   gap: var(--space-4);
-  padding-block: var(--space-3);
-  border-top: var(--stroke-rule) solid var(--color-rule);
 }
 
 .recoverable :is(h2, p) {

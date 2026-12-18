@@ -1,0 +1,8 @@
+{
+  "full": {
+    "arch": "x86_64",
+    "install": "portable",
+    "version": "0.5.0",
+    "windows_build": 26200
+  }
+}

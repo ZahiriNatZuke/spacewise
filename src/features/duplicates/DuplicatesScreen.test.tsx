@@ -6,27 +6,44 @@ import { I18nProvider } from '../../i18n';
 import { createMockIpc } from '../../ipc/mock';
 import type { IpcApi } from '../../ipc/types';
 import { DuplicatesScreen } from './DuplicatesScreen';
+import { useDuplicates } from './useDuplicates';
+
+/** La pantalla con la búsqueda que le pasa el armazón; `open`: se está mirando. */
+function Harness({
+  api,
+  scanId,
+  expertOn = false,
+  open = true,
+}: {
+  api: IpcApi;
+  scanId: number | null;
+  expertOn?: boolean;
+  open?: boolean;
+}) {
+  const duplicates = useDuplicates(api, scanId);
+  return (
+    <I18nProvider initial="es">
+      {open && <DuplicatesScreen duplicates={duplicates} expertOn={expertOn} />}
+    </I18nProvider>
+  );
+}
 
 async function setup(expertOn = false, overrides: Partial<IpcApi> = {}) {
   const mock = createMockIpc();
   const { scan_id } = await mock.api.startScan('C');
   await Promise.resolve();
   const api: IpcApi = { ...mock.api, ...overrides };
-  const onBack = vi.fn();
   const user = userEvent.setup();
-  render(
-    <I18nProvider initial="es">
-      <DuplicatesScreen api={api} scanId={scan_id} expertOn={expertOn} onBack={onBack} />
-    </I18nProvider>,
-  );
-  return { ...mock, user, scanId: scan_id, onBack };
+  const view = render(<Harness api={api} scanId={scan_id} expertOn={expertOn} />);
+  return { ...mock, api, user, scanId: scan_id, view };
 }
 
 const box = (path: RegExp) => screen.getByRole('checkbox', { name: path }) as HTMLInputElement;
 
 async function search(user: ReturnType<typeof userEvent.setup>) {
   await user.click(screen.getByRole('button', { name: 'Buscar' }));
-  await screen.findByText(/2 grupos/);
+  await screen.findByText(/Grupos: 2/);
+  document.querySelectorAll('details').forEach((d) => (d.open = true));
 }
 
 describe('Duplicados (REQ-095)', () => {
@@ -42,20 +59,68 @@ describe('Duplicados (REQ-095)', () => {
     expect(call?.args).toEqual({ scanId, minSize: 1024 * 1024 });
     expect(screen.getByText(/3 copias de/)).toBeTruthy();
     expect(screen.getAllByText(/modificado el/).length).toBe(5);
-    expect(screen.getByText(/2 en la nube, 14 del sistema, 1 enlaces duros/)).toBeTruthy();
+    expect(
+      screen.getByText(
+        /Quedaron fuera: 2 en la nube, 14 del sistema, 1 que ya comparten espacio\./,
+      ),
+    ).toBeTruthy();
   });
 
   it('con un umbral mayor deja fuera los grupos pequeños', async () => {
     const { user } = await setup();
     await user.selectOptions(screen.getByRole('combobox'), String(100 * 1024 * 1024));
     await user.click(screen.getByRole('button', { name: 'Buscar' }));
-    await screen.findByText(/1 grupos/);
+    await screen.findByText(/Grupos: 1/);
   });
 
-  it('volver avisa al shell', async () => {
-    const { user, onBack } = await setup();
-    await user.click(screen.getByRole('button', { name: 'Volver a Explorar' }));
-    expect(onBack).toHaveBeenCalledTimes(1);
+  it('cada grupo sale plegado con el nombre del archivo y lo que libera', async () => {
+    const { user } = await setup();
+    await user.click(screen.getByRole('button', { name: 'Buscar' }));
+    await screen.findByText(/Grupos: 2/);
+    const groups = [...document.querySelectorAll('details')];
+    expect(groups.map((g) => g.open)).toEqual([false, false]);
+    expect(groups[0]!.querySelector('summary')!.textContent).toMatch(
+      /^viaje\.mp4.*3 copias de .*Libera hasta /,
+    );
+  });
+
+  it('el pie cuenta lo marcado, y plegar el grupo no lo pierde', async () => {
+    const { user } = await setup();
+    await search(user);
+    const group = document.querySelector('details')!;
+    expect(group.textContent).toContain('Marcadas: 0 de 3. Se quedan: 3.');
+    await user.click(box(/Videos.viaje\.mp4/));
+    expect(group.textContent).toMatch(/Marcadas: 1 de 3\. Se quedan: 2\.Liberas /);
+    await user.click(group.querySelector('summary')!);
+    await user.click(group.querySelector('summary')!);
+    expect(box(/Videos.viaje\.mp4/).checked).toBe(true);
+  });
+
+  it('salir y volver mientras busca no pierde la búsqueda', async () => {
+    let release: () => void = () => undefined;
+    const gate = new Promise<void>((resolve) => (release = resolve));
+    const mock = createMockIpc();
+    const { scan_id } = await mock.api.startScan('C');
+    await Promise.resolve();
+    const api: IpcApi = {
+      ...mock.api,
+      findDuplicates: (id, min) => gate.then(() => mock.api.findDuplicates(id, min)),
+    };
+    const user = userEvent.setup();
+    const view = render(<Harness api={api} scanId={scan_id} />);
+    await user.click(screen.getByRole('button', { name: 'Buscar' }));
+    view.rerender(<Harness api={api} scanId={scan_id} open={false} />);
+    view.rerender(<Harness api={api} scanId={scan_id} />);
+    expect(screen.getByRole('button', { name: 'Cancelar la búsqueda' })).toBeTruthy();
+    // En otro disco se avisa, y no se puede empezar otra a la vez.
+    view.rerender(<Harness api={api} scanId={scan_id + 1} />);
+    expect(screen.getByText(/duplicados de otro disco/)).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Buscar' })).toBeNull();
+    view.rerender(<Harness api={api} scanId={scan_id} open={false} />);
+    release();
+    await Promise.resolve();
+    view.rerender(<Harness api={api} scanId={scan_id} />);
+    expect(await screen.findByText(/Grupos: 2/)).toBeTruthy();
   });
 });
 
@@ -85,7 +150,7 @@ describe('Duplicados: enviar copias (REQ-096)', () => {
     await user.click(box(/Videos.viaje\.mp4/));
     await user.click(box(/viaje \(1\)\.mp4/));
     await user.click(box(/fotos \(2\)\.zip/));
-    expect(screen.getByText(/3 elegidas/)).toBeTruthy();
+    expect(screen.getByText(/Elegidas: 3/)).toBeTruthy();
     await user.click(screen.getByRole('button', { name: 'Enviar las elegidas a la Papelera' }));
     await screen.findByText(/3 copias fueron a la Papelera/);
     const call = controls.calls().find((c) => c.command === 'recycle_duplicates');
@@ -144,11 +209,7 @@ describe('Duplicados: progreso', () => {
       cancelDuplicates,
     };
     const user = userEvent.setup();
-    render(
-      <I18nProvider initial="es">
-        <DuplicatesScreen api={api} scanId={scan_id} expertOn={false} onBack={() => undefined} />
-      </I18nProvider>,
-    );
+    render(<Harness api={api} scanId={scan_id} />);
     await user.click(screen.getByRole('button', { name: 'Buscar' }));
     expect(await screen.findByRole('status')).toBeTruthy();
     await user.click(screen.getByRole('button', { name: 'Cancelar la búsqueda' }));

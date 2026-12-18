@@ -35,6 +35,16 @@ describe('recorrido por las cinco vistas con el simulador', () => {
     expect(screen.getByText('Scan this drive to see what can be cleaned.')).toBeTruthy();
   });
 
+  it('la barra lateral lleva Duplicados antes de Historial, y Ajustes y Acerca de al final', async () => {
+    render(<App api={createMockIpc().api} language="en" />);
+    await heading('Summary');
+    const names = rail()
+      .getAllByRole('button')
+      .map((b) => b.textContent);
+    const views = ['Summary', 'Explore', 'Cleanup', 'Duplicates', 'History', 'Settings', 'About'];
+    expect(names.slice(-views.length)).toEqual(views);
+  });
+
   it('tras escanear, Alt+1..5 pintan resumen, explorador, limpieza, historial y ajustes', async () => {
     const user = userEvent.setup();
     render(<App api={createMockIpc().api} language="en" />);
@@ -52,11 +62,11 @@ describe('recorrido por las cinco vistas con el simulador', () => {
     await heading(/^Clean /);
     expect(await screen.findByRole('button', { name: 'Continue' })).toBeTruthy();
 
-    await user.keyboard('{Alt>}4{/Alt}');
+    await user.keyboard('{Alt>}5{/Alt}');
     await heading(/^History of /);
     expect(screen.getByRole('button', { name: 'History', current: 'page' })).toBeTruthy();
 
-    await user.keyboard('{Alt>}5{/Alt}');
+    await user.keyboard('{Alt>}6{/Alt}');
     await heading('Settings');
     expect(screen.getByRole('button', { name: 'Settings', current: 'page' })).toBeTruthy();
 
@@ -70,7 +80,7 @@ it('al cambiar de pantalla, la nueva empieza arriba', async () => {
   const user = userEvent.setup();
   const { container } = render(<App api={createMockIpc().api} language="en" />);
   await heading('Summary');
-  await user.keyboard('{Alt>}5{/Alt}');
+  await user.keyboard('{Alt>}6{/Alt}');
   await heading('Settings');
   const panel = container.querySelector('.content') as HTMLElement;
   panel.scrollTop = 600;
@@ -160,7 +170,7 @@ describe('del Historial al mapa (REQ-025)', () => {
     await heading('Summary');
     await user.click(await screen.findByRole('button', { name: /Scan now/ }));
     await screen.findByRole('group', { name: 'What the drive is used for' });
-    await user.keyboard('{Alt>}4{/Alt}');
+    await user.keyboard('{Alt>}5{/Alt}');
     await user.click(await screen.findByRole('button', { name: 'C:\\Juegos\\carpeta-00' }));
     await heading('Explore');
     const crumbs = () =>
@@ -197,8 +207,9 @@ describe('pulsar un disco del riel no saca de la pantalla en la que se está (0.
   const VIEW_KEYS = [
     ['Explore', '2', 'Explore'],
     ['Cleanup', '3', /^Clean /],
-    ['History', '4', /^History of /],
-    ['Settings', '5', 'Settings'],
+    ['Duplicates', '4', 'Duplicates'],
+    ['History', '5', /^History of /],
+    ['Settings', '6', 'Settings'],
   ] as const;
 
   for (const [name, key, title] of VIEW_KEYS) {
@@ -244,7 +255,7 @@ describe('marco', () => {
     render(<App api={createMockIpc().api} language="en" />);
     const summary = await heading('Summary');
     expect(summary.closest('header')?.getAttribute('data-hidden')).toBe('true');
-    await user.keyboard('{Alt>}5{/Alt}');
+    await user.keyboard('{Alt>}6{/Alt}');
     const settings = await heading('Settings');
     expect(settings.closest('header')?.getAttribute('data-hidden')).toBe('false');
   });

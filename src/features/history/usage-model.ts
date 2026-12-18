@@ -14,6 +14,8 @@ export interface UsagePlot {
   points: PlotPoint[];
   /** Polilínea de la serie, `M x y L x y ...`; vacía sin puntos. */
   path: string;
+  /** La misma línea cerrada contra el eje, para el relleno. */
+  area: string;
   /** Capacidad que fija el eje: la mayor de los puntos (el eje empieza siempre en 0). */
   capacity: number;
   /** Marcas del eje Y: 0, la mitad y la capacidad, con su altura. */
@@ -58,6 +60,10 @@ export function plotUsage(points: readonly HistoryPointDto[]): UsagePlot {
   return {
     points: placed,
     path,
+    area:
+      placed.length === 0
+        ? ''
+        : `${path} L${placed[placed.length - 1]!.x.toFixed(1)} ${bottom} L${placed[0]!.x.toFixed(1)} ${bottom} Z`,
     capacity,
     ticks: [0, capacity / 2, capacity].map((value) => ({ value, y: yOf(value) })),
     capacityY: yOf(capacity),

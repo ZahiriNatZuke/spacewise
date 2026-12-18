@@ -1,6 +1,7 @@
 {
   "full": {
     "elapsed_ms": 1200,
+    "elevated": false,
     "entries": 0,
     "files": 0,
     "finished_at_ms": 1764750000000,
@@ -10,6 +11,7 @@
   },
   "minimal": {
     "elapsed_ms": 38000,
+    "elevated": true,
     "entries": 10,
     "files": 8,
     "finished_at_ms": 1764750038000,

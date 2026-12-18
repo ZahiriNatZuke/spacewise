@@ -79,6 +79,8 @@ pub struct LoadedScanDto {
     /// already in memory and is returned instead (same data, and it can still be cleaned).
     pub read_only: bool,
     pub finished_at_ms: u64,
+    /// Read with administrator permissions.
+    pub elevated: bool,
 }
 
 /// Answer of `get_saved_scans_size` and `delete_saved_scans`.
@@ -205,6 +207,7 @@ pub fn load_saved_scan(state: &AppState, letter: &str) -> IpcResult<LoadedScanDt
             letter: Some(letter),
             volume_serial: Some(serial),
             finished_at_ms: header.meta.finished_at_ms,
+            elevated: header.meta.elevated,
             tree,
             capacity: header.meta.capacity,
             protected: rule_env.protected,
@@ -228,6 +231,7 @@ fn dto(loaded: &Arc<Loaded>) -> LoadedScanDto {
         scan_id: loaded.scan_id,
         read_only: loaded.source == ScanSource::Saved,
         finished_at_ms: loaded.finished_at_ms,
+        elevated: loaded.elevated,
     }
 }
 

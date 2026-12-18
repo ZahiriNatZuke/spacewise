@@ -1,0 +1,12 @@
+{
+  "full": {
+    "accent": "#0078d4",
+    "blocked": "transparency",
+    "material": "solid"
+  },
+  "minimal": {
+    "accent": null,
+    "blocked": null,
+    "material": "acrylic"
+  }
+}

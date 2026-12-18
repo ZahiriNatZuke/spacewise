@@ -1,0 +1,14 @@
+{
+  "full": {
+    "available": true,
+    "permission": "ask",
+    "reports": [
+      {
+        "id": "0123456789abcdef0123456789abcdef",
+        "kind": "panic",
+        "payload": "{\n  \"schema\": 1\n}"
+      }
+    ],
+    "saved": true
+  }
+}

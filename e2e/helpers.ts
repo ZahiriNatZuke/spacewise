@@ -29,6 +29,10 @@ export async function openApp(
     cloud?: boolean;
     /** Con dos herramientas permitidas, una de antes de la 0.4. */
     tools?: boolean;
+    /** Arranca con un informe de error pendiente. */
+    crash?: boolean;
+    /** La limpieza del simulador se queda en su último paso. */
+    holdclean?: boolean;
   } = {},
 ) {
   const { lang = 'en', scheme = 'light', hostile = false, update, portable = false } = options;
@@ -36,6 +40,8 @@ export async function openApp(
   if (hostile) query.set('hostile', '1');
   if (update !== undefined) query.set('update', update);
   if (portable) query.set('portable', '1');
+  if (options.holdclean === true) query.set('holdclean', '1');
+  if (options.crash === true) query.set('crash', '1');
   if (options.holdscan === true) query.set('holdscan', '1');
   if (options.cloud === true) query.set('cloud', '1');
   if (options.tools === true) query.set('tools', '1');
@@ -57,7 +63,7 @@ export const text = {
     back: 'Back to choosing',
     done: 'Back to Cleanup',
     settings: 'Settings',
-    groups: ['General', 'What gets cleaned', 'Advanced'],
+    groups: ['General', 'What gets cleaned', 'Privacy', 'Advanced'],
     deleteData: 'Delete local data…',
     simulate: 'Simulate without deleting',
     schedule: 'Schedule…',
@@ -74,7 +80,7 @@ export const text = {
     back: 'Volver a elegir',
     done: 'Volver a Limpieza',
     settings: 'Ajustes',
-    groups: ['General', 'Qué se limpia', 'Avanzado'],
+    groups: ['General', 'Qué se limpia', 'Privacidad', 'Avanzado'],
     deleteData: 'Borrar datos locales…',
     simulate: 'Simular sin borrar',
     schedule: 'Programar…',
@@ -97,7 +103,7 @@ export async function mockCalls(page: Page): Promise<string[]> {
 }
 
 /** Cambia de vista con el atajo de teclado Alt+N (1 Resumen, 2 Explorar, 3 Limpieza, 4 Historial, 5 Ajustes). */
-export async function goTo(page: Page, index: 1 | 2 | 3 | 4 | 5) {
+export async function goTo(page: Page, index: 1 | 2 | 3 | 4 | 5 | 6 | 7) {
   // Con el puntero parado sobre una pieza del mapa, al volver quedaría señalada: se aparta antes.
   await page.mouse.move(0, 0);
   await page.keyboard.press(`Alt+${index}`);

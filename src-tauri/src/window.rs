@@ -5,16 +5,12 @@ use std::time::Duration;
 
 use tauri::{
     App, AppHandle, Listener, Manager, Runtime, Url, WebviewWindowBuilder,
-    webview::NewWindowResponse, window::Color,
+    webview::NewWindowResponse,
 };
 
 /// How long the hidden window waits for `splash_painted` (or `app_ready`) before it is shown
 /// anyway, in case the boot script fails.
 pub const REVEAL_DEADLINE: Duration = Duration::from_secs(3);
-
-/// Rail green (`--color-rail`): what the WebView paints before the page does. It sits well with
-/// both the light and the dark splash, so the system theme need not be read.
-const BOOT_BACKGROUND: Color = Color(0x17, 0x3a, 0x33, 0xff);
 
 /// The window is created hidden and shown once, by whichever comes first: the UI saying it has
 /// painted (`splash_painted`; `app_ready` as a fallback) or the safety deadline. Later calls do nothing, so the deadline never
@@ -65,6 +61,7 @@ pub fn navigation_allowed(url: &Url, dev: bool) -> bool {
 pub fn create_main_window(
     app: &App,
     webview_data: Option<std::path::PathBuf>,
+    material: crate::settings::Material,
 ) -> tauri::Result<()> {
     let Some(config) = app
         .config()
@@ -80,7 +77,14 @@ pub fn create_main_window(
     app.manage(Reveal::default());
     let mut builder = WebviewWindowBuilder::from_config(app.handle(), config)?
         .visible(false)
-        .background_color(BOOT_BACKGROUND);
+        // Transparent window: the page paints its own background, and a material shows
+        // through the frame. Shadow, borders and resizing are the window's own.
+        .transparent(true)
+        .background_color(if material == crate::settings::Material::Solid {
+            crate::appearance::SOLID_BACKGROUND
+        } else {
+            crate::appearance::CLEAR_BACKGROUND
+        });
     // Portable (REQ-079): WebView2 keeps its profile in data\EBWebView, never under the default
     // per-identifier folders.
     if let Some(dir) = webview_data {
@@ -96,6 +100,8 @@ pub fn create_main_window(
         })
         .on_new_window(|_url, _features| NewWindowResponse::Deny)
         .build()?;
+    // Before the window is shown: no flash of the wrong background.
+    crate::appearance::set_material(&window, material);
     #[cfg(windows)]
     if let Ok(hwnd) = window.hwnd()
         && let Err(e) = crate::ffi::taskbar_icon::set_window_icons(hwnd.0 as isize)

@@ -77,6 +77,10 @@ pub struct AppState {
     pub free_up: Mutex<Option<FreeUpPreview>>,
     /// Starts `spacewise-helper.exe` (REQ-092): the only way anything runs with admin.
     pub elevation: Arc<dyn Elevation>,
+    /// What Windows says about transparency, contrast and accent (REQ-009, REQ-017).
+    pub facts: Arc<dyn crate::appearance::SystemFacts>,
+    /// Crash reports: permission, pending list and sending (REQ-012, REQ-013).
+    pub reports: Arc<crate::reports::Reports>,
 }
 
 /// The CLI the scheduled tasks point at: the installed one, or in portable mode the portable one
@@ -123,6 +127,18 @@ impl AppState {
         let portable = data_dir.mode() == DataMode::Portable;
         let shares_installed_data = data_dir.keeps_scheduled();
         let backend: Arc<dyn CleanupBackend> = Arc::new(SystemBackend::new(data_dir.root()));
+        let recorder = Arc::new(crate::reports::Recorder::new(
+            data_dir.root().join("reports"),
+            if portable {
+                crate::reports::model::Install::Portable
+            } else {
+                crate::reports::model::Install::Installed
+            },
+            crate::appearance::read_windows_build(),
+            crate::reports::service::endpoint_from(crate::reports::service::COMPILED_URL),
+            outcome.settings.language,
+            outcome.settings.crash_reports,
+        ));
         Self {
             data_dir,
             log,
@@ -151,6 +167,11 @@ impl AppState {
             cloud: Arc::new(SystemCloud),
             free_up: Mutex::new(None),
             elevation: Arc::new(SystemElevation),
+            facts: crate::appearance::system_facts(),
+            reports: Arc::new(crate::reports::Reports::new(
+                recorder,
+                Arc::new(crate::reports::service::HttpsTransport),
+            )),
         }
     }
 

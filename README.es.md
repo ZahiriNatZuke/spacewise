@@ -21,7 +21,8 @@ Hecho con Tauri 2, Rust y React.
 - **Borra de forma definitiva solo en unos pocos casos**, y solo tras dos confirmaciones (ver la guía).
 - **Protege las carpetas sensibles**: las zonas protegidas se miden y se muestran con un candado, pero nunca
   ofrecen acciones.
-- **No envía telemetría.** La única petición de red es la comprobación de actualizaciones, que puedes apagar.
+- **No envía telemetría.** Solo se conecta para buscar actualizaciones, que puedes apagar, y para enviar un informe de
+  error si lo permites.
 - **Funciona sin permisos de administrador.** Los restos del propio Windows sí los necesitan: se limpian solo cuando
   lo pides, con un ayudante aparte y tras el aviso de Windows.
 - **Se ofrece como instalador o como zip portable** que guarda sus datos junto al programa.
@@ -75,7 +76,7 @@ modo. La guía de firma explica por qué y cómo verificar el fichero.
 
 ## Estado
 
-Spacewise está en la versión 0.4.2. La [guía de usuario](docs/guide.es.md) describe la
+Spacewise está en la versión 0.5.0. La [guía de usuario](docs/guide.es.md) describe la
 app tal como es hoy.
 
 ## Contribuir y seguridad

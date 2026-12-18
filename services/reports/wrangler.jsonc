@@ -1,0 +1,25 @@
+{
+  "name": "spacewise-reports",
+  "main": "src/worker.mjs",
+  "compatibility_date": "2026-12-01",
+  "workers_dev": true,
+  "preview_urls": false,
+  "observability": { "enabled": false },
+  "vars": {
+    "ENABLED": "true",
+    "GITHUB_REPO": "ZahiriNatZuke/spacewise",
+    "DAILY_LIMIT": "50",
+    "HOURLY_LIMIT": "10",
+  },
+  "durable_objects": {
+    "bindings": [{ "name": "REPORT_LEDGER", "class_name": "ReportLedger" }],
+  },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["ReportLedger"] }],
+  "ratelimits": [
+    {
+      "name": "ORIGIN_LIMIT",
+      "namespace_id": "1001",
+      "simple": { "limit": 10, "period": 60 },
+    },
+  ],
+}

@@ -2,6 +2,7 @@ import { ProgressBar } from '../../components/ProgressBar';
 import { useApp } from '../../app/state';
 import { useI18n } from '../../i18n';
 import { driveDisplayName } from '../../lib/drive-label';
+import { clock, useElapsed } from '../../lib/duration';
 import { UntrustedText } from '../../lib/UntrustedText';
 import { ruleName } from '../rule-name';
 import { RunFeed } from './RunFeed';
@@ -60,47 +61,78 @@ export function RunningScreen({ run }: { run: CleanupRun }) {
     const c = run.plan.candidates.find((x) => x.id === planned?.candidate_id);
     return c === undefined ? done.rule_id : ruleName(c, lang, t);
   };
-  // Solo lo que ejecuta una herramienta: mover carpetas a la Papelera no tiene nada que enseñar.
-  const entries = run.outputs.flatMap((output) => {
-    const command = plan?.preview?.items.find((i) => i.id === output.id)?.command;
-    return command === undefined
-      ? []
-      : [{ ...output, tool: command.tool, command: command.command_line }];
-  });
-  const running = entries.some((e) => e.id === item?.id) ? item!.id : null;
+  // Solo si este paso lo ejecuta una herramienta: mover carpetas a la Papelera no enseña nada.
+  const output = run.outputs.find((o) => o.id === item?.id);
+  const entry =
+    output === undefined || item?.command === undefined
+      ? null
+      : { ...output, tool: item.command.tool, command: item.command.command_line };
   return (
     <div className="clean clean-wide" aria-busy="true">
-      <h1 tabIndex={-1}>{t(toBin ? 'cleanup.run.toBin' : 'cleanup.run.cleaning', numbers)}</h1>
-      <p role="status" aria-atomic="true">
-        <UntrustedText value={candidate === undefined ? ruleId : ruleName(candidate, lang, t)} />
-        {' · '}
-        {drive}
-        <span className="visually-hidden">{t('cleanup.run.of', numbers)}</span>
-      </p>
-      <ProgressBar
-        label={t('cleanup.run.progress')}
-        done={run.progress?.done ?? 0}
-        total={run.progress?.total ?? 0}
-      />
-      {ruleId === UV_RULE && <p className="clean-steps">{t('cleanup.run.uvSlow')}</p>}
-      <RunTerminal entries={entries} running={running} stepSince={run.stepSince} />
-      <div className="clean-acts">
-        <button
-          type="button"
-          aria-busy={run.stopping || undefined}
-          onClick={() => {
-            if (!run.stopping) cleanup.stop();
-          }}
-        >
-          {t(run.stopping ? 'cleanup.run.stopping' : 'cleanup.run.stop')}
-        </button>
+      {/* Fijo arriba: solo se desplaza la lista de lo que ya terminó. */}
+      <div className="run-top">
+        <header className="run-head">
+          <div>
+            <h1 tabIndex={-1}>
+              {t(toBin ? 'cleanup.run.toBin' : 'cleanup.run.cleaning', numbers)}
+            </h1>
+            <p role="status" aria-atomic="true">
+              <UntrustedText
+                value={candidate === undefined ? ruleId : ruleName(candidate, lang, t)}
+              />
+              {' · '}
+              {drive}
+              <span className="visually-hidden">{t('cleanup.run.of', numbers)}</span>
+            </p>
+          </div>
+          <button
+            type="button"
+            aria-busy={run.stopping || undefined}
+            onClick={() => {
+              if (!run.stopping) cleanup.stop();
+            }}
+          >
+            {t(run.stopping ? 'cleanup.run.stopping' : 'cleanup.run.stop')}
+          </button>
+        </header>
+        <ProgressBar
+          label={t('cleanup.run.progress')}
+          done={run.progress?.done ?? 0}
+          total={run.progress?.total ?? 0}
+        />
+        <RunTimes step={run.stepSince} all={run.since} />
         {run.stopping && <p role="status">{t('cleanup.run.stopText')}</p>}
+        {entry !== null && (
+          <>
+            <RunTerminal key={entry.id} entry={entry} />
+            <p className="clean-steps">
+              {ruleId === UV_RULE && `${t('cleanup.run.uvSlow')} `}
+              {t('cleanup.terminal.figure')}
+            </p>
+          </>
+        )}
       </div>
-      <RunFeed
-        finished={run.finished}
-        nameOf={nameOf}
-        stepSince={running === null ? run.stepSince : null}
-      />
+      <RunFeed finished={run.finished} nameOf={nameOf} />
     </div>
+  );
+}
+
+/** Cuánto lleva este paso y cuánto la limpieza entera. */
+function RunTimes({ step, all }: { step: number | null; all: number | null }) {
+  const { t } = useI18n();
+  const now = useElapsed(step);
+  const total = useElapsed(all);
+  if (now === null || total === null) return null;
+  return (
+    <dl className="run-times">
+      <div>
+        <dt>{t('cleanup.run.stepTime')}</dt>
+        <dd className="num">{clock(now)}</dd>
+      </div>
+      <div>
+        <dt>{t('cleanup.run.totalTime')}</dt>
+        <dd className="num">{clock(Math.max(now, total))}</dd>
+      </div>
+    </dl>
   );
 }

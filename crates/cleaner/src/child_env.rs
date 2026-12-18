@@ -17,6 +17,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use spacewise_rules::model::ToolId;
 
+use crate::ffi::known_folder;
 use crate::verify::reason::make;
 
 /// Variables copied from the parent, by name (compared case-insensitively). Nothing else is.
@@ -54,6 +55,9 @@ pub enum ChildEnvError {
     /// The working directory could not be created.
     #[error("cannot create the working directory: {0}")]
     WorkDir(#[from] io::Error),
+    /// Windows did not report a program folder.
+    #[error("cannot read the program folders: {0}")]
+    ProgramFolder(#[source] io::Error),
 }
 
 /// The slice of the parent's environment that may reach a child, plus the `PATH` used only to
@@ -144,11 +148,12 @@ pub struct ChildEnv {
 
 impl ChildEnv {
     /// Builds the environment from scratch: allow-listed host values, `PATH` = the tool's final
-    /// folder plus `%SystemRoot%\System32`, the fixed values, and (only for `pip`) the verified
-    /// `site-packages` path.
+    /// folder plus `%SystemRoot%\System32`, the fixed values, (only for `pip`) the verified
+    /// `site-packages` path and (only for `dotnet`) the program folders, asked to Windows: NuGet
+    /// looks for its machine-wide settings there and stops with an error without them.
     ///
     /// # Errors
-    /// `SystemRoot` missing, or a value with an embedded `NUL`.
+    /// `SystemRoot` missing, a value with an embedded `NUL`, or program folders not reported.
     pub fn build(
         tool: ToolId,
         host: &HostEnv,
@@ -173,6 +178,17 @@ impl ChildEnv {
             && let Some(site) = pip_site
         {
             entries.push((PIP_SITE_VAR.to_owned(), site.as_os_str().to_owned()));
+        }
+        if tool == ToolId::Dotnet {
+            for (name, folder) in [
+                ("ProgramFiles", known_folder::program_files()),
+                ("ProgramFiles(x86)", known_folder::program_files_x86()),
+            ] {
+                entries.push((
+                    name.to_owned(),
+                    folder.map_err(ChildEnvError::ProgramFolder)?,
+                ));
+            }
         }
         for (k, v) in &entries {
             if k.is_empty() || k.contains(['=', '\0']) || v.to_string_lossy().contains('\0') {

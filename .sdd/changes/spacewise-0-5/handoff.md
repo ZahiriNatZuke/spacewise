@@ -2,24 +2,26 @@
 
 ## Current state
 
-- SDD status:
-- Last completed gate:
-- Current revision:
+- SDD status: closed.
+- Last completed gate: memory.
+- Current revision: `34806f7` en `main` (PR #25), publicada como `v0.5.0`. Absorbe el PR #24.
 
 ## What changed
 
-- Summarize completed work without reproducing the full Git history.
+- Todo lo de `CHANGELOG.md` para la 0.5.0, y el servicio `services/reports`, ya desplegado en Cloudflare como
+  `spacewise-reports` y probado hasta GitHub (asunto #26, cerrado).
 
 ## Decisions
 
-- Record decisions that a future session cannot reliably derive from code alone.
+- El token vive solo en el servicio. Si falta o caduca, responde 503 y la app reintenta una vez y borra el informe.
+- Cambiarlo no pide otra versión de la app: la dirección ya va compilada desde la variable `SPACEWISE_REPORTS_URL`.
+- El permiso de los informes solo lo cambian sus propias órdenes, nunca `set_settings`.
 
 ## Next action
 
-- State the single best next step and any prerequisite context.
+- Nada pendiente. El servicio no reabre asuntos cerrados: un fallo que se repite tras cerrarlo solo suma en el mismo asunto.
 
 ## Memory
 
-- Canonical note:
-- Indexes updated:
-
+- Canonical note: `projects/spacewise/overview.md` en el vault, decisiones del 2026-12-18.
+- Indexes updated: el puntero de `MEMORY.md` ya lleva a esa nota.

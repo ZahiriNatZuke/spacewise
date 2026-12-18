@@ -4,9 +4,9 @@
   "title": "Spacewise 0.5.0: comentarios de interfaz, NuGet, Acerca de y reportes a GitHub",
   "mode": "standard",
   "traceability": "strict",
-  "status": "verifying",
+  "status": "closed",
   "createdAt": "2026-12-18T02:31:25.661Z",
-  "updatedAt": "2026-12-18T03:44:09.722Z",
+  "updatedAt": "2026-12-18T11:45:05.473Z",
   "gates": {
     "spec": {
       "status": "approved",
@@ -21,22 +21,22 @@
       "actor": "user"
     },
     "quality": {
-      "status": "pending",
-      "updatedAt": null,
-      "evidence": null,
-      "actor": null
+      "status": "approved",
+      "updatedAt": "2026-12-18T11:44:57.733Z",
+      "evidence": "CI del PR 25 y de main en verde; sdd check sin errores; release v0.5.0 comprobada (sumas, firmas y recorrido)",
+      "actor": "user"
     },
     "conformance": {
-      "status": "pending",
-      "updatedAt": null,
-      "evidence": null,
-      "actor": null
+      "status": "approved",
+      "updatedAt": "2026-12-18T11:44:57.985Z",
+      "evidence": "review.md: conforms-with-notes con revisión de seguridad; envío real hasta GitHub probado (asunto 26)",
+      "actor": "user"
     },
     "memory": {
-      "status": "pending",
-      "updatedAt": null,
-      "evidence": null,
-      "actor": null
+      "status": "approved",
+      "updatedAt": "2026-12-18T11:44:58.224Z",
+      "evidence": "Nota projects/spacewise/overview.md actualizada y handoff.md completo",
+      "actor": "user"
     }
   },
   "history": [
@@ -104,6 +104,51 @@
       "to": "verifying",
       "at": "2026-12-18T03:44:09.722Z",
       "reason": "Código, documentos y pruebas listos; falta la publicación"
+    },
+    {
+      "type": "gate",
+      "gate": "quality",
+      "status": "approved",
+      "at": "2026-12-18T11:44:57.733Z",
+      "evidence": "CI del PR 25 y de main en verde; sdd check sin errores; release v0.5.0 comprobada (sumas, firmas y recorrido)",
+      "actor": "user"
+    },
+    {
+      "type": "gate",
+      "gate": "conformance",
+      "status": "approved",
+      "at": "2026-12-18T11:44:57.985Z",
+      "evidence": "review.md: conforms-with-notes con revisión de seguridad; envío real hasta GitHub probado (asunto 26)",
+      "actor": "user"
+    },
+    {
+      "type": "gate",
+      "gate": "memory",
+      "status": "approved",
+      "at": "2026-12-18T11:44:58.224Z",
+      "evidence": "Nota projects/spacewise/overview.md actualizada y handoff.md completo",
+      "actor": "user"
+    },
+    {
+      "type": "transition",
+      "from": "verifying",
+      "to": "result-review",
+      "at": "2026-12-18T11:45:05.022Z",
+      "reason": "0.5.0 publicada y servicio de informes probado de extremo a extremo"
+    },
+    {
+      "type": "transition",
+      "from": "result-review",
+      "to": "closing",
+      "at": "2026-12-18T11:45:05.240Z",
+      "reason": "0.5.0 publicada y servicio de informes probado de extremo a extremo"
+    },
+    {
+      "type": "transition",
+      "from": "closing",
+      "to": "closed",
+      "at": "2026-12-18T11:45:05.473Z",
+      "reason": "0.5.0 publicada y servicio de informes probado de extremo a extremo"
     }
   ]
 }

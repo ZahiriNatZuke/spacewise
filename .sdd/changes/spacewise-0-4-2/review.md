@@ -1,5 +1,14 @@
 # Review: Spacewise 0.4.2
 
+## Review level
+
+- Level: standard
+- Judges: result-reviewer-a (REQ-001 a 015), result-reviewer-b (REQ-016 a 023), los dos con contexto limpio; cada uno vio su parte, no el diff entero dos veces
+- Security reviewer: yes — personal-security-reviewer sobre salida en vivo, límites, análisis por disco y registro; sin hallazgos
+- Verdict: conforms
+
+## Primera revisión
+
 Revisión independiente con contexto limpio (2026-12-17) sobre el diff completo. Cinco hallazgos, todos corregidos:
 
 | Gravedad | Hallazgo | Arreglo |

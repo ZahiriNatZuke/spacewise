@@ -78,6 +78,8 @@ pub enum SkipReason {
     AppExecLink,
     /// Directory with `FILE_ATTRIBUTE_RECALL_ON_OPEN` (unpopulated cloud folder).
     RecallOnOpen,
+    /// Layers of Windows containers ([`crate::walk::container_layers`]).
+    ContainerLayers,
 }
 
 /// What the walk does with a directory entry.

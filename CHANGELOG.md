@@ -4,6 +4,16 @@ All notable changes to Spacewise are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 [Semantic Versioning](https://semver.org/).
 
+## [0.5.2] - 2026-12-18
+
+### Fixed
+
+- **Scanning no longer makes Windows use more and more memory** on PCs with Windows Sandbox or Windows containers. Each
+  normal scan of the system drive left about 92,000 files open inside Windows, some 250 MB, until the PC was restarted.
+  The cause is in Windows and happens with any program that lists those folders, so the normal scan now leaves the
+  container layers out (`Containers\Layers` and `Containers\BaseImages`): they count as "System and unaccounted". Scanning
+  as administrator still measures them. If you scanned with an earlier version, restart the PC to get that memory back.
+
 ## [0.5.1] - 2026-12-18
 
 ### Changed
@@ -387,6 +397,8 @@ First public release.
 - Only NTFS drives can be scanned; FAT32 and exFAT drives are listed as not supported.
 - To stay under 1 GB of memory, one drive's analysis is kept at a time; analysing another drive discards it.
 
+[0.5.2]: https://github.com/ZahiriNatZuke/spacewise/releases/tag/v0.5.2
+[0.5.1]: https://github.com/ZahiriNatZuke/spacewise/releases/tag/v0.5.1
 [0.4.1]: https://github.com/ZahiriNatZuke/spacewise/releases/tag/v0.4.1
 [0.4.0]: https://github.com/ZahiriNatZuke/spacewise/releases/tag/v0.4.0
 [0.3.2]: https://github.com/ZahiriNatZuke/spacewise/releases/tag/v0.3.2

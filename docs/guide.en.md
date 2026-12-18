@@ -131,6 +131,10 @@ index of a drive cannot be read, Spacewise does the normal scan.
 The next scan as administrator of the same drive reads only what changed since the last one, as long as Windows still
 keeps the record of those changes; otherwise it reads the whole index again.
 
+If you have Windows Sandbox or Windows containers, their layers (`C:\ProgramData\Microsoft\Windows\Containers\Layers` and
+`BaseImages`) are only measured this way. The normal scan does not go into them, because opening them makes Windows pile up
+memory until you restart, and they show under "System and unaccounted".
+
 ### Cloud
 
 If a drive holds the Google Drive cache, the Summary says how much it takes and how to make it smaller. Spacewise does not

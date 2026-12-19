@@ -4,6 +4,19 @@ All notable changes to Spacewise are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 [Semantic Versioning](https://semver.org/).
 
+## [0.5.3] - 2026-12-19
+
+### Changed
+
+- **The small bar of each drive in the side bar has one colour again:** it only shows how much is used and how much is
+  free. The colours by category had no legend outside Summary, which still shows them.
+
+### Fixed
+
+- **The bar at the bottom of Duplicates is fixed to the edge of the window**, like the one in Cleanup. It used to float a
+  little above it, with the list showing through underneath. The result of sending copies to the Recycle Bin now appears
+  in that bar, not at the end of the list.
+
 ## [0.5.2] - 2026-12-18
 
 ### Fixed
@@ -397,6 +410,7 @@ First public release.
 - Only NTFS drives can be scanned; FAT32 and exFAT drives are listed as not supported.
 - To stay under 1 GB of memory, one drive's analysis is kept at a time; analysing another drive discards it.
 
+[0.5.3]: https://github.com/ZahiriNatZuke/spacewise/releases/tag/v0.5.3
 [0.5.2]: https://github.com/ZahiriNatZuke/spacewise/releases/tag/v0.5.2
 [0.5.1]: https://github.com/ZahiriNatZuke/spacewise/releases/tag/v0.5.1
 [0.4.1]: https://github.com/ZahiriNatZuke/spacewise/releases/tag/v0.4.1

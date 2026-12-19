@@ -3491,7 +3491,7 @@ dependencies = [
 
 [[package]]
 name = "spacewise-app"
-version = "0.5.2"
+version = "0.5.3"
 dependencies = [
  "base64 0.23.1",
  "minisign-verify",
@@ -3520,7 +3520,7 @@ dependencies = [
 
 [[package]]
 name = "spacewise-cleaner"
-version = "0.5.2"
+version = "0.5.3"
 dependencies = [
  "serde",
  "serde_json",
@@ -3535,7 +3535,7 @@ dependencies = [
 
 [[package]]
 name = "spacewise-cli"
-version = "0.5.2"
+version = "0.5.3"
 dependencies = [
  "clap",
  "serde",
@@ -3554,7 +3554,7 @@ dependencies = [
 
 [[package]]
 name = "spacewise-diaglog"
-version = "0.5.2"
+version = "0.5.3"
 dependencies = [
  "tempfile",
  "thiserror 2.0.21",
@@ -3564,7 +3564,7 @@ dependencies = [
 
 [[package]]
 name = "spacewise-helper"
-version = "0.5.2"
+version = "0.5.3"
 dependencies = [
  "serde",
  "serde_json",
@@ -3579,7 +3579,7 @@ dependencies = [
 
 [[package]]
 name = "spacewise-rules"
-version = "0.5.2"
+version = "0.5.3"
 dependencies = [
  "rayon",
  "serde",
@@ -3593,7 +3593,7 @@ dependencies = [
 
 [[package]]
 name = "spacewise-scanner"
-version = "0.5.2"
+version = "0.5.3"
 dependencies = [
  "rayon",
  "serde",
@@ -3605,7 +3605,7 @@ dependencies = [
 
 [[package]]
 name = "spacewise-scheduler"
-version = "0.5.2"
+version = "0.5.3"
 dependencies = [
  "thiserror 2.0.21",
  "windows 0.101.0",
@@ -3613,7 +3613,7 @@ dependencies = [
 
 [[package]]
 name = "spacewise-testkit"
-version = "0.5.2"
+version = "0.5.3"
 dependencies = [
  "tempfile",
 ]

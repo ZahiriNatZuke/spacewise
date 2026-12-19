@@ -132,7 +132,14 @@ test('alternar C y D en Limpieza no da error, no salta al Resumen y conserva los
     await expect(page.locator('main h1')).toContainText('Limpiar');
     await expect(page.locator('.clean-row').first()).toBeVisible();
     await expect(page.getByText('No se pudo leer qué se puede limpiar.')).toHaveCount(0);
-    await expect(driveItem(page, letter).locator('[data-category]').first()).toBeVisible();
+  }
+  // Los colores de cada disco están en Resumen; la minibarra del riel es de un solo color.
+  for (const letter of ['C', 'D'] as const) {
+    await goTo(page, 1);
+    await driveItem(page, letter).click();
+    await expect(driveItem(page, letter)).toHaveAttribute('aria-pressed', 'true');
+    await expect(page.locator('.content .stow-seg[data-category]').first()).toBeVisible();
+    await expect(driveItem(page, letter).locator('.rail-mini i')).toHaveCount(1);
   }
 });
 
@@ -160,7 +167,7 @@ test('D analizado, C cancelado varias veces: al volver, los dos siguen con su re
   for (const letter of ['D', 'C']) {
     await driveItem(page, letter).click();
     await expect(page.getByRole('button', { name: text.es.recs })).toBeVisible();
-    await expect(driveItem(page, letter).locator('[data-category]').first()).toBeVisible();
+    await expect(page.locator('.content .stow-seg[data-category]').first()).toBeVisible();
   }
 });
 

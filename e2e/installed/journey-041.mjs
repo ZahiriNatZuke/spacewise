@@ -581,7 +581,7 @@ try {
       await page.locator('main h1', { hasText: `(${letter}:)` }).waitFor({ timeout: 10_000 });
       // Puede estar plegada: el perfil de prueba solo tiene en el otro disco cosas «a mano».
       await page.locator('.clean-row').first().waitFor({ state: 'attached', timeout: 10_000 });
-      await diskOf(letter).locator('[data-category]').first().waitFor({ timeout: 10_000 });
+      await diskOf(letter).locator('.rail-mini i').first().waitFor({ timeout: 10_000 });
       times.push(Date.now() - t0);
       const said = await page.locator('main').innerText();
       check(/^Limpiar/.test(said.trim()), `saltó de pantalla: ${said.slice(0, 80)}`);

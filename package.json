@@ -1,6 +1,6 @@
 {
   "name": "spacewise",
-  "version": "0.5.2",
+  "version": "0.5.3",
   "private": true,
   "description": "Disk analyzer and cleaner for Windows",
   "license": "MIT",

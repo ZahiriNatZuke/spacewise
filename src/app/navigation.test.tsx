@@ -260,20 +260,20 @@ describe('marco', () => {
     expect(settings.closest('header')?.getAttribute('data-hidden')).toBe('false');
   });
 
-  it('tras escanear, la minibarra del disco va por categorías', async () => {
+  it('tras escanear, la minibarra del disco sigue de un solo color: solo dice cuánto está usado', async () => {
     const user = userEvent.setup();
     render(<App api={createMockIpc().api} language="en" />);
     await heading('Summary');
-    const disk = rail().getByRole('button', { name: /(^|\()C:/ });
-    expect(disk.querySelectorAll('.rail-mini i[data-category]')).toHaveLength(0);
+    const bar = () => {
+      const disk = rail().getByRole('button', { name: /(^|\()C:/ });
+      return Array.from(disk.querySelectorAll<HTMLElement>('.rail-mini i'));
+    };
+    const before = bar().map((part) => part.style.inlineSize);
+    expect(before).toHaveLength(1);
     await user.click(await screen.findByRole('button', { name: /Scan now/ }));
     await screen.findByRole('group', { name: 'What the drive is used for' });
-    await vi.waitFor(() =>
-      expect(
-        rail()
-          .getByRole('button', { name: /(^|\()C:/ })
-          .querySelectorAll('.rail-mini i[data-category]').length,
-      ).toBeGreaterThan(1),
-    );
+    await vi.waitFor(() => expect(document.querySelector('.rail-mini[data-scan]')).toBeNull());
+    expect(bar().map((part) => part.style.inlineSize)).toEqual(before);
+    expect(bar()[0]?.hasAttribute('data-category')).toBe(false);
   });
 });

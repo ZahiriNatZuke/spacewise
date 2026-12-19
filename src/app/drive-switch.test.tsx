@@ -135,8 +135,12 @@ describe('con una unidad de la nube elegida', () => {
 });
 
 describe('alternar entre dos discos ya analizados (0.4.2)', () => {
-  const colors = (letter: string) =>
-    Array.from(driveButton(letter).querySelectorAll('[data-category]')).length;
+  /** Categorías con color en la barra de Resumen, solo si el disco elegido es ese. */
+  const colors = (letter: string) => {
+    if (driveButton(letter).getAttribute('aria-pressed') !== 'true') return 0;
+    const bar = screen.queryByRole('group', { name: 'What the drive is used for' });
+    return bar?.querySelectorAll('[data-category]:not([data-category="free"])').length ?? 0;
+  };
 
   async function bothScanned(autoFinishScan = true) {
     const user = userEvent.setup();
@@ -210,7 +214,7 @@ describe('alternar entre dos discos ya analizados (0.4.2)', () => {
     }
   });
 
-  it('con solo el análisis guardado de otra sesión, la barra también lleva los colores', async () => {
+  it('con solo el análisis guardado de otra sesión, la barra de Resumen también lleva los colores', async () => {
     const mock = createMockIpc({ savedScans: ['C', 'D'] });
     const user = userEvent.setup();
     render(<App api={mock.api} language="en" />);

@@ -264,7 +264,7 @@ La carga es rectangular: radio 0 en la barra, segmentos, anillos y mosaico. Radi
 Filete exterior de 1 px, filas de 44 px, cabecera en `surface-2` con etiquetas de 12 px en versalitas de ancho estrecho, cifras a la derecha, marca de categoría de 4×22 px a la izquierda del nombre, estado en celda fija con punto de color y texto. El atenuado de las filas no resaltadas va en el contenido de las celdas, no en la fila: una opacidad en la fila la pinta encima de sus vecinas y el puntero rebota entre las dos en el borde compartido. Hover de fila en `surface-2`. Las filas protegidas van en tinta 2 con rayado y sin menú de acciones.
 
 ### Riel y barra de título
-Verde casco; elementos de 7 px de relleno y 4 px de radio; el activo en `hull-active` con una marca vertical amarilla de 3×16 px. Cada disco: nombre, tamaño y minibarra de 6 px. Controles de ventana estándar de Windows (el cierre se pone rojo `#C42B1C` al pasar el ratón).
+Verde casco; elementos de 7 px de relleno y 4 px de radio; el activo en `hull-active` con una marca vertical amarilla de 3×16 px. Cada disco: nombre, tamaño y minibarra de 6 px de un solo color (usado frente a libre; el reparto por categorías se ve en Resumen, que tiene la leyenda). Controles de ventana estándar de Windows (el cierre se pone rojo `#C42B1C` al pasar el ratón).
 
 ### Diálogo de confirmación
 460 px, superficie con filete fuerte y radio 6 px, cabecera, cuerpo con la lista exacta de rutas, casilla de acuerdo, pie en `surface-2` con el paso y los botones. Entra desde escala 0,97 y opacidad en 160 ms; sale en 120 ms.

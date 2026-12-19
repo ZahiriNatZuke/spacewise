@@ -24,7 +24,6 @@ import { CloudScreen } from '../features/cloud/CloudScreen';
 import { StaleTasksNotice } from '../features/schedule/StaleTasksNotice';
 import { HistoryScreen } from '../features/history/HistoryScreen';
 import type { FolderGoal } from '../features/history/UsageHistory';
-import { buildSegments, savedSegments, type Segment } from '../features/summary/model';
 import { SummaryScreen } from '../features/summary/SummaryScreen';
 import { formatElapsed } from '../features/summary/scan-model';
 import { UntrustedText } from '../lib/UntrustedText';
@@ -213,29 +212,13 @@ export function Shell() {
       ? (state.drives.drives.find((d) => d.letter === state.drive) ?? null)
       : null;
 
-  // Tras escanear, la minibarra del disco elegido va por categorías (auditoría R3). Se calcula aquí
-  // con los mismos datos del Resumen para no depender de que esa pantalla esté abierta.
-  const [mini, setMini] = useState<{ scanId: number; letter: string; segments: Segment[] } | null>(
-    null,
-  );
-  const { scanId, sizeMode } = state;
-  const freed =
-    state.readOnly?.scanId !== scanId && state.cleaned?.scanId === scanId
-      ? state.cleaned?.freed
-      : undefined;
+  const { scanId } = state;
+  // Pedir la raíz le dice al motor qué análisis se mira, y avisa si ya no existe.
   useEffect(() => {
     if (scanId === null || drive === null) return;
     let alive = true;
     api.getNode(scanId, ROOT_ID).then(
-      (view) => {
-        if (alive) {
-          setMini({
-            scanId,
-            letter: drive.letter,
-            segments: buildSegments(view.root, drive, sizeMode, view.category_bytes, freed),
-          });
-        }
-      },
+      () => undefined,
       (error: unknown) => {
         const code =
           typeof error === 'object' && error !== null && 'code' in error ? error.code : null;
@@ -246,7 +229,7 @@ export function Shell() {
       alive = false;
     };
     // Al acabar de abrir o analizar otro disco se vuelve a pedir: así el motor sabe cuál se mira.
-  }, [api, scanId, drive, sizeMode, freed, scanGone, state.loadingSaved, scan.state.status]);
+  }, [api, scanId, drive, scanGone, state.loadingSaved, scan.state.status]);
   // El árbol en memoria es un escaneo guardado (REQ-083): se explora, pero no se limpia (REQ-084).
   const readOnly =
     state.readOnly !== null && state.readOnly.scanId === scanId ? state.readOnly : null;
@@ -284,16 +267,6 @@ export function Shell() {
     if (drive === null) return;
     scan.start(drive.letter);
   };
-
-  const miniSegments =
-    mini !== null && mini.scanId === scanId && mini.letter === state.drive
-      ? mini.segments.filter((seg) => seg.key !== 'free' && seg.bytes > 0)
-      : savedHere !== undefined && drive !== null
-        ? // Sin el análisis en memoria, los colores del último guardado.
-          savedSegments(savedHere, drive, state.sizeMode).filter(
-            (seg) => seg.key !== 'free' && seg.bytes > 0,
-          )
-        : null;
 
   // `tokens.css` pinta según `data-tema` en <html> cuando se fuerza; sin él sigue a Windows.
   useEffect(() => {
@@ -382,14 +355,6 @@ export function Shell() {
                         scanLive.indeterminate ? undefined : { inlineSize: `${scanLive.percent}%` }
                       }
                     />
-                  ) : miniSegments !== null && state.drive === drive.letter ? (
-                    miniSegments.map((seg) => (
-                      <i
-                        key={seg.key}
-                        data-category={seg.key}
-                        style={{ inlineSize: `${seg.fraction * 100}%` }}
-                      />
-                    ))
                   ) : (
                     <i style={{ inlineSize: `${usedPercent(drive)}%` }} />
                   )}

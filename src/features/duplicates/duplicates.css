@@ -1,6 +1,13 @@
 /* Pantalla de duplicados (REQ-095, REQ-096). */
+/* Con pocos grupos el pie queda igualmente abajo del todo. */
+.content:has(> .duplicates) {
+  display: flex;
+  flex-direction: column;
+}
+
 .duplicates {
   display: flex;
+  flex: 1 0 auto;
   flex-direction: column;
   gap: var(--space-3);
 }
@@ -135,19 +142,27 @@
   font-size: var(--font-size-xs);
 }
 
+/* Pie fijo, igual que .clean-foot: compensa el relleno de .content para llegar a los bordes. */
 .duplicates-footer {
   position: sticky;
-  bottom: 0;
+  bottom: calc(var(--space-6) * -1);
+  z-index: 2;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: var(--space-3);
-  padding: var(--space-3) 0;
-  border-block-start: var(--stroke-rule) solid var(--color-rule);
-  background: var(--color-content-bg);
+  margin: auto calc(var(--space-6) * -1) calc(var(--space-6) * -1);
+  padding: var(--space-3) var(--space-6);
+  background: var(--color-surface);
+  border-block-start: var(--stroke-rule) solid var(--color-rule-strong);
 }
 
 .duplicates-footer p {
   flex: 1;
   margin: 0;
+}
+
+/* El resultado del envío va en su propia línea, dentro del pie para que se vea sin bajar. */
+.duplicates-footer .btn-primary ~ p {
+  flex-basis: 100%;
 }

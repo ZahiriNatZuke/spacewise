@@ -76,7 +76,7 @@ modo. La guía de firma explica por qué y cómo verificar el fichero.
 
 ## Estado
 
-Spacewise está en la versión 0.5.2. La [guía de usuario](docs/guide.es.md) describe la
+Spacewise está en la versión 0.5.3. La [guía de usuario](docs/guide.es.md) describe la
 app tal como es hoy.
 
 ## Contribuir y seguridad

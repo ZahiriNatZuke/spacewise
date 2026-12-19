@@ -218,25 +218,25 @@ export function DuplicatesScreen({ duplicates, expertOn }: DuplicatesScreenProps
               >
                 {sending.status === 'working' ? t('duplicates.recycling') : t('duplicates.recycle')}
               </button>
+              {sending.status === 'done' && (
+                <p role="status">
+                  {t('duplicates.recycled', {
+                    count: number(sending.moved),
+                    size: bytes(sending.bytes),
+                  })}
+                  {sending.leftAlone > 0 &&
+                    ` ${t('duplicates.leftAlone', { count: number(sending.leftAlone) })}`}
+                </p>
+              )}
+              {sending.status === 'cancelled' && (
+                <p role="status">{t('duplicates.recycleCancelled')}</p>
+              )}
+              {sending.status === 'error' && (
+                <p role="alert" className="duplicates-error">
+                  <UntrustedText value={t('duplicates.recycleError', { reason: sending.reason })} />
+                </p>
+              )}
             </div>
-          )}
-          {sending.status === 'done' && (
-            <p role="status">
-              {t('duplicates.recycled', {
-                count: number(sending.moved),
-                size: bytes(sending.bytes),
-              })}
-              {sending.leftAlone > 0 &&
-                ` ${t('duplicates.leftAlone', { count: number(sending.leftAlone) })}`}
-            </p>
-          )}
-          {sending.status === 'cancelled' && (
-            <p role="status">{t('duplicates.recycleCancelled')}</p>
-          )}
-          {sending.status === 'error' && (
-            <p role="alert" className="duplicates-error">
-              <UntrustedText value={t('duplicates.recycleError', { reason: sending.reason })} />
-            </p>
           )}
         </>
       )}

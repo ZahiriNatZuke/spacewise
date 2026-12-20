@@ -44,9 +44,6 @@ pub fn installed_version() -> Option<String> {
         .find(|v| is_usable_version(v))
 }
 
-/// Text of the error box when the runtime is missing.
-pub const MISSING_MESSAGE: &str = "Spacewise necesita el componente WebView2 de Microsoft y no está instalado en este equipo.\n\nInstálalo desde https://developer.microsoft.com/microsoft-edge/webview2/ y vuelve a abrir Spacewise.";
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -59,6 +56,15 @@ mod tests {
         assert!(!is_usable_version("12..3"));
         assert!(!is_usable_version("abc"));
         assert!(!is_usable_version("1.2.3\u{0}"));
+    }
+
+    #[test]
+    fn the_missing_message_names_the_download_in_every_language() {
+        for language in spacewise_cleaner::language::Language::ALL {
+            let message = spacewise_cleaner::texts::text(language, "startup.webview2_missing", &[]);
+            assert!(message.contains("https://developer.microsoft.com/microsoft-edge/webview2/"));
+            assert!(message.contains("WebView2"));
+        }
     }
 
     // Reading the registry never panics, whatever the machine has.

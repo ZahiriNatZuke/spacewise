@@ -1408,9 +1408,10 @@ pub(super) fn read_log_file(path: &Path) -> Option<String> {
 /// # Errors
 /// `Busy`, `InvalidArgument` (the user picked the log folder itself), `Failed`.
 pub fn export_oplog(state: &AppState) -> IpcResult<ExportDto> {
+    let language = state.lock_settings().settings.language;
     let chosen = state
         .save
-        .choose(EXPORT_NAME)
+        .choose(EXPORT_NAME, language)
         .map_err(|e| IpcError::failed(format!("no se pudo abrir «Guardar como»: {e}")))?;
     let Some(target) = chosen else {
         return Ok(ExportDto {

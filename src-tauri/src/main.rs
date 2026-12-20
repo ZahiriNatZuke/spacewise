@@ -12,9 +12,11 @@ mod helper_client;
 mod ipc;
 mod logging;
 mod native_confirm;
+mod placement;
 mod platform;
 mod portable_update;
 mod reports;
+mod rule_texts;
 mod scheduled_ipc;
 mod settings;
 mod shell_open;
@@ -30,10 +32,21 @@ use std::sync::Arc;
 use tauri::Manager;
 
 use platform::SystemPlatform;
+use spacewise_cleaner::language::Language;
 use state::AppState;
 
 /// Title of the native error boxes shown when the app cannot start.
 const ERROR_TITLE: &str = "Spacewise";
+
+/// The text of a start-up error in the language of the settings when they can be read, else in the
+/// one of the system: the app has not started, so nothing else says which one the user chose.
+fn startup_text(key: &str, params: &[(&str, &str)]) -> String {
+    let language = data_dir::DataDir::resolve().map_or_else(
+        |_| Language::system(),
+        |dir| Language::from_settings_or_system(&dir.settings_file()),
+    );
+    spacewise_cleaner::texts::text(language, key, params)
+}
 
 /// Shows `text` and exits. `reason` is a fixed text of the program for the crash report; with
 /// `None` (no WebView2 is not a fatal error of the app) nothing is recorded.
@@ -60,7 +73,7 @@ fn main() {
     });
     if let Err(error) = hardening {
         fail_to_start(
-            &format!("No se pudo proteger la carga de bibliotecas: {error}"),
+            &startup_text("startup.dll_hardening", &[("error", &error.to_string())]),
             // Too early for a report: the data folder is not known yet.
             None,
         );
@@ -74,7 +87,7 @@ fn main() {
         eprintln!("AppUserModelID: {e}");
     }
     if webview2::installed_version().is_none() {
-        fail_to_start(webview2::MISSING_MESSAGE, None);
+        fail_to_start(&startup_text("startup.webview2_missing", &[]), None);
     }
     let result = tauri::Builder::default()
         // The single-instance plugin goes first: a second copy only focuses the first one.
@@ -155,7 +168,7 @@ fn main() {
             // A setup error would end in a panic with no message: show it and exit here instead.
             let state = AppState::init(Arc::new(SystemPlatform)).unwrap_or_else(|error| {
                 fail_to_start(
-                    &format!("Spacewise no pudo arrancar: {error}"),
+                    &startup_text("startup.data_folder", &[("error", &error.to_string())]),
                     Some("data folder unusable"),
                 )
             });
@@ -180,6 +193,7 @@ fn main() {
             let look = appearance::current(&state);
             let material = look.material;
             app.manage(state);
+            app.manage(window::PlacementForgotten::default());
             app.manage(appearance::LastSent(std::sync::Mutex::new(Some(look))));
             window::create_main_window(app, webview_data, material)?;
             appearance::spawn_watcher(app.handle().clone());
@@ -190,7 +204,7 @@ fn main() {
         .run(tauri::generate_context!());
     if let Err(error) = result {
         fail_to_start(
-            &format!("Spacewise no pudo arrancar: {error}"),
+            &startup_text("startup.failed", &[("error", &error.to_string())]),
             Some("the app failed to run"),
         );
     }

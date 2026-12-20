@@ -2,6 +2,8 @@
 // (snake_case); command arguments are camelCase because Tauri converts them. No cleanup command
 // takes a path, a pattern, a hash or a rule flag: they take ids only (REQ-057).
 
+import type { Language } from '../i18n/languages';
+
 /** Closed list of error codes the backend returns (`ErrorCode` in error.rs). */
 export type ErrorCode =
   | 'InvalidArgument'
@@ -287,7 +289,7 @@ export interface Settings {
   /** Check for updates at start (REQ-052); off means no network request (REQ-048). */
   updates_enabled: boolean;
   /** Interface language, kept in the backend and shared with the CLI (its toasts use it). */
-  language: 'es' | 'en';
+  language: Language;
   /** Colour scheme: follow Windows or force one (REQ-017). */
   theme: 'system' | 'light' | 'dark';
   /** Colour for links and selection: ours or the one of Windows (REQ-009). */
@@ -326,7 +328,16 @@ export interface AboutDto {
 
 /** Pages the app may open. The UI sends the name; the backend owns the address (REQ-011). */
 export type LinkId =
-  'repo' | 'bug' | 'idea' | 'license' | 'guide_es' | 'guide_en' | 'guide_gap_es' | 'guide_gap_en';
+  | 'repo'
+  | 'bug'
+  | 'idea'
+  | 'license'
+  | 'privacy_es'
+  | 'privacy_en'
+  | 'signing_es'
+  | 'signing_en'
+  | 'security_es'
+  | 'security_en';
 
 export type CrashPermission = 'ask' | 'always' | 'never';
 export type CrashAnswer = 'once' | 'always' | 'never';

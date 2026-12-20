@@ -25,6 +25,7 @@ pub mod recycle_bin;
 pub mod revalidate;
 pub mod scheduled_store;
 pub mod syncroots;
+pub mod texts;
 pub mod unattended;
 pub mod verify;
 pub mod walk_delete;

@@ -7,6 +7,8 @@
 use std::io;
 use std::path::PathBuf;
 
+use spacewise_cleaner::language::Language;
+use spacewise_cleaner::texts::text;
 use windows::Win32::Foundation::{HMODULE, HWND, LPARAM, WPARAM};
 use windows::Win32::System::Com::{
     CLSCTX_INPROC_SERVER, COINIT_APARTMENTTHREADED, CoCreateInstance, CoInitializeEx,
@@ -227,7 +229,7 @@ impl Drop for ComGuard {
 ///
 /// # Errors
 /// The dialog could not be created or read.
-pub fn save_file_dialog(suggested_name: &str) -> io::Result<Option<PathBuf>> {
+pub fn save_file_dialog(suggested_name: &str, language: Language) -> io::Result<Option<PathBuf>> {
     let fail = |what: &str, e: windows::core::Error| io::Error::other(format!("{what}: {e}"));
     // SAFETY: plain COM initialization of this thread; a changed-mode answer means COM was
     // already initialized by someone else, which is fine and must not be balanced.
@@ -238,9 +240,9 @@ pub fn save_file_dialog(suggested_name: &str) -> io::Result<Option<PathBuf>> {
         unsafe { CoCreateInstance(&FileSaveDialog, None, CLSCTX_INPROC_SERVER) }
             .map_err(|e| fail("IFileSaveDialog", e))?;
     let name = wide(suggested_name);
-    let jsonl_name = wide("Registro JSON Lines (*.jsonl)");
+    let jsonl_name = wide(&text(language, "dialog.save.filter_jsonl", &[]));
     let jsonl_spec = wide("*.jsonl");
-    let all_name = wide("Todos los archivos (*.*)");
+    let all_name = wide(&text(language, "dialog.save.filter_all", &[]));
     let all_spec = wide("*.*");
     let filters = [
         COMDLG_FILTERSPEC {

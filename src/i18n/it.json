@@ -1,0 +1,1536 @@
+{
+  "app": {
+    "name": "spacewise",
+    "skipToContent": "Vai al contenuto",
+    "staleTasks": "Attività pianificate che non trovano più spacewise-cli.exe: {count}. La cartella portatile è stata spostata e quelle attività non fanno nulla. Creale di nuovo in Pulizia, con «Pianifica…».",
+    "staleDismiss": "Ho capito"
+  },
+  "state": {
+    "retry": "Riprova"
+  },
+  "nav": {
+    "label": "Dischi e sezioni",
+    "drives": "Dischi",
+    "views": "Vista",
+    "summary": "Riepilogo",
+    "explorer": "Esplora",
+    "cleanup": "Pulizia",
+    "duplicates": "Duplicati",
+    "settings": "Impostazioni",
+    "offline": "Si collega a internet per cercare aggiornamenti e, se lo permetti, per inviare gli errori. Nulla di ciò che c’è sul tuo disco lascia questo computer.",
+    "history": "Cronologia",
+    "about": "Informazioni"
+  },
+  "drives": {
+    "loading": "Ricerca dei dischi…",
+    "empty": "Nessun disco trovato.",
+    "error": "Impossibile leggere i dischi.",
+    "free": "{size} liberi",
+    "removable": "Rimovibile",
+    "unsupportedFormat": "Formato non supportato ({fs})",
+    "unsupportedText": "Spacewise analizza solo i dischi NTFS. Questo disco è {fs}: compare qui nell’elenco, ma non può essere analizzato.",
+    "scanning": "Analisi in corso… {percent} %",
+    "scanningIndeterminate": "Analisi in corso…",
+    "network": "Rete",
+    "cloud": "Cloud ({provider})",
+    "recycleBin": "Con Cestino",
+    "networkText": "Disco di rete: si può analizzare per vedere cosa occupa spazio, ma Spacewise non ci pulisce mai nulla.",
+    "removableBinText": "Disco rimovibile con il Cestino attivo: si può pulire, dopo una conferma che indica il nome del disco. Nulla viene mai eliminato definitivamente.",
+    "removableText": "Disco rimovibile senza Cestino: si può analizzare per vedere cosa occupa spazio e cosa si potrebbe pulire, ma Spacewise non elimina nulla al suo interno, perché ciò che viene eliminato non si potrebbe recuperare."
+  },
+  "welcome": {
+    "title": "Benvenuto in Spacewise",
+    "lead": "Ti mostra cosa riempie il tuo disco e ti aiuta a recuperare spazio senza rischi.",
+    "doesTitle": "Cosa fa",
+    "does": "Analizza il disco, mostra dove va a finire lo spazio e suggerisce cosa pulire. Sei tu a scegliere prima che venga toccato qualcosa.",
+    "neverTitle": "Cosa non tocca mai",
+    "never": "I tuoi documenti, le foto e le cartelle personali, né Windows. Ciò che pulisce va nel Cestino, a meno che tu non chieda altro.",
+    "dataTitle": "I tuoi dati",
+    "data": "Tutto resta su questo PC. Spacewise non invia nulla senza chiedertelo.",
+    "scan": "Analizza {drive}",
+    "later": "Non ora",
+    "tour": "Fai il tour",
+    "guide": "Leggi la guida",
+    "note": "La prima analisi richiede da pochi secondi a un paio di minuti, a seconda del disco. Non elimina nulla."
+  },
+  "view": {
+    "summaryTitle": "Riepilogo",
+    "explorerTitle": "Esplora",
+    "cleanupTitle": "Pulizia",
+    "duplicatesTitle": "Duplicati",
+    "selectDrive": "Scegli un disco per iniziare.",
+    "settingsTitle": "Impostazioni",
+    "noScan": "Analizza un disco in Riepilogo per esplorarlo.",
+    "historyTitle": "Cronologia",
+    "historySubtitle": "Conservata solo su questo PC."
+  },
+  "explorer": {
+    "label": "Esplorazione dello spazio",
+    "breadcrumbs": "Percorso",
+    "modeLabel": "Tipo di grafico",
+    "sunburst": "Anelli",
+    "treemap": "Riquadri",
+    "loading": "Caricamento…",
+    "error": "Impossibile leggere questa cartella.",
+    "chartLabel": "Uso dello spazio, {size} in totale",
+    "blockLabel": "{name}, {size}, {percent}% della cartella, {category}",
+    "others": {
+      "one": "{count} elemento piccolo",
+      "other": "{count} elementi piccoli"
+    },
+    "othersNote": "Troppo piccoli per essere disegnati uno per uno.",
+    "listSmall": {
+      "one": "Vedi l’elemento",
+      "other": "Vedi i {count} elementi"
+    },
+    "smallTitle": "Elementi piccoli in {name}",
+    "smallBack": "Torna alla mappa",
+    "smallMore": {
+      "one": "E altri {count}, {size} in totale.",
+      "other": "E altri {count}, {size} insieme."
+    },
+    "smallError": "Impossibile leggere questi elementi.",
+    "smallOpen": "Apri",
+    "protected": "Protetto: Spacewise non lo tocca.",
+    "addToCleanup": "Aggiungi alla pulizia",
+    "guideOnly": "Solo guida: vedi come pulirlo in Pulizia",
+    "alreadyQueued": "Già nella pulizia",
+    "goToCleanup": "Vai a Pulizia",
+    "legend": "Categorie",
+    "details": "Dettagli della selezione",
+    "category": {
+      "games": "Giochi",
+      "apps": "App",
+      "system": "Sistema",
+      "dev": "Sviluppo",
+      "other": "Altro",
+      "cache": "File temporanei e cache",
+      "personal": "File personali",
+      "cloud": "Cloud",
+      "unaccounted": "Sistema e spazio non attribuito",
+      "free": "Libero"
+    },
+    "upLevel": "Sali di un livello",
+    "ruleSuffix": "{category} · regola «{rule}»",
+    "openInExplorer": "Mostra in Esplora file",
+    "openFailed": "Impossibile aprire Esplora file.",
+    "keyEnter": "Invio",
+    "keyBack": "Backspace",
+    "hintEnter": "apre",
+    "hintUp": "sale",
+    "excluded": "Escluso",
+    "excludedNote": "È una delle cartelle da non toccare (Impostazioni): viene misurata, ma non viene mai suggerita per la pulizia.",
+    "savedTitle": "Ultima analisi del {date}",
+    "savedText": "Esplora il disco com’era allora. In memoria resta una sola analisi: caricando questa, quella attuale viene messa da parte, ma resta salvata su questo computer.",
+    "readOnlyStrip": "Analisi salvata del {date}. Le dimensioni potrebbero essere cambiate da allora.",
+    "openSaved": "Apri la mappa salvata",
+    "tip": "{size} · {percent}% di {name}",
+    "average": "{size} in media",
+    "shareIn": "{percent}% di {name}",
+    "enter": "Apri",
+    "upTo": "Sali a {name}",
+    "inside": "Dentro",
+    "mixed": {
+      "one": "Per lo più {category}; {count} categoria all’interno",
+      "other": "Per lo più {category}; {count} categorie all’interno"
+    },
+    "rule": "Regola «{rule}»",
+    "small": "Elementi piccoli, insieme",
+    "locked": "Protetto",
+    "level": "Dentro {name}, {size}",
+    "enterFailed": "Impossibile leggere {name}. Sei ancora in {here}.",
+    "gapMissing": "Windows conta {size} in più di questa mappa: spazio di sistema o cartelle che non si possono vedere senza i permessi di amministratore.",
+    "gapExtra": "La mappa somma {size} in più di quanto conta Windows: alcuni file condividono lo spazio.",
+    "hintMouse": "Il clic seleziona, il doppio clic apre.",
+    "smallLoading": "Lettura degli elementi piccoli…"
+  },
+  "titlebar": {
+    "minimize": "Riduci a icona",
+    "maximize": "Ingrandisci",
+    "restore": "Ripristina",
+    "close": "Chiudi",
+    "help": "Guida"
+  },
+  "language": {
+    "label": "Lingua"
+  },
+  "settings": {
+    "loading": "Lettura delle impostazioni…",
+    "loadError": "Impossibile leggere le impostazioni.",
+    "readOnly": "Le impostazioni sono in sola lettura: le modifiche non verranno salvate.",
+    "fileRejected": "Il file delle impostazioni conteneva un valore non valido e si usano quelle predefinite. Dettaglio tecnico: {reason}",
+    "saveError": "La modifica non è stata salvata: {reason}",
+    "language": {
+      "heading": "Lingua"
+    },
+    "patterns": {
+      "heading": "Motivi oltre al colore",
+      "hint": "Aggiunge strisce e puntini alle barre, alla mappa e ai badge, così non dipendi dal colore.",
+      "forced": "Sempre attivi finché Windows usa un tema a contrasto elevato."
+    },
+    "size": {
+      "heading": "Dimensione mostrata",
+      "hint": "Su disco è lo spazio che i file occupano davvero; logica è la somma dei byte di ogni file.",
+      "disk": "Su disco",
+      "logical": "Logica"
+    },
+    "theme": {
+      "heading": "Tema",
+      "hint": "Sistema segue la modalità chiara o scura di Windows.",
+      "system": "Sistema",
+      "light": "Chiaro",
+      "dark": "Scuro"
+    },
+    "updates": {
+      "toggle": "Cerca aggiornamenti all’apertura dell’app",
+      "hint": "Non installa mai nulla senza chiedertelo.",
+      "checkNow": "Controlla ora",
+      "checking": "Controllo in corso…",
+      "upToDate": "Hai l’ultima versione.",
+      "disabled": "Gli aggiornamenti sono disattivati.",
+      "failed": "Ora non è stato possibile fare il controllo; verrà ritentato la prossima volta.",
+      "available": "È disponibile una nuova versione: {version}."
+    },
+    "data": {
+      "heading": "Dati locali",
+      "hint": "Preferenze, cartelle da non toccare, permessi, le analisi salvate di ogni disco, un riepilogo di ogni analisi (cronologia dello spazio usato) e il registro delle operazioni sono conservati solo su questo computer.",
+      "delete": "Elimina i dati locali…",
+      "confirmTitle": "Eliminare i dati locali?",
+      "confirmBody": "Vengono eliminati preferenze, cartelle da non toccare, permessi, analisi salvate, cronologia delle analisi e registro delle operazioni. Le impostazioni tornano a quelle predefinite.",
+      "confirmTasks": "Vengono rimosse anche le attività pianificate di Spacewise in Windows.",
+      "confirmTasksKept": "Le attività pianificate di Windows non vengono toccate: questa versione portatile non ne crea.",
+      "tasksKept": "Le attività pianificate non sono state toccate.",
+      "confirm": "Elimina",
+      "cancel": "Annulla",
+      "working": "Eliminazione in corso…",
+      "error": "Impossibile eliminare i dati: {reason}",
+      "resultHeading": "Dati locali eliminati",
+      "files": "File rimossi: {count}",
+      "dirs": "Cartelle rimosse: {count}",
+      "failed": {
+        "one": "Impossibile rimuovere {count} elemento:",
+        "other": "Impossibile rimuovere {count} elementi:"
+      },
+      "tasksRemoved": "Attività pianificate rimosse: {count}",
+      "tasksFailed": {
+        "one": "Impossibile rimuovere {count} attività pianificata:",
+        "other": "Impossibile rimuovere {count} attività pianificate:"
+      },
+      "close": "Chiudi"
+    },
+    "exclusions": {
+      "heading": "Cartelle da non toccare",
+      "hint": "Vengono misurate, ma Spacewise non suggerisce mai di pulirle né le elimina.",
+      "syntax": "Scrivi un percorso assoluto. Puoi usare * (qualsiasi testo dentro un nome), ? (un carattere), ** (un numero qualsiasi di cartelle) e variabili come %USERPROFILE% o %LOCALAPPDATA%. Maiuscole e minuscole non contano.",
+      "empty": "Non ne hai messa da parte nessuna.",
+      "listLabel": "Cartelle da non toccare",
+      "label": "Percorso o schema",
+      "placeholder": "%LOCALAPPDATA%\\Projects\\**",
+      "add": "Aggiungi",
+      "remove": "Rimuovi",
+      "count": "{count} di {max}",
+      "full": "Ce ne sono già {max}, il massimo. Rimuovine una per aggiungerne un’altra.",
+      "syntaxTitle": "Come scrivere un percorso o uno schema"
+    },
+    "saved": {
+      "heading": "Analisi salvate",
+      "hint": "L’ultima analisi di ogni disco, per poterla esplorare più tardi. Contiene nomi e dimensioni, mai il contenuto dei file.",
+      "reading": "Misurazione delle analisi salvate…",
+      "readError": "Impossibile leggere la dimensione delle analisi salvate.",
+      "none": "Non ci sono analisi salvate.",
+      "size": {
+        "one": "Analisi salvata: {count}, occupa {size}.",
+        "other": "Analisi salvate: {count}, occupano {size}."
+      },
+      "delete": "Elimina le analisi…",
+      "working": "Eliminazione in corso…",
+      "deleted": "Le analisi salvate sono state eliminate.",
+      "error": "Impossibile eliminare le analisi salvate: {reason}",
+      "confirmTitle": "Eliminare le analisi salvate?",
+      "confirmBody": "Per rivedere la mappa di un disco dovrai analizzarlo di nuovo. Nessun altro file viene toccato.",
+      "confirm": "Elimina"
+    },
+    "group": {
+      "label": "Gruppi di impostazioni",
+      "general": "Generali",
+      "cleaning": "Cosa viene pulito",
+      "advanced": "Avanzate",
+      "privacy": "Privacy"
+    },
+    "tools": {
+      "heading": "Strumenti consentiti",
+      "hint": "Programmi che Spacewise non conosceva e che hai consentito. Il permesso vale solo per quel file preciso.",
+      "loading": "Lettura dei permessi…",
+      "loadError": "Impossibile leggere i permessi. Restano comunque salvati.",
+      "empty": "Non ne hai consentito nessuno.",
+      "noData": "Nessun dettaglio",
+      "before": "consentito prima della versione 0.4",
+      "allowed": "consentito il {date}",
+      "revoke": "Rimuovi il permesso",
+      "revoked": "Permesso rimosso. Spacewise te lo chiederà di nuovo.",
+      "error": "Impossibile rimuovere il permesso: {reason}"
+    },
+    "schedule": {
+      "hint": "Impostala in Pulizia, con «Pianifica…».",
+      "go": "Vai a Pulizia"
+    },
+    "accent": {
+      "heading": "Colore di risalto",
+      "hint": "Per i link, ciò che è selezionato e il tono dell’intera finestra.",
+      "spacewise": "Spacewise",
+      "windows": "Windows"
+    },
+    "material": {
+      "heading": "Sfondo della finestra",
+      "hint": "Nella barra laterale e nella barra del titolo. Mica prende i colori dello sfondo del desktop; Acrilico mostra una sfocatura di ciò che sta dietro.",
+      "solid": "Tinta unita",
+      "mica": "Mica",
+      "acrylic": "Acrilico",
+      "blocked": {
+        "windows": "Questa versione di Windows non lo ha. Lo sfondo resta in tinta unita.",
+        "transparency": "Gli effetti di trasparenza sono disattivati in Windows. Attivali in Impostazioni, Personalizzazione, Colori.",
+        "contrast": "Con un tema a contrasto elevato di Windows lo sfondo resta in tinta unita."
+      }
+    },
+    "crash": {
+      "heading": "Invia segnalazioni di errore",
+      "hint": "Se Spacewise ha un errore, lo invia alla sua pagina pubblica su GitHub. Non include mai percorsi, nomi di file né chi sei.",
+      "ask": "Chiedi",
+      "always": "Sempre",
+      "never": "Mai",
+      "what": "Vedi cosa viene inviato",
+      "fields": "La versione di Spacewise e se è installata o portatile, la build di Windows, il tipo di processore, la lingua, quale parte del programma è andata in errore, il messaggio di errore fisso e un numero casuale per quella segnalazione. Nient’altro.",
+      "failed": "Impossibile salvare la modifica.",
+      "session": "Spacewise non è riuscito a salvare la tua scelta: vale solo finché non chiudi l’app. La prossima volta tornerà quella impostata prima."
+    }
+  },
+  "update": {
+    "title": "È disponibile una nuova versione",
+    "body": "È disponibile la versione {version} di Spacewise. Vuoi installarla?",
+    "notes": "Novità",
+    "install": "Installa",
+    "later": "Non ora",
+    "installing": "Installazione in corso…",
+    "error": "Impossibile installare l’aggiornamento: {reason}",
+    "portable": "La versione portatile non si aggiorna da sola. Scarica quella nuova dalla pagina dei rilasci:",
+    "close": "Chiudi",
+    "openReleases": "Apri la pagina dei download",
+    "portableStage": "Questa copia portatile può scaricare quella nuova, controllarne la firma e sostituire i propri programmi alla prossima apertura di Spacewise.",
+    "stage": "Scarica",
+    "staging": "Download in corso…",
+    "staged": "Pronto: la versione {version} verrà applicata alla prossima apertura di Spacewise."
+  },
+  "cleanup": {
+    "loading": "Ricerca di ciò che si può pulire…",
+    "error": "Impossibile leggere ciò che si può pulire.",
+    "empty": "Su questo disco non c’è nulla da pulire.",
+    "informative": {
+      "removable_volume": "Disco rimovibile senza Cestino: solo informativo, da qui non viene pulito.",
+      "requires_admin": "Richiede i permessi di amministratore: solo informativo.",
+      "dangerous": "Pericoloso da toccare: solo informativo.",
+      "network_volume": "Disco di rete: solo informativo, non viene mai pulito.",
+      "protected": "È un’area protetta: Spacewise non la tocca."
+    },
+    "copy": "Copia",
+    "copied": "Copiato",
+    "copyFailed": "Impossibile copiare",
+    "openSettings": "Apri Impostazioni",
+    "preview": {
+      "verification": {
+        "verified": "Strumento verificato",
+        "unknown": "Versione che Spacewise non riconosce ancora: serve il tuo permesso",
+        "untrusted": "Non attendibile: non verrà eseguito",
+        "not_verified": "Non verificato: non verrà eseguito",
+        "blocked": "Al momento non si può pulire"
+      },
+      "reasons": {
+        "revocation_unchecked": "Non è stato possibile controllare la revoca della firma",
+        "folder_writable": "La cartella è scrivibile dal tuo utente: {path}",
+        "cannot_read_permissions": "Impossibile leggere i permessi di {path}: {error}",
+        "version_not_in_table": "La versione {version} di {tool} non è nella tabella delle versioni note",
+        "not_signed": "{exe} non è firmato",
+        "hash_unavailable": "{exe}: non è stato possibile calcolare l’hash",
+        "local_build": "{exe} è una build locale senza un hash pubblicato",
+        "unexpected_publisher": "{exe} è firmato da «{publisher}», che non è un editore atteso, e il suo hash non è nella tabella",
+        "hash_not_in_table": "{exe}: versione non presente nella tabella (sha256 {sha256})",
+        "hash_of_other_version": "{exe} non ha l’hash di {key} {version} (è l’hash di un’altra versione nota oppure è stato modificato)",
+        "hash_of_other": "{exe} ha l’hash di {other}",
+        "publisher_mismatch": "L’editore «{publisher}» non è quello atteso («{expected}»)",
+        "signature_unreadable": "Firma senza un firmatario leggibile",
+        "signature_modified": "La firma non corrisponde al file (è stato modificato)",
+        "signature_invalid": "Firma non valida (0x{code})",
+        "cannot_hold_folder": "Impossibile bloccare la cartella «{rel}» senza condivisione in scrittura: {error}",
+        "cannot_hold_file": "Impossibile bloccare «{rel}» senza condivisione in scrittura: {error}",
+        "cannot_hold_exe": "Impossibile bloccare {path} senza condivisione in scrittura: {error}",
+        "name_altered": "{path} ha un nome che Windows altera quando lo avvia (un punto o uno spazio finale, oppure un nome riservato)",
+        "no_js_entry": "Lo strumento non ha un punto di ingresso JS",
+        "no_package_folder": "La cartella del pacchetto non è stata trovata",
+        "no_site_packages": "La cartella site-packages non è stata trovata",
+        "cannot_read_folder": "Impossibile leggere la cartella «{rel}»: {error}",
+        "reparse_point": "Punto di analisi (reparse point) dentro il pacchetto: «{rel}»",
+        "folder_too_deep": "La cartella del pacchetto è troppo profonda in «{prefix}»",
+        "cannot_list": "Impossibile elencare «{prefix}»: {error}",
+        "non_utf8_name": "Nome non UTF-8 dentro «{prefix}»",
+        "cannot_read": "Impossibile leggere «{rel}»: {error}",
+        "too_many_entries": "Il pacchetto ha troppi elementi",
+        "unexpected_entry": "Elemento inatteso dentro il pacchetto: «{rel}»",
+        "cannot_hash": "Impossibile calcolare l’hash di «{rel}»: {error}",
+        "marker_too_large": "Il marcatore «.corepack» supera i 4 KiB",
+        "package_mismatch": "Il pacchetto non corrisponde alla sua versione nella tabella: {details}",
+        "package_recheck_failed": "Il pacchetto non risulta più verificato dopo l’esecuzione: {why}",
+        "package_list_changed": "L’elenco dei file del pacchetto è cambiato durante l’esecuzione (un file è comparso, scomparso o cambiato)",
+        "package_json_invalid": "package.json non è un JSON valido",
+        "package_json_no_version": "package.json non ha una versione valida",
+        "package_json_missing": "package.json manca",
+        "package_version_unknown": "Versione del pacchetto sconosciuta: {error}",
+        "pip_version_unknown": "Versione di pip sconosciuta: ci sono {count} cartelle pip-*.dist-info",
+        "corepack_not_found": "Il pacchetto corepack non è stato trovato",
+        "lkg_not_found": "corepack lastKnownGood.json non è stato trovato",
+        "lkg_unreadable": "Impossibile leggere corepack lastKnownGood.json",
+        "lkg_malformed": "corepack lastKnownGood.json è malformato",
+        "lkg_too_large": "corepack lastKnownGood.json supera {max} byte",
+        "lkg_no_version": "corepack lastKnownGood.json non ha una versione per {tool}",
+        "lkg_invalid_version": "corepack lastKnownGood.json ha una versione non valida",
+        "not_in_corepack_cache": "{tool} {version} non è nella cache di corepack",
+        "config_file": "Il file di configurazione {path} può cambiare ciò che fa lo strumento. Spostalo o rinominalo per poter pulire",
+        "config_global_json": "Il file {path} potrebbe selezionare un’altra versione di .NET",
+        "config_package_manager": "Il file {path} richiede una versione specifica dello strumento",
+        "store_moved": "La cartella {path} è un collegamento a un altro posto oppure non si può aprire: non viene pulita, così non si elimina nulla dove non si deve",
+        "config_unreadable": "Impossibile leggere il file di configurazione {path}"
+      },
+      "sha": "SHA-256"
+    },
+    "permanent": {
+      "titleSize": "Elimina {size} per sempre",
+      "intro": "Non si può annullare: viene eliminato senza passare dal Cestino.",
+      "next": "Windows ti chiederà poi la conferma finale.",
+      "step1": "Passaggio 1 di 2",
+      "continue": "Continua"
+    },
+    "results": {
+      "skippedNoReason": "non è stato possibile pulirlo",
+      "abandoned": "Una pulizia precedente è rimasta incompleta; è stata chiusa prima di iniziare questa.",
+      "logErrors": {
+        "one": "Si è verificato {count} errore durante la scrittura del registro.",
+        "other": "Si sono verificati {count} errori durante la scrittura del registro."
+      },
+      "untrustedAfter": "Lo strumento è cambiato dopo il controllo: {reason}",
+      "notRun": {
+        "hash_changed": "lo strumento è cambiato da quando è stato preparato l’elenco; scegli di nuovo e continua",
+        "not_verified": "non è stato possibile verificare che lo strumento sia affidabile",
+        "manual_approval_not_allowed": "lo strumento richiede la tua approvazione e una pulizia pianificata non può chiederla",
+        "guide": "lo strumento non è stato trovato su questo computer",
+        "blocked": "un file di configurazione potrebbe cambiare quale programma viene eseguito",
+        "error": "non è stato possibile avviare lo strumento",
+        "no_runner": "questa pulizia non ha nessuno strumento da eseguire",
+        "tool_in_use": "un altro programma sta usando questa cache (per esempio un server MCP avviato con uvx). Chiudilo e riprova",
+        "cancelled": "l’hai fermata mentre era in corso; non è stata completata"
+      }
+    },
+    "result": {
+      "dryRun": "Simulato",
+      "recycled": "Spostato nel Cestino",
+      "contentsRecycled": "Il contenuto è andato nel Cestino; la cartella resta",
+      "freed": "Liberato",
+      "partiallyFreed": "Liberato in parte",
+      "notRecycled": "Il Cestino non l’ha preso; resta dov’era",
+      "skipped": "Saltato",
+      "failed": "Non riuscito",
+      "commandRan": "Comando eseguito",
+      "other": "Altro risultato",
+      "notRun": "Non pulito",
+      "nothing": "Non c’era nulla da pulire",
+      "notStarted": "Non avviato"
+    },
+    "bin": {
+      "empty": "Svuota Cestino…",
+      "title": "Svuota il Cestino di {drive}",
+      "text": "Elimina tutto ciò che c’è nel Cestino, non solo ciò che Spacewise ha spostato. Non si può annullare.",
+      "confirm": "Svuota",
+      "done": "Cestino svuotato",
+      "cancelled": "Annullato: il Cestino non è stato svuotato.",
+      "hint": "Svuotandolo elimini tutto ciò che contiene, per sempre.",
+      "titleSize": "Svuota il Cestino di {drive}: {size}",
+      "others": "I Cestini degli altri dischi non vengono toccati.",
+      "step": "Passaggio 1 di 2",
+      "working": "Svuotamento…",
+      "workingText": "Svuotamento del Cestino di {drive}… Con molti file può richiedere qualche minuto; quando finisce vedrai quanto spazio è stato liberato.",
+      "doneMeasured": "Cestino svuotato: {size} in più liberi.",
+      "busy": "È in corso un’altra pulizia. Il Cestino non è stato svuotato.",
+      "changed": "Il Cestino è cambiato da quando ti è stato chiesto. Non è stato eliminato nulla: controlla la dimensione e riprova.",
+      "failed": "Impossibile svuotare il Cestino."
+    },
+    "missing": {
+      "Projects": "La tua cartella dei progetti non è stata trovata. Le regole che puliscono i progetti (per esempio node_modules) restano disattivate.",
+      "SteamLibrary": "La tua libreria di Steam non è stata trovata. Steam è installato, ma le regole per i suoi giochi restano disattivate.",
+      "choose": "Scegli cartella",
+      "saved": "Cartella salvata. Analizza di nuovo il disco perché venga conteggiata.",
+      "cancelled": "Nessuna cartella scelta.",
+      "error": "Impossibile salvare la cartella: {reason}",
+      "region": "Cartelle mancanti"
+    },
+    "elevated": {
+      "detail": "{deleted} eliminati, {kept} conservati, {failed} con errori",
+      "result": {
+        "done": "Fatto: {size} liberati.",
+        "partial": "Fatto in parte: {size} liberati; qualcosa non è stato possibile eliminarlo.",
+        "nothing": "Non c’era nulla da eliminare.",
+        "in_use": "Alcuni file sono in uso. Chiudi i programmi che li usano e riprova.",
+        "failed": "Impossibile completare.",
+        "cancelled": "Non avviata: hai fermato la pulizia."
+      }
+    },
+    "scanNow": "Analizza ora",
+    "title": "Pulisci",
+    "analyzed": "Analizzato {when}",
+    "when": {
+      "today": "oggi alle {time}",
+      "date": "il {date} alle {time}"
+    },
+    "scanning": "Analisi in corso…",
+    "needsScan": "Analizza questo disco per vedere cosa si può pulire.",
+    "needsFreshScan": "Per pulire serve un’analisi recente: i file potrebbero essere cambiati dall’ultima.",
+    "upTo": "fino a {size}",
+    "folders": {
+      "one": "{count} cartella",
+      "other": "{count} cartelle"
+    },
+    "foldersOf": "Cartelle di {name}",
+    "chooseAll": "Scegli tutto: {name}",
+    "pick": "Scegli cosa pulire",
+    "pickHint": "Non hai ancora scelto nulla.",
+    "chosen": {
+      "one": "{count} pulizia scelta",
+      "other": "{count} pulizie scelte"
+    },
+    "continue": "Continua",
+    "preparing": "Preparazione dell’elenco…",
+    "cancel": "Annulla",
+    "close": "Chiudi",
+    "group": {
+      "recreate": "Si ricrea da sé",
+      "recreateText": "I programmi lo creano di nuovo quando serve.",
+      "look": "Controllalo prima",
+      "lookText": "Potrebbe servirti ancora.",
+      "admin": "Richiede amministratore",
+      "adminText": "Viene pulito a parte e Windows chiederà il permesso. Salta il Cestino: non si può recuperare.",
+      "bin": "Cestino",
+      "binText": "Ciò che hai già eliminato occupa spazio finché non svuoti il Cestino.",
+      "manual": "Da fare a mano ({count})",
+      "manualText": "Spacewise non lo fa al posto tuo. Copia il comando ed eseguilo tu, oppure apri la schermata di Windows.",
+      "adminBlocked": "Le pulizie che richiedono i permessi di amministratore non sono disponibili da questa cartella: altri account di questo PC possono scriverci. Sposta Spacewise in una cartella che solo tu puoi modificare, per esempio dentro la tua cartella utente.",
+      "protected": {
+        "one": "Protetta: {count} cartella",
+        "other": "Protette: {count} cartelle"
+      },
+      "moreZones": "E altre {count}."
+    },
+    "admin": {
+      "none": "Non hai scelto nulla in questo gruppo.",
+      "chosen": "Scelti: {size}",
+      "run": "Pulisci come amministratore…",
+      "whole": "Questa pulizia viene eseguita per intero: non si possono escludere cartelle."
+    },
+    "notice": {
+      "changed": "L’analisi è cambiata e il tuo elenco non è più valido. Non è stato eliminato nulla. Scegli di nuovo.",
+      "busy": "È in corso un’altra pulizia. Non è stato eliminato nulla.",
+      "cancelled": "Hai annullato. Non è stato eliminato nulla.",
+      "failed": "Impossibile preparare la pulizia. Non è stato eliminato nulla. {error}",
+      "runFailed": "La pulizia è stata interrotta: {error}. Controlla la Cronologia per vedere cosa è stato pulito.",
+      "approved": "Permesso salvato. Ora è nell’elenco.",
+      "notApproved": "Non l’hai consentito: quella pulizia resta esclusa."
+    },
+    "confirm": {
+      "title": "Ecco cosa verrà pulito",
+      "subtitle": "Non è ancora stato eliminato nulla.",
+      "binFigure": "Va nel Cestino: occupa ancora spazio finché non lo svuoti",
+      "freeFigure": "Liberato alla conferma",
+      "freeSame": "Nulla finché non svuoti il Cestino",
+      "freeMore": "{size} in più",
+      "list": "Pulizie scelte",
+      "andMore": "e altre {count}",
+      "byTool": "Pulito da {tool}",
+      "appRuns": "Spacewise lo esegue quando confermi; non devi copiare nulla.",
+      "toBin": "Nel Cestino",
+      "toForever": "Per sempre",
+      "toolDecides": "Spacewise esegue {tool} quando confermi e {tool} decide ciò che non serve. Salta il Cestino.",
+      "includes": "Include ciò che c’è dentro: {names}.",
+      "notBack": "Non si ricrea da sé.",
+      "shaders": "La prossima volta che apri ogni gioco, il caricamento potrebbe richiedere diversi minuti.",
+      "files": "Vedi i file",
+      "filesOf": "Vedi i file di {name}",
+      "details": "Dettagli",
+      "detailsOf": "Dettagli di {name}",
+      "remove": "Rimuovi",
+      "removeOf": "Rimuovi {name}",
+      "command": "Comando",
+      "program": "Programma",
+      "check": "Controllo",
+      "how": "Come viene pulito",
+      "byHand": "Per farlo a mano",
+      "howBin": "Spostato nel Cestino di Windows. Si può ripristinare finché non lo svuoti.",
+      "howForever": "Eliminato senza passare dal Cestino. Non si può recuperare.",
+      "folders": "Cartelle",
+      "simulate": "Simula senza eliminare",
+      "simulated": "Simulazione superata: verrebbero puliti {size}. Non è stato eliminato nulla.",
+      "simulatedPart": "Simulazione: ne verrebbero puliti {count} su {total}. Non è stato eliminato nulla.",
+      "simulateFailed": "Impossibile simulare: {error}",
+      "forever": "Elimina per sempre, saltando il Cestino",
+      "nothing": "Non è rimasto nulla che si possa pulire.",
+      "onlyPending": "Consenti {tool}, oppure torna indietro e scegli altro.",
+      "allow": "Consenti {tool}…",
+      "back": "Torna alla scelta",
+      "hintBin": "Puoi ripristinarlo dal Cestino.",
+      "goBin": "Sposta {size} nel Cestino",
+      "hintTool": "Salta il Cestino e non si può annullare.",
+      "goTool": "Pulisci con {tool}",
+      "hintBoth": "Ciò che va nel Cestino si può ripristinare. Ciò che pulisce {tool} no.",
+      "goChosen": {
+        "one": "Esegui {count} pulizia",
+        "other": "Esegui {count} pulizie"
+      },
+      "hintForever": "{size} verranno eliminati per sempre.",
+      "goForever": "Continua con l’eliminazione definitiva…",
+      "pending": "Serve il tuo permesso ({count})",
+      "pendingText": "Spacewise non riconosce ancora questa versione di {tool}. Se l’hai installata tu, puoi consentirla ed entrerà nell’elenco.",
+      "leaveOut": "Escludi",
+      "pendingOut": {
+        "one": "Una pulizia resta esclusa finché non la consenti.",
+        "other": "{count} pulizie restano escluse finché non le consenti."
+      },
+      "stopped": "Non verranno puliti ({count})",
+      "blocked": "Al momento non si può pulire con {tool}. Quando avrai risolto la causa, torna indietro, scegli e continua di nuovo.",
+      "untrusted": "Spacewise non ha potuto verificare che {tool} sia affidabile, quindi non lo esegue. Reinstallalo dal sito ufficiale e analizza di nuovo.",
+      "notInstalled": "{tool} non è stato trovato su questo computer. Se lo installi, analizza di nuovo.",
+      "binTooBig": "Il Cestino di {drive} può contenere al massimo {capacity} e tu stai inviando {size}. Ciò che non ci sta, Windows lo elimina per sempre senza chiedere, compresa una parte di ciò che invii adesso.",
+      "binTooBigFix": "Puoi eliminarlo per sempre in piena consapevolezza, oppure tornare indietro e inviarne meno.",
+      "binTooBigLess": "Torna indietro e invia meno: svuotare prima il Cestino non serve, il limite è lo stesso.",
+      "binPurge": "Il Cestino di {drive} può contenere al massimo {capacity}. Per fare spazio, Windows eliminerà per sempre gli elementi più vecchi che contiene già (circa {size}).",
+      "binInstead": "Elimina per sempre invece di inviarlo al Cestino…",
+      "busy": "È in corso un’altra pulizia. Potrai continuare quando finisce.",
+      "waiting": "In attesa…",
+      "refusedNoCopy": "Spacewise non si fida di questo programma, quindi non suggerisce di eseguirlo a mano. Se è tuo, reinstallalo dal sito ufficiale e analizza di nuovo.",
+      "filesIn": {
+        "one": "{count} file in",
+        "other": "{count} file in"
+      }
+    },
+    "files": {
+      "title": "{name}: file",
+      "when": "Dall’analisi: {when}",
+      "search": "Cerca",
+      "folder": "Cartella",
+      "loading": "Lettura dei file…",
+      "error": "Impossibile leggere i file: {error}",
+      "sum": {
+        "one": "{count} file, {size}.",
+        "other": "{count} file, {size}."
+      },
+      "matched": "File: {count} su {total}, {size}.",
+      "unreadable": {
+        "one": "Impossibile leggere {count} file.",
+        "other": "Impossibile leggere {count} file."
+      },
+      "root": "Nella cartella stessa",
+      "more": "Mostra altri ({count} rimasti)",
+      "why": {
+        "protected": "protetto: non viene eliminato",
+        "excluded": "escluso da te: non viene eliminato",
+        "cloud": "solo nel cloud: qui non occupa spazio",
+        "unreadable": "non è stato possibile leggerlo",
+        "shared": "condiviso con un’altra cartella: eliminarlo non libera nulla",
+        "same_file": "lo stesso file con un altro nome: già conteggiato"
+      }
+    },
+    "tool": {
+      "checking": "Controllo dello strumento…",
+      "checkingAll": "Controllo degli strumenti…",
+      "unchecked": "Ora non è stato possibile controllare lo strumento: verrà controllato di nuovo quando continui.",
+      "ready": "Spacewise lo pulisce con {tool}, che è verificato.",
+      "missing": "Non verrà pulito: {tool} non è installato su questo computer. Non è conteggiato nel totale.",
+      "approval": "Spacewise non riconosce ancora questa versione di {tool}. Puoi consentirne l’uso; finché non lo fai, questa pulizia non è conteggiata nel totale.",
+      "refused": "Non l’hai consentito: resta escluso.",
+      "untrusted": "Non verrà pulito: Spacewise non ha potuto verificare che {tool} sia affidabile. Non è conteggiato nel totale.",
+      "not_verified": "Non verrà pulito: non è stato possibile verificare {tool}. Non è conteggiato nel totale.",
+      "blocked": "Ora non verrà pulito: un file di configurazione cambierebbe quale programma viene eseguito come {tool}. Non è conteggiato nel totale.",
+      "held": {
+        "one": "Una pulizia ({size}) è esclusa per ora e non è conteggiata nel totale. La sua riga ne spiega il motivo.",
+        "other": "{count} pulizie ({size}) sono escluse per ora e non sono conteggiate nel totale. Ogni riga ne spiega il motivo."
+      },
+      "asking": "Preparazione del permesso per {tool}. Rispondi nella finestra di Windows.",
+      "rechecking": "Permesso concesso. Nuovo controllo di {tool}…"
+    },
+    "feed": {
+      "title": "Cosa è già stato fatto",
+      "freed": "Liberati {size}",
+      "done": "Fatto; non è stato possibile misurare quanto ha liberato",
+      "toBin": "{size} nel Cestino",
+      "overflowed": "Non ci stava nel Cestino: Windows lo ha eliminato per sempre ({size})",
+      "nothing": "Non c’era nulla da pulire",
+      "failed": "Non pulito:"
+    },
+    "run": {
+      "starting": "Avvio della pulizia",
+      "asks": "Se Windows chiede conferma, rispondi nella sua finestra.",
+      "wait": "Ultimo controllo dell’elenco.",
+      "toBin": "Spostamento nel Cestino: {at} di {total}",
+      "cleaning": "Pulizia: {at} di {total}",
+      "of": ", {at} di {total}",
+      "progress": "Avanzamento della pulizia",
+      "stop": "Ferma",
+      "stopping": "Arresto…",
+      "stopText": "Termina lo strumento in esecuzione; se sta spostando una cartella, finisce quella cartella. Il resto non viene avviato.",
+      "strip": "Pulizia di {drive}",
+      "stripCount": "Pulizia di {drive}: {at} di {total}",
+      "stripPartly": "La pulizia di {drive} è stata eseguita solo in parte.",
+      "stripDone": "La pulizia di {drive} è terminata.",
+      "see": "Vedi",
+      "seeResult": "Vedi il risultato",
+      "uvSlow": "uv controlla uno per uno i file della sua cache: se sono tanti può richiedere diversi minuti e nel frattempo non scrive quasi nulla.",
+      "stepTime": "Questo passaggio",
+      "totalTime": "In totale"
+    },
+    "done": {
+      "driveOf": "Pulizia di {drive}",
+      "overflowed": "{size} non ci stavano nel Cestino e Windows li ha eliminati per sempre: non si possono ripristinare.",
+      "rowOverflowed": "Non ci stava nel Cestino: Windows lo ha eliminato per sempre",
+      "more": "{size} in più liberi",
+      "inBin": "{size} nel Cestino",
+      "binHint": "Occupano ancora spazio finché non lo svuoti.",
+      "binStill": "{size} sono nel Cestino e occupano spazio finché non lo svuoti.",
+      "binEmpty": "Il Cestino di {drive} è vuoto. Ora ci sono {size} liberi.",
+      "gainToo": "Inoltre, {size} in più liberi.",
+      "freeNow": "{drive} ora ha {size} liberi.",
+      "estimated": "Sono stati liberati circa {size}; non è stato possibile misurarlo sul disco.",
+      "estimatedPart": "Sono stati liberati almeno {size}; non è stato possibile misurarlo sul disco.",
+      "stale": "L’elenco è cambiato dopo questa pulizia. Per riprovare, scegli di nuovo in Pulizia.",
+      "unmeasured": "Non è stato possibile misurare lo spazio liberato.",
+      "nothing": "Non è stato eliminato nulla.",
+      "stopped": "Hai fermato la pulizia",
+      "some": "{count} su {total} puliti",
+      "partly": "È stata pulita solo una parte",
+      "none": "Non è stato pulito nulla",
+      "finished": "Pulizia terminata",
+      "failedList": "Non pulito",
+      "failedRow": "Non pulito",
+      "partlyRow": "Pulito solo in parte",
+      "stay": {
+        "one": "{count} elemento è ancora al suo posto",
+        "other": "{count} elementi sono ancora al loro posto"
+      },
+      "binPart": "Una parte è nel Cestino e occupa spazio finché non lo svuoti.",
+      "doneList": "Pulito",
+      "byTool": "Pulito da {tool}.",
+      "rowBin": "Nel Cestino.",
+      "rowBinEmpty": "È passato dal Cestino, ora vuoto.",
+      "rowForever": "Eliminato per sempre.",
+      "rowClean": "Era già sparito oppure non c’era nulla da pulire.",
+      "waiting": "Non avviato: {names}.",
+      "adviceInUse": "Chiudi il programma che lo usa e riprova.",
+      "adviceDenied": "Prova a chiudere i programmi aperti; se non cambia nulla, lascialo stare.",
+      "adviceChanged": "Analizza di nuovo prima di riprovare.",
+      "retry": "Riprova ciò che non è riuscito",
+      "leave": "Lascialo lì per ora",
+      "back": "Torna a Pulizia",
+      "leftRow": "Ti sei fermato prima della fine: {count} cartelle su {total}.",
+      "stoppedFreed": "l’hai fermata a metà; prima ha liberato {size}",
+      "took": "ha richiesto {time}"
+    },
+    "schedule": "Pianifica…",
+    "terminal": {
+      "title": "Vista terminale",
+      "output": "Cosa rispondono gli strumenti",
+      "working": "{tool} è al lavoro.",
+      "quiet": "{tool} non ha ancora scritto nulla, ma sta ancora lavorando.",
+      "freed": "{size} liberati finora",
+      "figure": "Lo strumento può contare due volte i file condivisi. La cifra di cui fidarsi è quella dell’elenco: ciò che il disco ha guadagnato."
+    }
+  },
+  "schedule": {
+    "title": "Pulizia pianificata",
+    "intro": "Spacewise non resta aperto: Windows esegue la pulizia all’ora scelta, solo come tuo utente e senza privilegi di amministratore.",
+    "portable": "La pianificazione richiede la versione installata, oppure questa copia portatile con il file «portable», su un disco fisso e in una cartella in cui puoi scrivere solo tu.",
+    "loading": "Caricamento delle attività…",
+    "loadError": "Impossibile leggere le attività pianificate.",
+    "empty": "Non ci sono ancora attività pianificate.",
+    "new": "Nuova attività",
+    "edit": "Modifica",
+    "delete": "Elimina",
+    "save": "Salva",
+    "cancel": "Annulla",
+    "formNew": "Nuova attività pianificata",
+    "formEdit": "Modifica attività pianificata",
+    "drive": "Disco:",
+    "frequency": "Frequenza",
+    "daily": "Ogni giorno",
+    "weekly": "Giorni scelti",
+    "days": "Giorni",
+    "time": "Ora",
+    "timePick": "Scegli l’ora da un pannello",
+    "hours": "Ore",
+    "minutes": "Minuti",
+    "when": "{frequency}. Prossima esecuzione: {next}",
+    "missingTask": "L’attività di Windows manca o non è leggibile; salvala di nuovo per ricrearla.",
+    "rules": "Pulisce:",
+    "rulesLegend": "Cosa può pulire (solo elementi sicuri)",
+    "rulesNone": "Analizza il disco per scegliere cosa pulire.",
+    "rulesHelp": "Vengono proposti solo elementi sicuri. Quelli che usano uno strumento esterno vengono eseguiti solo se in quel momento è verificato.",
+    "confirmTitle": "Elimina l’attività pianificata",
+    "confirmText": "Eliminare questa attività? Windows smetterà di eseguirla.",
+    "confirmDelete": "Sì, elimina",
+    "banner": {
+      "title": "Ultima esecuzione pianificata:",
+      "dismiss": "Chiudi l’avviso"
+    },
+    "mode": {
+      "label": "Modalità",
+      "scanOnly": "Analizza e avvisa soltanto",
+      "clean": "Pulisci",
+      "help": "«Analizza e avvisa soltanto» non sposta nulla. «Pulisci» pulisce ciò che scegli: la maggior parte va nel Cestino, ma ciò che pulisce uno strumento esterno no."
+    },
+    "verification": {
+      "verified": "strumento verificato",
+      "unknown": "versione sconosciuta: saltato",
+      "untrusted": "non attendibile: saltato",
+      "not_verified": "non verificato: saltato",
+      "none": "strumento esterno, verificato al momento dell’esecuzione",
+      "blocked": "bloccato da un file di configurazione: saltato"
+    },
+    "brake": {
+      "legend": "Se sta per spostare troppo",
+      "tune": "Regola",
+      "enabled": "Salta una pulizia che sta per spostare molto più del solito",
+      "factor": "Volte la quantità abituale",
+      "minGib": "Minimo in GB",
+      "runs": "Pulizie con cui confrontare",
+      "help": "Viene saltata se sta per spostare più di quel numero di volte la quantità abituale e anche più del minimo.",
+      "summary": "Viene saltata se sta per spostare più di {factor} volte la quantità abituale e più di {size}, in base alle ultime {runs} pulizie",
+      "off": "Non viene saltata nemmeno se sta per spostare moltissimo"
+    },
+    "result": {
+      "title": "Ultima esecuzione",
+      "none": "Non è ancora stata eseguita.",
+      "unseen": "Non vista",
+      "scanned": "Analisi eseguita",
+      "cleaned": "Pulizia eseguita",
+      "skipped": "Non eseguita",
+      "invalid": "L’attività non era valida",
+      "failed": "Non riuscita",
+      "foundBytes": "Si potrebbero liberare {size}",
+      "movedBytes": "{size} nel Cestino ({done} di {total} elementi, {skipped} saltati)",
+      "reason": "Motivo:",
+      "rules": "Cosa è stato pulito",
+      "braked": "Trattenuta",
+      "brakedDetail": "stava per spostare {planned}; la quantità abituale è {reference}",
+      "warnings": "Avvisi",
+      "lockAbandoned": "L’esecuzione precedente è stata interrotta."
+    },
+    "problem": {
+      "time": "L’ora non è valida.",
+      "days": "Scegli almeno un giorno.",
+      "factor": "Il numero di volte deve essere un numero intero da 1 a 1000.",
+      "minGib": "Il minimo deve essere un numero di GB.",
+      "runs": "Le pulizie con cui confrontare devono essere un numero intero da 1 a 50.",
+      "rules": "Per pulire, scegli almeno un’opzione."
+    },
+    "error": {
+      "noDrive": "Scegli prima un disco.",
+      "save": "Impossibile salvare l’attività.",
+      "delete": "Impossibile eliminare l’attività.",
+      "needScan": "Perché un’attività pulisca, analizza prima il disco: pulirà solo ciò che approvi nell’anteprima di quell’analisi.",
+      "nothingToApprove": "L’ultima analisi non ha trovato nulla di ciò che hai scelto: non c’è ancora nulla da approvare."
+    },
+    "approval": {
+      "summary": {
+        "one": "Pulisce solo ciò che è stato approvato al momento del salvataggio: {count} elemento, {size}.",
+        "other": "Pulisce solo ciò che è stato approvato al momento del salvataggio: {count} elementi, {size}."
+      },
+      "missing": "Questa attività è stata creata con una versione precedente e non pulirà nulla finché non la salvi di nuovo: premi «Modifica», controlla ciò che è scelto e premi «Salva».",
+      "help": "Quando salvi, l’attività approva ciò che l’anteprima mostra ora per quello che hai scelto. Quando viene eseguita pulisce solo quello: tutto ciò che è nuovo o in un’altra cartella viene saltato e segnalato, e se dovesse spostare più di quanto approvato (con un margine del 10 % o di 256 MB, il maggiore dei due) non sposta nulla."
+    },
+    "day": {
+      "monday": "Lunedì",
+      "tuesday": "Martedì",
+      "wednesday": "Mercoledì",
+      "thursday": "Giovedì",
+      "friday": "Venerdì",
+      "saturday": "Sabato",
+      "sunday": "Domenica"
+    },
+    "back": "Torna all’elenco"
+  },
+  "summary": {
+    "drivesTitle": "Dischi",
+    "driveCapacity": "{free} liberi su {total}",
+    "freeWord": "liberi",
+    "mediaNvme": "SSD NVMe",
+    "mediaSsd": "SSD",
+    "mediaHdd": "HDD",
+    "analyzedToday": "Analizzato oggi alle {time}, in {duration}",
+    "analyzedOn": "Analizzato il {date} alle {time}, in {duration}",
+    "emptyTitle": "Questo disco non è ancora stato analizzato",
+    "emptyText": "L’analisi legge i nomi e le dimensioni delle cartelle per mostrare come è usato lo spazio e quanto se ne potrebbe liberare. Non viene cambiato né eliminato nulla.",
+    "reading": "Lettura di {path}",
+    "starting": "Preparazione dell’analisi…",
+    "scanWaiting": "In attesa dei primi risultati…",
+    "elapsed": "Tempo trascorso: {time}",
+    "scanElsewhereBefore": "Attendi che finisca l’analisi di ",
+    "scanElsewhereAfter": ".",
+    "scanBarTitle": "Uso per categoria (parziale)",
+    "scanAnalyzed": "{done} analizzati su circa {used} in uso",
+    "scanAnalyzedPlain": "analizzati",
+    "scanFinalizing": "Calcolo di ciò che si può liberare…",
+    "finalStepLine": "Passaggio {n} di {steps}: {what}",
+    "finalStepCount": "{what} ({done} di {total})",
+    "finalStep": {
+      "tree": "ordinamento di cartelle e dimensioni",
+      "rules": "applicazione delle regole di pulizia",
+      "protected": "ricerca degli elementi protetti all’interno",
+      "sizes": "misurazione di quanto si potrebbe liberare"
+    },
+    "scanIndeterminate": "Analisi in corso…",
+    "scanAnalyzedOf": "analizzati su circa {used} in uso",
+    "scanValueText": "{summary}, {percent} %",
+    "scanAnnounce": "Analisi in corso, {percent} % completato",
+    "scanPending": "Non ancora analizzato",
+    "scanFiles": {
+      "one": "{count} file",
+      "other": "{count} file"
+    },
+    "scanLargest": "I più grandi finora",
+    "scanTopHint": "Si aggiorna man mano. I consigli compaiono al termine.",
+    "colItem": "Elemento",
+    "cancel": "Annulla analisi",
+    "cancelling": "Annullamento…",
+    "cancelled": "Analisi annullata. Nessun risultato è stato conservato.",
+    "cancelledKept": "La nuova analisi è stata annullata; viene mostrata quella precedente.",
+    "failed": "Impossibile analizzare il disco.",
+    "busy": "È già in corso un’analisi o una pulizia.",
+    "resultError": "Impossibile leggere i risultati dell’analisi.",
+    "barTitle": "Come è usato il disco",
+    "viewAsTable": "Vedi come tabella",
+    "colCategory": "Categoria",
+    "colSize": "Dimensione",
+    "colShare": "Quota del disco",
+    "cat": {
+      "games": "Giochi",
+      "apps": "App",
+      "system": "Sistema",
+      "dev": "Sviluppo",
+      "other": "Altro",
+      "cache": "File temporanei e cache",
+      "personal": "File personali",
+      "cloud": "Cloud",
+      "unaccounted": "Sistema e spazio non attribuito",
+      "free": "Libero"
+    },
+    "usedOf": "usati su {total}",
+    "fixed": "Disco fisso",
+    "losesUnknown": "Controlla il percorso prima di toccare qualsiasi cosa: questa regola non ha una descrizione.",
+    "rule": {
+      "tempUser": "File temporanei dell’utente",
+      "cacheNpm": "Cache di npm",
+      "windowsUpdate": "Download di Windows Update",
+      "oldDownloads": "Download vecchi",
+      "hibernation": "File di ibernazione",
+      "dockerPrune": "Dati di Docker inutilizzati"
+    },
+    "loses": {
+      "tempUser": "Perdi solo ciò che un programma ha lasciato a metà; viene ricreato quando serve.",
+      "cacheNpm": "Perdi la copia locale dei pacchetti; npm li scarica di nuovo quando servono.",
+      "windowsUpdate": "Perdi i download degli aggiornamenti già fatti; Windows li scarica di nuovo.",
+      "oldDownloads": "Perdi i file che hai scaricato tempo fa; vanno nel Cestino.",
+      "hibernation": "Perdi l’ibernazione e l’avvio rapido finché non li riattivi.",
+      "dockerPrune": "Perdi le immagini inutilizzate e i container fermi. Le immagini si possono scaricare di nuovo; ciò che conteneva un container no."
+    },
+    "cleanedSince": "Hai già pulito {size} da questa analisi e non compare più nell’elenco. Analizza di nuovo per vedere il dettaglio esatto.",
+    "elevatedScan": "Analizza come amministratore…",
+    "elevatedScanHint": "Vede anche le cartelle di sistema che ora risultano «non attribuite». Windows chiederà il permesso.",
+    "elevatedBlockedHint": "Non disponibile da questa cartella: altri account di questo PC possono scriverci. Sposta Spacewise in una cartella che solo tu puoi modificare, per esempio dentro la tua cartella utente.",
+    "savedLoadError": "Impossibile leggere l’analisi salvata di questo disco, che è stata messa da parte. Analizza di nuovo il disco.",
+    "driveGone": "Il disco ha smesso di essere disponibile durante l’analisi. Controlla che sia ancora collegato e analizzalo di nuovo.",
+    "saveDiskFull": "Impossibile salvare questa analisi perché il disco è pieno. Viene conservata quella precedente di questo disco.",
+    "saveFailed": "Impossibile salvare questa analisi su questo computer. Viene conservata quella precedente di questo disco.",
+    "cleanedSinceUnknown": "Da questa analisi hai già pulito delle cose che non compaiono più nell’elenco. Non si sa quanto abbiano liberato.",
+    "savedCleanedUnknown": "Dopo quell’analisi hai pulito delle cose, ma non si sa quanto abbiano liberato.",
+    "savedCleaned": "Dopo quell’analisi hai pulito {size}; la barra mostra il disco com’era allora.",
+    "exploring": "Apertura dell’ultima analisi…",
+    "exploringText": "Su un disco grande può richiedere qualche secondo.",
+    "recoverable": {
+      "none": "Su questo disco non c’è nulla da pulire.",
+      "admin": "Resta solo qualcosa che richiede i permessi di amministratore.",
+      "recreate": "Potresti liberare {size} di ciò che si ricrea da sé",
+      "look": "E altri {size} se controlli prima.",
+      "onlyLook": "Potresti liberare {size} se controlli prima",
+      "go": "Scegli cosa pulire",
+      "bin": "Nel Cestino: {size}"
+    },
+    "oldStrip": "Analizzato {when}. Lo spazio potrebbe essere cambiato da allora: per pulire serve un’analisi recente.",
+    "seeCleanup": "Vai a Pulizia",
+    "gapExtra": "Ciò che è stato analizzato somma {size} in più di quanto conta Windows: alcuni file condividono lo spazio.",
+    "learnMore": "Scopri di più",
+    "oldFreeable": "Allora si potevano liberare {size}",
+    "freeOn": "liberi il {date}",
+    "moreScans": "Altri modi di analizzare",
+    "scanNormalHint": "Basta per quasi tutto.",
+    "elevatedMore": "Vedi di più come amministratore…"
+  },
+  "unit": {
+    "B": "B",
+    "KB": "KB",
+    "MB": "MB",
+    "GB": "GB",
+    "TB": "TB"
+  },
+  "history": {
+    "chart": {
+      "intro": {
+        "one": "{count} pulizia. Scegli una colonna per vedere cos’era.",
+        "other": "{count} pulizie. Scegli una colonna per vedere cos’erano."
+      },
+      "introLatest": {
+        "one": "La pulizia più recente. Scegli una colonna per vedere cos’era.",
+        "other": "Le {count} pulizie più recenti. Scegli una colonna per vedere cos’erano."
+      },
+      "freed": "{size} liberati",
+      "nothing": "non è stato liberato nulla",
+      "legendFreed": "Liberato",
+      "legendRecycled": "Nel Cestino"
+    },
+    "detail": {
+      "done": "Pulito",
+      "left": "Non pulito",
+      "stayed": "{size} sono rimasti",
+      "paths": {
+        "one": "{count} percorso",
+        "other": "{count} percorsi"
+      }
+    },
+    "dayUnknown": "Senza data",
+    "loading": "Lettura della cronologia…",
+    "error": "Impossibile leggere la cronologia.",
+    "cleaning": "È in corso una pulizia. La cronologia compare quando termina.",
+    "empty": {
+      "title": "Non è ancora stato pulito nulla",
+      "text": "Quando pulirai qualcosa, comparirà qui con la data, ciò che è stato pulito e quanto spazio ha liberato."
+    },
+    "dest": {
+      "recycle": "Nel Cestino",
+      "permanent": "Eliminato per sempre",
+      "tool": "Dallo strumento stesso",
+      "bin": "Cestino svuotato",
+      "note": "Avviso",
+      "cloud": "Liberato, resta nel cloud"
+    },
+    "what": {
+      "bin": "Il Cestino è stato svuotato",
+      "note": "Avviso della pulizia",
+      "cloud": "Spazio liberato su questo PC; i file restano nel cloud"
+    },
+    "unknownRule": "Un’altra pulizia",
+    "dryRun": "Simulazione",
+    "show": "Mostra gli elementi",
+    "hide": "Nascondi gli elementi",
+    "restoreHint": "Ciò che è andato nel Cestino si può ripristinare da lì, nel suo percorso originale.",
+    "reason": {
+      "vanished": "non esisteva più",
+      "inUse": "un altro programma lo stava usando",
+      "cloud": "è un file nel cloud",
+      "link": "è un collegamento o un punto di montaggio",
+      "changed": "è cambiato da quando è stato preparato l’elenco",
+      "otherVolume": "si trova su un altro disco",
+      "rootUnavailable": "non è stato possibile aprire la cartella della regola",
+      "accessDenied": "Windows non lo ha permesso",
+      "protected": "è un’area protetta",
+      "notAllowed": "l’app non può pulire lì",
+      "windowsError": "Windows ha restituito un errore",
+      "diskFull": "il disco è pieno",
+      "driveGone": "il disco non è più collegato",
+      "keptCopy": "la copia che doveva restare non c’è più",
+      "toolError": "lo strumento è terminato con un errore"
+    },
+    "export": "Esporta il registro…",
+    "exported": {
+      "one": "Registro esportato: {count} riga.",
+      "other": "Registro esportato: {count} righe."
+    },
+    "exportCancelled": "Non è stato esportato nulla.",
+    "partial": "Parziale: alcuni elementi non sono stati puliti",
+    "logHeading": "Pulizie",
+    "usage": {
+      "heading": "Come si è riempito",
+      "intro": "Spazio usato, un punto per ogni giorno con un’analisi.",
+      "loading": "Lettura delle analisi salvate…",
+      "error": "Impossibile leggere le analisi salvate.",
+      "empty": "Non ci sono ancora analisi salvate di questo disco.",
+      "usedOf": "Il {date}, {used} su {capacity}.",
+      "asTable": "Vedi come tabella",
+      "asChart": "Vedi come grafico",
+      "chartLabel": "Spazio usato su {letter}: analisi per analisi",
+      "point": "{date}: {used} usati",
+      "unreadable": "Il riepilogo salvato di questo disco non era valido e non viene mostrato. La prossima analisi ne inizia uno nuovo.",
+      "onlyOne": "Dopo una seconda analisi vedrai quali cartelle sono cresciute.",
+      "since": "Dall’analisi del {date}.",
+      "noChange": "Nessuna cartella è cambiata in modo evidente.",
+      "fromTo": "{before} → {after}",
+      "col": {
+        "date": "Analisi",
+        "used": "Usato",
+        "capacity": "Capacità"
+      },
+      "changes": "Cosa è cambiato",
+      "hint": "Scegli una cartella per vederla sulla mappa.",
+      "gone": "non esiste più",
+      "tip": "{used} su {capacity}"
+    },
+    "title": "Cronologia di {drive}",
+    "openBin": "Apri il Cestino",
+    "openBinFailed": "Impossibile aprire il Cestino. Aprilo dal desktop.",
+    "more": "Mostra le più vecchie ({count})",
+    "moreNames": "altri {count}",
+    "omitted": {
+      "one": "C’è {count} altro elemento. È nel registro esportato.",
+      "other": "Ci sono altri {count} elementi. Sono tutti nel registro esportato."
+    },
+    "fact": {
+      "recycled": "{size} nel Cestino",
+      "permanent": "{size} eliminati per sempre",
+      "tool": "pulito dallo strumento stesso",
+      "toolSize": "{size} puliti dallo strumento stesso",
+      "cloud": "{size} liberati, ancora nel cloud",
+      "left": {
+        "one": "{count} elemento non è stato pulito",
+        "other": "{count} elementi non sono stati puliti"
+      }
+    }
+  },
+  "cloud": {
+    "title": "Cloud",
+    "error": "Impossibile misurare le cartelle cloud: {reason}",
+    "remeasure": "Misura di nuovo",
+    "local": "Su questo computer",
+    "online": "Solo online",
+    "pinned": "Sempre su questo computer",
+    "files": {
+      "one": "{count} file, {online} solo online",
+      "other": "{count} file, {online} solo online"
+    },
+    "notMeasured": "Non è stato possibile esaminare questa cartella.",
+    "measureOnly": "Questo servizio non libera spazio su richiesta: viene solo misurato.",
+    "freeUp": "Libera spazio (resta nel cloud)",
+    "freeUpNeedsScan": "Analizza questo disco per vedere quali file si possono liberare.",
+    "drivefsTitle": "Cache di Google Drive",
+    "drivefsText": "Google Drive per computer conserva la sua cache locale, cioè le copie di ciò che apri, su questo disco ({drive}:): {cache} di cache ({total} in totale, {accounts}).",
+    "drivefsAccounts": {
+      "one": "{count} account",
+      "other": "{count} account"
+    },
+    "drivefsLine": "Cache locale di Google Drive per computer su {drive}: {cache}.",
+    "drivefsGuidance": "Per ridurla, scegli «Accedi in streaming ai file» invece di «Esegui il mirroring dei file» nelle preferenze di Google Drive e cambia la posizione o il limite della cache nelle impostazioni avanzate. Spacewise non tocca questa cartella.",
+    "freeUpTitle": "Libera spazio su questo PC",
+    "freeUpLoading": "Ricerca dei file che si possono liberare…",
+    "freeUpIntro": "I file di queste cartelle sono già sincronizzati. Liberandoli, il loro contenuto resta solo nel cloud: continuano a comparire nella cartella e si scaricano quando li apri. Non viene eliminato nulla.",
+    "freeUpEmpty": "Non ci sono file da liberare: sono già solo online oppure contrassegnati per restare su questo computer.",
+    "freeUpTruncated": "Vengono mostrate solo le cartelle più grandi.",
+    "freeUpFolder": {
+      "one": "{count} file · {size}",
+      "other": "{count} file · {size}"
+    },
+    "freeUpSelected": {
+      "one": "{size} in {count} cartella",
+      "other": "{size} in {count} cartelle"
+    },
+    "freeUpRun": "Libera",
+    "freeUpWorking": "Liberazione in corso…",
+    "cancel": "Annulla",
+    "close": "Chiudi",
+    "selectAll": "Seleziona tutto",
+    "freeUpError": "Impossibile liberare: {reason}",
+    "reportTitle": "Spazio liberato",
+    "reportFreed": "Liberati sul disco: {size} su {requested} richiesti.",
+    "reportRequested": "File consegnati al client di sincronizzazione: {count}",
+    "reportPending": {
+      "one": "{count} file non è ancora stato liberato: il client di sincronizzazione potrebbe impiegare un po’.",
+      "other": "{count} file non sono ancora stati liberati: il client di sincronizzazione potrebbe impiegare un po’."
+    },
+    "reportSkipped": {
+      "one": "{count} file è stato lasciato com’era perché è cambiato dopo l’elenco.",
+      "other": "{count} file sono stati lasciati com’erano perché sono cambiati dopo l’elenco."
+    },
+    "reportFailed": {
+      "one": "Impossibile liberare {count} file.",
+      "other": "Impossibile liberare {count} file."
+    },
+    "provider": {
+      "onedrive": "OneDrive",
+      "google_drive": "Google Drive",
+      "dropbox": "Dropbox",
+      "icloud": "iCloud",
+      "box": "Box",
+      "other": "Altro servizio"
+    },
+    "rail": "Non è un disco di questo PC",
+    "screen": {
+      "about": "Cloud: i suoi file stanno su internet, non su un disco di questo PC.",
+      "here": "Su questo PC",
+      "measuring": "Misurazione di ciò che usa su questo PC…",
+      "unknown": "Non è stato trovato ciò che Google Drive conserva su questo PC.",
+      "uses": "Usa {size} su questo PC",
+      "copies": "Di questi, {size} sono copie dei file che hai aperto o che hai chiesto di tenere offline.",
+      "where": "Si trova su {drive}.",
+      "lessTitle": "Libera spazio su questo PC",
+      "accountTitle": "Spazio di archiviazione del tuo account",
+      "accountHint": "Per vedere cosa usa su internet ed eliminare lì. Si apre nel browser.",
+      "accountOpen": "Apri in Google",
+      "accountError": "Impossibile aprire il browser: {reason}"
+    },
+    "map": {
+      "heading": "Mappa delle cartelle",
+      "hint": "Mostra le cartelle per dimensione, leggendo solo nomi e dimensioni: non viene scaricato nulla. Da qui non si può pulire nulla.",
+      "view": "Vedi la mappa",
+      "reading": "Lettura di nomi e dimensioni…",
+      "found": {
+        "one": "{count} trovato",
+        "other": "{count} trovati"
+      },
+      "busy": "È in corso un’analisi. Aspetta che finisca e riprova.",
+      "failed": "Impossibile leggere Google Drive.",
+      "title": "Mappa di {name}",
+      "only": "Solo da guardare. Le dimensioni sono quelle su internet, non quelle che usa su questo PC.",
+      "back": "Indietro",
+      "figures": "Cifre di Google Drive",
+      "listed": "File che mostra il drive: {size}",
+      "listedReading": "File che mostra il drive: misurazione…",
+      "windows": "Usati secondo Windows: {used} su {total}",
+      "here": "Scaricati su questo PC: {size}",
+      "gap": "La differenza di {size} non sono file di questo disco, quindi la mappa non può mostrarla. La cifra di Windows arriva da Google Drive ed è di solito ciò che usa tutto il tuo account Google: potrebbe includere Gmail, Google Foto, i backup di altri dispositivi o il cestino di Drive. Per vederla suddivisa, torna indietro e usa «Apri in Google»."
+    }
+  },
+  "expert": {
+    "banner": "La modalità esperto è attiva: i dati personali protetti possono essere mandati nel Cestino.",
+    "turnOff": "Disattiva",
+    "heading": "Modalità esperto",
+    "hint": "Sblocca «Manda nel Cestino» in Esplora per le cartelle Documenti, Desktop, Immagini, Video, Musica, Download, steamapps\\common e .git. Windows, programmi, credenziali, sessioni del browser, app dello Store e cartelle cloud restano bloccati. Tutto va nel Cestino e ogni volta viene chiesta di nuovo conferma. Si disattiva quando l’app si chiude.",
+    "toggle": "Attiva la modalità esperto",
+    "cancelled": "La modalità esperto non è stata attivata.",
+    "error": "Impossibile cambiare la modalità esperto: {reason}",
+    "recycle": "Manda nel Cestino",
+    "recycling": "Invio in corso…",
+    "recycled": "{size} sono andati nel Cestino. La mappa mostra ancora l’analisi: analizza di nuovo per vederla aggiornata.",
+    "partial": "{done} elementi su {total} sono andati nel Cestino; il resto è cambiato dopo l’analisi ed è stato lasciato com’era.",
+    "notSent": "Non è stato inviato nulla: è cambiato dopo l’analisi oppure non si è potuto spostare.",
+    "recycleCancelled": "Non è stato inviato nulla.",
+    "recycleError": "Non è stato inviato: {reason}",
+    "kept": "{size} sono rimasti dov’erano: sono esclusi in Impostazioni, protetti oppure solo nel cloud.",
+    "allKept": "Non è stato inviato nulla: tutto ciò che c’è dentro ({size}) è escluso in Impostazioni, protetto oppure solo nel cloud.",
+    "failedInside": "Impossibile inviare {size}, che sono ancora dov’erano.",
+    "userData": "Dati personali protetti: con la modalità esperto possono andare solo nel Cestino.",
+    "systemLocked": "Dati di sistema protetti: non offre mai azioni.",
+    "containsSystem": "Contiene dati di sistema protetti: non si può mandare nel Cestino."
+  },
+  "duplicates": {
+    "find": "Cerca duplicati",
+    "intro": "File con lo stesso contenuto. Non viene toccato nulla finché non scegli e confermi, e almeno una copia resta sempre.",
+    "minSize": "Dimensione minima",
+    "search": "Cerca",
+    "searchAgain": "Cerca di nuovo",
+    "elsewhere": "Spacewise sta ancora lavorando sui duplicati di un altro disco. Potrai cercare in questo quando finisce.",
+    "needScan": "Il disco ha bisogno di un’analisi",
+    "needScanText": "I duplicati si cercano su un’analisi recente, così i file cambiati nel frattempo non vengono mai proposti.",
+    "waitScan": "L’analisi è in corso. Potrai cercare i duplicati quando finisce.",
+    "searching": "Ricerca in corso: {phase}",
+    "phase": {
+      "sizes": "raggruppamento per dimensione",
+      "partial": "confronto dei primi 64 KB",
+      "full": "confronto dei file interi"
+    },
+    "progressLabel": "Ricerca di duplicati",
+    "progress": "{done} di {total} file · {size}",
+    "cancel": "Annulla la ricerca",
+    "cancelled": "Ricerca annullata: questi sono i gruppi trovati finora.",
+    "none": "Nessun duplicato trovato.",
+    "summary": "Gruppi: {groups} · si potrebbero liberare {size}",
+    "dropped": {
+      "one": "{count} altro gruppo non è stato elencato.",
+      "other": "{count} altri gruppi non sono stati elencati."
+    },
+    "skipped": "Esclusi: {list}.",
+    "skippedWhy": {
+      "cloud": "{count} nel cloud",
+      "system": "{count} di sistema",
+      "hardlinks": {
+        "one": "{count} che condivide già lo spazio",
+        "other": "{count} che condividono già lo spazio"
+      },
+      "reparse": {
+        "one": "{count} collegamento a un’altra cartella",
+        "other": "{count} collegamenti a un’altra cartella"
+      },
+      "excluded": {
+        "one": "{count} escluso in Impostazioni",
+        "other": "{count} esclusi in Impostazioni"
+      },
+      "unreadable": {
+        "one": "{count} che non si è potuto leggere",
+        "other": "{count} che non si sono potuti leggere"
+      }
+    },
+    "group": {
+      "one": "{count} copia da {size}",
+      "other": "{count} copie da {size}"
+    },
+    "frees": "Libera fino a {size}",
+    "groupPicked": "Selezionate: {count} su {total}. Restano: {staying}.",
+    "groupFrees": "Libera {size}",
+    "modified": "modificato il {date}",
+    "personal": "File personale",
+    "needsExpert": "non proposto, per sicurezza: puoi consentirlo in Impostazioni, con la modalità esperto",
+    "removed": "Nel Cestino",
+    "selected": "Selezionate: {count} · {size}",
+    "tooMany": "Al massimo 50 copie per volta.",
+    "recycle": "Manda la selezione nel Cestino",
+    "recycling": "Invio in corso…",
+    "recycled": {
+      "one": "{count} copia è andata nel Cestino ({size}).",
+      "other": "{count} copie sono andate nel Cestino ({size})."
+    },
+    "leftAlone": {
+      "one": "{count} copia è stata lasciata stare: è cambiata dopo la ricerca oppure la copia che resta non c’è più.",
+      "other": "{count} copie sono state lasciate stare: sono cambiate dopo la ricerca oppure la copia che resta non c’è più."
+    },
+    "recycleCancelled": "Non è stato inviato nulla.",
+    "error": "Impossibile eseguire la ricerca: {reason}",
+    "recycleError": "Non inviato: {reason}",
+    "pick": "Manda {name} nel Cestino",
+    "showMore": "Mostra altri gruppi"
+  },
+  "about": {
+    "title": "Informazioni su Spacewise",
+    "version": "Versione",
+    "checkUpdates": "Cerca aggiornamenti",
+    "installed": "{version}, installata",
+    "portable": "{version}, portatile",
+    "windows": "Windows",
+    "build": "Build {build}, {arch}",
+    "developer": "Sviluppatore",
+    "code": "Codice",
+    "codeHint": "È aperto: chiunque può leggerlo.",
+    "license": "Licenza",
+    "readLicense": "Leggi la licenza",
+    "help": "Aiutaci a migliorare",
+    "bug": "Qualcosa non funziona?",
+    "bugHint": "Raccontaci cosa stavi facendo e cosa è successo.",
+    "bugGo": "Segnala un problema",
+    "idea": "Manca qualcosa?",
+    "ideaHint": "Dicci cosa vorresti che facesse.",
+    "ideaGo": "Suggerisci un’idea",
+    "helpNote": "GitHub si apre nel tuo browser con il modulo già iniziato. Serve un account.",
+    "guide": "Guida per l’utente",
+    "guideHint": "Come analizzare, pulire e pianificare, passo per passo. La leggi qui, senza connessione.",
+    "guideGo": "Apri la guida",
+    "openFailed": "Impossibile aprire il browser."
+  },
+  "crash": {
+    "title": "Spacewise ha avuto un errore",
+    "ask": "Vuoi inviarlo perché possa essere corretto?",
+    "public": "Viene pubblicato su GitHub e chiunque può leggerlo. Non include percorsi, nomi di file né chi sei.",
+    "show": "Vedi tutto ciò che viene inviato",
+    "change": "Puoi cambiarlo quando vuoi in Impostazioni, sotto Privacy.",
+    "never": "Non inviare mai",
+    "once": "Solo questa volta",
+    "always": "Invia sempre",
+    "failed": "Impossibile salvare la tua risposta. Riprova.",
+    "session_title": "Impossibile salvare la tua scelta",
+    "session_ok": "Ho capito",
+    "screenTitle": "Spacewise ha avuto un errore",
+    "screenText": "La finestra ha smesso di funzionare. Riaprendola si torna all’inizio.",
+    "reload": "Riapri"
+  },
+  "help": {
+    "title": "Guida",
+    "close": "Chiudi",
+    "search": "Cerca nella guida",
+    "none": "Nulla con queste parole. Prova con un’altra.",
+    "found": {
+      "one": "{count} argomento",
+      "other": "{count} argomenti"
+    },
+    "allTopics": "Tutti gli argomenti",
+    "showMe": "Mostrami passo per passo",
+    "tour": "Fai il tour",
+    "tourBusy": "Potrai fare il tour quando ciò che è in corso sarà finito."
+  },
+  "tour": {
+    "example": "Esempio: non è il tuo disco",
+    "next": "Avanti",
+    "back": "Indietro",
+    "done": "Fine",
+    "close": "Esci dal tour",
+    "skip": "Vai all’argomento successivo",
+    "progress": "{name} · {step} di {total}",
+    "chapter": {
+      "drives": "Dischi",
+      "scan": "Analisi",
+      "summary": "Riepilogo",
+      "explorer": "Esplora",
+      "cleanup": "Pulizia",
+      "duplicates": "Duplicati",
+      "schedule": "Pulizia pianificata",
+      "history": "Cronologia",
+      "settings": "Impostazioni e guida"
+    },
+    "step": {
+      "drive": {
+        "title": "Scegli un disco",
+        "text": "I tuoi dischi sono qui. La barra mostra quanto è usato. Clicca su questo."
+      },
+      "scan": {
+        "title": "Analizza il disco",
+        "text": "Spacewise legge cosa c’è e quanto spazio occupa. Non elimina nulla."
+      },
+      "scan-menu": {
+        "title": "Altri modi di analizzare",
+        "text": "Da qui puoi analizzare come amministratore, per vedere anche ciò che Windows nasconde a un account standard."
+      },
+      "summary-bar": {
+        "title": "Dove va a finire lo spazio",
+        "text": "Ogni colore è un tipo di file. Più è largo, più spazio occupa."
+      },
+      "summary-legend": {
+        "title": "Gli stessi colori, con la loro dimensione",
+        "text": "Clicca su uno per vedere sulla mappa dove si trova."
+      },
+      "summary-free": {
+        "title": "Quanto puoi recuperare",
+        "text": "È ciò che Spacewise può pulire in sicurezza e ciò che dovresti guardare per primo."
+      },
+      "nav-explorer": {
+        "title": "La mappa del disco",
+        "text": "Per vedere quali cartelle occupano di più. Clicca su «Esplora»."
+      },
+      "map-block": {
+        "title": "Più è grande, più spazio occupa",
+        "text": "Ogni pezzo è una cartella. Un clic la seleziona e ne mostra i dettagli. Clicca su questo."
+      },
+      "map-enter": {
+        "title": "Entra nella cartella",
+        "text": "Vedrai cosa c’è dentro. Anche il doppio clic sul pezzo fa lo stesso."
+      },
+      "map-up": {
+        "title": "Torna indietro",
+        "text": "Questa freccia sale alla cartella precedente."
+      },
+      "nav-cleanup": {
+        "title": "Qui recuperi spazio",
+        "text": "Clicca su «Pulizia» per vedere cosa si può rimuovere."
+      },
+      "clean-check": {
+        "title": "Scegli tu",
+        "text": "Viene pulito solo ciò che è selezionato. Ciò che arriva già selezionato si ricrea da sé."
+      },
+      "clean-open": {
+        "title": "Vedi quali cartelle sono",
+        "text": "Clicca sulla freccia per vedere i percorsi esatti prima di decidere."
+      },
+      "clean-next": {
+        "title": "Controlla l’elenco finale",
+        "text": "«Continua» non elimina ancora nulla: mostra tutto ciò che verrà pulito."
+      },
+      "clean-details": {
+        "title": "Ogni pulizia ha i suoi dettagli",
+        "text": "Clicca su «Dettagli» per vedere altre opzioni di questa."
+      },
+      "clean-simulate": {
+        "title": "Provalo senza eliminare",
+        "text": "Simulare ti dice quanto spazio guadagneresti, senza toccare nessun file."
+      },
+      "clean-go": {
+        "title": "Solo questo pulsante pulisce",
+        "text": "Qui puoi cliccarlo senza rischi: è un esempio e non tocca il tuo disco."
+      },
+      "clean-bin": {
+        "title": "Tutto resta nel Cestino",
+        "text": "Da lì puoi ripristinarlo. Lo spazio si libera davvero quando lo svuoti."
+      },
+      "nav-duplicates": {
+        "title": "File ripetuti",
+        "text": "Clicca su «Duplicati» per trovare copie dello stesso file."
+      },
+      "dup-search": {
+        "title": "Cerca le copie",
+        "text": "Confronta il contenuto, non il nome. Con molti file grandi può richiedere un po’."
+      },
+      "dup-group": {
+        "title": "Un gruppo, un file",
+        "text": "Ogni gruppo è lo stesso file in più posti. Clicca per vedere dove."
+      },
+      "dup-check": {
+        "title": "Seleziona la copia che non ti serve",
+        "text": "Almeno una resta sempre."
+      },
+      "dup-send": {
+        "title": "Rimuovi le copie scelte",
+        "text": "Vanno nel Cestino e prima ti viene chiesto di confermare."
+      },
+      "schedule-nav": {
+        "title": "Lascia che vada da sola",
+        "text": "La pulizia pianificata è dentro «Pulizia». Clicca qui."
+      },
+      "schedule": {
+        "title": "Apri le attività",
+        "text": "Clicca su «Pianifica…» per vedere e creare attività."
+      },
+      "schedule-new": {
+        "title": "Crea un’attività",
+        "text": "Scegli il disco, i giorni e l’ora."
+      },
+      "schedule-mode": {
+        "title": "Avvisare o pulire",
+        "text": "L’attività può limitarsi a dirti quanto c’è, oppure pulire ciò che le consenti."
+      },
+      "nav-history": {
+        "title": "Tutto viene registrato",
+        "text": "Clicca su «Cronologia» per vedere cosa è stato pulito."
+      },
+      "history-run": {
+        "title": "Ogni colonna è una pulizia",
+        "text": "Clicca su una per vedere cosa è stato rimosso."
+      },
+      "history-bin": {
+        "title": "Per riavere qualcosa",
+        "text": "Apri il Cestino di Windows, trova il file e scegli «Ripristina»."
+      },
+      "nav-settings": {
+        "title": "A modo tuo",
+        "text": "In «Impostazioni» ci sono la lingua, il tema e ciò che Spacewise può toccare."
+      },
+      "settings-keep": {
+        "title": "Cartelle da non toccare",
+        "text": "Ciò che aggiungi qui non viene mai proposto per la pulizia."
+      },
+      "help": {
+        "title": "La guida è sempre qui",
+        "text": "Clicca su questo pulsante o premi F1 in qualsiasi schermata. Da lì puoi rifare il tour."
+      }
+    }
+  },
+  "zones": {
+    "windows": "Cartella di Windows",
+    "programFiles": "Programmi",
+    "programFilesX86": "Programmi (x86)",
+    "windowsApps": "App dello Store",
+    "recovery": "Ripristino del sistema",
+    "boot": "File di avvio di Windows",
+    "restorePoints": "Punti di ripristino",
+    "recycleBin": "Cestino",
+    "pageFile": "File di paging",
+    "hibernationFile": "File di ibernazione",
+    "swapFile": "File di swap",
+    "documents": "Documenti",
+    "desktop": "Desktop",
+    "pictures": "Immagini",
+    "videos": "Video",
+    "music": "Musica",
+    "installerCache": "Cache dei programmi di installazione"
+  }
+}

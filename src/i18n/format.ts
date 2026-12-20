@@ -56,7 +56,10 @@ export function formatDate(date: Date | number, lang: Language): string {
   return new Intl.DateTimeFormat(LOCALE[lang], { dateStyle: 'medium' }).format(date);
 }
 
-/** Elige el texto del idioma activo en pares `name_es`/`name_en` (REQ-038). */
+/**
+ * Picks from a `name_es`/`name_en` pair of the engine (REQ-038). The other languages read English:
+ * what has its own text in them is looked up before (`rule-name.ts`).
+ */
 export function pickLocalized(pair: { es: string; en: string }, lang: Language): string {
-  return pair[lang];
+  return lang === 'es' ? pair.es : pair.en;
 }

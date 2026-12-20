@@ -48,23 +48,19 @@ pub const REPO_URL: &str = "https://github.com/ZahiriNatZuke/spacewise";
 
 /// The links «Acerca de» may open (REQ-010, REQ-011): a closed list the UI picks from by name.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Deserialize)]
-#[serde(rename_all = "lowercase")]
+#[serde(rename_all = "snake_case")]
 pub enum Link {
     Repo,
     Bug,
     Idea,
     License,
-    /// The user guide in Spanish, as GitHub shows it.
-    #[serde(rename = "guide_es")]
-    GuideEs,
-    /// The user guide in English.
-    #[serde(rename = "guide_en")]
-    GuideEn,
-    /// The section of the guide about the difference with the figures of Windows.
-    #[serde(rename = "guide_gap_es")]
-    GuideGapEs,
-    #[serde(rename = "guide_gap_en")]
-    GuideGapEn,
+    /// The pages the built-in guide links to; they only exist in Spanish and English.
+    PrivacyEs,
+    PrivacyEn,
+    SigningEs,
+    SigningEn,
+    SecurityEs,
+    SecurityEn,
 }
 
 /// Percent-encodes everything but the unreserved characters of RFC 3986.
@@ -94,14 +90,12 @@ pub fn link_url(link: Link, version: &str, windows_build: u32) -> String {
     match link {
         Link::Repo => REPO_URL.to_owned(),
         Link::License => format!("{REPO_URL}/blob/main/LICENSE"),
-        Link::GuideEs => format!("{REPO_URL}/blob/main/docs/guide.es.md"),
-        Link::GuideEn => format!("{REPO_URL}/blob/main/docs/guide.en.md"),
-        Link::GuideGapEs => {
-            format!("{REPO_URL}/blob/main/docs/guide.es.md#diferencias-con-windows")
-        }
-        Link::GuideGapEn => {
-            format!("{REPO_URL}/blob/main/docs/guide.en.md#differences-with-windows")
-        }
+        Link::PrivacyEs => format!("{REPO_URL}/blob/main/docs/privacy.es.md"),
+        Link::PrivacyEn => format!("{REPO_URL}/blob/main/docs/privacy.en.md"),
+        Link::SigningEs => format!("{REPO_URL}/blob/main/docs/signing.es.md"),
+        Link::SigningEn => format!("{REPO_URL}/blob/main/docs/signing.en.md"),
+        Link::SecurityEs => format!("{REPO_URL}/blob/main/SECURITY.es.md"),
+        Link::SecurityEn => format!("{REPO_URL}/blob/main/SECURITY.md"),
         Link::Bug => form("bug.yml"),
         Link::Idea => form("idea.yml"),
     }
@@ -322,6 +316,28 @@ mod tests {
         // Anything else is not a link of the list.
         for bad in ["\"calc\"", "\"https://example.com\"", "\"Bug\"", "\"\""] {
             assert!(serde_json::from_str::<Link>(bad).is_err(), "{bad}");
+        }
+    }
+
+    /// The pages of the guide exist in Spanish and English only; every name opens its own address.
+    #[test]
+    fn the_guide_pages_open_their_own_address() {
+        let shell = RecordingShell::default();
+        let cases = [
+            ("\"privacy_es\"", "docs/privacy.es.md"),
+            ("\"privacy_en\"", "docs/privacy.en.md"),
+            ("\"signing_es\"", "docs/signing.es.md"),
+            ("\"signing_en\"", "docs/signing.en.md"),
+            ("\"security_es\"", "SECURITY.es.md"),
+            ("\"security_en\"", "SECURITY.md"),
+        ];
+        for (name, _) in cases {
+            let link: Link = serde_json::from_str(name).expect("a link of the list");
+            open_link(&shell, link, "1.0.0", 22621).expect("open");
+        }
+        let calls = shell.calls();
+        for (call, (name, path)) in calls.iter().zip(cases) {
+            assert_eq!(call, &format!("{REPO_URL}/blob/main/{path}"), "{name}");
         }
     }
 

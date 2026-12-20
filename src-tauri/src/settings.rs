@@ -127,13 +127,13 @@ impl Default for Settings {
 /// Why settings were not loaded or not saved.
 #[derive(Debug, thiserror::Error, PartialEq, Eq)]
 pub enum SettingsError {
-    #[error("el fichero de ajustes pesa {size} bytes y el máximo es {max}")]
+    #[error("the settings file is {size} bytes and the limit is {max}")]
     TooLarge { size: u64, max: u64 },
-    #[error("el fichero de ajustes no se pudo leer: {0}")]
+    #[error("the settings file could not be read: {0}")]
     Io(String),
-    #[error("el fichero de ajustes no es JSON válido: {0}")]
+    #[error("the settings file is not valid JSON: {0}")]
     Malformed(String),
-    #[error("ajuste desconocido o con forma inválida: {0}")]
+    #[error("unknown or malformed setting: {0}")]
     Invalid(String),
     #[error("el marcador «{0}» no existe")]
     UnknownMarker(String),
@@ -314,6 +314,8 @@ fn try_load(path: &Path, ctx: &ValidationContext) -> Result<Option<LoadOutcome>,
     // Migration by `version`: an older file is read with the defaults of the fields it lacks and
     // goes on as the current version (it is rewritten on the next save).
     settings.version = CURRENT_VERSION;
+    // A language added after 0.6 lives in a sibling file (see `Language::on_disk`).
+    settings.language = Language::resolve(path, settings.language);
     if version < WELCOME_VERSION {
         settings.welcome_seen = true;
     }
@@ -343,6 +345,9 @@ pub fn save(
     validate(settings, ctx)?;
     let mut to_write = normalized(settings)?;
     to_write.version = CURRENT_VERSION;
+    // Version 0.6 rejects a language it does not know, and with it the whole file: what goes to
+    // `settings.json` is one it reads, and the real one goes to a sibling file.
+    to_write.language = settings.language.on_disk();
     let text =
         serde_json::to_vec_pretty(&to_write).map_err(|e| SettingsError::Invalid(e.to_string()))?;
     if text.len() as u64 > MAX_SETTINGS_BYTES {
@@ -360,7 +365,8 @@ pub fn save(
     fs::rename(&tmp, path).map_err(|e| {
         let _ = fs::remove_file(&tmp);
         SettingsError::Io(e.to_string())
-    })
+    })?;
+    Language::save_sibling(path, settings.language).map_err(|e| SettingsError::Io(e.to_string()))
 }
 
 /// Writes `bytes` and flushes them to the disk before returning: after the rename that follows, a
@@ -452,7 +458,7 @@ mod tests {
         let path = write(dir.path(), &vec![b' '; 10 * 1024 * 1024]);
         let out = load(&path, &ctx());
         assert_eq!(out.settings, Settings::default());
-        assert!(out.rejected.is_some_and(|r| r.contains("máximo")));
+        assert!(out.rejected.is_some_and(|r| r.contains("limit")));
     }
 
     // REQ-062: malformed JSON.
@@ -554,9 +560,36 @@ mod tests {
     }
 
     #[test]
+    fn a_new_language_is_saved_as_english_with_the_real_one_aside() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("settings.json");
+        let settings = Settings {
+            language: Language::Fr,
+            exclusions: vec![r"%LOCALAPPDATA%\Keep\**".to_owned()],
+            ..Settings::default()
+        };
+        save(&path, &settings, &ctx(), false).unwrap();
+        // What version 0.6 reads: English, and the exclusion still there.
+        let on_disk: serde_json::Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+        assert_eq!(on_disk["language"], "en");
+        assert_eq!(on_disk["exclusions"].as_array().map(Vec::len), Some(1));
+        assert!(dir.path().join("language.json").exists());
+        let loaded = load(&path, &ctx());
+        assert_eq!(loaded.settings.language, Language::Fr);
+        assert_eq!(loaded.settings.exclusions.len(), 1);
+        let es = Settings {
+            language: Language::Es,
+            ..settings
+        };
+        save(&path, &es, &ctx(), false).unwrap();
+        assert!(!dir.path().join("language.json").exists());
+        assert_eq!(load(&path, &ctx()).settings.language, Language::Es);
+    }
+
+    #[test]
     fn an_unknown_language_is_rejected_with_the_defaults() {
         let dir = tempfile::tempdir().unwrap();
-        let path = write(dir.path(), br#"{"version":3,"language":"fr"}"#);
+        let path = write(dir.path(), br#"{"version":3,"language":"xx"}"#);
         let out = load(&path, &ctx());
         assert!(out.rejected.is_some());
         assert_eq!(out.settings, Settings::default());

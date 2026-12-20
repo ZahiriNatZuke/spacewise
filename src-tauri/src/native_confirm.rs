@@ -11,9 +11,8 @@ use std::io;
 use std::path::PathBuf;
 
 use spacewise_cleaner::language::Language;
+use spacewise_cleaner::texts::{format_size, plural, text};
 use spacewise_cleaner::verify::reason::{parse_reason, render};
-
-use crate::ipc::validate::format_bytes;
 
 /// What a dialog shows. Owned text, so a double can record it.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -58,14 +57,14 @@ pub trait SaveDialog: Send + Sync {
     ///
     /// # Errors
     /// The dialog could not be shown.
-    fn choose(&self, suggested_name: &str) -> io::Result<Option<PathBuf>>;
+    fn choose(&self, suggested_name: &str, language: Language) -> io::Result<Option<PathBuf>>;
 
     /// The native folder picker (REQ-020): the folder the user picked, or `None` when they
     /// cancelled. Doubles that do not care answer «cancelled».
     ///
     /// # Errors
     /// The dialog could not be shown.
-    fn choose_folder(&self, _title: &str) -> io::Result<Option<PathBuf>> {
+    fn choose_folder(&self, _title: &str, _language: Language) -> io::Result<Option<PathBuf>> {
         Ok(None)
     }
 }
@@ -101,11 +100,11 @@ impl NativeDialog for SystemDialogs {
 }
 
 impl SaveDialog for SystemDialogs {
-    fn choose(&self, suggested_name: &str) -> io::Result<Option<PathBuf>> {
-        crate::ffi::dialogs::save_file_dialog(suggested_name)
+    fn choose(&self, suggested_name: &str, language: Language) -> io::Result<Option<PathBuf>> {
+        crate::ffi::dialogs::save_file_dialog(suggested_name, language)
     }
 
-    fn choose_folder(&self, title: &str) -> io::Result<Option<PathBuf>> {
+    fn choose_folder(&self, title: &str, _language: Language) -> io::Result<Option<PathBuf>> {
         crate::ffi::dialogs::pick_folder_dialog(title)
     }
 }
@@ -171,30 +170,26 @@ pub fn untrusted_multiline(value: &str) -> String {
 
 const TITLE: &str = "Spacewise";
 
-/// Spanish or English text, by the language of the app.
-fn tr(language: Language, es: &str, en: &str) -> String {
-    match language {
-        Language::Es => es,
-        Language::En => en,
-    }
-    .to_owned()
+/// The text `key` in the language of the app.
+fn tr(language: Language, key: &str, params: &[(&str, &str)]) -> String {
+    text(language, key, params)
+}
+
+/// `n` with its noun in the form that agrees with it: «1 elemento», «12 elementos».
+fn counted(language: Language, key: &str, n: impl TryInto<u64>) -> String {
+    plural(language, key, n.try_into().unwrap_or(u64::MAX), &[])
 }
 
 fn cancel(language: Language) -> String {
-    tr(language, "Cancelar", "Cancel")
+    tr(language, "dialog.cancel", &[])
+}
+
+fn size_of(language: Language, bytes: u64) -> String {
+    format_size(language, bytes)
 }
 
 /// The second confirmation of a permanent delete (REQ-050): number of items and size come from
 /// the stored plan. Only a ticked box and the primary button count.
-/// `n` with its noun in the form that agrees with it: "1 elemento", "12 elementos".
-fn counted<T>(n: T, one: &str, many: &str) -> String
-where
-    T: PartialEq + From<u8> + std::fmt::Display,
-{
-    let noun = if n == T::from(1) { one } else { many };
-    format!("{n} {noun}")
-}
-
 #[must_use]
 pub fn confirm_permanent_delete(
     dialog: &dyn NativeDialog,
@@ -202,28 +197,19 @@ pub fn confirm_permanent_delete(
     items: u64,
     bytes: u64,
 ) -> bool {
-    let size = format_bytes(bytes);
+    let size = size_of(language, bytes);
+    let items = counted(language, "count.item", items);
     let answer = dialog.show(&DialogSpec {
         title: TITLE.to_owned(),
-        instruction: tr(language, "Borrado definitivo", "Permanent delete"),
+        instruction: tr(language, "dialog.permanent.instruction", &[]),
         content: tr(
             language,
-            &format!(
-                "Lo elegido se borrará para siempre: {}, {size}. No pasará por la Papelera y no se podrá recuperar.",
-                counted(items, "elemento", "elementos")
-            ),
-            &format!(
-                "What you chose will be deleted forever: {}, {size}. It will not go through the Recycle Bin and cannot be recovered.",
-                counted(items, "item", "items")
-            ),
+            "dialog.permanent.content",
+            &[("items", &items), ("size", &size)],
         ),
         details: None,
-        checkbox: Some(tr(
-            language,
-            "Entiendo que no se puede deshacer",
-            "I understand this cannot be undone",
-        )),
-        primary: tr(language, "Borrar definitivamente", "Delete permanently"),
+        checkbox: Some(tr(language, "dialog.permanent.checkbox", &[])),
+        primary: tr(language, "dialog.permanent.primary", &[]),
         cancel: cancel(language),
     });
     answer.primary && answer.checked
@@ -241,31 +227,28 @@ pub fn confirm_scheduled_cleanup(
     items: usize,
     bytes: u64,
 ) -> bool {
-    let size = format_bytes(bytes);
+    let size = size_of(language, bytes);
     let drive = untrusted_text(drive);
+    let (rules, items) = (
+        counted(language, "count.rule", rules),
+        counted(language, "count.item", items),
+    );
     let answer = dialog.show(&DialogSpec {
         title: TITLE.to_owned(),
-        instruction: tr(
-            language,
-            "Limpieza programada",
-            "Scheduled cleanup",
-        ),
+        instruction: tr(language, "dialog.scheduled.instruction", &[]),
         content: tr(
             language,
-            &format!(
-                "Esta tarea limpiará {drive} sin preguntar cada vez que se ejecute, con {}. Hoy limpiaría {}, {size}.",
-                counted(rules, "regla", "reglas"),
-                counted(items, "elemento", "elementos")
-            ),
-            &format!(
-                "This task will clean {drive} without asking every time it runs, with {}. Today it would clean {}, {size}.",
-                counted(rules, "rule", "rules"),
-                counted(items, "item", "items")
-            ),
+            "dialog.scheduled.content",
+            &[
+                ("drive", &drive),
+                ("rules", &rules),
+                ("items", &items),
+                ("size", &size),
+            ],
         ),
         details: None,
         checkbox: None,
-        primary: tr(language, "Programar la limpieza", "Schedule the cleanup"),
+        primary: tr(language, "dialog.scheduled.primary", &[]),
         cancel: cancel(language),
     });
     answer.primary
@@ -282,33 +265,25 @@ pub fn confirm_removable_cleanup(
     items: u64,
     bytes: u64,
 ) -> bool {
-    let size = format_bytes(bytes);
+    let size = size_of(language, bytes);
     let drive = drive_name(letter, label);
+    let items = counted(language, "count.item", items);
+    let letter = letter.to_string();
     let answer = dialog.show(&DialogSpec {
         title: TITLE.to_owned(),
         instruction: tr(
             language,
-            &format!("Limpiar en el disco extraíble {drive}"),
-            &format!("Clean up on the removable drive {drive}"),
+            "dialog.removable.instruction",
+            &[("drive", &drive)],
         ),
         content: tr(
             language,
-            &format!(
-                "Lo elegido irá a la Papelera de {drive}: {}, {size}. Si el disco se desconecta o se cambia por otro antes de terminar, no se tocará nada más.",
-                counted(items, "elemento", "elementos")
-            ),
-            &format!(
-                "What you chose will go to the Recycle Bin of {drive}: {}, {size}. If the drive is unplugged or swapped for another before the end, nothing else is touched.",
-                counted(items, "item", "items")
-            ),
+            "dialog.removable.content",
+            &[("drive", &drive), ("items", &items), ("size", &size)],
         ),
         details: None,
         checkbox: None,
-        primary: tr(
-            language,
-            &format!("Limpiar en {letter}:"),
-            &format!("Clean up on {letter}:"),
-        ),
+        primary: tr(language, "dialog.removable.primary", &[("letter", &letter)]),
         cancel: cancel(language),
     });
     answer.primary
@@ -324,29 +299,20 @@ pub fn confirm_free_up(
     files: u64,
     bytes: u64,
 ) -> bool {
-    let size = format_bytes(bytes);
+    let size = size_of(language, bytes);
     let provider = untrusted_text(provider);
+    let files = counted(language, "count.file", files);
     let answer = dialog.show(&DialogSpec {
         title: TITLE.to_owned(),
-        instruction: tr(
-            language,
-            "Liberar espacio (se queda en la nube)",
-            "Free up space (stays in the cloud)",
-        ),
+        instruction: tr(language, "dialog.free_up.instruction", &[]),
         content: tr(
             language,
-            &format!(
-                "{provider} quitará la copia local de {}, {size}. Lo liberado sigue en la nube y se descarga otra vez al abrirlo. No se borra nada.",
-                counted(files, "archivo", "archivos")
-            ),
-            &format!(
-                "{provider} will remove the local copy of {}, {size}. What is freed stays in the cloud and downloads again when opened. Nothing is deleted.",
-                counted(files, "file", "files")
-            ),
+            "dialog.free_up.content",
+            &[("provider", &provider), ("files", &files), ("size", &size)],
         ),
         details: None,
         checkbox: None,
-        primary: tr(language, "Liberar espacio", "Free up space"),
+        primary: tr(language, "dialog.free_up.primary", &[]),
         cancel: cancel(language),
     });
     answer.primary
@@ -371,33 +337,15 @@ pub fn confirm_unknown_tool(
     );
     let answer = dialog.show(&DialogSpec {
         title: TITLE.to_owned(),
-        instruction: tr(
-            language,
-            "Herramienta de versión desconocida",
-            "Tool of unknown version",
-        ),
+        instruction: tr(language, "dialog.unknown_tool.instruction", &[]),
         content: tr(
             language,
-            &format!(
-                "Spacewise no pudo verificar esta herramienta: {reason}.
-
-Ruta: {exe}
-SHA-256: {sha256}
-
-La aprobación vale solo para este SHA-256."
-            ),
-            &format!(
-                "Spacewise could not verify this tool: {reason}.
-
-Path: {exe}
-SHA-256: {sha256}
-
-The approval is only valid for this SHA-256."
-            ),
+            "dialog.unknown_tool.content",
+            &[("reason", &reason), ("exe", &exe), ("sha256", &sha256)],
         ),
         details: None,
         checkbox: None,
-        primary: tr(language, "Aprobar esta herramienta", "Approve this tool"),
+        primary: tr(language, "dialog.unknown_tool.primary", &[]),
         cancel: cancel(language),
     });
     answer.primary
@@ -406,12 +354,40 @@ The approval is only valid for this SHA-256."
 /// One rule of the confirmation of [`confirm_elevated`].
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ElevatedItem {
+    /// The id of the rule, to look its name up in the languages beyond Spanish and English.
+    pub id: String,
     pub name_es: String,
     pub name_en: String,
     /// What is lost, in Spanish and English, when the rule is a dangerous one.
     pub warning: Option<(String, String)>,
     /// Size the scan found.
     pub bytes: u64,
+}
+
+impl ElevatedItem {
+    /// The name of the rule in `language`: from the rule texts of that language when it has one,
+    /// else the English one.
+    fn name(&self, language: Language) -> String {
+        match language {
+            Language::Es => self.name_es.clone(),
+            Language::En => self.name_en.clone(),
+            Language::Pt | Language::Fr | Language::It => {
+                crate::rule_texts::name(language, &self.id).unwrap_or_else(|| self.name_en.clone())
+            }
+        }
+    }
+
+    /// What is lost, in `language` (see [`ElevatedItem::name`]).
+    fn loss(&self, language: Language) -> Option<String> {
+        let (es, en) = self.warning.as_ref()?;
+        Some(match language {
+            Language::Es => es.clone(),
+            Language::En => en.clone(),
+            Language::Pt | Language::Fr | Language::It => {
+                crate::rule_texts::loss(language, &self.id).unwrap_or_else(|| en.clone())
+            }
+        })
+    }
 }
 
 /// Running rules with admin (REQ-093): nothing goes to the Recycle Bin. A dangerous rule, done
@@ -425,37 +401,29 @@ pub fn confirm_elevated(
     let list = items
         .iter()
         .map(|i| {
-            let name = tr(language, &i.name_es, &i.name_en);
             tr(
                 language,
-                &format!("• {name} (hasta {})", format_bytes(i.bytes)),
-                &format!("• {name} (up to {})", format_bytes(i.bytes)),
+                "dialog.elevated.line",
+                &[
+                    ("name", &i.name(language)),
+                    ("size", &size_of(language, i.bytes)),
+                ],
             )
         })
         .collect::<Vec<_>>()
         .join("\n");
     let warnings: Vec<String> = items
         .iter()
-        .filter_map(|i| i.warning.as_ref().map(|w| (i, w)))
-        .map(|(i, (es, en))| {
+        .filter_map(|i| i.loss(language).map(|loss| (i, loss)))
+        .map(|(i, loss)| {
             tr(
                 language,
-                &format!("{}: {es}", i.name_es),
-                &format!("{}: {en}", i.name_en),
+                "dialog.elevated.warning",
+                &[("name", &i.name(language)), ("loss", &loss)],
             )
         })
         .collect();
-    let mut content = tr(
-        language,
-        &format!(
-            "Se hará con permisos de administrador y no pasa por la Papelera: no se podrá \
-             deshacer.\n\n{list}"
-        ),
-        &format!(
-            "This runs with administrator permissions and skips the Recycle Bin: it cannot be \
-             undone.\n\n{list}"
-        ),
-    );
+    let mut content = tr(language, "dialog.elevated.content", &[("list", &list)]);
     for warning in &warnings {
         content.push_str("\n\n");
         content.push_str(warning);
@@ -463,21 +431,11 @@ pub fn confirm_elevated(
     let needs_box = !warnings.is_empty();
     let answer = dialog.show(&DialogSpec {
         title: TITLE.to_owned(),
-        instruction: tr(
-            language,
-            "Limpiar con permisos de administrador",
-            "Clean with administrator permissions",
-        ),
+        instruction: tr(language, "dialog.elevated.instruction", &[]),
         content,
         details: None,
-        checkbox: needs_box.then(|| {
-            tr(
-                language,
-                "Entiendo lo que se pierde y quiero continuar",
-                "I understand what is lost and want to continue",
-            )
-        }),
-        primary: tr(language, "Continuar", "Continue"),
+        checkbox: needs_box.then(|| tr(language, "dialog.elevated.checkbox", &[])),
+        primary: tr(language, "dialog.elevated.primary", &[]),
         cancel: cancel(language),
     });
     answer.primary && (answer.checked || !needs_box)
@@ -505,32 +463,29 @@ pub fn confirm_empty_bin(
     bytes: u64,
 ) -> bool {
     let drive = drive_name(letter, label);
-    let size = format_bytes(bytes);
-    let what = format!("{}, {size}", counted(items, "elemento", "elementos"));
-    let what_en = format!("{}, {size}", counted(items, "item", "items"));
+    let items = counted(language, "count.item", items);
+    let size = size_of(language, bytes);
+    let what = tr(
+        language,
+        "dialog.empty_bin.what",
+        &[("items", &items), ("size", &size)],
+    );
+    let letter = letter.to_string();
     let answer = dialog.show(&DialogSpec {
         title: TITLE.to_owned(),
         instruction: tr(
             language,
-            &format!("Vaciar la Papelera de {drive}"),
-            &format!("Empty the Recycle Bin of {drive}"),
+            "dialog.empty_bin.instruction",
+            &[("drive", &drive)],
         ),
         content: tr(
             language,
-            &format!(
-                "Se borrará para siempre lo que hay en la Papelera de {drive}: {what}. No se podrá recuperar. Las Papeleras de otros discos no se tocan."
-            ),
-            &format!(
-                "What is in the Recycle Bin of {drive} will be deleted forever: {what_en}. It cannot be recovered. The bins of other drives are not touched."
-            ),
+            "dialog.empty_bin.content",
+            &[("drive", &drive), ("what", &what)],
         ),
         details: None,
         checkbox: None,
-        primary: tr(
-            language,
-            &format!("Vaciar la de {letter}:"),
-            &format!("Empty the one on {letter}:"),
-        ),
+        primary: tr(language, "dialog.empty_bin.primary", &[("letter", &letter)]),
         cancel: cancel(language),
     });
     answer.primary
@@ -542,27 +497,11 @@ pub fn confirm_empty_bin(
 pub fn confirm_expert_mode(dialog: &dyn NativeDialog, language: Language) -> bool {
     let answer = dialog.show(&DialogSpec {
         title: TITLE.to_owned(),
-        instruction: tr(language, "Activar el modo experto", "Turn on expert mode"),
-        content: tr(
-            language,
-            "Con el modo experto, el Explorador ofrece «Enviar a la Papelera» sobre tus datos personales protegidos: Documentos, Escritorio, Imágenes, Vídeos, Música, Descargas, steamapps\\common y carpetas .git.
-
-Nunca desbloquea Windows, los programas, las credenciales y claves, las sesiones de navegadores, las apps de la Store ni las carpetas de nube. Todo va a la Papelera, nunca se borra para siempre, y cada orden pide otra confirmación.
-
-El modo experto se apaga al cerrar la app.",
-            "With expert mode, the Explorer offers «Send to Recycle Bin» on your protected personal data: Documents, Desktop, Pictures, Videos, Music, Downloads, steamapps\\common and .git folders.
-
-It never unlocks Windows, programs, credentials and keys, browser sessions, Store apps or cloud folders. Everything goes to the Recycle Bin, nothing is deleted forever, and every order asks again.
-
-Expert mode turns off when the app closes.",
-        ),
+        instruction: tr(language, "dialog.expert_mode.instruction", &[]),
+        content: tr(language, "dialog.expert_mode.content", &[]),
         details: None,
-        checkbox: Some(tr(
-            language,
-            "Entiendo que podré enviar mis datos personales a la Papelera",
-            "I understand I will be able to send my personal data to the Recycle Bin",
-        )),
-        primary: tr(language, "Activar el modo experto", "Turn on expert mode"),
+        checkbox: Some(tr(language, "dialog.expert_mode.checkbox", &[])),
+        primary: tr(language, "dialog.expert_mode.primary", &[]),
         cancel: cancel(language),
     });
     answer.primary && answer.checked
@@ -582,13 +521,9 @@ fn path_list(language: Language, paths: &[String]) -> (String, String) {
         .collect::<Vec<_>>()
         .join("\n");
     if all.len() > LISTED_PATHS {
-        let more = all.len() - LISTED_PATHS;
+        let more = (all.len() - LISTED_PATHS).to_string();
         shown.push('\n');
-        shown.push_str(&tr(
-            language,
-            &format!("… y {more} más"),
-            &format!("… and {more} more"),
-        ));
+        shown.push_str(&tr(language, "dialog.more_paths", &[("count", &more)]));
     }
     (shown, all.join("\n"))
 }
@@ -603,28 +538,21 @@ pub fn confirm_expert_recycle(
     bytes: u64,
 ) -> bool {
     let (shown, all) = path_list(language, paths);
-    let (count, size) = (paths.len(), format_bytes(bytes));
+    let (items, size) = (
+        counted(language, "count.item", paths.len()),
+        size_of(language, bytes),
+    );
     let answer = dialog.show(&DialogSpec {
         title: TITLE.to_owned(),
-        instruction: tr(
-            language,
-            "Enviar a la Papelera (modo experto)",
-            "Send to Recycle Bin (expert mode)",
-        ),
+        instruction: tr(language, "dialog.expert_recycle.instruction", &[]),
         content: tr(
             language,
-            &format!(
-                "Lo elegido irá a la Papelera: {}, {size}. Son datos personales protegidos:\n\n{shown}",
-                counted(count, "elemento", "elementos")
-            ),
-            &format!(
-                "What you chose will go to the Recycle Bin: {}, {size}. It is protected personal data:\n\n{shown}",
-                counted(count, "item", "items")
-            ),
+            "dialog.expert_recycle.content",
+            &[("items", &items), ("size", &size), ("list", &shown)],
         ),
         details: Some(all),
         checkbox: None,
-        primary: tr(language, "Enviar a la Papelera", "Send to Recycle Bin"),
+        primary: tr(language, "dialog.expert_recycle.primary", &[]),
         cancel: cancel(language),
     });
     answer.primary
@@ -641,30 +569,27 @@ pub fn confirm_duplicates_recycle(
     groups: usize,
 ) -> bool {
     let (shown, all) = path_list(language, paths);
-    let (count, size) = (paths.len(), format_bytes(bytes));
+    let (copies, size, groups) = (
+        counted(language, "count.copy", paths.len()),
+        size_of(language, bytes),
+        counted(language, "count.group", groups),
+    );
     let answer = dialog.show(&DialogSpec {
         title: TITLE.to_owned(),
-        instruction: tr(
-            language,
-            "Enviar copias duplicadas a la Papelera",
-            "Send duplicate copies to the Recycle Bin",
-        ),
+        instruction: tr(language, "dialog.duplicates.instruction", &[]),
         content: tr(
             language,
-            &format!(
-                "A la Papelera: {}, {size}, de {}. En cada grupo queda al menos una copia.\n\n{shown}",
-                counted(count, "copia", "copias"),
-                counted(groups, "grupo", "grupos")
-            ),
-            &format!(
-                "To the Recycle Bin: {}, {size}, from {}. At least one copy of each group stays.\n\n{shown}",
-                counted(count, "copy", "copies"),
-                counted(groups, "group", "groups")
-            ),
+            "dialog.duplicates.content",
+            &[
+                ("copies", &copies),
+                ("size", &size),
+                ("groups", &groups),
+                ("list", &shown),
+            ],
         ),
         details: Some(all),
         checkbox: None,
-        primary: tr(language, "Enviar a la Papelera", "Send to Recycle Bin"),
+        primary: tr(language, "dialog.duplicates.primary", &[]),
         cancel: cancel(language),
     });
     answer.primary
@@ -731,17 +656,13 @@ pub fn confirm_update(
         title: TITLE.to_owned(),
         instruction: tr(
             language,
-            &format!("¿Instalar Spacewise {version}?"),
-            &format!("Install Spacewise {version}?"),
+            "dialog.update.instruction",
+            &[("version", &version)],
         ),
-        content: tr(
-            language,
-            "Se descargará de GitHub, se comprobará su firma y se instalará. Spacewise se cerrará durante la instalación.",
-            "It will be downloaded from GitHub, its signature will be checked and it will be installed. Spacewise will close during the installation.",
-        ),
+        content: tr(language, "dialog.update.content", &[]),
         details: (!notes.trim().is_empty()).then_some(notes),
         checkbox: None,
-        primary: tr(language, "Descargar e instalar", "Download and install"),
+        primary: tr(language, "dialog.update.primary", &[]),
         cancel: cancel(language),
     });
     answer.primary
@@ -814,7 +735,11 @@ pub mod testing {
     }
 
     impl SaveDialog for ScriptedSave {
-        fn choose(&self, _suggested_name: &str) -> io::Result<Option<PathBuf>> {
+        fn choose(
+            &self,
+            _suggested_name: &str,
+            _language: Language,
+        ) -> io::Result<Option<PathBuf>> {
             *self.calls.lock().unwrap() += 1;
             Ok(self.target.lock().unwrap().clone())
         }

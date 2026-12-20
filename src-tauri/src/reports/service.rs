@@ -73,8 +73,13 @@ fn permission_of(code: u8) -> CrashReports {
     }
 }
 
+/// The language of a report: the server accepts only `es` and `en` (code 0 and 1), so the
+/// languages added later are sent as English.
 fn lang_of(language: Language) -> u8 {
-    u8::from(language == Language::En)
+    match language {
+        Language::Es => 0,
+        Language::En | Language::Pt | Language::Fr | Language::It => 1,
+    }
 }
 
 fn hex_id() -> Option<String> {

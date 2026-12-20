@@ -335,6 +335,7 @@ fn req092_a_lost_helper_is_asked_nothing_else() {
 #[test]
 fn req093_a_dangerous_rule_needs_the_box_ticked() {
     let item = crate::native_confirm::ElevatedItem {
+        id: "hibernation".to_owned(),
         name_es: "Hibernación".to_owned(),
         name_en: "Hibernation".to_owned(),
         warning: Some(("Se pierde X".to_owned(), "X is lost".to_owned())),

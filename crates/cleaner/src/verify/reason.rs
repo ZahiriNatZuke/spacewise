@@ -6,7 +6,9 @@
 //! `code` plus parameters by matching the same row. A reason that matches no row (a text from
 //! outside, such as an OS error) comes out as `other` with its raw text. The Spanish and
 //! English columns are what the user sees; `src/i18n/{es,en}.json` carry the same text
-//! (a test keeps them equal).
+//! (a test keeps them equal). The text of every language, those two included, is served from
+//! `texts/<code>.json` under `reason.<code>` (`crate::texts`); a test keeps the two columns equal
+//! to `texts/es.json` and `texts/en.json`.
 
 use std::collections::BTreeMap;
 
@@ -372,11 +374,7 @@ pub fn make(code: &str, params: &[(&str, &str)]) -> String {
 }
 
 fn fill(template: &str, params: &[(&str, &str)]) -> String {
-    let mut out = template.to_owned();
-    for (name, value) in params {
-        out = out.replace(&format!("{{{name}}}"), value);
-    }
-    out
+    crate::texts::fill(template, params)
 }
 
 /// Matches `seg` against a template; the values of its parameters when it fits.
@@ -449,15 +447,12 @@ pub fn render(parts: &[ReasonPart], language: Language) -> String {
     parts
         .iter()
         .map(|p| {
-            let row = REASONS.iter().find(|r| r.0 == p.code);
-            match row {
-                Some((_, _, es, en)) => {
-                    let template = if language == Language::Es { es } else { en };
-                    let params: Vec<(&str, &str)> =
-                        p.params.iter().map(|(k, v)| (*k, v.as_str())).collect();
-                    fill(template, &params)
-                }
-                None => p.params.get("text").cloned().unwrap_or_default(),
+            if REASONS.iter().any(|r| r.0 == p.code) {
+                let params: Vec<(&str, &str)> =
+                    p.params.iter().map(|(k, v)| (*k, v.as_str())).collect();
+                crate::texts::text(language, &format!("reason.{}", p.code), &params)
+            } else {
+                p.params.get("text").cloned().unwrap_or_default()
             }
         })
         .collect::<Vec<_>>()
@@ -604,6 +599,24 @@ mod tests {
             for row in REASONS {
                 let want = if col == 2 { row.2 } else { row.3 };
                 assert_eq!(reasons[row.0].as_str(), Some(want), "{file} {}", row.0);
+            }
+        }
+    }
+
+    #[test]
+    fn the_texts_files_equal_the_table_and_have_a_reason_for_every_row() {
+        // The other three languages are translated on their own: they only need a text.
+        for language in Language::ALL {
+            for row in REASONS {
+                let key = format!("reason.{}", row.0);
+                let got = crate::texts::text(language, &key, &[]);
+                match language {
+                    Language::Es => assert_eq!(got, row.2, "es {key}"),
+                    Language::En => assert_eq!(got, row.3, "en {key}"),
+                    Language::Pt | Language::Fr | Language::It => {
+                        assert!(!got.is_empty() && got != key, "{} {key}", language.code());
+                    }
+                }
             }
         }
     }

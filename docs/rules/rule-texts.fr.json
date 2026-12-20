@@ -1,0 +1,204 @@
+{
+  "uv-cache": {
+    "name": "Cache des paquets uv",
+    "loss": "Les paquets Python devront être téléchargés de nouveau la prochaine fois que uv en aura besoin."
+  },
+  "angular-cache": {
+    "name": "Cache de compilation Angular",
+    "loss": "La prochaine compilation Angular sera plus longue, le temps de reconstruire son cache."
+  },
+  "d3d-shader-cache": {
+    "name": "Cache de shaders D3D",
+    "loss": "Les jeux recompilent les shaders au démarrage et peuvent avoir des saccades la première fois."
+  },
+  "nvidia-dxcache": {
+    "name": "Caches de shaders NVIDIA",
+    "loss": "Les jeux recompilent les shaders de la carte graphique (NVIDIA ou AMD) et peuvent mettre plus de temps à démarrer la première fois."
+  },
+  "npm-cache": {
+    "name": "Cache npm",
+    "loss": "Les paquets npm, y compris ceux utilisés par npx, devront être téléchargés de nouveau la prochaine fois qu’ils serviront."
+  },
+  "pnpm-store-prune": {
+    "name": "Magasin pnpm (paquets non référencés)",
+    "loss": "Les paquets du magasin qu’aucun projet n’utilise sont retirés ; si on en a besoin plus tard, pnpm les télécharge de nouveau. La taille affichée est celle de tout le magasin : seule la partie inutilisée est libérée."
+  },
+  "yarn-cache": {
+    "name": "Cache Yarn",
+    "loss": "Les paquets Yarn devront être téléchargés de nouveau la prochaine fois qu’ils serviront."
+  },
+  "pip-cache": {
+    "name": "Cache pip",
+    "loss": "Les paquets Python devront être téléchargés de nouveau la prochaine fois que pip en aura besoin."
+  },
+  "nuget-cache": {
+    "name": "Cache des paquets NuGet",
+    "loss": "Les paquets NuGet devront être téléchargés de nouveau la prochaine fois qu’on en aura besoin."
+  },
+  "cargo-registry": {
+    "name": "Registre des paquets Cargo",
+    "loss": "Cargo télécharge de nouveau les paquets la prochaine fois que vous compilez un projet.",
+    "steps": "Demande l’outil cargo-cache ; installez-le avec cargo install cargo-cache."
+  },
+  "docker-vhdx": {
+    "name": "Disque virtuel de Docker Desktop",
+    "loss": "Le compactage ne fait rien perdre de son contenu. La commande Docker, elle, vide son cache de compilation, qui se recrée.",
+    "steps": "La commande vide le cache de compilation à l’intérieur de Docker, mais le disque virtuel ne rétrécit pas tout seul. Pour le compacter : fermez Docker Desktop, exécutez wsl --shutdown puis, dans PowerShell en tant qu’administrateur, Optimize-VHD avec le chemin du .vhdx et -Mode Full (demande Hyper-V)."
+  },
+  "wsl-distro-vhdx": {
+    "name": "Disque virtuel d’une distribution WSL",
+    "loss": "Rien de ce qu’il contient n’est perdu : le disque virtuel rend seulement l’espace qu’il n’utilise plus.",
+    "steps": "Il contient vos fichiers Linux : ne le supprimez pas. Pour le compacter, arrêtez d’abord WSL avec la commande puis, dans PowerShell en tant qu’administrateur, exécutez Optimize-VHD avec le chemin du ext4.vhdx et -Mode Full (demande Hyper-V)."
+  },
+  "wsl-crashes": {
+    "name": "Vidages de plantage de WSL",
+    "loss": "Les vidages de plantage de WSL sont perdus ; ils ne servent qu’à diagnostiquer une panne."
+  },
+  "user-temp": {
+    "name": "Dossier temporaire de l’utilisateur",
+    "loss": "Les fichiers temporaires inutilisés sont perdus ; les programmes les recréent quand ils en ont besoin."
+  },
+  "windows-temp": {
+    "name": "Dossier temporaire de Windows",
+    "loss": "Des fichiers temporaires de Windows et des programmes sont perdus ; ils en recréent quand ils en ont besoin."
+  },
+  "windows-update-cache": {
+    "name": "Cache de téléchargement de Windows Update",
+    "loss": "Les mises à jour déjà téléchargées sont perdues ; Windows télécharge à nouveau celles dont il a besoin.",
+    "steps": "Ouvrez PowerShell en tant qu’administrateur et collez la commande."
+  },
+  "delivery-optimization": {
+    "name": "Cache d’optimisation de la distribution",
+    "loss": "Les copies de mises à jour conservées pour être partagées sont perdues ; Windows les télécharge à nouveau si besoin.",
+    "steps": "Ouvrez PowerShell en tant qu’administrateur et collez la commande."
+  },
+  "wer-reports": {
+    "name": "Rapports d’erreurs Windows",
+    "loss": "Les rapports d’erreurs passées sont perdus ; ils servent seulement à étudier une panne."
+  },
+  "crashdumps": {
+    "name": "Vidages de plantage des applications",
+    "loss": "Les vidages de plantage des applications sont perdus ; ils ne servent qu’à diagnostiquer une panne."
+  },
+  "kernel-dumps": {
+    "name": "Vidages du noyau",
+    "loss": "Les copies de la mémoire des écrans bleus passés sont perdues : sans elles, on ne peut plus en chercher la cause."
+  },
+  "windows-logs": {
+    "name": "Journaux de Windows",
+    "loss": "Les journaux d’installation et de maintenance sont perdus ; ils servent seulement à étudier un problème de Windows."
+  },
+  "prefetch": {
+    "name": "Prefetch",
+    "loss": "Spacewise ne supprime rien ici : il se limite à montrer l’action officielle."
+  },
+  "thumbcache": {
+    "name": "Cache des miniatures",
+    "loss": "L’Explorateur de fichiers recrée les miniatures, donc les dossiers contenant des images se chargent plus lentement la première fois."
+  },
+  "chrome-cache": {
+    "name": "Cache de Chrome",
+    "loss": "Chrome charge plus lentement les pages que vous avez déjà visitées tant qu’il n’a pas rempli son cache de nouveau ; les mots de passe et l’historique ne sont pas touchés."
+  },
+  "edge-cache": {
+    "name": "Cache d’Edge",
+    "loss": "Edge charge plus lentement les pages que vous avez déjà visitées tant qu’il n’a pas rempli son cache de nouveau ; les mots de passe et l’historique ne sont pas touchés."
+  },
+  "playwright-browsers": {
+    "name": "Navigateurs de Playwright",
+    "loss": "Les tests Playwright et le MCP Playwright ne peuvent plus ouvrir le navigateur tant que vous ne le téléchargez pas de nouveau avec npx playwright install."
+  },
+  "playwright-mcp-profiles": {
+    "name": "Profils de navigateur du MCP Playwright",
+    "loss": "Le navigateur du MCP Playwright oublie les sessions ouvertes et les cookies ; le MCP continue de fonctionner et crée un nouveau profil."
+  },
+  "huggingface-cache": {
+    "name": "Modèles d’IA Hugging Face",
+    "loss": "Le programme qui utilise chaque modèle (par exemple, la transcription Whisper) le télécharge de nouveau la fois suivante, et cette exécution est plus longue."
+  },
+  "llm-models-gguf": {
+    "name": "Modèles GGUF locaux",
+    "loss": "Les modèles vont dans la Corbeille et ne sont pas régénérés : si elle est vidée, il faudra les télécharger de nouveau."
+  },
+  "jetbrains-toolbox": {
+    "name": "Sauvegardes et téléchargements de JetBrains Toolbox",
+    "loss": "Toolbox ne peut plus ramener un IDE à sa version précédente ; les IDE installés ne sont pas touchés."
+  },
+  "jetbrains-caches": {
+    "name": "Caches des IDE JetBrains",
+    "loss": "L’IDE réindexe les projets à l’ouverture et met plus de temps la première fois. Les dossiers des versions que vous n’avez plus installées ne servent à rien."
+  },
+  "vscode-cache": {
+    "name": "Caches de VS Code",
+    "loss": "VS Code reconstruit ses caches et oublie l’état enregistré de chaque dossier (onglets ouverts et données des extensions, comme les historiques de discussion)."
+  },
+  "chat-app-caches": {
+    "name": "Caches de Discord / Slack / Teams",
+    "loss": "Discord, Slack et Teams téléchargent de nouveau les images et les fichiers temporaires et peuvent s’ouvrir plus lentement au début."
+  },
+  "spotify-cache": {
+    "name": "Cache de Spotify",
+    "loss": "La musique enregistrée pour l’écoute hors ligne est perdue et doit être téléchargée de nouveau."
+  },
+  "messaging-media": {
+    "name": "Médias de WhatsApp / Telegram",
+    "loss": "Spacewise ne supprime rien ici : il se limite à montrer l’action officielle."
+  },
+  "nvidia-app-ota": {
+    "name": "Artefacts OTA de l’application NVIDIA",
+    "loss": "Des téléchargements de mises à jour de NVIDIA App sont perdus ; ils se refont si besoin."
+  },
+  "game-pso-libs": {
+    "name": "Bibliothèques de shaders PSO des jeux",
+    "loss": "Les jeux préparent à nouveau leurs shaders : le premier démarrage est plus long."
+  },
+  "package-cache": {
+    "name": "Cache des paquets d’installation",
+    "loss": "Spacewise ne supprime rien ici : il se limite à montrer l’action officielle.",
+    "steps": "Ne supprimez pas ce dossier : les installeurs s’en servent pour réparer et désinstaller. Pour récupérer de l’espace, désinstallez les programmes que vous n’utilisez plus dans Paramètres > Applications."
+  },
+  "steam-downloading": {
+    "name": "Téléchargements Steam orphelins",
+    "loss": "Les téléchargements Steam inachevés qui n’appartiennent plus à aucun jeu sont supprimés."
+  },
+  "steam-shadercache": {
+    "name": "Cache de shaders de Steam",
+    "loss": "Steam recompile les shaders des jeux et les jeux peuvent avoir des saccades la première fois."
+  },
+  "steam-recordings": {
+    "name": "Enregistrements et clips de jeu de Steam",
+    "loss": "Les clips et les enregistrements vont dans la Corbeille et ne sont pas régénérés : si elle est vidée, ils sont perdus."
+  },
+  "recycle-bin": {
+    "name": "Corbeille",
+    "loss": "La Corbeille est vidée et ce qu’elle contient ne peut plus être récupéré."
+  },
+  "pagefile": {
+    "name": "Fichier de pagination",
+    "loss": "Spacewise ne supprime rien ici : il se limite à montrer l’action officielle.",
+    "steps": "Windows le gère et il n’est pas conseillé de le retirer. Pour changer sa taille : dans la fenêtre qu’ouvre la commande, Avancé > Mémoire virtuelle > Modifier."
+  },
+  "hiberfil": {
+    "name": "Fichier d’hibernation",
+    "loss": "La mise en veille prolongée et le démarrage rapide de Windows sont désactivés. Ils reviennent si l’on réactive la mise en veille prolongée.",
+    "steps": "Ouvrez PowerShell en tant qu’administrateur et collez la commande."
+  },
+  "winsxs": {
+    "name": "Magasin de composants",
+    "loss": "Les versions antérieures des composants de Windows déjà remplacées sont perdues : on ne pourra plus y revenir.",
+    "steps": "Ouvrez PowerShell en tant qu’administrateur et collez la commande."
+  },
+  "windows-old": {
+    "name": "Installation précédente de Windows",
+    "loss": "La version précédente de Windows est perdue, avec les fichiers qui s’y trouvent encore : on ne pourra plus y revenir.",
+    "steps": "Dans le Nettoyage de disque, cliquez sur « Nettoyer les fichiers système » et cochez « Précédente(s) installation(s) de Windows ». Paramètres > Stockage le fait aussi."
+  },
+  "downloads-installers": {
+    "name": "Anciens installeurs dans Téléchargements",
+    "loss": "Les anciens installeurs vont dans la Corbeille ; si on en a besoin, il faudra les télécharger de nouveau."
+  },
+  "node-modules-projects": {
+    "name": "Dossiers de dépendances des projets",
+    "loss": "Le projet ne fonctionne plus tant que vous ne réinstallez pas ses dépendances et ne le compilez pas de nouveau (pnpm install, uv sync, cargo build)."
+  }
+}

@@ -6,6 +6,7 @@
 
 use spacewise_cleaner::language::Language;
 use spacewise_cleaner::scheduled_store::{Outcome, TaskMode, TaskResult};
+use spacewise_cleaner::texts::{format_size, text};
 
 /// AppUserModelID of the installed app (the identifier the installer's shortcut registers).
 pub const APP_USER_MODEL_ID: &str = "io.github.spacewise.app";
@@ -16,111 +17,67 @@ pub trait Notifier {
     fn notify(&self, title: &str, body: &str);
 }
 
-/// `1,2 GB`, `340 MB`... for the summary text.
-#[must_use]
-pub fn human_bytes(bytes: u64) -> String {
-    const UNITS: [&str; 5] = ["B", "KB", "MB", "GB", "TB"];
-    #[allow(clippy::cast_precision_loss)]
-    let mut value = bytes as f64;
-    let mut unit = 0;
-    while value >= 1024.0 && unit < UNITS.len() - 1 {
-        value /= 1024.0;
-        unit += 1;
-    }
-    if unit == 0 {
-        format!("{bytes} B")
-    } else {
-        format!("{value:.1} {}", UNITS[unit]).replace('.', ",")
-    }
-}
-
 /// Title and body of the toast for a result, in the language the user chose in the app.
 #[must_use]
 pub fn summary(result: &TaskResult, lang: Language) -> (String, String) {
-    let es = lang == Language::Es;
-    let pick = |spanish: String, english: String| if es { spanish } else { english };
+    let t = |key: &str, params: &[(&str, &str)]| text(lang, key, params);
     let title = "Spacewise".to_owned();
     let mut lines: Vec<String> = Vec::new();
     match result.outcome {
-        Outcome::Scanned => lines.push(pick(
-            format!(
-                "Se pueden liberar {} (solo escaneo, no se tocó nada).",
-                human_bytes(result.found_bytes)
-            ),
-            format!(
-                "{} can be freed (scan only, nothing was touched).",
-                human_bytes(result.found_bytes).replace(',', ".")
-            ),
+        Outcome::Scanned => lines.push(t(
+            "toast.scanned",
+            &[("size", &format_size(lang, result.found_bytes))],
         )),
-        Outcome::Cleaned => lines.push(pick(
-            format!(
-                "Se movieron {} a la Papelera (elementos: {}).",
-                human_bytes(result.moved_to_recycle_bin_bytes),
-                result.items_done
-            ),
-            format!(
-                "{} moved to the Recycle Bin (items: {}).",
-                human_bytes(result.moved_to_recycle_bin_bytes).replace(',', "."),
-                result.items_done
-            ),
+        Outcome::Cleaned => lines.push(t(
+            "toast.cleaned",
+            &[
+                (
+                    "size",
+                    &format_size(lang, result.moved_to_recycle_bin_bytes),
+                ),
+                ("items", &result.items_done.to_string()),
+            ],
         )),
         Outcome::Skipped => lines.push(
             result
                 .reason
                 .clone()
-                .unwrap_or_else(|| pick("Tarea saltada.".to_owned(), "Task skipped.".to_owned())),
+                .unwrap_or_else(|| t("toast.skipped_default", &[])),
         ),
         Outcome::Invalid => {
-            let reason = result.reason.as_deref().unwrap_or(if es {
-                "definición rechazada"
-            } else {
-                "definition rejected"
-            });
-            lines.push(pick(
-                format!("La tarea no es válida: {reason}"),
-                format!("The task is not valid: {reason}"),
-            ));
+            let reason = result
+                .reason
+                .clone()
+                .unwrap_or_else(|| t("toast.invalid_default", &[]));
+            lines.push(t("toast.invalid", &[("reason", &reason)]));
         }
         Outcome::Failed => {
-            let reason = result.reason.as_deref().unwrap_or(if es {
-                "error interno"
-            } else {
-                "internal error"
-            });
-            lines.push(pick(
-                format!("La tarea falló: {reason}"),
-                format!("The task failed: {reason}"),
-            ));
+            let reason = result
+                .reason
+                .clone()
+                .unwrap_or_else(|| t("toast.failed_default", &[]));
+            lines.push(t("toast.failed", &[("reason", &reason)]));
         }
     }
     if result.items_skipped > 0 && result.outcome == Outcome::Cleaned {
-        lines.push(pick(
-            format!("Elementos saltados: {}.", result.items_skipped),
-            format!("Items skipped: {}.", result.items_skipped),
+        lines.push(t(
+            "toast.items_skipped",
+            &[("count", &result.items_skipped.to_string())],
         ));
     }
     if !result.braked.is_empty() {
-        lines.push(pick(
-            format!("Reglas frenadas: {}.", result.braked.len()),
-            format!("Rules braked: {}.", result.braked.len()),
+        lines.push(t(
+            "toast.rules_braked",
+            &[("count", &result.braked.len().to_string())],
         ));
     }
     for w in result.warnings.iter().take(3) {
         lines.push(w.clone());
     }
     if result.mode == TaskMode::ScanOnly && result.outcome == Outcome::Scanned {
-        lines.push(pick(
-            "Modo «solo escanear y avisar».".to_owned(),
-            "Mode: scan and notify only.".to_owned(),
-        ));
+        lines.push(t("toast.scan_only_mode", &[]));
     }
-    (
-        title,
-        lines.join(
-            "
-",
-        ),
-    )
+    (title, lines.join("\n"))
 }
 
 /// The real toast.
@@ -186,12 +143,6 @@ mod tests {
 
     use super::*;
 
-    #[test]
-    fn bytes_are_human_readable() {
-        assert_eq!(human_bytes(512), "512 B");
-        assert_eq!(human_bytes(1536 * 1024 * 1024), "1,5 GB");
-    }
-
     /// REQ-069: the summary carries what was found or moved, skips and braked rules.
     #[test]
     fn summary_mentions_moved_bytes_skips_and_braked_rules() {
@@ -237,6 +188,9 @@ mod tests {
             "{en}"
         );
         assert_ne!(es, en);
+        // A decimal comma in every language but English.
+        let (_, fr) = summary(&r, Language::Fr);
+        assert!(fr.contains("2,0 MB") && !fr.contains("2.0 MB"), "{fr}");
     }
 
     #[test]

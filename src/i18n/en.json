@@ -49,6 +49,7 @@
     "data": "Everything stays on this PC. Spacewise sends nothing without asking you.",
     "scan": "Scan {drive}",
     "later": "Not now",
+    "tour": "Take the tour",
     "guide": "Read the guide",
     "note": "The first scan takes from a few seconds to a couple of minutes, depending on the drive. It deletes nothing."
   },
@@ -147,7 +148,8 @@
     "minimize": "Minimize",
     "maximize": "Maximize",
     "restore": "Restore",
-    "close": "Close"
+    "close": "Close",
+    "help": "Help"
   },
   "language": {
     "label": "Language"
@@ -156,7 +158,7 @@
     "loading": "Reading settings…",
     "loadError": "Settings could not be read.",
     "readOnly": "Settings are read-only: changes will not be saved.",
-    "fileRejected": "The settings file had an invalid value and the defaults are in use: {reason}",
+    "fileRejected": "The settings file had an invalid value and the defaults are in use. Technical detail: {reason}",
     "saveError": "The change was not saved: {reason}",
     "language": {
       "heading": "Language"
@@ -1324,7 +1326,7 @@
     "ideaGo": "Suggest an idea",
     "helpNote": "GitHub opens in your browser with the form already started. You need an account.",
     "guide": "User guide",
-    "guideHint": "How to scan, clean and schedule, step by step. It opens in your browser.",
+    "guideHint": "How to scan, clean and schedule, step by step. You read it right here, offline.",
     "guideGo": "Open the guide",
     "openFailed": "The browser could not be opened."
   },
@@ -1343,5 +1345,192 @@
     "screenTitle": "Spacewise had an error",
     "screenText": "The window stopped working. Opening it again takes you back to the start.",
     "reload": "Open again"
+  },
+  "help": {
+    "title": "Help",
+    "close": "Close",
+    "search": "Search the help",
+    "none": "Nothing with those words. Try another one.",
+    "found": {
+      "one": "{count} topic",
+      "other": "{count} topics"
+    },
+    "allTopics": "All topics",
+    "showMe": "Show me step by step",
+    "tour": "Take the tour",
+    "tourBusy": "You can take the tour when what is running finishes."
+  },
+  "tour": {
+    "example": "Example: not your drive",
+    "next": "Next",
+    "back": "Back",
+    "done": "Finish",
+    "close": "Leave the tour",
+    "skip": "Go to the next topic",
+    "progress": "{name} · {step} of {total}",
+    "chapter": {
+      "drives": "Drives",
+      "scan": "Scan",
+      "summary": "Summary",
+      "explorer": "Explore",
+      "cleanup": "Cleanup",
+      "duplicates": "Duplicates",
+      "schedule": "Scheduled cleanup",
+      "history": "History",
+      "settings": "Settings and help"
+    },
+    "step": {
+      "drive": {
+        "title": "Choose a drive",
+        "text": "Your drives are here. The bar shows how much is used. Click this one."
+      },
+      "scan": {
+        "title": "Scan the drive",
+        "text": "Spacewise reads what is there and how much it takes up. It deletes nothing."
+      },
+      "scan-menu": {
+        "title": "More ways to scan",
+        "text": "From here you can scan as administrator, to see also what Windows hides from a standard account."
+      },
+      "summary-bar": {
+        "title": "Where the space goes",
+        "text": "Each color is a type of file. The wider it is, the more it takes up."
+      },
+      "summary-legend": {
+        "title": "The same colors, with their size",
+        "text": "Click one to see on the map where it is."
+      },
+      "summary-free": {
+        "title": "How much you can get back",
+        "text": "This is what Spacewise can clean safely, and what you should look at first."
+      },
+      "nav-explorer": {
+        "title": "The map of the drive",
+        "text": "To see which folders take up the most. Click \"Explore\"."
+      },
+      "map-block": {
+        "title": "The bigger it is, the more it takes up",
+        "text": "Each piece is a folder. One click selects it and shows its details. Click this one."
+      },
+      "map-enter": {
+        "title": "Go into the folder",
+        "text": "You will see what is inside. Double-clicking the piece does the same."
+      },
+      "map-up": {
+        "title": "Go back",
+        "text": "This arrow goes up to the previous folder."
+      },
+      "nav-cleanup": {
+        "title": "This is where you get space back",
+        "text": "Click \"Cleanup\" to see what can be removed."
+      },
+      "clean-check": {
+        "title": "You choose",
+        "text": "Only what is checked gets cleaned. What comes checked is created again on its own."
+      },
+      "clean-open": {
+        "title": "See which folders they are",
+        "text": "Click the arrow to see the exact paths before you decide."
+      },
+      "clean-next": {
+        "title": "Review the final list",
+        "text": "\"Continue\" does not delete anything yet: it shows everything that will be cleaned."
+      },
+      "clean-details": {
+        "title": "Each cleanup has its details",
+        "text": "Click \"Details\" to see more options for this one."
+      },
+      "clean-simulate": {
+        "title": "Try it without deleting",
+        "text": "Simulating tells you how much space you would gain, without touching any file."
+      },
+      "clean-go": {
+        "title": "Only this button cleans",
+        "text": "You can click it safely here: this is an example and it does not touch your drive."
+      },
+      "clean-bin": {
+        "title": "Everything stays in the Recycle Bin",
+        "text": "You can restore it from there. The space is really freed when you empty it."
+      },
+      "nav-duplicates": {
+        "title": "Repeated files",
+        "text": "Click \"Duplicates\" to find copies of the same file."
+      },
+      "dup-search": {
+        "title": "Search for copies",
+        "text": "It compares the content, not the name. It can take a while with many large files."
+      },
+      "dup-group": {
+        "title": "One group, one file",
+        "text": "Each group is the same file in several places. Click to see where."
+      },
+      "dup-check": {
+        "title": "Check the copy you do not need",
+        "text": "At least one always stays."
+      },
+      "dup-send": {
+        "title": "Remove the chosen copies",
+        "text": "They go to the Recycle Bin, and you are asked to confirm first."
+      },
+      "schedule-nav": {
+        "title": "Let it run on its own",
+        "text": "Scheduled cleanup is inside \"Cleanup\". Click here."
+      },
+      "schedule": {
+        "title": "Open the tasks",
+        "text": "Click \"Schedule…\" to see and create tasks."
+      },
+      "schedule-new": {
+        "title": "Create a task",
+        "text": "You choose the drive, the days and the time."
+      },
+      "schedule-mode": {
+        "title": "Notify or clean",
+        "text": "The task can just tell you how much there is, or clean what you allow it to."
+      },
+      "nav-history": {
+        "title": "Everything is written down",
+        "text": "Click \"History\" to see what has been cleaned."
+      },
+      "history-run": {
+        "title": "Each column is a cleanup",
+        "text": "Click one to see what was removed."
+      },
+      "history-bin": {
+        "title": "To get something back",
+        "text": "Open the Windows Recycle Bin, find the file and choose \"Restore\"."
+      },
+      "nav-settings": {
+        "title": "Your way",
+        "text": "\"Settings\" has the language, the theme and what Spacewise can touch."
+      },
+      "settings-keep": {
+        "title": "Folders that are left alone",
+        "text": "What you add here is never offered for cleaning."
+      },
+      "help": {
+        "title": "Help is always here",
+        "text": "Click this button or press F1 on any screen. You can repeat the tour from there."
+      }
+    }
+  },
+  "zones": {
+    "windows": "Windows folder",
+    "programFiles": "Program Files",
+    "programFilesX86": "Program Files (x86)",
+    "windowsApps": "Store apps",
+    "recovery": "System recovery",
+    "boot": "Windows boot files",
+    "restorePoints": "Restore points",
+    "recycleBin": "Recycle Bin",
+    "pageFile": "Paging file",
+    "hibernationFile": "Hibernation file",
+    "swapFile": "Swap file",
+    "documents": "Documents",
+    "desktop": "Desktop",
+    "pictures": "Pictures",
+    "videos": "Videos",
+    "music": "Music",
+    "installerCache": "Installer cache"
   }
 }

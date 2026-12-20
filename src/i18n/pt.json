@@ -1,0 +1,1536 @@
+{
+  "app": {
+    "name": "spacewise",
+    "skipToContent": "Ir para o conteúdo",
+    "staleTasks": "Tarefas agendadas que não encontram mais o spacewise-cli.exe: {count}. A pasta portátil foi movida e essas tarefas não fazem nada. Crie-as de novo em Limpeza, com “Agendar…”.",
+    "staleDismiss": "Entendi"
+  },
+  "state": {
+    "retry": "Tentar de novo"
+  },
+  "nav": {
+    "label": "Discos e seções",
+    "drives": "Discos",
+    "views": "Ver",
+    "summary": "Resumo",
+    "explorer": "Explorar",
+    "cleanup": "Limpeza",
+    "duplicates": "Duplicados",
+    "settings": "Configurações",
+    "offline": "Ele se conecta à internet para procurar atualizações e, se você permitir, para enviar erros. Nada do seu disco sai deste computador.",
+    "history": "Histórico",
+    "about": "Sobre"
+  },
+  "drives": {
+    "loading": "Procurando discos…",
+    "empty": "Nenhum disco encontrado.",
+    "error": "Não foi possível ler os discos.",
+    "free": "{size} livres",
+    "removable": "Removível",
+    "unsupportedFormat": "Formato não compatível ({fs})",
+    "unsupportedText": "O Spacewise só analisa discos NTFS. Este disco é {fs}, então aparece na lista, mas não pode ser analisado.",
+    "scanning": "Analisando… {percent} %",
+    "scanningIndeterminate": "Analisando…",
+    "network": "Rede",
+    "cloud": "Nuvem ({provider})",
+    "recycleBin": "Com Lixeira",
+    "networkText": "Disco de rede: pode ser analisado para ver o que ocupa espaço, mas o Spacewise nunca limpa nada nele.",
+    "removableBinText": "Disco removível com a Lixeira ativada: pode ser limpo, depois de uma confirmação que diz o nome do disco. Nada é apagado de forma permanente.",
+    "removableText": "Disco removível sem Lixeira: pode ser analisado para ver o que ocupa espaço e o que poderia ser limpo, mas o Spacewise não apaga nada nele, porque o que fosse apagado não poderia ser recuperado."
+  },
+  "welcome": {
+    "title": "Boas-vindas ao Spacewise",
+    "lead": "Mostra o que ocupa seu disco e ajuda você a recuperar espaço sem riscos.",
+    "doesTitle": "O que ele faz",
+    "does": "Analisa o disco, mostra para onde vai o espaço e sugere o que limpar. Você escolhe antes de qualquer coisa ser tocada.",
+    "neverTitle": "O que ele nunca toca",
+    "never": "Seus documentos, fotos e pastas pessoais, nem o Windows. O que ele limpa vai para a Lixeira, a menos que você peça outra coisa.",
+    "dataTitle": "Seus dados",
+    "data": "Tudo fica neste PC. O Spacewise não envia nada sem perguntar a você.",
+    "scan": "Analisar {drive}",
+    "later": "Agora não",
+    "tour": "Fazer o tour",
+    "guide": "Ler o guia",
+    "note": "A primeira análise leva de alguns segundos a uns dois minutos, dependendo do disco. Ela não apaga nada."
+  },
+  "view": {
+    "summaryTitle": "Resumo",
+    "explorerTitle": "Explorar",
+    "cleanupTitle": "Limpeza",
+    "duplicatesTitle": "Duplicados",
+    "selectDrive": "Escolha um disco para começar.",
+    "settingsTitle": "Configurações",
+    "noScan": "Analise um disco em Resumo para explorá-lo.",
+    "historyTitle": "Histórico",
+    "historySubtitle": "Guardado só neste PC."
+  },
+  "explorer": {
+    "label": "Explorador de espaço",
+    "breadcrumbs": "Caminho",
+    "modeLabel": "Tipo de gráfico",
+    "sunburst": "Anéis",
+    "treemap": "Blocos",
+    "loading": "Carregando…",
+    "error": "Não foi possível ler esta pasta.",
+    "chartLabel": "Uso do espaço, {size} no total",
+    "blockLabel": "{name}, {size}, {percent}% da pasta, {category}",
+    "others": {
+      "one": "{count} item pequeno",
+      "other": "{count} itens pequenos"
+    },
+    "othersNote": "Pequenos demais para desenhar um por um.",
+    "listSmall": {
+      "one": "Ver o item",
+      "other": "Ver os {count} itens"
+    },
+    "smallTitle": "Itens pequenos em {name}",
+    "smallBack": "Voltar ao mapa",
+    "smallMore": {
+      "one": "E mais {count}, {size} no total.",
+      "other": "E mais {count}, {size} juntos."
+    },
+    "smallError": "Não foi possível ler esses itens.",
+    "smallOpen": "Abrir",
+    "protected": "Protegido: o Spacewise não mexe nele.",
+    "addToCleanup": "Adicionar à limpeza",
+    "guideOnly": "Só orientação: veja como limpar em Limpeza",
+    "alreadyQueued": "Já está na limpeza",
+    "goToCleanup": "Ir para Limpeza",
+    "legend": "Categorias",
+    "details": "Detalhes da seleção",
+    "category": {
+      "games": "Jogos",
+      "apps": "Aplicativos",
+      "system": "Sistema",
+      "dev": "Desenvolvimento",
+      "other": "Outros",
+      "cache": "Arquivos temporários e caches",
+      "personal": "Arquivos pessoais",
+      "cloud": "Nuvem",
+      "unaccounted": "Sistema e não contabilizado",
+      "free": "Livre"
+    },
+    "upLevel": "Subir um nível",
+    "ruleSuffix": "{category} · regra “{rule}”",
+    "openInExplorer": "Mostrar no Explorador",
+    "openFailed": "Não foi possível abrir o Explorador de Arquivos do Windows.",
+    "keyEnter": "Enter",
+    "keyBack": "Backspace",
+    "hintEnter": "abre",
+    "hintUp": "sobe",
+    "excluded": "Excluída",
+    "excludedNote": "É uma das pastas que não são tocadas (Configurações): ela é medida, mas nunca sugerida para limpeza.",
+    "savedTitle": "Última análise de {date}",
+    "savedText": "Explore o disco como estava naquele momento. Só uma análise fica na memória: carregar esta deixa de lado a que está agora, que continua salva neste computador.",
+    "readOnlyStrip": "Análise salva de {date}. Os tamanhos podem ter mudado desde então.",
+    "openSaved": "Abrir o mapa salvo",
+    "tip": "{size} · {percent}% de {name}",
+    "average": "{size} em média",
+    "shareIn": "{percent}% de {name}",
+    "enter": "Abrir",
+    "upTo": "Subir para {name}",
+    "inside": "Dentro",
+    "mixed": {
+      "one": "Principalmente {category}; {count} categoria dentro",
+      "other": "Principalmente {category}; {count} categorias dentro"
+    },
+    "rule": "Regra “{rule}”",
+    "small": "Itens pequenos, juntos",
+    "locked": "Protegido",
+    "level": "Dentro de {name}, {size}",
+    "enterFailed": "Não foi possível ler {name}. Você continua em {here}.",
+    "gapMissing": "O Windows conta {size} a mais do que este mapa: espaço do sistema ou pastas que não podem ser vistas sem permissão de administrador.",
+    "gapExtra": "O mapa soma {size} a mais do que o Windows conta: alguns arquivos compartilham espaço.",
+    "hintMouse": "Um clique seleciona, dois cliques abrem.",
+    "smallLoading": "Lendo os itens pequenos…"
+  },
+  "titlebar": {
+    "minimize": "Minimizar",
+    "maximize": "Maximizar",
+    "restore": "Restaurar",
+    "close": "Fechar",
+    "help": "Ajuda"
+  },
+  "language": {
+    "label": "Idioma"
+  },
+  "settings": {
+    "loading": "Lendo as configurações…",
+    "loadError": "Não foi possível ler as configurações.",
+    "readOnly": "As configurações são somente leitura: as mudanças não serão salvas.",
+    "fileRejected": "O arquivo de configurações tinha um valor inválido e os padrões estão em uso. Detalhe técnico: {reason}",
+    "saveError": "A mudança não foi salva: {reason}",
+    "language": {
+      "heading": "Idioma"
+    },
+    "patterns": {
+      "heading": "Padrões além da cor",
+      "hint": "Acrescenta listras e pontos às barras, ao mapa e às etiquetas, para você não depender da cor.",
+      "forced": "Sempre ativado enquanto o Windows usa um tema de alto contraste."
+    },
+    "size": {
+      "heading": "Tamanho mostrado",
+      "hint": "No disco é o que os arquivos realmente ocupam; lógico é a soma dos bytes de cada arquivo.",
+      "disk": "No disco",
+      "logical": "Lógico"
+    },
+    "theme": {
+      "heading": "Tema",
+      "hint": "Sistema segue o modo claro ou escuro do Windows.",
+      "system": "Sistema",
+      "light": "Claro",
+      "dark": "Escuro"
+    },
+    "updates": {
+      "toggle": "Procurar atualizações ao abrir o aplicativo",
+      "hint": "Ele nunca instala nada sem perguntar.",
+      "checkNow": "Procurar agora",
+      "checking": "Procurando…",
+      "upToDate": "Você tem a versão mais recente.",
+      "disabled": "As atualizações estão desativadas.",
+      "failed": "Não foi possível fazer a verificação agora; ela será tentada de novo na próxima vez.",
+      "available": "Há uma nova versão disponível: {version}."
+    },
+    "data": {
+      "heading": "Dados locais",
+      "hint": "As preferências, as pastas que não são tocadas, as permissões, as análises salvas de cada disco, um resumo de cada análise (histórico de espaço usado) e o registro de operações ficam guardados só neste computador.",
+      "delete": "Apagar dados locais…",
+      "confirmTitle": "Apagar os dados locais?",
+      "confirmBody": "Preferências, pastas que não são tocadas, permissões, análises salvas, histórico de análises e registro de operações são apagados. As configurações voltam aos padrões.",
+      "confirmTasks": "As tarefas agendadas do Spacewise no Windows também são removidas.",
+      "confirmTasksKept": "As tarefas agendadas do Windows não são tocadas: esta versão portátil não cria nenhuma.",
+      "tasksKept": "As tarefas agendadas não foram tocadas.",
+      "confirm": "Apagar",
+      "cancel": "Cancelar",
+      "working": "Apagando…",
+      "error": "Não foi possível apagar os dados: {reason}",
+      "resultHeading": "Dados locais apagados",
+      "files": "Arquivos removidos: {count}",
+      "dirs": "Pastas removidas: {count}",
+      "failed": {
+        "one": "{count} item não pôde ser removido:",
+        "other": "{count} itens não puderam ser removidos:"
+      },
+      "tasksRemoved": "Tarefas agendadas removidas: {count}",
+      "tasksFailed": {
+        "one": "{count} tarefa agendada não pôde ser removida:",
+        "other": "{count} tarefas agendadas não puderam ser removidas:"
+      },
+      "close": "Fechar"
+    },
+    "exclusions": {
+      "heading": "Pastas que não são tocadas",
+      "hint": "Elas são medidas, mas o Spacewise nunca sugere limpá-las nem as apaga.",
+      "syntax": "Digite um caminho absoluto. Você pode usar * (qualquer texto dentro de um nome), ? (um caractere), ** (qualquer número de pastas) e variáveis como %USERPROFILE% ou %LOCALAPPDATA%. Maiúsculas e minúsculas não importam.",
+      "empty": "Você ainda não adicionou nenhuma pasta.",
+      "listLabel": "Pastas que não são tocadas",
+      "label": "Caminho ou padrão",
+      "placeholder": "%LOCALAPPDATA%\\Projects\\**",
+      "add": "Adicionar",
+      "remove": "Remover",
+      "count": "{count} de {max}",
+      "full": "Já há {max}, o máximo. Remova uma para adicionar outra.",
+      "syntaxTitle": "Como escrever um caminho ou padrão"
+    },
+    "saved": {
+      "heading": "Análises salvas",
+      "hint": "A última análise de cada disco, para você explorá-la depois. Guarda nomes e tamanhos, nunca o que há dentro dos arquivos.",
+      "reading": "Medindo as análises salvas…",
+      "readError": "Não foi possível ler o tamanho das análises salvas.",
+      "none": "Não há análises salvas.",
+      "size": {
+        "one": "Análise salva: {count}, ocupando {size}.",
+        "other": "Análises salvas: {count}, ocupando {size}."
+      },
+      "delete": "Apagar análises…",
+      "working": "Apagando…",
+      "deleted": "As análises salvas foram apagadas.",
+      "error": "Não foi possível apagar as análises salvas: {reason}",
+      "confirmTitle": "Apagar as análises salvas?",
+      "confirmBody": "Para ver o mapa de um disco de novo, você terá de analisá-lo outra vez. Nenhum outro arquivo é tocado.",
+      "confirm": "Apagar"
+    },
+    "group": {
+      "label": "Grupos de configurações",
+      "general": "Geral",
+      "cleaning": "O que é limpo",
+      "advanced": "Mais opções",
+      "privacy": "Privacidade"
+    },
+    "tools": {
+      "heading": "Ferramentas permitidas",
+      "hint": "Programas que o Spacewise não conhecia e que você permitiu. Vale só para aquele arquivo exato.",
+      "loading": "Lendo as permissões…",
+      "loadError": "Não foi possível ler as permissões. Elas continuam salvas.",
+      "empty": "Você não permitiu nenhuma.",
+      "noData": "Sem detalhes",
+      "before": "permitida antes da versão 0.4",
+      "allowed": "permitida em {date}",
+      "revoke": "Remover permissão",
+      "revoked": "Permissão removida. O Spacewise vai perguntar a você de novo.",
+      "error": "Não foi possível remover a permissão: {reason}"
+    },
+    "schedule": {
+      "hint": "Configure em Limpeza, com “Agendar…”.",
+      "go": "Ir para Limpeza"
+    },
+    "accent": {
+      "heading": "Cor de destaque",
+      "hint": "Para links, o que está selecionado e o tom de toda a janela.",
+      "spacewise": "Spacewise",
+      "windows": "Windows"
+    },
+    "material": {
+      "heading": "Fundo da janela",
+      "hint": "Na barra lateral e na barra de título. O Mica usa as cores do seu papel de parede; o acrílico mostra um desfoque do que está atrás.",
+      "solid": "Sólido",
+      "mica": "Mica",
+      "acrylic": "Acrílico",
+      "blocked": {
+        "windows": "Esta versão do Windows não tem esse efeito. O fundo continua sólido.",
+        "transparency": "Os efeitos de transparência estão desativados no Windows. Ative-os em Configurações, Personalização, Cores.",
+        "contrast": "Com um tema de alto contraste do Windows, o fundo continua sólido."
+      }
+    },
+    "crash": {
+      "heading": "Enviar relatórios de erro",
+      "hint": "Se o Spacewise falhar, ele envia o erro para a página pública do projeto no GitHub. O relatório nunca inclui caminhos, nomes de arquivos nem quem você é.",
+      "ask": "Perguntar",
+      "always": "Sempre",
+      "never": "Nunca",
+      "what": "Ver o que é enviado",
+      "fields": "A versão do Spacewise e se ele está instalado ou é portátil, a versão do Windows, o tipo de processador, o idioma, qual parte do programa falhou, a mensagem de erro fixa e um número aleatório desse relatório. Nada mais.",
+      "failed": "Não foi possível salvar a mudança.",
+      "session": "O Spacewise não conseguiu salvar sua escolha: ela só vale até você fechar o aplicativo. Na próxima vez, volta o que estava definido antes."
+    }
+  },
+  "update": {
+    "title": "Há uma nova versão disponível",
+    "body": "A versão {version} do Spacewise está disponível. Deseja instalá-la?",
+    "notes": "Novidades",
+    "install": "Instalar",
+    "later": "Agora não",
+    "installing": "Instalando…",
+    "error": "Não foi possível instalar a atualização: {reason}",
+    "portable": "A versão portátil não se atualiza sozinha. Baixe a nova na página de downloads:",
+    "close": "Fechar",
+    "openReleases": "Abrir a página de downloads",
+    "portableStage": "Esta cópia portátil pode baixar a nova, verificar a assinatura e trocar os programas do Spacewise na próxima vez que você abrir o Spacewise.",
+    "stage": "Baixar",
+    "staging": "Baixando…",
+    "staged": "Pronto: a versão {version} será aplicada na próxima vez que você abrir o Spacewise."
+  },
+  "cleanup": {
+    "loading": "Procurando o que pode ser limpo…",
+    "error": "Não foi possível ler o que pode ser limpo.",
+    "empty": "Não há nada para limpar neste disco.",
+    "informative": {
+      "removable_volume": "Disco removível sem Lixeira: só informativo, não é limpo por aqui.",
+      "requires_admin": "Precisa de direitos de administrador: só informativo.",
+      "dangerous": "Perigoso de mexer: só informativo.",
+      "network_volume": "Disco de rede: só informativo, nunca é limpo.",
+      "protected": "É uma área protegida: o Spacewise não mexe nela."
+    },
+    "copy": "Copiar",
+    "copied": "Copiado",
+    "copyFailed": "Não foi possível copiar",
+    "openSettings": "Abrir Configurações",
+    "preview": {
+      "verification": {
+        "verified": "Ferramenta verificada",
+        "unknown": "Versão que o Spacewise ainda não reconhece: precisa da sua permissão",
+        "untrusted": "Não confiável: não será executada",
+        "not_verified": "Não verificada: não será executada",
+        "blocked": "Não pode ser limpa agora"
+      },
+      "reasons": {
+        "revocation_unchecked": "Não foi possível verificar a revogação da assinatura",
+        "folder_writable": "A pasta pode ser alterada pelo seu usuário: {path}",
+        "cannot_read_permissions": "Não foi possível ler as permissões de {path}: {error}",
+        "version_not_in_table": "A versão {version} de {tool} não está na tabela de versões conhecidas",
+        "not_signed": "{exe} não está assinado",
+        "hash_unavailable": "{exe}: não foi possível calcular o hash",
+        "local_build": "{exe} é uma compilação local sem hash publicado",
+        "unexpected_publisher": "{exe} está assinado por “{publisher}”, que não é um editor esperado, e seu hash não está na tabela",
+        "hash_not_in_table": "{exe}: versão que não está na tabela (sha256 {sha256})",
+        "hash_of_other_version": "{exe} não tem o hash de {key} {version} (é o hash de outra versão conhecida ou foi modificado)",
+        "hash_of_other": "{exe} tem o hash de {other}",
+        "publisher_mismatch": "O editor “{publisher}” não é o esperado (“{expected}”)",
+        "signature_unreadable": "Assinatura sem um signatário legível",
+        "signature_modified": "A assinatura não corresponde ao arquivo (ele foi modificado)",
+        "signature_invalid": "Assinatura inválida (0x{code})",
+        "cannot_hold_folder": "Não foi possível reter a pasta “{rel}” sem compartilhamento de escrita: {error}",
+        "cannot_hold_file": "Não foi possível reter “{rel}” sem compartilhamento de escrita: {error}",
+        "cannot_hold_exe": "Não foi possível reter {path} sem compartilhamento de escrita: {error}",
+        "name_altered": "{path} tem um nome que o Windows altera ao iniciá-lo (um ponto ou espaço no final, ou um nome reservado)",
+        "no_js_entry": "A ferramenta não tem ponto de entrada JS",
+        "no_package_folder": "A pasta do pacote não foi encontrada",
+        "no_site_packages": "A pasta site-packages não foi encontrada",
+        "cannot_read_folder": "Não foi possível ler a pasta “{rel}”: {error}",
+        "reparse_point": "Ponto de reanálise dentro do pacote: “{rel}”",
+        "folder_too_deep": "A pasta do pacote é profunda demais em “{prefix}”",
+        "cannot_list": "Não foi possível listar “{prefix}”: {error}",
+        "non_utf8_name": "Nome que não é UTF-8 dentro de “{prefix}”",
+        "cannot_read": "Não foi possível ler “{rel}”: {error}",
+        "too_many_entries": "O pacote tem entradas demais",
+        "unexpected_entry": "Entrada inesperada dentro do pacote: “{rel}”",
+        "cannot_hash": "Não foi possível calcular o hash de “{rel}”: {error}",
+        "marker_too_large": "O marcador “.corepack” é maior que 4 KiB",
+        "package_mismatch": "O pacote não corresponde à sua versão na tabela: {details}",
+        "package_recheck_failed": "O pacote deixou de ser verificado depois da execução: {why}",
+        "package_list_changed": "A lista de arquivos do pacote mudou durante a execução (um arquivo apareceu, sumiu ou mudou)",
+        "package_json_invalid": "package.json não é um JSON válido",
+        "package_json_no_version": "package.json não tem uma versão válida",
+        "package_json_missing": "package.json não existe",
+        "package_version_unknown": "Versão do pacote desconhecida: {error}",
+        "pip_version_unknown": "Versão do pip desconhecida: há {count} pastas pip-*.dist-info",
+        "corepack_not_found": "O pacote corepack não foi encontrado",
+        "lkg_not_found": "O corepack lastKnownGood.json não foi encontrado",
+        "lkg_unreadable": "Não foi possível ler o corepack lastKnownGood.json",
+        "lkg_malformed": "O corepack lastKnownGood.json está malformado",
+        "lkg_too_large": "O corepack lastKnownGood.json é maior que {max} bytes",
+        "lkg_no_version": "O corepack lastKnownGood.json não tem versão para {tool}",
+        "lkg_invalid_version": "O corepack lastKnownGood.json tem uma versão inválida",
+        "not_in_corepack_cache": "{tool} {version} não está no cache do corepack",
+        "config_file": "O arquivo de configuração {path} pode mudar o que a ferramenta faz. Mova-o ou renomeie-o para poder limpar",
+        "config_global_json": "O arquivo {path} poderia escolher outra versão do .NET",
+        "config_package_manager": "O arquivo {path} pede uma versão específica da ferramenta",
+        "store_moved": "A pasta {path} é um link para outro lugar ou não pode ser aberta: ela não é limpa, para que nada seja apagado onde não deve",
+        "config_unreadable": "Não foi possível ler o arquivo de configuração {path}"
+      },
+      "sha": "SHA-256"
+    },
+    "permanent": {
+      "titleSize": "Apagar {size} para sempre",
+      "intro": "Isto não pode ser desfeito: é apagado sem passar pela Lixeira.",
+      "next": "Depois, o Windows vai pedir a confirmação final.",
+      "step1": "Etapa 1 de 2",
+      "continue": "Continuar"
+    },
+    "results": {
+      "skippedNoReason": "não pôde ser limpo",
+      "abandoned": "Uma limpeza anterior ficou inacabada; ela foi encerrada antes de esta começar.",
+      "logErrors": {
+        "one": "Ocorreu {count} erro ao gravar o registro.",
+        "other": "Ocorreram {count} erros ao gravar o registro."
+      },
+      "untrustedAfter": "A ferramenta mudou depois de ser verificada: {reason}",
+      "notRun": {
+        "hash_changed": "a ferramenta mudou desde que a lista foi preparada; escolha de novo e continue",
+        "not_verified": "não foi possível verificar que a ferramenta é confiável",
+        "manual_approval_not_allowed": "a ferramenta precisa da sua aprovação, e uma limpeza agendada não pode pedi-la",
+        "guide": "a ferramenta não foi encontrada neste computador",
+        "blocked": "um arquivo de configuração poderia mudar qual programa é executado",
+        "error": "não foi possível iniciar a ferramenta",
+        "no_runner": "esta limpeza não tem ferramenta para executar",
+        "tool_in_use": "outro programa está usando este cache (por exemplo, um servidor MCP iniciado com uvx). Feche-o e tente de novo",
+        "cancelled": "você a interrompeu enquanto rodava; ela não terminou"
+      }
+    },
+    "result": {
+      "dryRun": "Simulado",
+      "recycled": "Movido para a Lixeira",
+      "contentsRecycled": "O conteúdo foi para a Lixeira; a pasta continua",
+      "freed": "Liberado",
+      "partiallyFreed": "Liberado em parte",
+      "notRecycled": "A Lixeira não o aceitou; ele continua onde estava",
+      "skipped": "Ignorado",
+      "failed": "Falhou",
+      "commandRan": "Comando executado",
+      "other": "Outro resultado",
+      "notRun": "Não limpo",
+      "nothing": "Não havia nada para limpar",
+      "notStarted": "Não iniciado"
+    },
+    "bin": {
+      "empty": "Esvaziar a Lixeira…",
+      "title": "Esvaziar a Lixeira de {drive}",
+      "text": "Isto apaga tudo o que há na Lixeira, não só o que o Spacewise moveu. Não pode ser desfeito.",
+      "confirm": "Esvaziar",
+      "done": "Lixeira esvaziada",
+      "cancelled": "Cancelado: a Lixeira não foi esvaziada.",
+      "hint": "Esvaziá-la apaga tudo o que há nela para sempre.",
+      "titleSize": "Esvaziar a Lixeira de {drive}: {size}",
+      "others": "As Lixeiras de outros discos não são tocadas.",
+      "step": "Etapa 1 de 2",
+      "working": "Esvaziando…",
+      "workingText": "Esvaziando a Lixeira de {drive}… Com muitos arquivos pode levar alguns minutos; quando terminar, você verá quanto foi liberado.",
+      "doneMeasured": "Lixeira esvaziada: mais {size} livres.",
+      "busy": "Outra limpeza está em andamento. A Lixeira não foi esvaziada.",
+      "changed": "A Lixeira mudou desde que perguntamos a você. Nada foi apagado: confira o tamanho e tente de novo.",
+      "failed": "Não foi possível esvaziar a Lixeira."
+    },
+    "missing": {
+      "Projects": "Sua pasta de projetos não foi encontrada. As regras que limpam projetos (por exemplo, node_modules) ficam desativadas.",
+      "SteamLibrary": "Sua biblioteca da Steam não foi encontrada. A Steam está instalada, mas as regras dos jogos dela ficam desativadas.",
+      "choose": "Escolher pasta",
+      "saved": "Pasta salva. Analise o disco de novo para ela contar.",
+      "cancelled": "Nenhuma pasta foi escolhida.",
+      "error": "Não foi possível salvar a pasta: {reason}",
+      "region": "Pastas não encontradas"
+    },
+    "elevated": {
+      "detail": "{deleted} apagados, {kept} mantidos, {failed} com erros",
+      "result": {
+        "done": "Pronto: {size} liberados.",
+        "partial": "Pronto em parte: {size} liberados; algo não pôde ser apagado.",
+        "nothing": "Não havia nada para apagar.",
+        "in_use": "Alguns arquivos estão em uso. Feche os programas que os usam e tente de novo.",
+        "failed": "Não foi possível terminar.",
+        "cancelled": "Não iniciada: você interrompeu a limpeza."
+      }
+    },
+    "scanNow": "Analisar agora",
+    "title": "Limpar",
+    "analyzed": "Analisado {when}",
+    "when": {
+      "today": "hoje às {time}",
+      "date": "em {date} às {time}"
+    },
+    "scanning": "Analisando…",
+    "needsScan": "Analise este disco para ver o que pode ser limpo.",
+    "needsFreshScan": "A limpeza precisa de uma análise nova: os arquivos podem ter mudado desde a última.",
+    "upTo": "até {size}",
+    "folders": {
+      "one": "{count} pasta",
+      "other": "{count} pastas"
+    },
+    "foldersOf": "Pastas de {name}",
+    "chooseAll": "Escolher tudo: {name}",
+    "pick": "Escolha o que limpar",
+    "pickHint": "Nada escolhido ainda.",
+    "chosen": {
+      "one": "{count} escolhido",
+      "other": "{count} escolhidos"
+    },
+    "continue": "Continuar",
+    "preparing": "Preparando a lista…",
+    "cancel": "Cancelar",
+    "close": "Fechar",
+    "group": {
+      "recreate": "Volta sozinho",
+      "recreateText": "Os programas o criam de novo quando precisam.",
+      "look": "Confira antes",
+      "lookText": "Você ainda pode precisar disso.",
+      "admin": "Precisa de administrador",
+      "adminText": "É limpo à parte, e o Windows vai pedir permissão. Não passa pela Lixeira: não pode ser recuperado.",
+      "bin": "Lixeira",
+      "binText": "O que você já apagou ocupa espaço até você esvaziá-la.",
+      "manual": "Para fazer à mão ({count})",
+      "manualText": "O Spacewise não faz isto por você. Copie o comando e execute-o você mesmo, ou abra a tela do Windows.",
+      "adminBlocked": "As limpezas que precisam de direitos de administrador não são oferecidas a partir desta pasta: outras contas deste PC podem gravar nela. Mova o Spacewise para uma pasta que só você possa alterar, por exemplo dentro da sua pasta de usuário.",
+      "protected": {
+        "one": "Protegida: {count} pasta",
+        "other": "Protegidas: {count} pastas"
+      },
+      "moreZones": "E mais {count}."
+    },
+    "admin": {
+      "none": "Nada escolhido neste grupo.",
+      "chosen": "Escolhido: {size}",
+      "run": "Limpar como administrador…",
+      "whole": "Esta limpeza é executada como um todo: não é possível deixar pastas de fora."
+    },
+    "notice": {
+      "changed": "A análise mudou e sua lista não vale mais. Nada foi apagado. Escolha de novo.",
+      "busy": "Outra limpeza está em andamento. Nada foi apagado.",
+      "cancelled": "Você cancelou. Nada foi apagado.",
+      "failed": "Não foi possível preparar a limpeza. Nada foi apagado. {error}",
+      "runFailed": "A limpeza foi interrompida: {error}. Veja o Histórico para saber o que foi limpo.",
+      "approved": "Permissão salva. Agora está na lista.",
+      "notApproved": "Você não permitiu: essa limpeza fica de fora."
+    },
+    "confirm": {
+      "title": "Isto é o que será limpo",
+      "subtitle": "Ainda não foi apagado nada.",
+      "binFigure": "Vai para a Lixeira: continua ocupando espaço até você esvaziá-la",
+      "freeFigure": "Liberado quando você confirmar",
+      "freeSame": "Nada até você esvaziar a Lixeira",
+      "freeMore": "{size} a mais",
+      "list": "Limpezas escolhidas",
+      "andMore": "e mais {count}",
+      "byTool": "Limpo por {tool}",
+      "appRuns": "O Spacewise o executa quando você confirmar; você não precisa copiar nada.",
+      "toBin": "Para a Lixeira",
+      "toForever": "Para sempre",
+      "toolDecides": "O Spacewise executa {tool} quando você confirmar, e {tool} decide o que não é necessário. Não passa pela Lixeira.",
+      "includes": "Inclui o que há dentro: {names}.",
+      "notBack": "Não volta sozinho.",
+      "shaders": "Na próxima vez que você abrir cada jogo, o carregamento pode levar vários minutos.",
+      "files": "Ver arquivos",
+      "filesOf": "Ver arquivos de {name}",
+      "details": "Detalhes",
+      "detailsOf": "Detalhes de {name}",
+      "remove": "Remover",
+      "removeOf": "Remover {name}",
+      "command": "Comando",
+      "program": "Programa",
+      "check": "Verificação",
+      "how": "Como é limpo",
+      "byHand": "Para fazer à mão",
+      "howBin": "Movido para a Lixeira do Windows. Pode ser restaurado até você esvaziá-la.",
+      "howForever": "Apagado sem passar pela Lixeira. Não pode ser recuperado.",
+      "folders": "Pastas",
+      "simulate": "Simular sem apagar",
+      "simulated": "Simulação concluída: {size} seriam limpos. Nada foi apagado.",
+      "simulatedPart": "Simulação: {count} de {total} seriam limpos. Nada foi apagado.",
+      "simulateFailed": "Não foi possível simular: {error}",
+      "forever": "Apagar para sempre, sem passar pela Lixeira",
+      "nothing": "Não sobrou nada que possa ser limpo.",
+      "onlyPending": "Permita {tool}, ou volte e escolha outra coisa.",
+      "allow": "Permitir {tool}…",
+      "back": "Voltar à escolha",
+      "hintBin": "Você pode restaurá-lo pela Lixeira.",
+      "goBin": "Mover {size} para a Lixeira",
+      "hintTool": "Não passa pela Lixeira e não pode ser desfeito.",
+      "goTool": "Limpar com {tool}",
+      "hintBoth": "O que vai para a Lixeira pode ser restaurado. O que {tool} limpa, não.",
+      "goChosen": {
+        "one": "Limpar {count} escolhido",
+        "other": "Limpar {count} escolhidos"
+      },
+      "hintForever": "{size} serão apagados para sempre.",
+      "goForever": "Continuar para apagar de vez…",
+      "pending": "Precisa da sua permissão ({count})",
+      "pendingText": "O Spacewise ainda não reconhece esta versão de {tool}. Se foi você que a instalou, pode permiti-la e ela entrará na lista.",
+      "leaveOut": "Deixar de fora",
+      "pendingOut": {
+        "one": "Uma limpeza fica de fora até você permiti-la.",
+        "other": "{count} limpezas ficam de fora até você permiti-las."
+      },
+      "stopped": "Não serão limpas ({count})",
+      "blocked": "Não pode ser limpo com {tool} agora. Quando você resolver a causa, volte, escolha e continue de novo.",
+      "untrusted": "O Spacewise não conseguiu verificar que {tool} é confiável, então não o executará. Reinstale-o pelo site oficial e analise de novo.",
+      "notInstalled": "{tool} não foi encontrado neste computador. Se você o instalar, analise de novo.",
+      "binTooBig": "A Lixeira de {drive} comporta no máximo {capacity} e você está enviando {size}. O que não couber, o Windows apaga de vez sem perguntar, inclusive parte do que você envia agora.",
+      "binTooBigFix": "Você pode apagar de vez, ciente disso, ou voltar e enviar menos.",
+      "binTooBigLess": "Volte e envie menos: esvaziar a Lixeira antes não adianta, o limite é o mesmo.",
+      "binPurge": "A Lixeira de {drive} comporta no máximo {capacity}. Para abrir espaço, o Windows vai apagar de vez os itens mais antigos que já estão nela (cerca de {size}).",
+      "binInstead": "Apagar de vez em vez de enviar para a Lixeira…",
+      "busy": "Outra limpeza está em andamento. Você pode continuar quando ela terminar.",
+      "waiting": "Aguardando…",
+      "refusedNoCopy": "O Spacewise não confia neste programa, então não sugere executá-lo à mão. Se ele é seu, reinstale-o pelo site oficial e analise de novo.",
+      "filesIn": {
+        "one": "{count} arquivo em",
+        "other": "{count} arquivos em"
+      }
+    },
+    "files": {
+      "title": "{name}: arquivos",
+      "when": "Da análise: {when}",
+      "search": "Buscar",
+      "folder": "Pasta",
+      "loading": "Lendo os arquivos…",
+      "error": "Não foi possível ler os arquivos: {error}",
+      "sum": {
+        "one": "{count} arquivo, {size}.",
+        "other": "{count} arquivos, {size}."
+      },
+      "matched": "Arquivos: {count} de {total}, {size}.",
+      "unreadable": {
+        "one": "{count} arquivo não pôde ser lido.",
+        "other": "{count} arquivos não puderam ser lidos."
+      },
+      "root": "Na própria pasta",
+      "more": "Mostrar mais (faltam {count})",
+      "why": {
+        "protected": "protegido: não é apagado",
+        "excluded": "excluído por você: não é apagado",
+        "cloud": "só na nuvem: não ocupa espaço aqui",
+        "unreadable": "não pôde ser lido",
+        "shared": "compartilhado com outra pasta: apagá-lo não libera nada",
+        "same_file": "mesmo arquivo com outro nome: já foi contado"
+      }
+    },
+    "tool": {
+      "checking": "Verificando a ferramenta…",
+      "checkingAll": "Verificando as ferramentas…",
+      "unchecked": "Não foi possível verificar a ferramenta agora: ela é verificada de novo quando você continuar.",
+      "ready": "O Spacewise limpa isto com {tool}, que está verificado.",
+      "missing": "Não será limpo: {tool} não está instalado neste computador. Não entra na conta do total.",
+      "approval": "O Spacewise ainda não reconhece esta versão de {tool}. Você pode permitir que ela seja usada; até lá, esta limpeza não entra na conta do total.",
+      "refused": "Você não permitiu: fica de fora.",
+      "untrusted": "Não será limpo: o Spacewise não conseguiu verificar que {tool} é confiável. Não entra na conta do total.",
+      "not_verified": "Não será limpo: não foi possível verificar {tool}. Não entra na conta do total.",
+      "blocked": "Não será limpo agora: um arquivo de configuração mudaria qual programa é executado como {tool}. Não entra na conta do total.",
+      "held": {
+        "one": "Uma limpeza ({size}) fica de fora por enquanto e não entra na conta do total. A linha dela diz o motivo.",
+        "other": "{count} limpezas ({size}) ficam de fora por enquanto e não entram na conta do total. Cada linha diz o motivo."
+      },
+      "asking": "Preparando a permissão para {tool}. Responda na janela do Windows.",
+      "rechecking": "Permissão concedida. Verificando {tool} de novo…"
+    },
+    "feed": {
+      "title": "O que já foi feito",
+      "freed": "{size} liberados",
+      "done": "Concluído; não foi possível medir quanto liberou",
+      "toBin": "{size} para a Lixeira",
+      "overflowed": "Não coube na Lixeira: o Windows apagou de vez ({size})",
+      "nothing": "Não havia nada para limpar",
+      "failed": "Não limpo:"
+    },
+    "run": {
+      "starting": "Começando a limpar",
+      "asks": "Se o Windows pedir confirmação, responda na janela dele.",
+      "wait": "Conferindo a lista uma última vez.",
+      "toBin": "Movendo para a Lixeira: {at} de {total}",
+      "cleaning": "Limpando: {at} de {total}",
+      "of": ", {at} de {total}",
+      "progress": "Andamento da limpeza",
+      "stop": "Parar",
+      "stopping": "Parando…",
+      "stopText": "Encerra a ferramenta que está rodando; se estiver movendo uma pasta, termina essa pasta. Nada mais começa.",
+      "strip": "Limpando {drive}",
+      "stripCount": "Limpando {drive}: {at} de {total}",
+      "stripPartly": "A limpeza de {drive} foi feita só em parte.",
+      "stripDone": "A limpeza de {drive} terminou.",
+      "see": "Ver",
+      "seeResult": "Ver resultado",
+      "uvSlow": "O uv confere um por um os arquivos do próprio cache: se forem muitos, pode levar vários minutos, e quase não grava nada nesse meio-tempo.",
+      "stepTime": "Esta etapa",
+      "totalTime": "No total"
+    },
+    "done": {
+      "driveOf": "Limpeza de {drive}",
+      "overflowed": "{size} não couberam na Lixeira e o Windows os apagou de vez: não podem ser restaurados.",
+      "rowOverflowed": "Não coube na Lixeira: o Windows apagou de vez",
+      "more": "Mais {size} livres",
+      "inBin": "{size} na Lixeira",
+      "binHint": "Continuam ocupando espaço até você esvaziá-la.",
+      "binStill": "{size} estão na Lixeira e ocupam espaço até você esvaziá-la.",
+      "binEmpty": "A Lixeira de {drive} está vazia. Agora há {size} livres.",
+      "gainToo": "Além disso, mais {size} livres.",
+      "freeNow": "{drive} agora tem {size} livres.",
+      "estimated": "Cerca de {size} foram liberados; não foi possível medir isso no disco.",
+      "estimatedPart": "Pelo menos {size} foram liberados; não foi possível medir isso no disco.",
+      "stale": "A lista mudou desde esta limpeza. Para tentar de novo, escolha outra vez em Limpeza.",
+      "unmeasured": "Não foi possível medir o espaço liberado.",
+      "nothing": "Nada foi apagado.",
+      "stopped": "Você interrompeu a limpeza",
+      "some": "{count} de {total} limpos",
+      "partly": "Só uma parte foi limpa",
+      "none": "Nada foi limpo",
+      "finished": "Limpeza concluída",
+      "failedList": "Não limpo",
+      "failedRow": "Não limpo",
+      "partlyRow": "Limpo só em parte",
+      "stay": {
+        "one": "{count} item continua no lugar",
+        "other": "{count} itens continuam no lugar"
+      },
+      "binPart": "Parte dele está na Lixeira e ocupa espaço até você esvaziá-la.",
+      "doneList": "Limpo",
+      "byTool": "Limpo por {tool}.",
+      "rowBin": "Na Lixeira.",
+      "rowBinEmpty": "Passou pela Lixeira, que agora está vazia.",
+      "rowForever": "Apagado para sempre.",
+      "rowClean": "Já não existia ou não havia nada para limpar.",
+      "waiting": "Não iniciado: {names}.",
+      "adviceInUse": "Feche o programa que o está usando e tente de novo.",
+      "adviceDenied": "Tente fechar os programas abertos; se continuar igual, deixe como está.",
+      "adviceChanged": "Analise de novo antes de tentar outra vez.",
+      "retry": "Tentar de novo o que falhou",
+      "leave": "Deixar por enquanto",
+      "back": "Voltar para Limpeza",
+      "leftRow": "Você parou antes do fim: {count} de {total} pastas.",
+      "stoppedFreed": "você o interrompeu na metade; antes disso ele liberou {size}",
+      "took": "levou {time}"
+    },
+    "schedule": "Agendar…",
+    "terminal": {
+      "title": "Visão do terminal",
+      "output": "O que as ferramentas respondem",
+      "working": "{tool} está trabalhando.",
+      "quiet": "{tool} ainda não escreveu nada, mas continua trabalhando.",
+      "freed": "{size} liberados até agora",
+      "figure": "A ferramenta pode contar arquivos compartilhados duas vezes. O número em que se deve confiar é o da lista: o que o disco ganhou."
+    }
+  },
+  "schedule": {
+    "title": "Limpeza agendada",
+    "intro": "O Spacewise não fica aberto: o Windows executa a limpeza na hora escolhida, só como o seu usuário e sem privilégios de administrador.",
+    "portable": "Agendar exige a versão instalada, ou esta cópia portátil com o arquivo “portable”, em um disco fixo e em uma pasta em que só você possa gravar.",
+    "loading": "Carregando tarefas…",
+    "loadError": "Não foi possível ler as tarefas agendadas.",
+    "empty": "Ainda não há tarefas agendadas.",
+    "new": "Nova tarefa",
+    "edit": "Editar",
+    "delete": "Apagar",
+    "save": "Salvar",
+    "cancel": "Cancelar",
+    "formNew": "Nova tarefa agendada",
+    "formEdit": "Editar tarefa agendada",
+    "drive": "Disco:",
+    "frequency": "Frequência",
+    "daily": "Todos os dias",
+    "weekly": "Dias escolhidos",
+    "days": "Dias",
+    "time": "Hora",
+    "timePick": "Escolher a hora em um painel",
+    "hours": "Hora",
+    "minutes": "Minutos",
+    "when": "{frequency}. Próxima execução: {next}",
+    "missingTask": "A tarefa do Windows não existe ou não pode ser lida; salve-a de novo para recriá-la.",
+    "rules": "Limpa:",
+    "rulesLegend": "O que ela pode limpar (só itens seguros)",
+    "rulesNone": "Analise o disco para escolher o que limpar.",
+    "rulesHelp": "Só são oferecidos itens seguros. Os que usam uma ferramenta externa só rodam se ela estiver verificada naquele momento.",
+    "confirmTitle": "Apagar a tarefa agendada",
+    "confirmText": "Apagar esta tarefa? O Windows vai parar de executá-la.",
+    "confirmDelete": "Sim, apagar",
+    "banner": {
+      "title": "Última execução agendada:",
+      "dismiss": "Dispensar aviso"
+    },
+    "mode": {
+      "label": "Modo",
+      "scanOnly": "Só analisar e avisar",
+      "clean": "Limpar",
+      "help": "“Só analisar e avisar” não move nada. “Limpar” limpa o que você escolher: a maior parte vai para a Lixeira, mas o que uma ferramenta externa limpa, não."
+    },
+    "verification": {
+      "verified": "ferramenta verificada",
+      "unknown": "versão desconhecida: ignorada",
+      "untrusted": "sem confiança: ignorada",
+      "not_verified": "não verificada: ignorada",
+      "none": "ferramenta externa, verificada na hora de executar",
+      "blocked": "bloqueada por um arquivo de configuração: ignorada"
+    },
+    "brake": {
+      "legend": "Se estiver para mover demais",
+      "tune": "Ajustar",
+      "enabled": "Pular uma limpeza que está para mover muito mais do que o normal",
+      "factor": "Vezes o normal",
+      "minGib": "Mínimo em GB",
+      "runs": "Limpezas para comparar",
+      "help": "Ela é pulada se estiver para mover mais do que essa quantidade de vezes o normal e também mais do que o mínimo.",
+      "summary": "Pulada se estiver para mover mais de {factor} vezes o normal e mais de {size}, tomando como base as últimas {runs} limpezas",
+      "off": "Não é pulada, mesmo que esteja para mover muito"
+    },
+    "result": {
+      "title": "Última execução",
+      "none": "Ainda não foi executada.",
+      "unseen": "Não vista",
+      "scanned": "Análise feita",
+      "cleaned": "Limpeza feita",
+      "skipped": "Não foi executada",
+      "invalid": "A tarefa não era válida",
+      "failed": "Falhou",
+      "foundBytes": "{size} poderiam ser liberados",
+      "movedBytes": "{size} para a Lixeira ({done} de {total} itens, {skipped} ignorados)",
+      "reason": "Motivo:",
+      "rules": "O que foi limpo",
+      "braked": "Retida",
+      "brakedDetail": "ia mover {planned}; o normal é {reference}",
+      "warnings": "Avisos",
+      "lockAbandoned": "A execução anterior foi interrompida."
+    },
+    "problem": {
+      "time": "A hora não é válida.",
+      "days": "Escolha pelo menos um dia.",
+      "factor": "O número de vezes deve ser um número inteiro de 1 a 1000.",
+      "minGib": "O mínimo deve ser um número de GB.",
+      "runs": "As limpezas para comparar devem ser um número inteiro de 1 a 50.",
+      "rules": "Para limpar, escolha pelo menos uma opção."
+    },
+    "error": {
+      "noDrive": "Escolha um disco primeiro.",
+      "save": "Não foi possível salvar a tarefa.",
+      "delete": "Não foi possível apagar a tarefa.",
+      "needScan": "Para uma tarefa limpar, analise o disco primeiro: ela só limpará o que você aprovar na prévia dessa análise.",
+      "nothingToApprove": "A última análise não achou nada do que você escolheu: ainda não há nada para aprovar."
+    },
+    "approval": {
+      "summary": {
+        "one": "Limpa só o que foi aprovado ao salvar: {count} item, {size}.",
+        "other": "Limpa só o que foi aprovado ao salvar: {count} itens, {size}."
+      },
+      "missing": "Esta tarefa foi criada com uma versão anterior e não limpará nada até você salvá-la de novo: aperte “Editar”, confira o que está escolhido e aperte “Salvar”.",
+      "help": "Ao salvar, a tarefa aprova o que a prévia mostra agora do que você escolheu. Quando for executada, limpa só isso: qualquer coisa nova ou em outra pasta é ignorada e informada, e se for mover mais do que foi aprovado (com uma margem de 10 % ou 256 MB, o que for maior), não move nada."
+    },
+    "day": {
+      "monday": "Segunda-feira",
+      "tuesday": "Terça-feira",
+      "wednesday": "Quarta-feira",
+      "thursday": "Quinta-feira",
+      "friday": "Sexta-feira",
+      "saturday": "Sábado",
+      "sunday": "Domingo"
+    },
+    "back": "Voltar à lista"
+  },
+  "summary": {
+    "drivesTitle": "Discos",
+    "driveCapacity": "{free} livres de {total}",
+    "freeWord": "livres",
+    "mediaNvme": "SSD NVMe",
+    "mediaSsd": "SSD",
+    "mediaHdd": "HD",
+    "analyzedToday": "Analisado hoje às {time}, em {duration}",
+    "analyzedOn": "Analisado em {date} às {time}, em {duration}",
+    "emptyTitle": "Este disco ainda não foi analisado",
+    "emptyText": "A análise lê nomes de pastas e tamanhos para mostrar em que o espaço é usado e quanto poderia ser liberado. Nada é alterado nem apagado.",
+    "reading": "Lendo {path}",
+    "starting": "Preparando a análise…",
+    "scanWaiting": "Aguardando os primeiros resultados…",
+    "elapsed": "Decorrido: {time}",
+    "scanElsewhereBefore": "Espere a análise de ",
+    "scanElsewhereAfter": " terminar.",
+    "scanBarTitle": "Uso por categoria (parcial)",
+    "scanAnalyzed": "{done} analisados de cerca de {used} em uso",
+    "scanAnalyzedPlain": "analisados",
+    "scanFinalizing": "Calculando o que pode ser liberado…",
+    "finalStepLine": "Etapa {n} de {steps}: {what}",
+    "finalStepCount": "{what} ({done} de {total})",
+    "finalStep": {
+      "tree": "ordenando pastas e tamanhos",
+      "rules": "aplicando as regras de limpeza",
+      "protected": "procurando itens protegidos dentro",
+      "sizes": "medindo quanto poderia ser liberado"
+    },
+    "scanIndeterminate": "Analisando…",
+    "scanAnalyzedOf": "analisados de cerca de {used} em uso",
+    "scanValueText": "{summary}, {percent} %",
+    "scanAnnounce": "Analisando, {percent} % concluído",
+    "scanPending": "Ainda não analisado",
+    "scanFiles": {
+      "one": "{count} arquivo",
+      "other": "{count} arquivos"
+    },
+    "scanLargest": "Os maiores até agora",
+    "scanTopHint": "Atualiza conforme avança. As recomendações aparecem quando termina.",
+    "colItem": "Item",
+    "cancel": "Cancelar análise",
+    "cancelling": "Cancelando…",
+    "cancelled": "Análise cancelada. Nenhum resultado foi guardado.",
+    "cancelledKept": "A nova análise foi cancelada; a anterior é mostrada.",
+    "failed": "Não foi possível analisar o disco.",
+    "busy": "Já há uma análise ou uma limpeza em andamento.",
+    "resultError": "Não foi possível ler os resultados da análise.",
+    "barTitle": "Para que o disco é usado",
+    "viewAsTable": "Ver como tabela",
+    "colCategory": "Categoria",
+    "colSize": "Tamanho",
+    "colShare": "Parte do disco",
+    "cat": {
+      "games": "Jogos",
+      "apps": "Aplicativos",
+      "system": "Sistema",
+      "dev": "Desenvolvimento",
+      "other": "Outros",
+      "cache": "Arquivos temporários e caches",
+      "personal": "Arquivos pessoais",
+      "cloud": "Nuvem",
+      "unaccounted": "Sistema e não contabilizado",
+      "free": "Livre"
+    },
+    "usedOf": "usados de {total}",
+    "fixed": "Disco fixo",
+    "losesUnknown": "Confira o caminho antes de mexer em qualquer coisa: esta regra não tem descrição.",
+    "rule": {
+      "tempUser": "Arquivos temporários do usuário",
+      "cacheNpm": "Cache do npm",
+      "windowsUpdate": "Downloads do Windows Update",
+      "oldDownloads": "Downloads antigos",
+      "hibernation": "Arquivo de hibernação",
+      "dockerPrune": "Dados do Docker sem uso"
+    },
+    "loses": {
+      "tempUser": "Você só perde o que um programa deixou pela metade; isso é criado de novo quando necessário.",
+      "cacheNpm": "Você perde a cópia local dos pacotes; o npm os baixa de novo quando precisar.",
+      "windowsUpdate": "Você perde os downloads de atualização já feitos; o Windows os pede de novo.",
+      "oldDownloads": "Você perde arquivos que baixou há algum tempo; eles vão para a Lixeira.",
+      "hibernation": "Você perde a hibernação e a inicialização rápida até ativá-las de novo.",
+      "dockerPrune": "Você perde imagens sem uso e contêineres parados. As imagens podem ser baixadas de novo; o que um contêiner guardava, não."
+    },
+    "cleanedSince": "Você já limpou {size} desde esta análise, e isso não aparece de novo na lista. Analise de novo para ver o detalhe exato.",
+    "elevatedScan": "Analisar como administrador…",
+    "elevatedScanHint": "Também vê pastas do sistema que agora aparecem como “não contabilizado”. O Windows vai pedir permissão.",
+    "elevatedBlockedHint": "Não disponível a partir desta pasta: outras contas deste PC podem gravar nela. Mova o Spacewise para uma pasta que só você possa alterar, por exemplo dentro da sua pasta de usuário.",
+    "savedLoadError": "Não foi possível ler a análise salva deste disco e ela foi posta de lado. Analise o disco de novo.",
+    "driveGone": "O disco deixou de estar disponível durante a análise. Confira se ele continua conectado e analise-o de novo.",
+    "saveDiskFull": "Não foi possível salvar esta análise porque o disco está cheio. A anterior deste disco foi mantida.",
+    "saveFailed": "Não foi possível salvar esta análise neste computador. A anterior deste disco foi mantida.",
+    "cleanedSinceUnknown": "Desde esta análise você já limpou coisas que não aparecem mais na lista. Não se sabe quanto elas liberaram.",
+    "savedCleanedUnknown": "Depois dessa análise você limpou coisas, mas não se sabe quanto elas liberaram.",
+    "savedCleaned": "Depois dessa análise você limpou {size}; a barra mostra o disco como estava naquele momento.",
+    "exploring": "Abrindo a última análise…",
+    "exploringText": "Em um disco grande pode levar alguns segundos.",
+    "recoverable": {
+      "none": "Não há nada para limpar neste disco.",
+      "admin": "Só resta algo que precisa de permissão de administrador.",
+      "recreate": "Você poderia liberar {size} do que volta sozinho",
+      "look": "E mais {size} se você conferir antes.",
+      "onlyLook": "Você poderia liberar {size} se conferir antes",
+      "go": "Escolher o que limpar",
+      "bin": "Na Lixeira: {size}"
+    },
+    "oldStrip": "Analisado {when}. O espaço pode ter mudado desde então: limpar exige uma análise nova.",
+    "seeCleanup": "Ver Limpeza",
+    "gapExtra": "O que foi analisado soma {size} a mais do que o Windows conta: alguns arquivos compartilham espaço.",
+    "learnMore": "Saiba mais",
+    "oldFreeable": "{size} poderiam ser liberados naquele momento",
+    "freeOn": "livres em {date}",
+    "moreScans": "Mais formas de analisar",
+    "scanNormalHint": "Basta para quase tudo.",
+    "elevatedMore": "Ver mais como administrador…"
+  },
+  "unit": {
+    "B": "B",
+    "KB": "KB",
+    "MB": "MB",
+    "GB": "GB",
+    "TB": "TB"
+  },
+  "history": {
+    "chart": {
+      "intro": {
+        "one": "{count} limpeza. Escolha uma coluna para ver o que foi.",
+        "other": "{count} limpezas. Escolha uma coluna para ver o que foi."
+      },
+      "introLatest": {
+        "one": "A limpeza mais recente. Escolha uma coluna para ver o que foi.",
+        "other": "As {count} limpezas mais recentes. Escolha uma coluna para ver o que foi."
+      },
+      "freed": "{size} liberados",
+      "nothing": "nada foi liberado",
+      "legendFreed": "Liberado",
+      "legendRecycled": "Para a Lixeira"
+    },
+    "detail": {
+      "done": "Limpo",
+      "left": "Não limpo",
+      "stayed": "{size} ficaram",
+      "paths": {
+        "one": "{count} caminho",
+        "other": "{count} caminhos"
+      }
+    },
+    "dayUnknown": "Sem data",
+    "loading": "Lendo o histórico…",
+    "error": "Não foi possível ler o histórico.",
+    "cleaning": "Uma limpeza está em andamento. O histórico aparece quando ela terminar.",
+    "empty": {
+      "title": "Ainda não foi limpo nada",
+      "text": "Quando você limpar algo, aparecerá aqui com a data, o que foi limpo e quanto espaço liberou."
+    },
+    "dest": {
+      "recycle": "Para a Lixeira",
+      "permanent": "Apagado de vez",
+      "tool": "Pela própria ferramenta",
+      "bin": "Lixeira esvaziada",
+      "note": "Aviso",
+      "cloud": "Espaço liberado, continua na nuvem"
+    },
+    "what": {
+      "bin": "A Lixeira foi esvaziada",
+      "note": "Aviso da limpeza",
+      "cloud": "Espaço liberado neste PC; os arquivos continuam na nuvem"
+    },
+    "unknownRule": "Outra limpeza",
+    "dryRun": "Simulação",
+    "show": "Mostrar itens",
+    "hide": "Ocultar itens",
+    "restoreHint": "O que foi para a Lixeira pode ser restaurado de lá para o local original.",
+    "reason": {
+      "vanished": "já não existia",
+      "inUse": "outro programa o estava usando",
+      "cloud": "é um arquivo da nuvem",
+      "link": "é um link ou ponto de montagem",
+      "changed": "mudou desde que a lista foi preparada",
+      "otherVolume": "está em outro disco",
+      "rootUnavailable": "não foi possível abrir a pasta da regra",
+      "accessDenied": "o Windows não permitiu",
+      "protected": "é uma área protegida",
+      "notAllowed": "o aplicativo não pode limpar ali",
+      "windowsError": "o Windows devolveu um erro",
+      "diskFull": "o disco está cheio",
+      "driveGone": "o disco não está mais conectado",
+      "keptCopy": "a cópia que devia ficar não está mais lá",
+      "toolError": "a ferramenta terminou com um erro"
+    },
+    "export": "Exportar registro…",
+    "exported": {
+      "one": "Registro exportado: {count} linha.",
+      "other": "Registro exportado: {count} linhas."
+    },
+    "exportCancelled": "Nada foi exportado.",
+    "partial": "Parcial: alguns itens não foram limpos",
+    "logHeading": "Limpezas",
+    "usage": {
+      "heading": "Como o disco foi enchendo",
+      "intro": "Espaço usado, um ponto por dia com análise.",
+      "loading": "Lendo as análises salvas…",
+      "error": "Não foi possível ler as análises salvas.",
+      "empty": "Ainda não há análises salvas deste disco.",
+      "usedOf": "Em {date}, {used} de {capacity}.",
+      "asTable": "Ver como tabela",
+      "asChart": "Ver como gráfico",
+      "chartLabel": "Espaço usado em {letter}: análise por análise",
+      "point": "{date}: {used} usados",
+      "unreadable": "O resumo salvo deste disco não era válido e não é mostrado. A próxima análise começa um novo.",
+      "onlyOne": "Depois de uma segunda análise você verá quais pastas cresceram.",
+      "since": "Desde a análise de {date}.",
+      "noChange": "Nenhuma pasta mudou de forma notável.",
+      "fromTo": "{before} → {after}",
+      "col": {
+        "date": "Análise",
+        "used": "Usado",
+        "capacity": "Capacidade"
+      },
+      "changes": "O que mudou",
+      "hint": "Escolha uma pasta para vê-la no mapa.",
+      "gone": "não existe mais",
+      "tip": "{used} de {capacity}"
+    },
+    "title": "Histórico de {drive}",
+    "openBin": "Abrir a Lixeira",
+    "openBinFailed": "Não foi possível abrir a Lixeira. Abra-a pela área de trabalho.",
+    "more": "Mostrar mais antigas ({count})",
+    "moreNames": "mais {count}",
+    "omitted": {
+      "one": "Há mais {count} item. Ele está no registro exportado.",
+      "other": "Há mais {count} itens. Todos estão no registro exportado."
+    },
+    "fact": {
+      "recycled": "{size} para a Lixeira",
+      "permanent": "{size} apagados de vez",
+      "tool": "limpo pela própria ferramenta",
+      "toolSize": "{size} limpos pela própria ferramenta",
+      "cloud": "{size} liberados, continuam na nuvem",
+      "left": {
+        "one": "{count} item não foi limpo",
+        "other": "{count} itens não foram limpos"
+      }
+    }
+  },
+  "cloud": {
+    "title": "Nuvem",
+    "error": "Não foi possível medir as pastas da nuvem: {reason}",
+    "remeasure": "Medir de novo",
+    "local": "Neste computador",
+    "online": "Só online",
+    "pinned": "Sempre neste computador",
+    "files": {
+      "one": "{count} arquivo, {online} só online",
+      "other": "{count} arquivos, {online} só online"
+    },
+    "notMeasured": "Não foi possível percorrer esta pasta.",
+    "measureOnly": "Este provedor não permite liberar espaço daqui: ele só é medido.",
+    "freeUp": "Liberar espaço (continua na nuvem)",
+    "freeUpNeedsScan": "Analise este disco para ver quais arquivos podem ser liberados.",
+    "drivefsTitle": "Cache do Google Drive",
+    "drivefsText": "O Google Drive para computador guarda seu cache local, cópias do que você abre, neste disco ({drive}:): {cache} de cache ({total} no total, {accounts}).",
+    "drivefsAccounts": {
+      "one": "{count} conta",
+      "other": "{count} contas"
+    },
+    "drivefsLine": "Cache local do Google Drive para computador em {drive}: {cache}.",
+    "drivefsGuidance": "Para reduzi-lo, escolha “Transferência de arquivos por streaming” em vez de “Espelhar arquivos” nas preferências do Google Drive e mude o local ou o limite do cache nas configurações avançadas. O Spacewise não mexe nesta pasta.",
+    "freeUpTitle": "Liberar espaço neste PC",
+    "freeUpLoading": "Procurando arquivos que podem ser liberados…",
+    "freeUpIntro": "Os arquivos destas pastas já estão sincronizados. Liberá-los deixa o conteúdo só na nuvem: eles continuam aparecendo na pasta e são baixados quando abertos. Nada é apagado.",
+    "freeUpEmpty": "Não há arquivos para liberar: eles já estão só online ou marcados para ficar neste computador.",
+    "freeUpTruncated": "Só as maiores pastas são mostradas.",
+    "freeUpFolder": {
+      "one": "{count} arquivo · {size}",
+      "other": "{count} arquivos · {size}"
+    },
+    "freeUpSelected": {
+      "one": "{size} em {count} pasta",
+      "other": "{size} em {count} pastas"
+    },
+    "freeUpRun": "Liberar",
+    "freeUpWorking": "Liberando…",
+    "cancel": "Cancelar",
+    "close": "Fechar",
+    "selectAll": "Selecionar tudo",
+    "freeUpError": "Não foi possível liberar: {reason}",
+    "reportTitle": "Espaço liberado",
+    "reportFreed": "Liberado no disco: {size} dos {requested} pedidos.",
+    "reportRequested": "Arquivos entregues ao cliente de sincronização: {count}",
+    "reportPending": {
+      "one": "{count} arquivo ainda não foi liberado: o cliente de sincronização pode demorar para fazê-lo.",
+      "other": "{count} arquivos ainda não foram liberados: o cliente de sincronização pode demorar para fazê-lo."
+    },
+    "reportSkipped": {
+      "one": "{count} arquivo foi deixado como estava porque mudou desde a lista.",
+      "other": "{count} arquivos foram deixados como estavam porque mudaram desde a lista."
+    },
+    "reportFailed": {
+      "one": "{count} arquivo não pôde ser liberado.",
+      "other": "{count} arquivos não puderam ser liberados."
+    },
+    "provider": {
+      "onedrive": "OneDrive",
+      "google_drive": "Google Drive",
+      "dropbox": "Dropbox",
+      "icloud": "iCloud",
+      "box": "Box",
+      "other": "Outro provedor"
+    },
+    "rail": "Não é um disco deste PC",
+    "screen": {
+      "about": "Nuvem: seus arquivos vivem na internet, não em um disco deste PC.",
+      "here": "Neste PC",
+      "measuring": "Medindo o que ele usa neste PC…",
+      "unknown": "Não foi encontrado o que o Google Drive guarda neste PC.",
+      "uses": "Ele usa {size} neste PC",
+      "copies": "Disso, {size} são cópias dos arquivos que você abriu ou pediu para manter offline.",
+      "where": "Está em {drive}.",
+      "lessTitle": "Liberar espaço neste PC",
+      "accountTitle": "Armazenamento da sua conta",
+      "accountHint": "Para ver o que ela usa na internet e apagar lá. Abre no navegador.",
+      "accountOpen": "Abrir no Google",
+      "accountError": "Não foi possível abrir o navegador: {reason}"
+    },
+    "map": {
+      "heading": "Mapa de pastas",
+      "hint": "Mostra as pastas por tamanho, lendo só nomes e tamanhos: nada é baixado. Nada pode ser limpo a partir dele.",
+      "view": "Ver o mapa",
+      "reading": "Lendo nomes e tamanhos…",
+      "found": {
+        "one": "{count} encontrado",
+        "other": "{count} encontrados"
+      },
+      "busy": "Há uma análise em andamento. Espere ela terminar e tente de novo.",
+      "failed": "Não foi possível ler o Google Drive.",
+      "title": "Mapa de {name}",
+      "only": "Só para olhar. Os tamanhos são os da internet, não o que ele usa neste PC.",
+      "back": "Voltar",
+      "figures": "Números do Google Drive",
+      "listed": "Arquivos que o Drive mostra: {size}",
+      "listedReading": "Arquivos que o Drive mostra: medindo…",
+      "windows": "Usado segundo o Windows: {used} de {total}",
+      "here": "Baixado neste PC: {size}",
+      "gap": "A diferença de {size} não corresponde a arquivos deste disco, então o mapa não consegue mostrá-la. O número do Windows vem do Google Drive e costuma ser o que toda a sua conta do Google usa: pode incluir Gmail, Google Fotos, backups de outros dispositivos ou a lixeira do Drive. Para vê-la detalhada, volte e use “Abrir no Google”."
+    }
+  },
+  "expert": {
+    "banner": "O modo avançado está ativado: dados pessoais protegidos podem ser enviados para a Lixeira.",
+    "turnOff": "Desativar",
+    "heading": "Modo avançado",
+    "hint": "Libera “Enviar para a Lixeira” em Explorar para as pastas Documentos, Área de Trabalho, Imagens, Vídeos, Músicas, Downloads, steamapps\\common e .git. Windows, programas, credenciais, sessões do navegador, aplicativos da Loja e pastas da nuvem continuam bloqueados. Tudo vai para a Lixeira e cada envio pede confirmação de novo. Ele é desativado quando o aplicativo fecha.",
+    "toggle": "Ativar o modo avançado",
+    "cancelled": "O modo avançado não foi ativado.",
+    "error": "Não foi possível mudar o modo avançado: {reason}",
+    "recycle": "Enviar para a Lixeira",
+    "recycling": "Enviando…",
+    "recycled": "{size} foram para a Lixeira. O mapa ainda mostra a análise: analise de novo para vê-lo atualizado.",
+    "partial": "{done} de {total} itens foram para a Lixeira; o resto mudou desde a análise e não foi tocado.",
+    "notSent": "Nada foi enviado: mudou desde a análise ou não pôde ser movido.",
+    "recycleCancelled": "Nada foi enviado.",
+    "recycleError": "Não foi enviado: {reason}",
+    "kept": "{size} ficaram onde estavam: estão excluídos em Configurações, protegidos ou só na nuvem.",
+    "allKept": "Nada foi enviado: tudo o que há dentro ({size}) está excluído em Configurações, protegido ou só na nuvem.",
+    "failedInside": "{size} não puderam ser enviados e continuam onde estavam.",
+    "userData": "Dados pessoais protegidos: com o modo avançado, só podem ir para a Lixeira.",
+    "systemLocked": "Dados protegidos do sistema: nunca oferece ações.",
+    "containsSystem": "Contém dados protegidos do sistema: não pode ser enviado para a Lixeira."
+  },
+  "duplicates": {
+    "find": "Procurar duplicados",
+    "intro": "Arquivos com o mesmo conteúdo. Nada é tocado até você escolher e confirmar, e pelo menos uma cópia sempre fica.",
+    "minSize": "Tamanho mínimo",
+    "search": "Buscar",
+    "searchAgain": "Buscar de novo",
+    "elsewhere": "Ainda trabalhando nos duplicados de outro disco. Você poderá buscar neste quando terminar.",
+    "needScan": "O disco precisa de uma análise",
+    "needScanText": "Os duplicados são buscados em uma análise nova, para que nunca sejam oferecidos arquivos que mudaram desde então.",
+    "waitScan": "A análise está em andamento. Você poderá buscar duplicados quando ela terminar.",
+    "searching": "Buscando: {phase}",
+    "phase": {
+      "sizes": "agrupando por tamanho",
+      "partial": "comparando os primeiros 64 KB",
+      "full": "comparando arquivos inteiros"
+    },
+    "progressLabel": "Busca de duplicados",
+    "progress": "{done} de {total} arquivos · {size}",
+    "cancel": "Cancelar busca",
+    "cancelled": "Busca cancelada: estes são os grupos encontrados até agora.",
+    "none": "Nenhum duplicado encontrado.",
+    "summary": "Grupos: {groups} · poderia liberar {size}",
+    "dropped": {
+      "one": "Mais {count} grupo não foi listado.",
+      "other": "Mais {count} grupos não foram listados."
+    },
+    "skipped": "Deixados de fora: {list}.",
+    "skippedWhy": {
+      "cloud": "{count} na nuvem",
+      "system": "{count} do sistema",
+      "hardlinks": {
+        "one": "{count} que já compartilha espaço",
+        "other": "{count} que já compartilham espaço"
+      },
+      "reparse": {
+        "one": "{count} link para outra pasta",
+        "other": "{count} links para outra pasta"
+      },
+      "excluded": {
+        "one": "{count} excluído em Configurações",
+        "other": "{count} excluídos em Configurações"
+      },
+      "unreadable": {
+        "one": "{count} que não pôde ser lido",
+        "other": "{count} que não puderam ser lidos"
+      }
+    },
+    "group": {
+      "one": "{count} cópia de {size}",
+      "other": "{count} cópias de {size}"
+    },
+    "frees": "Libera até {size}",
+    "groupPicked": "Selecionadas: {count} de {total}. Ficam: {staying}.",
+    "groupFrees": "Libera {size}",
+    "modified": "modificado em {date}",
+    "personal": "Arquivo pessoal",
+    "needsExpert": "não é oferecido, por segurança: você pode permitir em Configurações, ativando o modo avançado",
+    "removed": "Na Lixeira",
+    "selected": "Selecionadas: {count} · {size}",
+    "tooMany": "No máximo 50 cópias por vez.",
+    "recycle": "Enviar selecionadas para a Lixeira",
+    "recycling": "Enviando…",
+    "recycled": {
+      "one": "{count} cópia foi para a Lixeira ({size}).",
+      "other": "{count} cópias foram para a Lixeira ({size})."
+    },
+    "leftAlone": {
+      "one": "{count} cópia não foi tocada: mudou desde a busca ou a cópia que fica não existe mais.",
+      "other": "{count} cópias não foram tocadas: mudaram desde a busca ou a cópia que fica não existe mais."
+    },
+    "recycleCancelled": "Nada foi enviado.",
+    "error": "Não foi possível fazer a busca: {reason}",
+    "recycleError": "Não enviado: {reason}",
+    "pick": "Enviar {name} para a Lixeira",
+    "showMore": "Mostrar mais grupos"
+  },
+  "about": {
+    "title": "Sobre o Spacewise",
+    "version": "Versão",
+    "checkUpdates": "Procurar atualizações",
+    "installed": "{version}, instalada",
+    "portable": "{version}, portátil",
+    "windows": "Windows",
+    "build": "Compilação {build}, {arch}",
+    "developer": "Desenvolvedor",
+    "code": "Código",
+    "codeHint": "É aberto: qualquer pessoa pode lê-lo.",
+    "license": "Licença",
+    "readLicense": "Ler a licença",
+    "help": "Ajude-nos a melhorar",
+    "bug": "Algo não funciona?",
+    "bugHint": "Conte o que você estava fazendo e o que aconteceu.",
+    "bugGo": "Relatar um problema",
+    "idea": "Sente falta de algo?",
+    "ideaHint": "Conte o que você gostaria que ele fizesse.",
+    "ideaGo": "Sugerir uma ideia",
+    "helpNote": "O GitHub abre no seu navegador com o formulário já iniciado. Você precisa de uma conta.",
+    "guide": "Guia do usuário",
+    "guideHint": "Como analisar, limpar e agendar, passo a passo. Você lê aqui mesmo, sem internet.",
+    "guideGo": "Abrir o guia",
+    "openFailed": "Não foi possível abrir o navegador."
+  },
+  "crash": {
+    "title": "O Spacewise teve um erro",
+    "ask": "Deseja enviá-lo para que seja corrigido?",
+    "public": "Ele é publicado no GitHub e qualquer pessoa pode lê-lo. Não inclui caminhos, nomes de arquivos nem quem você é.",
+    "show": "Ver tudo o que é enviado",
+    "change": "Você pode mudar isso quando quiser em Configurações, em Privacidade.",
+    "never": "Nunca enviar",
+    "once": "Só desta vez",
+    "always": "Sempre enviar",
+    "failed": "Não foi possível salvar sua resposta. Tente de novo.",
+    "session_title": "Não foi possível salvar sua escolha",
+    "session_ok": "Entendi",
+    "screenTitle": "O Spacewise teve um erro",
+    "screenText": "A janela parou de funcionar. Abri-la de novo leva você de volta ao início.",
+    "reload": "Abrir de novo"
+  },
+  "help": {
+    "title": "Ajuda",
+    "close": "Fechar",
+    "search": "Buscar na ajuda",
+    "none": "Nada com essas palavras. Tente outra.",
+    "found": {
+      "one": "{count} tópico",
+      "other": "{count} tópicos"
+    },
+    "allTopics": "Todos os tópicos",
+    "showMe": "Mostrar passo a passo",
+    "tour": "Fazer o tour",
+    "tourBusy": "Você poderá fazer o tour quando o que está em andamento terminar."
+  },
+  "tour": {
+    "example": "Exemplo: não é o seu disco",
+    "next": "Próximo",
+    "back": "Voltar",
+    "done": "Concluir",
+    "close": "Sair do tour",
+    "skip": "Ir para o próximo tópico",
+    "progress": "{name} · {step} de {total}",
+    "chapter": {
+      "drives": "Discos",
+      "scan": "Análise",
+      "summary": "Resumo",
+      "explorer": "Explorar",
+      "cleanup": "Limpeza",
+      "duplicates": "Duplicados",
+      "schedule": "Limpeza agendada",
+      "history": "Histórico",
+      "settings": "Configurações e ajuda"
+    },
+    "step": {
+      "drive": {
+        "title": "Escolha um disco",
+        "text": "Seus discos estão aqui. A barra mostra quanto está usado. Clique neste."
+      },
+      "scan": {
+        "title": "Analise o disco",
+        "text": "O Spacewise lê o que há e quanto cada coisa ocupa. Ele não apaga nada."
+      },
+      "scan-menu": {
+        "title": "Mais formas de analisar",
+        "text": "Daqui você pode analisar como administrador, para ver também o que o Windows esconde de uma conta padrão."
+      },
+      "summary-bar": {
+        "title": "Para onde vai o espaço",
+        "text": "Cada cor é um tipo de arquivo. Quanto mais larga, mais espaço ocupa."
+      },
+      "summary-legend": {
+        "title": "As mesmas cores, com seu tamanho",
+        "text": "Clique em uma para ver no mapa onde ela está."
+      },
+      "summary-free": {
+        "title": "Quanto você pode recuperar",
+        "text": "Isto é o que o Spacewise pode limpar com segurança, e o que você deve olhar primeiro."
+      },
+      "nav-explorer": {
+        "title": "O mapa do disco",
+        "text": "Para ver quais pastas ocupam mais. Clique em “Explorar”."
+      },
+      "map-block": {
+        "title": "Quanto maior, mais ocupa",
+        "text": "Cada peça é uma pasta. Um clique a seleciona e mostra os detalhes. Clique nesta."
+      },
+      "map-enter": {
+        "title": "Entre na pasta",
+        "text": "Você verá o que há dentro. Dar dois cliques na peça faz o mesmo."
+      },
+      "map-up": {
+        "title": "Volte",
+        "text": "Esta seta sobe para a pasta anterior."
+      },
+      "nav-cleanup": {
+        "title": "É aqui que você recupera espaço",
+        "text": "Clique em “Limpeza” para ver o que pode ser removido."
+      },
+      "clean-check": {
+        "title": "Você escolhe",
+        "text": "Só é limpo o que está marcado. O que já vem marcado volta sozinho."
+      },
+      "clean-open": {
+        "title": "Veja quais são as pastas",
+        "text": "Clique na seta para ver os caminhos exatos antes de decidir."
+      },
+      "clean-next": {
+        "title": "Revise a lista final",
+        "text": "“Continuar” ainda não apaga nada: mostra tudo o que será limpo."
+      },
+      "clean-details": {
+        "title": "Cada limpeza tem seus detalhes",
+        "text": "Clique em “Detalhes” para ver mais opções desta."
+      },
+      "clean-simulate": {
+        "title": "Teste sem apagar",
+        "text": "Simular diz quanto espaço você ganharia, sem tocar em nenhum arquivo."
+      },
+      "clean-go": {
+        "title": "Só este botão limpa",
+        "text": "Você pode clicar nele sem medo aqui: isto é um exemplo e não toca no seu disco."
+      },
+      "clean-bin": {
+        "title": "Tudo fica na Lixeira",
+        "text": "Você pode restaurar de lá. O espaço só é liberado de verdade quando você esvazia a Lixeira."
+      },
+      "nav-duplicates": {
+        "title": "Arquivos repetidos",
+        "text": "Clique em “Duplicados” para encontrar cópias do mesmo arquivo."
+      },
+      "dup-search": {
+        "title": "Busque cópias",
+        "text": "Ele compara o conteúdo, não o nome. Pode demorar com muitos arquivos grandes."
+      },
+      "dup-group": {
+        "title": "Um grupo, um arquivo",
+        "text": "Cada grupo é o mesmo arquivo em vários lugares. Clique para ver onde."
+      },
+      "dup-check": {
+        "title": "Marque a cópia de que você não precisa",
+        "text": "Pelo menos uma sempre fica."
+      },
+      "dup-send": {
+        "title": "Remova as cópias escolhidas",
+        "text": "Elas vão para a Lixeira, e antes você precisa confirmar."
+      },
+      "schedule-nav": {
+        "title": "Deixe-a rodar sozinha",
+        "text": "A limpeza agendada está dentro de “Limpeza”. Clique aqui."
+      },
+      "schedule": {
+        "title": "Abra as tarefas",
+        "text": "Clique em “Agendar…” para ver e criar tarefas."
+      },
+      "schedule-new": {
+        "title": "Crie uma tarefa",
+        "text": "Você escolhe o disco, os dias e a hora."
+      },
+      "schedule-mode": {
+        "title": "Avisar ou limpar",
+        "text": "A tarefa pode só avisar quanto há, ou limpar o que você permitir."
+      },
+      "nav-history": {
+        "title": "Tudo fica registrado",
+        "text": "Clique em “Histórico” para ver o que já foi limpo."
+      },
+      "history-run": {
+        "title": "Cada coluna é uma limpeza",
+        "text": "Clique em uma para ver o que foi removido."
+      },
+      "history-bin": {
+        "title": "Para recuperar algo",
+        "text": "Abra a Lixeira do Windows, encontre o arquivo e escolha “Restaurar”."
+      },
+      "nav-settings": {
+        "title": "Do seu jeito",
+        "text": "“Configurações” tem o idioma, o tema e o que o Spacewise pode tocar."
+      },
+      "settings-keep": {
+        "title": "Pastas que não são tocadas",
+        "text": "O que você adicionar aqui nunca é oferecido para limpeza."
+      },
+      "help": {
+        "title": "A ajuda está sempre aqui",
+        "text": "Clique neste botão ou aperte F1 em qualquer tela. De lá você pode repetir o tour."
+      }
+    }
+  },
+  "zones": {
+    "windows": "Pasta do Windows",
+    "programFiles": "Program Files",
+    "programFilesX86": "Program Files (x86)",
+    "windowsApps": "Aplicativos da Loja",
+    "recovery": "Recuperação do sistema",
+    "boot": "Arquivos de inicialização do Windows",
+    "restorePoints": "Pontos de restauração",
+    "recycleBin": "Lixeira",
+    "pageFile": "Arquivo de paginação",
+    "hibernationFile": "Arquivo de hibernação",
+    "swapFile": "Arquivo de troca",
+    "documents": "Documentos",
+    "desktop": "Área de Trabalho",
+    "pictures": "Imagens",
+    "videos": "Vídeos",
+    "music": "Músicas",
+    "installerCache": "Cache do instalador"
+  }
+}

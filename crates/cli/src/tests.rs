@@ -43,7 +43,7 @@ use crate::notify::RecordingNotifier;
 use crate::plan::{
     Built, LoadError, PlanArgs, RuleEnv, build_items, is_plan_id, load_plan, plans_dir, scan_target,
 };
-use crate::scheduled::{BUSY_REASON, run_task};
+use crate::scheduled::{busy_reason, run_task};
 use crate::services::Services;
 
 // --- doubles ---------------------------------------------------------------------------------
@@ -789,7 +789,10 @@ fn a_busy_mutex_skips_the_run_without_touching_anything() {
     holder.join().unwrap();
 
     assert_eq!(r.outcome, Outcome::Skipped);
-    assert_eq!(r.reason.as_deref(), Some(BUSY_REASON));
+    assert_eq!(
+        r.reason.as_deref(),
+        Some(busy_reason(spacewise_cleaner::language::Language::Es).as_str())
+    );
     assert!(exists(&dumps));
     assert!(fx.exec.cleaned.borrow().is_empty());
     assert!(fx.oplog_lines().is_empty());
@@ -1031,7 +1034,7 @@ fn a_command_with_an_unknown_version_tool_is_skipped_with_a_warning() {
     });
     assert!(commands.is_empty());
     assert!(
-        warnings.iter().any(|w| w.contains("no esta verificada")),
+        warnings.iter().any(|w| w.contains("no está verificada")),
         "{warnings:?}"
     );
     assert_eq!(result.outcome, Outcome::Cleaned);

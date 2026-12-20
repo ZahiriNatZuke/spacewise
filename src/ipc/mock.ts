@@ -2,6 +2,7 @@
 // so tests and the Playwright run can force Busy, Cancelled, Rejected and progress. Profile
 // paths in the data use only the user name `usuario`.
 
+import rules from '../../docs/rules/disk-rules-seed.json';
 import type { CommandName } from './client';
 import {
   IpcError,
@@ -145,6 +146,8 @@ export interface MockOptions {
   missingTools?: Readonly<Record<string, string>>;
   /** Tools the user allowed (default none). */
   approvedTools?: readonly ApprovedToolDto[];
+  /** Presentable names and real rule ids, for the tour of the app (default false). */
+  example?: boolean;
   /** Recycle Bin per drive letter; a drive without one is missing (default: some on `C`). */
   recycleBins?: Readonly<Record<string, RecycleBinDto>>;
 }
@@ -178,11 +181,22 @@ const TOP_LEVEL: readonly { name: string; category: Category; scale: number }[] 
   { name: 'ProgramData', category: 'other', scale: 0.2 },
 ];
 
+// Names of the example of the tour. As they are on the disk of a Windows in any language.
+const EXAMPLE_USER = 'alex';
+const EXAMPLE_NAMES: Readonly<Record<string, readonly string[]>> = {
+  Users: [EXAMPLE_USER, 'Public'],
+  [EXAMPLE_USER]: ['Videos', 'Pictures', 'AppData', 'Downloads', 'Documents', 'Music', 'Desktop'],
+  Windows: ['WinSxS', 'System32', 'SoftwareDistribution', 'Installer', 'Fonts', 'Temp'],
+  'Program Files': ['Office', 'Studio', 'Photos', 'Browser', 'Music', 'Tools'],
+  Games: ['Galaxy', 'Racing', 'Islands', 'Chess', 'Puzzle'],
+  ProgramData: ['Packages', 'Cache', 'Logs'],
+};
+
 /**
  * Four levels: root, 5 folders, 40 children each, then 40 children under the first 3 of those and
  * 40 files under the first of those. Sizes fall with the index so «largest first» holds.
  */
-function buildTree(): { byId: Map<number, TreeNode> } {
+function buildTree(example: boolean): { byId: Map<number, TreeNode> } {
   const byId = new Map<number, TreeNode>();
   let next = 0;
   const make = (name: string, kind: 'dir' | 'file', category: Category, size: number): TreeNode => {
@@ -201,13 +215,19 @@ function buildTree(): { byId: Map<number, TreeNode> } {
   };
   const fill = (parent: TreeNode, level: number, seed: number, scale: number): void => {
     const withChildren = level === 2 ? 3 : level === 3 ? 1 : 0;
-    for (let i = 0; i < MAX_CHILDREN; i += 1) {
+    const names = example ? (EXAMPLE_NAMES[parent.name] ?? ['2024', '2025', '2026']) : null;
+    const total = level === 4 ? MAX_CHILDREN : (names?.length ?? MAX_CHILDREN);
+    for (let i = 0; i < total; i += 1) {
       const isFile = level === 4;
       const size = Math.max(1, Math.floor((scale * 40 * GIB) / (level * level) / (i + 1)) + seed);
       const name =
-        level === 2 && parent.name === 'Users' && i === 0
-          ? 'usuario'
-          : `${isFile ? 'archivo' : 'carpeta'}-${String(i).padStart(2, '0')}`;
+        names !== null && !isFile
+          ? (names[i] ?? '')
+          : names !== null
+            ? `file-${pad2(i + 1)}.dat`
+            : level === 2 && parent.name === 'Users' && i === 0
+              ? 'usuario'
+              : `${isFile ? 'archivo' : 'carpeta'}-${String(i).padStart(2, '0')}`;
       const child = make(name, isFile ? 'file' : 'dir', parent.category, size);
       child.protected = parent.protected;
       child.path = `${parent.path}\\${name}`;
@@ -219,8 +239,9 @@ function buildTree(): { byId: Map<number, TreeNode> } {
   const root = make('C:\\', 'dir', 'other', 0);
   root.path = 'C:';
   TOP_LEVEL.forEach((top, index) => {
-    const node = make(top.name, 'dir', top.category, 0);
-    node.path = `C:\\${top.name}`;
+    const name = example && top.name === 'Juegos' ? 'Games' : top.name;
+    const node = make(name, 'dir', top.category, 0);
+    node.path = `C:\\${name}`;
     node.protected = top.name === 'Windows';
     root.children.push(node);
     fill(node, 2, index, top.scale);
@@ -564,6 +585,41 @@ const ELEVATED_CANDIDATES: readonly CandidateDto[] = [
   }),
 ];
 
+const EXAMPLE_DIR = ['C:', 'Users', EXAMPLE_USER].join('\\');
+
+/** What the example offers to clean: rules of the real list, so their texts are the real ones. */
+function exampleCandidates(): CandidateDto[] {
+  const offer: readonly (Pick<CandidateDto, 'rule_id' | 'risk' | 'freeable_bytes'> & {
+    folder: string;
+  })[] = [
+    { rule_id: 'user-temp', risk: 'seguro', freeable_bytes: 3 * GIB, folder: 'Temp' },
+    {
+      rule_id: 'chrome-cache',
+      risk: 'seguro',
+      freeable_bytes: 2560 * MIB,
+      folder: 'Google\\Chrome\\User Data\\Default\\Cache',
+    },
+    { rule_id: 'thumbcache', risk: 'seguro', freeable_bytes: 400 * MIB, folder: 'Explorer' },
+    { rule_id: 'huggingface-cache', risk: 'revisar', freeable_bytes: 6 * GIB, folder: 'models' },
+  ];
+  return offer.map(({ folder, ...fields }, id) => {
+    const rule = rules.find((r) => r.id === fields.rule_id);
+    return candidate(id, {
+      ...fields,
+      name_es: rule?.name_es,
+      name_en: rule?.name_en,
+      desc_es: rule?.desc_es,
+      desc_en: rule?.desc_en,
+      loss_es: rule?.loss_es,
+      loss_en: rule?.loss_en,
+      path: `${EXAMPLE_DIR}\\AppData\\Local\\${folder}`,
+      method: 'recycle',
+      regenerates: true,
+      preselected: fields.risk === 'seguro',
+    });
+  });
+}
+
 const UNKNOWN_TOOL_ID = 2;
 
 const WEEKDAY_INDEX: Record<Weekday, number> = {
@@ -628,13 +684,13 @@ function crashPayload(id: string, kind: string): string {
 export function createMockIpc(options: MockOptions = {}): MockIpc {
   const autoFinish = options.autoFinishScan ?? true;
   const CANDIDATES: readonly CandidateDto[] = [
-    ...BASE_CANDIDATES,
+    ...(options.example ? exampleCandidates() : BASE_CANDIDATES),
     ...(options.permanentDeleteCandidate ? [PERMANENT_CANDIDATE] : []),
     ...(options.elevatedCandidates ? ELEVATED_CANDIDATES : []),
   ];
   const elevationBlocked = options.elevationBlocked ?? false;
   let elevationOn = !elevationBlocked && (options.elevationAvailable ?? true);
-  const { byId } = buildTree();
+  const { byId } = buildTree(options.example ?? false);
   const fileCount = [...byId.values()].filter((n) => n.kind === 'file').length;
   const protectedZones = (): ProtectedZoneDto[] =>
     (byId.get(0)?.children ?? [])
@@ -1092,6 +1148,8 @@ export function createMockIpc(options: MockOptions = {}): MockIpc {
     return names.join('\\').replace('C:\\\\', 'C:\\');
   };
   /** Two groups; one copy of the first is in Downloads (personal data, needs expert mode). */
+  const userDir = options.example ? EXAMPLE_DIR : USER_DIR;
+  const [trip, photos] = options.example ? ['video-2025', 'photos'] : ['viaje', 'fotos'];
   const duplicateGroups = (): DuplicatesDto['groups'] => {
     const day = 86_400_000;
     const base = Date.UTC(2026, 10, 2, 9, 30);
@@ -1100,17 +1158,17 @@ export function createMockIpc(options: MockOptions = {}): MockIpc {
         size: 700 * MIB,
         recoverable: 1400 * MIB,
         copies: [
-          { node_id: 101, path: 'D:\\Videos\\viaje.mp4', on_disk: 700 * MIB, modified_ms: base },
+          { node_id: 101, path: `D:\\Videos\\${trip}.mp4`, on_disk: 700 * MIB, modified_ms: base },
           {
             node_id: 102,
-            path: `${USER_DIR}\\Downloads\\viaje.mp4`,
+            path: `${userDir}\\Downloads\\${trip}.mp4`,
             on_disk: 700 * MIB,
             modified_ms: base + day,
             tier: 'user_data',
           },
           {
             node_id: 103,
-            path: `${USER_DIR}\\AppData\\Local\\Temp\\viaje (1).mp4`,
+            path: `${userDir}\\AppData\\Local\\Temp\\${trip} (1).mp4`,
             on_disk: 700 * MIB,
             modified_ms: base + 2 * day,
           },
@@ -1120,8 +1178,13 @@ export function createMockIpc(options: MockOptions = {}): MockIpc {
         size: 12 * MIB,
         recoverable: 12 * MIB,
         copies: [
-          { node_id: 201, path: 'D:\\Backup\\fotos.zip', on_disk: 12 * MIB, modified_ms: base },
-          { node_id: 202, path: 'D:\\Backup\\fotos (2).zip', on_disk: 12 * MIB, modified_ms: base },
+          { node_id: 201, path: `D:\\Backup\\${photos}.zip`, on_disk: 12 * MIB, modified_ms: base },
+          {
+            node_id: 202,
+            path: `D:\\Backup\\${photos} (2).zip`,
+            on_disk: 12 * MIB,
+            modified_ms: base,
+          },
         ],
       },
     ];
@@ -1641,7 +1704,7 @@ export function createMockIpc(options: MockOptions = {}): MockIpc {
         ...(n < 15 ? { run_id: `limpieza-${Math.floor(n / 5)}` } : {}),
         time: `2026-11-${String(28 - Math.floor(n / 3)).padStart(2, '0')}T1${n % 3}:00:00Z`,
         rule: CANDIDATES[Math.floor(n / 3) % CANDIDATES.length]?.rule_id ?? 'desconocida',
-        path: `${USER_DIR}\\AppData\\Local\\Temp\\item-${n}`,
+        path: `${userDir}\\AppData\\Local\\Temp\\item-${n}`,
         size: (n + 1) * 37 * 1024 * 1024,
         action: 'recycle',
         result: n % 7 === 0 ? 'skipped:in_use' : 'moved_to_recycle_bin',

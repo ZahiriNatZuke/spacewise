@@ -3,6 +3,9 @@ import type { ReactNode } from 'react';
 
 import en from './en.json';
 import es from './es.json';
+import fr from './fr.json';
+import it from './it.json';
+import pt from './pt.json';
 import { formatBytes, formatDate, formatDateTime, formatNumber, localeOf } from './format';
 import { isLanguage, type Language } from './languages';
 
@@ -26,13 +29,14 @@ type Paths<T> = {
 }[keyof T & string];
 export type MessageKey = Paths<Catalog>;
 
-const CATALOGS: Record<Language, Catalog> = { es, en };
+const CATALOGS: Record<Language, Catalog> = { es, en, pt, fr, it };
 /** Clave vieja: el idioma ahora vive en los ajustes del backend; solo se lee para migrarlo una vez. */
 export const STORAGE_KEY = 'spacewise.language';
 
-/** `es`, `es-UY`, `es_419` → español; todo lo demás → inglés (REQ-037). */
+/** `es`, `es-UY`, `es_419` → Spanish, and so on; a language we do not have → English (REQ-006). */
 export function detectLanguage(tag: string | undefined | null): Language {
-  return /^es([-_]|$)/i.test(tag ?? '') ? 'es' : 'en';
+  const code = (tag ?? '').toLowerCase().split(/[-_]/)[0];
+  return isLanguage(code) ? code : 'en';
 }
 
 const PLURAL_CATEGORIES: readonly string[] = ['zero', 'one', 'two', 'few', 'many', 'other'];

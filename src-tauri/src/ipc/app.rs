@@ -219,12 +219,14 @@ pub fn pick_marker_folder(state: &AppState, marker: &str) -> IpcResult<PickedFol
     let marker = spacewise_rules::pattern::Marker::from_name(marker)
         .ok_or_else(|| IpcError::invalid(format!("el marcador «{marker}» no existe")))?;
     let title = match marker {
-        spacewise_rules::pattern::Marker::Projects => "Elige tu carpeta de proyectos",
-        spacewise_rules::pattern::Marker::SteamLibrary => "Elige tu biblioteca de Steam",
+        spacewise_rules::pattern::Marker::Projects => "dialog.pick.projects",
+        spacewise_rules::pattern::Marker::SteamLibrary => "dialog.pick.steam",
     };
+    let language = state.lock_settings().settings.language;
+    let title = spacewise_cleaner::texts::text(language, title, &[]);
     let chosen = state
         .save
-        .choose_folder(title)
+        .choose_folder(&title, language)
         .map_err(|e| IpcError::failed(format!("no se pudo abrir el selector de carpeta: {e}")))?;
     let Some(folder) = chosen else {
         return Ok(PickedFolderDto {

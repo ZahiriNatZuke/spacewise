@@ -2,7 +2,7 @@
 
 ## State
 
-Programado, probado y revisado por dos jueces y por seguridad. El usuario aprobó commit, PR, fusión y publicación (2026-12-20).
+Publicada la 0.7.0 el 2026-12-20 (PR #36, etiqueta `v0.7.0`). Lo publicado se comprobó: sumas, firmas del actualizador con la clave de la app, rechazo de un fichero alterado y el portable descargado arrancando.
 
 ## Decisions
 
@@ -11,7 +11,7 @@ Programado, probado y revisado por dos jueces y por seguridad. El usuario aprob�
 
 ## Next action
 
-- Tras fusionar, etiqueta `v0.7.0`, comprobar sumas y firmas de lo publicado y cerrar el cambio.
+- Ninguna en este cambio. Fuera de alcance y pendiente: instalador en varios idiomas, firma de Windows (Authenticode), prueba con Narrador, Windows 10 y dos pantallas de distinta escala.
 
 ## Memory
 

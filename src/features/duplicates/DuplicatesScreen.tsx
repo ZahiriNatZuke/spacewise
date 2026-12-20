@@ -72,6 +72,7 @@ export function DuplicatesScreen({ duplicates, expertOn }: DuplicatesScreenProps
           <button
             type="button"
             className={search.status === 'done' ? 'btn' : 'btn btn-primary'}
+            data-tour="dup-search"
             disabled={sending.status === 'working'}
             onClick={() => void duplicates.start()}
           >
@@ -140,7 +141,7 @@ export function DuplicatesScreen({ duplicates, expertOn }: DuplicatesScreenProps
             {search.result.groups.slice(0, shown).map((group, g) => (
               <li key={g}>
                 <details className="duplicates-group">
-                  <summary>
+                  <summary data-tour="dup-group">
                     <b>
                       <UntrustedText value={fileName(group.copies[0]?.path ?? '')} />
                     </b>
@@ -164,6 +165,7 @@ export function DuplicatesScreen({ duplicates, expertOn }: DuplicatesScreenProps
                           <label>
                             <input
                               type="checkbox"
+                              data-tour="dup-check"
                               checked={picked.has(key)}
                               disabled={!enabled}
                               aria-label={t('duplicates.pick', { name: untrustedLabel(copy.path) })}
@@ -211,6 +213,7 @@ export function DuplicatesScreen({ duplicates, expertOn }: DuplicatesScreenProps
               <button
                 type="button"
                 className="btn-primary"
+                data-tour="dup-send"
                 disabled={
                   picked.size === 0 || picked.size > MAX_PER_ORDER || sending.status === 'working'
                 }

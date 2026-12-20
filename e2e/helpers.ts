@@ -1,5 +1,8 @@
 import { expect, type Page } from '@playwright/test';
 
+import type { Language } from '../src/i18n/languages';
+
+/** Languages with the texts the journeys look for; the rest only open the app. */
 export type Lang = 'es' | 'en';
 
 declare global {
@@ -17,7 +20,7 @@ declare global {
 export async function openApp(
   page: Page,
   options: {
-    lang?: Lang;
+    lang?: Language;
     scheme?: 'light' | 'dark';
     hostile?: boolean;
     update?: string;

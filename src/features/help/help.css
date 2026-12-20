@@ -1,0 +1,172 @@
+/* Help panel (0.7, design/mockups/v07): over the content, under the title bar. */
+.help-panel {
+  position: fixed;
+  inset: var(--size-titlebar) 0 0 auto;
+  z-index: 15;
+  display: flex;
+  flex-direction: column;
+  box-sizing: border-box;
+  width: min(var(--size-help), 100%);
+  color: var(--color-ink);
+  background: var(--color-surface);
+  border-inline-start: var(--stroke-rule) solid var(--color-rule-strong);
+  box-shadow: var(--shadow-float);
+}
+
+.help-panel:focus {
+  outline: none;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .help-panel {
+    animation: help-in var(--duration-screen) var(--ease-out);
+  }
+}
+
+@keyframes help-in {
+  from {
+    opacity: 0;
+    transform: translateX(var(--space-6));
+  }
+}
+
+.help-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: var(--space-3) var(--space-5);
+}
+
+.help-head h2 {
+  margin: 0;
+  font-size: var(--font-size-lg);
+}
+
+.help-find {
+  padding: 0 var(--space-5) var(--space-3);
+  border-bottom: var(--stroke-rule) solid var(--color-rule);
+}
+
+.help-find input {
+  box-sizing: border-box;
+  width: 100%;
+}
+
+.help-body {
+  flex: 1;
+  min-height: 0;
+  padding: var(--space-3) var(--space-5) var(--space-5);
+  overflow: auto;
+  overflow-wrap: anywhere;
+}
+
+.help-body h3 {
+  margin: var(--space-4) 0 var(--space-2);
+  font-size: var(--font-size-lg);
+}
+
+.help-body h3:focus {
+  outline: none;
+}
+
+.help-body h4 {
+  margin: var(--space-4) 0 var(--space-1);
+  font-size: var(--font-size-md);
+}
+
+.help-body :is(p, li, dd) {
+  margin: var(--space-2) 0;
+  color: var(--color-ink-2);
+  --leading: var(--line-height-normal);
+}
+
+.help-body li > p {
+  margin: 0;
+}
+
+.help-body :is(ul, ol) {
+  margin: var(--space-2) 0;
+  padding-inline-start: var(--space-5);
+}
+
+.help-body strong {
+  color: var(--color-ink);
+}
+
+.help-body code {
+  font-family: var(--font-family-mono);
+  font-size: var(--font-size-xs);
+}
+
+.help-body pre {
+  padding: var(--space-3);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  background: var(--color-surface-2);
+  border-radius: var(--radius-control);
+}
+
+.help-body dt {
+  margin-top: var(--space-3);
+}
+
+.help-body dd {
+  margin: var(--space-1) 0 0;
+}
+
+.help-body .help-topics {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.help-topics li {
+  margin: 0;
+  border-bottom: var(--stroke-rule) solid var(--color-rule);
+}
+
+.help-topics button {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  width: 100%;
+  min-height: var(--size-row);
+  padding: var(--space-2) 0;
+  color: var(--color-ink);
+  text-align: start;
+  white-space: normal;
+  background: transparent;
+  border: 0;
+}
+
+.help-topics button:hover {
+  color: var(--color-accent);
+}
+
+.help-topics svg {
+  flex: none;
+  width: var(--size-icon);
+  height: var(--size-icon);
+  fill: none;
+  stroke: currentColor;
+  stroke-width: var(--stroke-icon);
+}
+
+.help-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2) var(--space-3);
+  padding: var(--space-3) var(--space-5);
+  background: var(--color-surface-2);
+  border-top: var(--stroke-rule) solid var(--color-rule);
+}
+
+.help-foot p {
+  width: 100%;
+  margin: 0;
+  color: var(--color-ink-2);
+  font-size: var(--font-size-sm);
+}

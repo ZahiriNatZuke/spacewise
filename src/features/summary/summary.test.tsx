@@ -583,7 +583,11 @@ describe('bienvenida del primer arranque', () => {
     render(<App api={mock.api} language="es" />);
     await screen.findByRole('heading', { name: 'Bienvenido a Spacewise' });
     await userEvent.click(screen.getByRole('button', { name: 'Leer la guía' }));
-    expect(mock.controls.calls().some((c) => c.command === 'open_link')).toBe(true);
+    // The guide is in the app: nothing goes to the browser.
+    expect(screen.getByRole('dialog', { name: 'Ayuda' })).toBeTruthy();
+    expect(mock.controls.calls().some((c) => c.command === 'open_link')).toBe(false);
+    await userEvent.keyboard('{Escape}');
+    expect(screen.getByRole('button', { name: 'Ver el recorrido' })).toBeTruthy();
     await userEvent.click(screen.getByRole('button', { name: /^Analizar / }));
     await waitFor(() =>
       expect(mock.controls.calls().some((c) => c.command === 'start_scan')).toBe(true),

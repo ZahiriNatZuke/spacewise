@@ -14,7 +14,14 @@ export interface StateMessageProps {
   /** Icono de trazo fino propio; si falta, se usa el de `kind`. Pasa `null` para no pintar ninguno. */
   icon?: ReactNode | null;
   /** Acción opcional (p. ej. Reintentar): se pinta como botón de la regla base. */
-  action?: { label: string; onClick: () => void; disabled?: boolean; primary?: boolean };
+  action?: {
+    label: string;
+    onClick: () => void;
+    disabled?: boolean;
+    primary?: boolean;
+    /** Name of the button for the tour (`data-tour`). */
+    tour?: string;
+  };
   /** Clase extra para la pantalla que lo usa. */
   className?: string;
 }
@@ -65,6 +72,7 @@ export function StateMessage({
           type="button"
           className={`${action.primary === true ? 'btn-primary' : 'btn-ghost'} state-action`}
           disabled={action.disabled}
+          data-tour={action.tour}
           onClick={action.onClick}
         >
           {action.label}

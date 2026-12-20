@@ -79,6 +79,7 @@ export function CleanupsChart({
             <button
               key={column.run.key}
               type="button"
+              data-tour="history-run"
               aria-label={`${when(column)}: ${what(column)}`}
               aria-pressed={opened.has(column.run.key)}
               onPointerEnter={() => setPointed(column.run.key)}

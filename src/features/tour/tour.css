@@ -1,0 +1,134 @@
+/* Message of the tour (0.7, design/mockups/v07): driver.js with the tokens of the app. */
+.driver-popover.tour {
+  box-sizing: border-box;
+  width: min(var(--size-tour), calc(100vw - var(--space-5)));
+  min-width: 0;
+  max-width: none;
+  max-height: calc(100vh - var(--space-5));
+  padding: var(--space-4) var(--space-5);
+  overflow: visible;
+  color: var(--color-ink);
+  background: var(--color-surface);
+  border: var(--stroke-rule) solid var(--color-rule-strong);
+  border-radius: var(--radius-dialog);
+  box-shadow: var(--shadow-float);
+}
+
+.driver-popover.tour * {
+  font-family: var(--font-family);
+}
+
+.tour .driver-popover-title {
+  padding-inline-end: var(--space-6);
+  font-size: var(--font-size-lg);
+  font-weight: var(--font-weight-bold);
+  line-height: var(--line-height-snug);
+}
+
+.tour .driver-popover-description {
+  margin-top: var(--space-2);
+  color: var(--color-ink-2);
+  font-size: var(--font-size-md);
+  line-height: var(--line-height-normal);
+}
+
+.tour .driver-popover-footer {
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  margin-top: var(--space-4);
+}
+
+.tour .driver-popover-progress-text {
+  color: var(--color-ink-3);
+  font-size: var(--font-size-xs);
+}
+
+.tour .driver-popover-navigation-btns {
+  gap: var(--space-2);
+  margin-inline-start: auto;
+}
+
+.tour .driver-popover-footer button {
+  min-height: var(--size-btn);
+  margin: 0;
+  padding: 0 var(--size-btn-pad);
+  color: var(--color-ink);
+  font-size: var(--font-size-md);
+  text-shadow: none;
+  background: var(--color-surface);
+  border: var(--stroke-rule) solid var(--color-rule-strong);
+  border-radius: var(--radius-control);
+}
+
+.tour .driver-popover-footer button:disabled {
+  visibility: hidden;
+}
+
+.tour .driver-popover-footer .driver-popover-next-btn {
+  color: var(--color-action-ink);
+  font-weight: var(--font-weight-semibold);
+  background: var(--color-action);
+  border-color: transparent;
+}
+
+.tour .driver-popover-close-btn {
+  color: var(--color-ink-2);
+}
+
+.tour :is(button:focus-visible, .driver-popover-close-btn:focus-visible) {
+  outline: var(--stroke-focus) solid var(--color-accent);
+  outline-offset: var(--stroke-focus-offset);
+}
+
+.tour .tour-skip {
+  min-height: var(--size-hit-min);
+  margin-top: var(--space-2);
+  padding: 0;
+  color: var(--color-ink-2);
+  font-size: var(--font-size-sm);
+  text-decoration: underline;
+  background: transparent;
+  border: 0;
+}
+
+.tour .driver-popover-arrow-side-left {
+  border-left-color: var(--color-surface);
+}
+
+.tour .driver-popover-arrow-side-right {
+  border-right-color: var(--color-surface);
+}
+
+.tour .driver-popover-arrow-side-top {
+  border-top-color: var(--color-surface);
+}
+
+.tour .driver-popover-arrow-side-bottom {
+  border-bottom-color: var(--color-surface);
+}
+
+/* The window stays usable: its bar is above the shade. */
+.driver-active .titlebar :is(.titlebar-drag, .titlebar-window) {
+  pointer-events: auto;
+}
+
+/* In a small window the message goes over the rail, where it does not cover what it explains. */
+@media (width < 800px) {
+  .driver-popover.tour {
+    width: var(--size-tour-small);
+    padding: var(--space-3) var(--space-4);
+  }
+
+  .tour .driver-popover-title {
+    font-size: var(--font-size-md);
+  }
+
+  .tour .driver-popover-description {
+    margin-top: var(--space-1);
+    font-size: var(--font-size-sm);
+  }
+
+  .tour .driver-popover-footer {
+    margin-top: var(--space-3);
+  }
+}

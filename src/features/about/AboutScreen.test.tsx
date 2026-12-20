@@ -27,7 +27,6 @@ describe('Acerca de (REQ-010, REQ-011)', () => {
     for (const name of [
       'github.com/ZahiriNatZuke/spacewise',
       'Leer la licencia',
-      'Abrir la guía',
       'Informar de un error',
       'Proponer una idea',
     ]) {
@@ -35,8 +34,14 @@ describe('Acerca de (REQ-010, REQ-011)', () => {
     }
     const links = controls.calls().filter((c) => c.command === 'open_link');
     expect(links.map((c) => c.args)).toEqual(
-      ['repo', 'license', 'guide_es', 'bug', 'idea'].map((link) => ({ link })),
+      ['repo', 'license', 'bug', 'idea'].map((link) => ({ link })),
     );
+
+    // The guide opens in the app.
+    await user.click(screen.getByRole('button', { name: 'Abrir la guía' }));
+    expect(screen.getByRole('dialog', { name: 'Ayuda' })).not.toBeNull();
+    expect(controls.calls().filter((c) => c.command === 'open_link')).toHaveLength(4);
+    await user.keyboard('{Escape}');
 
     controls.failNext('open_link', 'Internal');
     await user.click(screen.getByRole('button', { name: 'Proponer una idea' }));

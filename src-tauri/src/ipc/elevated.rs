@@ -328,6 +328,7 @@ fn dialog_items(chosen: &[Chosen]) -> IpcResult<Vec<ElevatedItem>> {
                 .find(|r| r.id == c.rule_id)
                 .ok_or_else(|| IpcError::rejected("la regla no existe"))?;
             Ok(ElevatedItem {
+                id: rule.id.clone(),
                 name_es: rule.name_es.clone(),
                 name_en: rule.name_en.clone(),
                 warning: (rule.risk == Risk::Dangerous)

@@ -121,10 +121,10 @@ fn prepare_portable(exe_dir: &Path, data: &Path) -> Result<(), DataDirError> {
     match fs::symlink_metadata(data) {
         Ok(meta) => {
             if is_reparse(&meta) {
-                return Err(unavailable("data es un punto de reanálisis"));
+                return Err(unavailable("data is a reparse point"));
             }
             if !meta.is_dir() {
-                return Err(unavailable("data no es una carpeta"));
+                return Err(unavailable("data is not a folder"));
             }
             write_probe(data)?;
             if let Some(me) = &me {
@@ -143,7 +143,7 @@ fn prepare_portable(exe_dir: &Path, data: &Path) -> Result<(), DataDirError> {
                 // Born with its protected DACL: no window with an inherited, open one.
                 sys::create_protected_dir(data, me)
                     .map_err(
-                        |e| tracing::warn!(error = %e, "portable: no se pudo crear data protegida"),
+                        |e| tracing::warn!(error = %e, "portable: data could not be created protegida"),
                     )
                     .is_ok()
             });
@@ -155,7 +155,7 @@ fn prepare_portable(exe_dir: &Path, data: &Path) -> Result<(), DataDirError> {
                 tracing::warn!(error = %e, "portable: data queda abierta a otros usuarios");
             }
         }
-        Err(e) => return Err(unavailable(format!("no se pudo leer data: {e}"))),
+        Err(e) => return Err(unavailable(format!("data could not be read: {e}"))),
     }
     write_probe(data)
 }
@@ -163,7 +163,7 @@ fn prepare_portable(exe_dir: &Path, data: &Path) -> Result<(), DataDirError> {
 /// Owner must be the current user and nobody but the user and SYSTEM may write.
 fn check_exposure(data: &Path, me: &str) -> Result<(), DataDirError> {
     let found = crate::ffi::acl::exposure(data)
-        .map_err(|e| unavailable(format!("no se pudo leer el DACL de data: {e}")))?;
+        .map_err(|e| unavailable(format!("the DACL of data could not be read: {e}")))?;
     judge_exposure(&found.owner, &found.writers, me)
 }
 
@@ -177,14 +177,14 @@ fn owner_is_trusted(owner: &str, me: &str) -> bool {
 /// The decision of [`check_exposure`], on plain values.
 fn judge_exposure(owner: &str, writers: &[String], me: &str) -> Result<(), DataDirError> {
     if !owner_is_trusted(owner, me) {
-        return Err(unavailable("data pertenece a otro usuario"));
+        return Err(unavailable("data belongs to another user"));
     }
     if let Some(other) = writers
         .iter()
         .find(|s| s.as_str() != me && *s != SYSTEM_SID)
     {
         return Err(unavailable(format!(
-            "data da escritura a otro SID ({other})"
+            "data grants write access to another SID ({other})"
         )));
     }
     Ok(())
@@ -206,7 +206,7 @@ fn write_probe(data: &Path) -> Result<(), DataDirError> {
         .open(&probe)
         .and_then(|mut f| f.write_all(b"x"));
     let _ = fs::remove_file(&probe);
-    result.map_err(|e| unavailable(format!("data no admite escritura: {e}")))
+    result.map_err(|e| unavailable(format!("data is not writable: {e}")))
 }
 
 /// Whether the `.exe` runs from the folder the installer registered. Reads
@@ -421,7 +421,7 @@ mod tests {
         fs::write(target.path().join("importante.txt"), b"x").unwrap();
         mklink_junction(&exe.path().join("data"), target.path());
         let reason = unavailable_reason(resolve(exe.path(), Path::new(r"C:\x")));
-        assert!(reason.contains("reanálisis"), "{reason}");
+        assert!(reason.contains("reparse point"), "{reason}");
         assert_eq!(fs::read_dir(target.path()).unwrap().count(), 1);
     }
 
@@ -430,7 +430,7 @@ mod tests {
         let exe = exe_dir_with_marker();
         fs::write(exe.path().join("data"), b"x").unwrap();
         let reason = unavailable_reason(resolve(exe.path(), Path::new(r"C:\x")));
-        assert!(reason.contains("no es una carpeta"), "{reason}");
+        assert!(reason.contains("is not a folder"), "{reason}");
     }
 
     #[test]
@@ -447,7 +447,7 @@ mod tests {
             ),
         );
         let reason = unavailable_reason(resolve(exe.path(), Path::new(r"C:\x")));
-        assert!(reason.contains("escritura"), "{reason}");
+        assert!(reason.contains("not writable"), "{reason}");
         // Nothing was written or fixed behind the user's back.
         assert_eq!(fs::read_dir(&data).unwrap().count(), 0);
     }

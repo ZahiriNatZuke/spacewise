@@ -1,0 +1,204 @@
+{
+  "uv-cache": {
+    "name": "Cache de pacotes do uv",
+    "loss": "Os pacotes Python precisam ser baixados de novo na próxima vez que o uv precisar deles."
+  },
+  "angular-cache": {
+    "name": "Cache de compilação do Angular",
+    "loss": "A próxima compilação do Angular vai demorar mais enquanto ele refaz o cache."
+  },
+  "d3d-shader-cache": {
+    "name": "Cache de shaders D3D",
+    "loss": "Os jogos recompilam os shaders ao iniciar e podem travar um pouco na primeira vez."
+  },
+  "nvidia-dxcache": {
+    "name": "Caches de shaders da NVIDIA",
+    "loss": "Os jogos recompilam os shaders da placa de vídeo (NVIDIA ou AMD) e podem demorar mais para iniciar na primeira vez."
+  },
+  "npm-cache": {
+    "name": "Cache do npm",
+    "loss": "Os pacotes do npm, inclusive os usados pelo npx, precisam ser baixados de novo na próxima vez que forem usados."
+  },
+  "pnpm-store-prune": {
+    "name": "Repositório do pnpm (pacotes sem referência)",
+    "loss": "Os pacotes do repositório que nenhum projeto usa são removidos; se forem necessários mais tarde, o pnpm os baixa de novo. O tamanho é o do repositório inteiro: só a parte sem uso é liberada."
+  },
+  "yarn-cache": {
+    "name": "Cache do Yarn",
+    "loss": "Os pacotes do Yarn precisam ser baixados de novo na próxima vez que forem usados."
+  },
+  "pip-cache": {
+    "name": "Cache do pip",
+    "loss": "Os pacotes Python precisam ser baixados de novo na próxima vez que o pip precisar deles."
+  },
+  "nuget-cache": {
+    "name": "Cache de pacotes do NuGet",
+    "loss": "Os pacotes do NuGet precisam ser baixados de novo na próxima vez que forem necessários."
+  },
+  "cargo-registry": {
+    "name": "Registro de pacotes do Cargo",
+    "loss": "O Cargo baixa os pacotes de novo na próxima vez que você compilar um projeto.",
+    "steps": "Precisa da ferramenta cargo-cache; instale-a com cargo install cargo-cache."
+  },
+  "docker-vhdx": {
+    "name": "Disco virtual do Docker Desktop",
+    "loss": "Ao compactar, nada do que está dentro se perde. Já o comando do Docker esvazia o cache de compilação, que é criado de novo.",
+    "steps": "O comando esvazia o cache de compilação dentro do Docker, mas o disco virtual não encolhe sozinho. Para compactá-lo: feche o Docker Desktop, execute wsl --shutdown e, no PowerShell como administrador, Optimize-VHD com o caminho do .vhdx e -Mode Full (precisa do Hyper-V)."
+  },
+  "wsl-distro-vhdx": {
+    "name": "Disco virtual da distribuição WSL",
+    "loss": "Nada do que está dentro se perde: o disco virtual só devolve o espaço que não usa mais.",
+    "steps": "Ele guarda seus arquivos do Linux: não o apague. Para compactá-lo, primeiro desligue o WSL com o comando e depois, no PowerShell como administrador, execute Optimize-VHD com o caminho do ext4.vhdx e -Mode Full (precisa do Hyper-V)."
+  },
+  "wsl-crashes": {
+    "name": "Despejos de falha do WSL",
+    "loss": "Os despejos de falha do WSL são perdidos; só servem para diagnosticar um erro."
+  },
+  "user-temp": {
+    "name": "Pasta temporária do usuário",
+    "loss": "Os arquivos temporários sem uso são perdidos; os programas os recriam quando precisam."
+  },
+  "windows-temp": {
+    "name": "Temporários do Windows",
+    "loss": "Arquivos temporários do Windows e dos programas são perdidos; eles criam outros quando precisam."
+  },
+  "windows-update-cache": {
+    "name": "Cache de downloads do Windows Update",
+    "loss": "As atualizações já baixadas são perdidas; o Windows baixa de novo as que precisar.",
+    "steps": "Abra o PowerShell como administrador e cole o comando."
+  },
+  "delivery-optimization": {
+    "name": "Cache da Otimização de Entrega",
+    "loss": "As cópias de atualizações guardadas para compartilhar são perdidas; o Windows as baixa de novo se for preciso.",
+    "steps": "Abra o PowerShell como administrador e cole o comando."
+  },
+  "wer-reports": {
+    "name": "Relatório de Erros do Windows",
+    "loss": "Os relatórios de erros passados são perdidos; eles só servem para investigar uma falha."
+  },
+  "crashdumps": {
+    "name": "Despejos de falha de aplicativos",
+    "loss": "Os despejos de falha de aplicativos são perdidos; só servem para diagnosticar um erro."
+  },
+  "kernel-dumps": {
+    "name": "Despejos do kernel",
+    "loss": "As cópias de memória de telas azuis passadas são perdidas: sem elas não dá para investigar a causa."
+  },
+  "windows-logs": {
+    "name": "Logs do Windows",
+    "loss": "Os registros de instalação e manutenção são perdidos; eles só servem para investigar um problema do Windows."
+  },
+  "prefetch": {
+    "name": "Prefetch",
+    "loss": "O Spacewise não apaga nada aqui: só mostra a ação oficial."
+  },
+  "thumbcache": {
+    "name": "Cache de miniaturas",
+    "loss": "O Explorador de Arquivos recria as miniaturas, então as pastas com imagens carregam mais devagar na primeira vez."
+  },
+  "chrome-cache": {
+    "name": "Cache do Chrome",
+    "loss": "O Chrome carrega mais devagar as páginas que você já visitou até encher o cache de novo; senhas e histórico não são tocados."
+  },
+  "edge-cache": {
+    "name": "Cache do Edge",
+    "loss": "O Edge carrega mais devagar as páginas que você já visitou até encher o cache de novo; senhas e histórico não são tocados."
+  },
+  "playwright-browsers": {
+    "name": "Navegadores do Playwright",
+    "loss": "Os testes do Playwright e o MCP do Playwright não conseguem abrir o navegador até você baixá-lo de novo com npx playwright install."
+  },
+  "playwright-mcp-profiles": {
+    "name": "Perfis de navegador do MCP do Playwright",
+    "loss": "O navegador do MCP do Playwright esquece as sessões iniciadas e os cookies; o MCP continua funcionando e cria um perfil novo."
+  },
+  "huggingface-cache": {
+    "name": "Modelos de IA do Hugging Face",
+    "loss": "O programa que usa cada modelo (por exemplo, a transcrição com Whisper) o baixa de novo na próxima vez, e essa execução demora mais."
+  },
+  "llm-models-gguf": {
+    "name": "Modelos GGUF locais",
+    "loss": "Os modelos vão para a Lixeira e não são gerados de novo: se ela for esvaziada, será preciso baixá-los outra vez."
+  },
+  "jetbrains-toolbox": {
+    "name": "Backups e downloads do JetBrains Toolbox",
+    "loss": "O Toolbox não poderá mais voltar uma IDE à versão anterior; as IDEs instaladas não são tocadas."
+  },
+  "jetbrains-caches": {
+    "name": "Caches das IDEs da JetBrains",
+    "loss": "A IDE reindexa os projetos ao abrir e demora mais na primeira vez. As pastas de versões que você não tem mais instaladas não fazem falta."
+  },
+  "vscode-cache": {
+    "name": "Caches do VS Code",
+    "loss": "O VS Code refaz seus caches e esquece o estado salvo de cada pasta (abas abertas e dados de extensões, como históricos de chat)."
+  },
+  "chat-app-caches": {
+    "name": "Caches do Discord / Slack / Teams",
+    "loss": "O Discord, o Slack e o Teams baixam de novo imagens e arquivos temporários e podem abrir mais devagar no início."
+  },
+  "spotify-cache": {
+    "name": "Cache do Spotify",
+    "loss": "A música salva para ouvir offline é perdida e precisa ser baixada de novo."
+  },
+  "messaging-media": {
+    "name": "Mídia do WhatsApp / Telegram",
+    "loss": "O Spacewise não apaga nada aqui: só mostra a ação oficial."
+  },
+  "nvidia-app-ota": {
+    "name": "Arquivos de atualização (OTA) do NVIDIA App",
+    "loss": "Downloads de atualizações do NVIDIA App são perdidos; eles são baixados de novo se for preciso."
+  },
+  "game-pso-libs": {
+    "name": "Bibliotecas de shaders PSO de jogos",
+    "loss": "Os jogos preparam os shaders de novo: a primeira inicialização demora mais."
+  },
+  "package-cache": {
+    "name": "Cache de pacotes de instaladores",
+    "loss": "O Spacewise não apaga nada aqui: só mostra a ação oficial.",
+    "steps": "Não apague esta pasta: os instaladores a usam para reparar e desinstalar. Para recuperar espaço, desinstale os programas que você não usa mais em Configurações > Aplicativos."
+  },
+  "steam-downloading": {
+    "name": "Restos de downloads da Steam sem jogo",
+    "loss": "Os downloads inacabados da Steam que não pertencem mais a nenhum jogo são apagados."
+  },
+  "steam-shadercache": {
+    "name": "Cache de shaders da Steam",
+    "loss": "A Steam recompila os shaders dos jogos e os jogos podem travar um pouco na primeira vez."
+  },
+  "steam-recordings": {
+    "name": "Gravações e clipes de jogos da Steam",
+    "loss": "Os clipes e as gravações vão para a Lixeira e não são gerados de novo: se ela for esvaziada, eles são perdidos."
+  },
+  "recycle-bin": {
+    "name": "Lixeira",
+    "loss": "A Lixeira é esvaziada e o que está dentro não pode mais ser recuperado."
+  },
+  "pagefile": {
+    "name": "Arquivo de paginação",
+    "loss": "O Spacewise não apaga nada aqui: só mostra a ação oficial.",
+    "steps": "O Windows o gerencia e não é aconselhável removê-lo. Para mudar o tamanho: na janela que o comando abre, Avançado > Memória virtual > Alterar."
+  },
+  "hiberfil": {
+    "name": "Arquivo de hibernação",
+    "loss": "A hibernação e a inicialização rápida do Windows são desativadas. Elas voltam se a hibernação for ativada de novo.",
+    "steps": "Abra o PowerShell como administrador e cole o comando."
+  },
+  "winsxs": {
+    "name": "Repositório de componentes",
+    "loss": "As versões anteriores de componentes do Windows que já foram substituídas são perdidas: não dá para voltar a elas.",
+    "steps": "Abra o PowerShell como administrador e cole o comando."
+  },
+  "windows-old": {
+    "name": "Instalação anterior do Windows",
+    "loss": "A versão anterior do Windows é perdida, com os arquivos que ficaram dentro dela: não dá mais para voltar a ela.",
+    "steps": "Na Limpeza de Disco, clique em “Limpar arquivos do sistema” e marque “Instalação(ões) anterior(es) do Windows”. Configurações > Armazenamento também faz isso."
+  },
+  "downloads-installers": {
+    "name": "Instaladores antigos em Downloads",
+    "loss": "Os instaladores antigos vão para a Lixeira; se forem necessários, será preciso baixá-los de novo."
+  },
+  "node-modules-projects": {
+    "name": "Pastas de dependências de projetos",
+    "loss": "O projeto deixa de funcionar até você reinstalar suas dependências e compilá-lo de novo (pnpm install, uv sync, cargo build)."
+  }
+}

@@ -53,6 +53,8 @@ const reasonOf = (e: unknown) => (e instanceof IpcError ? e.message : '');
 export interface Duplicates extends Omit<State, 'scanId'> {
   minSize: number;
   setMinSize: (bytes: number) => void;
+  /** Searching or sending to the Recycle Bin, whatever the drive. */
+  busy: boolean;
   /** Hay una búsqueda en marcha en otro disco: hasta que acabe no se puede empezar otra. */
   elsewhere: boolean;
   start: () => Promise<void>;
@@ -167,6 +169,7 @@ export function useDuplicates(
     shown: view.shown,
     minSize,
     setMinSize,
+    busy,
     elsewhere: busy && !mine,
     start,
     cancel: () => {

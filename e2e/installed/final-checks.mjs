@@ -1123,7 +1123,7 @@ async function installedSession(want) {
   // The persisted language is a setting something else may have changed: force Spanish like run-v2.
   if ((await rail().innerText()).includes('Summary')) {
     await rail().locator('.rail-view').last().click();
-    await page.getByRole('button', { name: 'Español' }).click();
+    await page.locator('select:has(option[value="es"])').selectOption('es');
     await sleep(600);
   }
   const closeDialogs = async () => {

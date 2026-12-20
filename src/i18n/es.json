@@ -49,6 +49,7 @@
     "data": "Todo se queda en este equipo. Spacewise no envía nada sin preguntarte.",
     "scan": "Analizar {drive}",
     "later": "Ahora no",
+    "tour": "Ver el recorrido",
     "guide": "Leer la guía",
     "note": "El primer análisis tarda entre unos segundos y un par de minutos, según el disco. No borra nada."
   },
@@ -147,7 +148,8 @@
     "minimize": "Minimizar",
     "maximize": "Maximizar",
     "restore": "Restaurar",
-    "close": "Cerrar"
+    "close": "Cerrar",
+    "help": "Ayuda"
   },
   "language": {
     "label": "Idioma"
@@ -156,7 +158,7 @@
     "loading": "Leyendo los ajustes…",
     "loadError": "No se pudieron leer los ajustes.",
     "readOnly": "Los ajustes están en solo lectura: los cambios no se guardarán.",
-    "fileRejected": "El archivo de ajustes tenía un valor no válido y se usan los de fábrica: {reason}",
+    "fileRejected": "El archivo de ajustes tenía un valor no válido y se usan los de fábrica. Detalle técnico: {reason}",
     "saveError": "No se guardó el cambio: {reason}",
     "language": {
       "heading": "Idioma"
@@ -1324,7 +1326,7 @@
     "ideaGo": "Proponer una idea",
     "helpNote": "Se abre GitHub en el navegador con el formulario empezado. Hace falta una cuenta.",
     "guide": "Guía de uso",
-    "guideHint": "Cómo analizar, limpiar y programar, paso a paso. Se abre en tu navegador.",
+    "guideHint": "Cómo analizar, limpiar y programar, paso a paso. Se lee aquí mismo, sin internet.",
     "guideGo": "Abrir la guía",
     "openFailed": "No se pudo abrir el navegador."
   },
@@ -1343,5 +1345,192 @@
     "screenTitle": "Spacewise tuvo un error",
     "screenText": "La ventana dejó de funcionar. Al abrirla de nuevo vuelves al principio.",
     "reload": "Abrir de nuevo"
+  },
+  "help": {
+    "title": "Ayuda",
+    "close": "Cerrar",
+    "search": "Buscar en la ayuda",
+    "none": "Nada con esas palabras. Prueba con otra.",
+    "found": {
+      "one": "{count} tema",
+      "other": "{count} temas"
+    },
+    "allTopics": "Todos los temas",
+    "showMe": "Enséñamelo paso a paso",
+    "tour": "Ver el recorrido",
+    "tourBusy": "El recorrido se puede ver cuando acabe lo que está en marcha."
+  },
+  "tour": {
+    "example": "Ejemplo: no es tu disco",
+    "next": "Siguiente",
+    "back": "Atrás",
+    "done": "Terminar",
+    "close": "Salir del recorrido",
+    "skip": "Pasar al siguiente tema",
+    "progress": "{name} · {step} de {total}",
+    "chapter": {
+      "drives": "Discos",
+      "scan": "Analizar",
+      "summary": "Resumen",
+      "explorer": "Explorar",
+      "cleanup": "Limpieza",
+      "duplicates": "Duplicados",
+      "schedule": "Limpieza programada",
+      "history": "Historial",
+      "settings": "Ajustes y ayuda"
+    },
+    "step": {
+      "drive": {
+        "title": "Elige un disco",
+        "text": "Aquí están tus discos. La barra dice cuánto está usado. Pulsa este."
+      },
+      "scan": {
+        "title": "Analiza el disco",
+        "text": "Spacewise lee qué hay y cuánto ocupa. No borra nada."
+      },
+      "scan-menu": {
+        "title": "Más formas de analizar",
+        "text": "Aquí puedes analizar como administrador, para ver también lo que Windows no enseña a una cuenta normal."
+      },
+      "summary-bar": {
+        "title": "En qué se va el espacio",
+        "text": "Cada color es un tipo de archivo. Cuanto más ancho, más ocupa."
+      },
+      "summary-legend": {
+        "title": "Los mismos colores, con su tamaño",
+        "text": "Pulsa uno para ver en el mapa dónde está."
+      },
+      "summary-free": {
+        "title": "Cuánto puedes recuperar",
+        "text": "Esto es lo que Spacewise sabe limpiar sin riesgo, y lo que conviene que mires antes."
+      },
+      "nav-explorer": {
+        "title": "El mapa del disco",
+        "text": "Para ver qué carpetas ocupan más. Pulsa «Explorar»."
+      },
+      "map-block": {
+        "title": "Cuanto más grande, más ocupa",
+        "text": "Cada pieza es una carpeta. Un clic la elige y enseña sus datos. Pulsa esta."
+      },
+      "map-enter": {
+        "title": "Entra en la carpeta",
+        "text": "Verás lo que tiene dentro. Doble clic en la pieza hace lo mismo."
+      },
+      "map-up": {
+        "title": "Vuelve atrás",
+        "text": "Esta flecha sube a la carpeta de antes."
+      },
+      "nav-cleanup": {
+        "title": "Aquí se recupera espacio",
+        "text": "Pulsa «Limpieza» para ver qué se puede quitar."
+      },
+      "clean-check": {
+        "title": "Tú eliges",
+        "text": "Solo se limpia lo marcado. Lo que viene marcado se vuelve a crear solo."
+      },
+      "clean-open": {
+        "title": "Mira qué carpetas son",
+        "text": "Pulsa la flecha para ver las rutas exactas antes de decidir."
+      },
+      "clean-next": {
+        "title": "Revisa la lista final",
+        "text": "«Continuar» todavía no borra nada: enseña todo lo que se va a limpiar."
+      },
+      "clean-details": {
+        "title": "Cada limpieza tiene sus detalles",
+        "text": "Pulsa «Detalles» para ver más opciones de esta."
+      },
+      "clean-simulate": {
+        "title": "Prueba sin borrar",
+        "text": "Simular dice cuánto espacio ganarías, sin tocar ningún archivo."
+      },
+      "clean-go": {
+        "title": "Solo este botón limpia",
+        "text": "Aquí puedes pulsarlo tranquilo: es un ejemplo y no toca tu disco."
+      },
+      "clean-bin": {
+        "title": "Todo queda en la Papelera",
+        "text": "Puedes recuperarlo desde ahí. El espacio se gana de verdad al vaciarla."
+      },
+      "nav-duplicates": {
+        "title": "Archivos repetidos",
+        "text": "Pulsa «Duplicados» para encontrar copias del mismo archivo."
+      },
+      "dup-search": {
+        "title": "Busca las copias",
+        "text": "Se compara el contenido, no el nombre. Puede tardar si hay muchos archivos grandes."
+      },
+      "dup-group": {
+        "title": "Un grupo, un archivo",
+        "text": "Cada grupo es el mismo archivo en varios sitios. Pulsa para ver dónde."
+      },
+      "dup-check": {
+        "title": "Marca la copia que sobra",
+        "text": "Siempre se queda al menos una."
+      },
+      "dup-send": {
+        "title": "Quita las copias elegidas",
+        "text": "Van a la Papelera, y antes se te pide confirmar."
+      },
+      "schedule-nav": {
+        "title": "Que se haga sola",
+        "text": "La limpieza programada está dentro de «Limpieza». Pulsa aquí."
+      },
+      "schedule": {
+        "title": "Abre las tareas",
+        "text": "Pulsa «Programar…» para ver y crear tareas."
+      },
+      "schedule-new": {
+        "title": "Crea una tarea",
+        "text": "Eliges el disco, los días y la hora."
+      },
+      "schedule-mode": {
+        "title": "Avisar o limpiar",
+        "text": "La tarea puede solo avisarte de cuánto hay, o limpiar lo que tú le permitas."
+      },
+      "nav-history": {
+        "title": "Todo queda apuntado",
+        "text": "Pulsa «Historial» para ver lo que se ha limpiado."
+      },
+      "history-run": {
+        "title": "Cada columna es una limpieza",
+        "text": "Pulsa una para ver qué se quitó."
+      },
+      "history-bin": {
+        "title": "Para recuperar algo",
+        "text": "Abre la Papelera de Windows, busca el archivo y elige «Restaurar»."
+      },
+      "nav-settings": {
+        "title": "A tu manera",
+        "text": "En «Ajustes» están el idioma, el tema y lo que Spacewise puede tocar."
+      },
+      "settings-keep": {
+        "title": "Carpetas que no se tocan",
+        "text": "Lo que añadas aquí no se ofrece nunca para limpiar."
+      },
+      "help": {
+        "title": "La ayuda está siempre aquí",
+        "text": "Pulsa este botón o F1 en cualquier pantalla. Desde ahí puedes repetir el recorrido."
+      }
+    }
+  },
+  "zones": {
+    "windows": "Carpeta de Windows",
+    "programFiles": "Archivos de programa",
+    "programFilesX86": "Archivos de programa (x86)",
+    "windowsApps": "Aplicaciones de la Tienda",
+    "recovery": "Recuperación del sistema",
+    "boot": "Arranque de Windows",
+    "restorePoints": "Puntos de restauración",
+    "recycleBin": "Papelera de reciclaje",
+    "pageFile": "Archivo de paginación",
+    "hibernationFile": "Archivo de hibernación",
+    "swapFile": "Archivo de intercambio",
+    "documents": "Documentos",
+    "desktop": "Escritorio",
+    "pictures": "Imágenes",
+    "videos": "Vídeos",
+    "music": "Música",
+    "installerCache": "Caché de instaladores"
   }
 }

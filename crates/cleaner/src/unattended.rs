@@ -21,11 +21,13 @@ use std::path::Path;
 
 use serde::{Deserialize, Serialize};
 
+use crate::language::Language;
 use crate::lock::CleanupGuard;
 use crate::plan::PlannedItem;
 use crate::scheduled_store::{
     ApprovedSet, BrakedRule, ScheduledTask, StoreError, read_limited, write_atomic,
 };
+use crate::texts::{format_size, text};
 
 /// Entries kept per rule in `history.json`.
 pub const MAX_HISTORY_PER_RULE: usize = 50;
@@ -45,19 +47,16 @@ pub struct History {
 
 impl History {
     /// Reads `history.json`. A file that breaks the limits or does not parse is not used: the
-    /// run goes on with an empty history and the reason comes back as a warning (REQ-062).
+    /// run goes on with an empty history and the reason comes back, for a warning (REQ-062).
     #[must_use]
     pub fn load(path: &Path, _guard: &CleanupGuard<'_>) -> (Self, Option<String>) {
         match read_limited(path) {
             Ok(None) => (Self::default(), None),
             Ok(Some(text)) => match serde_json::from_str::<Self>(&text) {
                 Ok(h) => (h, None),
-                Err(e) => (
-                    Self::default(),
-                    Some(format!("history.json ignored: malformed ({e})")),
-                ),
+                Err(e) => (Self::default(), Some(format!("malformed ({e})"))),
             },
-            Err(e) => (Self::default(), Some(format!("history.json ignored: {e}"))),
+            Err(e) => (Self::default(), Some(e.to_string())),
         }
     }
 
@@ -101,7 +100,10 @@ pub enum SkipKind {
     /// The rule is not `seguro` (the definition should never have got here).
     NotSafe,
     /// A command whose tool is not `Verified` in this run (REQ-076).
-    ToolNotVerified,
+    ToolNotVerified {
+        /// The tool.
+        program: String,
+    },
     /// The brake is on but there is nothing to compare with (no history and no preview) and the
     /// run is over the absolute minimum: fail closed (H4).
     NoReference {
@@ -117,15 +119,42 @@ pub enum SkipKind {
     },
 }
 
-/// Something the policy left out, with a text for the notification.
+/// Something the policy left out.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Skipped {
     /// Rule id.
     pub rule_id: String,
     /// Why.
     pub kind: SkipKind,
-    /// Human text (Spanish) for the result and the toast.
-    pub message: String,
+}
+
+impl Skipped {
+    /// What the result of the task and its notice say, in the language of the app.
+    #[must_use]
+    pub fn message(&self, lang: Language) -> String {
+        let rule = ("rule_id", self.rule_id.as_str());
+        let size = |bytes: u64| format_size(lang, bytes);
+        match &self.kind {
+            SkipKind::NotSafe => text(lang, "task.not_safe", &[rule]),
+            SkipKind::ToolNotVerified { program } => {
+                text(lang, "task.tool_unverified", &[rule, ("tool", program)])
+            }
+            SkipKind::NoReference { planned } => text(
+                lang,
+                "task.no_reference",
+                &[rule, ("planned", &size(*planned))],
+            ),
+            SkipKind::Brake { planned, reference } => text(
+                lang,
+                "task.rule_brake",
+                &[
+                    rule,
+                    ("planned", &size(*planned)),
+                    ("reference", &size(*reference)),
+                ],
+            ),
+        }
+    }
 }
 
 /// What an unattended run may confirm.
@@ -176,7 +205,6 @@ pub fn select(
             selection.skipped.push(Skipped {
                 rule_id: rule_id.clone(),
                 kind: SkipKind::NotSafe,
-                message: format!("Regla `{rule_id}` saltada: no es de riesgo seguro."),
             });
             continue;
         }
@@ -186,11 +214,9 @@ pub fn select(
                 Some(cmd) if !cmd.verification.allows_run() => {
                     selection.skipped.push(Skipped {
                         rule_id: rule_id.clone(),
-                        kind: SkipKind::ToolNotVerified,
-                        message: format!(
-                            "Regla `{rule_id}` saltada: la herramienta `{}` no esta verificada.",
-                            cmd.program
-                        ),
+                        kind: SkipKind::ToolNotVerified {
+                            program: cmd.program.to_string(),
+                        },
                     });
                 }
                 _ => runnable.push(item),
@@ -212,9 +238,6 @@ pub fn select(
                     selection.skipped.push(Skipped {
                         rule_id: rule_id.clone(),
                         kind: SkipKind::Brake { planned, reference },
-                        message: format!(
-                            "Regla `{rule_id}` frenada: iba a mover {planned} bytes y lo normal son {reference}."
-                        ),
                     });
                     continue;
                 }
@@ -222,9 +245,6 @@ pub fn select(
                     selection.skipped.push(Skipped {
                         rule_id: rule_id.clone(),
                         kind: SkipKind::NoReference { planned },
-                        message: format!(
-                            "Regla `{rule_id}` saltada: no hay historial ni vista previa con que comparar y iba a mover {planned} bytes."
-                        ),
                     });
                     continue;
                 }
@@ -460,7 +480,11 @@ mod tests {
         assert!(s.chosen.is_empty());
         assert_eq!(s.skipped.len(), 1);
         assert_eq!(s.skipped[0].kind, SkipKind::NoReference { planned: 2 * GB });
-        assert!(s.skipped[0].message.contains("no hay historial"));
+        assert!(
+            s.skipped[0]
+                .message(Language::Es)
+                .contains("no hay con qué")
+        );
         let s = select(
             &task(&["cache"]),
             &[item(0, "cache", 200 * MB)],
@@ -515,7 +539,10 @@ mod tests {
         ] {
             let s = select(&task(&["uv"]), &[command_item(0, "uv", status)], &h, &safe);
             assert!(s.chosen.is_empty());
-            assert_eq!(s.skipped[0].kind, SkipKind::ToolNotVerified);
+            assert!(matches!(
+                s.skipped[0].kind,
+                SkipKind::ToolNotVerified { .. }
+            ));
         }
         let ok = select(
             &task(&["uv"]),
@@ -524,6 +551,36 @@ mod tests {
             &safe,
         );
         assert_eq!(ok.chosen, vec![0]);
+    }
+
+    /// REQ-007 of 0.7: what was left out is said whole in the language of the app.
+    #[test]
+    fn the_reasons_are_told_in_every_language() {
+        for kind in [
+            SkipKind::NotSafe,
+            SkipKind::ToolNotVerified {
+                program: "uv".to_owned(),
+            },
+            SkipKind::NoReference { planned: 2 * GB },
+            SkipKind::Brake {
+                planned: 3 * GB,
+                reference: GB,
+            },
+        ] {
+            let skipped = Skipped {
+                rule_id: "npm-cache".to_owned(),
+                kind,
+            };
+            let told: std::collections::BTreeSet<String> = Language::ALL
+                .iter()
+                .map(|lang| skipped.message(*lang))
+                .collect();
+            assert_eq!(told.len(), Language::ALL.len(), "{told:?}");
+            assert!(
+                told.iter()
+                    .all(|m| m.contains("`npm-cache`") && !m.contains('{'))
+            );
+        }
     }
 
     /// REQ-068: only the rules of the task, and a rule that is not `seguro` never.

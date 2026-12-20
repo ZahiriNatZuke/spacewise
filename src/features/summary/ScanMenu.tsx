@@ -107,13 +107,20 @@ export function ScanMenu({
 
   return (
     <div className="scan-split" ref={box}>
-      <button type="button" className={look} disabled={disabled} onClick={() => choose(false)}>
+      <button
+        type="button"
+        className={look}
+        data-tour="scan"
+        disabled={disabled}
+        onClick={() => choose(false)}
+      >
         {t('cleanup.scanNow')}
       </button>
       {(elevated || blocked) && (
         <button
           ref={toggle}
           type="button"
+          data-tour="scan-menu"
           className={look}
           disabled={disabled}
           aria-expanded={open}

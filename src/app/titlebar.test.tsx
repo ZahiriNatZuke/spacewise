@@ -13,7 +13,7 @@ describe('barra de título propia', () => {
   it('tiene zona de arrastre y tres botones con nombre, en español', () => {
     const { container } = render(
       <I18nProvider initial="es">
-        <TitleBar />
+        <TitleBar helpOpen={false} onHelp={() => undefined} />
       </I18nProvider>,
     );
     expect(container.querySelector('[data-tauri-drag-region]')).not.toBeNull();
@@ -26,7 +26,7 @@ describe('barra de título propia', () => {
   it('en inglés los nombres también salen del i18n', () => {
     render(
       <I18nProvider initial="en">
-        <TitleBar />
+        <TitleBar helpOpen={false} onHelp={() => undefined} />
       </I18nProvider>,
     );
     for (const name of ['Minimize', 'Maximize', 'Close']) {
@@ -37,7 +37,7 @@ describe('barra de título propia', () => {
   it('fuera de Tauri (mock web) los botones no hacen nada ni fallan', () => {
     render(
       <I18nProvider initial="es">
-        <TitleBar />
+        <TitleBar helpOpen={false} onHelp={() => undefined} />
       </I18nProvider>,
     );
     expect(() => screen.getByRole('button', { name: 'Cerrar' }).click()).not.toThrow();
@@ -69,7 +69,7 @@ describe('menú de sistema de la barra', () => {
   const bar = () =>
     render(
       <I18nProvider initial="es">
-        <TitleBar />
+        <TitleBar helpOpen={false} onHelp={() => undefined} />
       </I18nProvider>,
     );
 

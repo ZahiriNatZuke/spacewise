@@ -23,6 +23,9 @@ Hecho con Tauri 2, Rust y React.
   ofrecen acciones.
 - **No envía telemetría.** Solo se conecta para buscar actualizaciones, que puedes apagar, y para enviar un informe de
   error si lo permites.
+- **Se explica sola.** Un recorrido guiado sobre datos de ejemplo enseña cada funcionalidad clic a clic, y la guía entera
+  está dentro de la app, sin internet.
+- **Habla español, inglés, portugués de Brasil, francés e italiano.**
 - **Funciona sin permisos de administrador.** Los restos del propio Windows sí los necesitan: se limpian solo cuando
   lo pides, con un ayudante aparte y tras el aviso de Windows.
 - **Se ofrece como instalador o como zip portable** que guarda sus datos junto al programa.
@@ -39,7 +42,8 @@ Las capturas usan datos de ejemplo.
 
 ## Documentación
 
-- [Guía de usuario (español)](docs/guide.es.md)
+- Guía de usuario: [Español](docs/guide.es.md), [English](docs/guide.en.md), [Português](docs/guide.pt.md),
+  [Français](docs/guide.fr.md), [Italiano](docs/guide.it.md). También está dentro de la app: botón `?` o F1
 - [Política de seguridad](SECURITY.es.md) y [cómo informar de una vulnerabilidad](SECURITY.es.md#cómo-informar-de-una-vulnerabilidad)
 - [Privacidad](docs/privacy.es.md) (qué datos se guardan y qué sale del equipo)
 - [Firma y comprobación de descargas](docs/signing.es.md)
@@ -76,7 +80,7 @@ modo. La guía de firma explica por qué y cómo verificar el fichero.
 
 ## Estado
 
-Spacewise está en la versión 0.6.0. La [guía de usuario](docs/guide.es.md) describe la
+Spacewise está en la versión 0.7.0. La [guía de usuario](docs/guide.es.md) describe la
 app tal como es hoy.
 
 ## Contribuir y seguridad

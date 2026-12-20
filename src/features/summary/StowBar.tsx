@@ -148,6 +148,7 @@ export function StowBar({
       <div
         ref={barRef}
         className="stow-bar"
+        data-tour="summary-bar"
         role="group"
         aria-label={t('summary.barTitle')}
         data-enter={animate ? 'true' : undefined}
@@ -236,6 +237,7 @@ export function StowBar({
                 <button
                   type="button"
                   className="stow-legend-item"
+                  data-tour="summary-legend"
                   data-on={active === s.key ? 'true' : 'false'}
                   onMouseEnter={() => setActive(s.key)}
                   onMouseLeave={() => setActive(null)}

@@ -8,6 +8,8 @@ import { UntrustedText } from '../../lib/UntrustedText';
 import { untrustedLabel } from '../../lib/untrusted-text';
 import { RULES, ruleName } from '../rule-name';
 import { describeRuns, type HistoryEntry, type HistoryRun } from './history-model';
+import { pickLocalized } from '../../i18n/format';
+import { ruleText } from '../rule-texts';
 import { CleanupsChart } from './CleanupsChart';
 import { RunDetail } from './RunDetail';
 import { UsageHistory, type FolderGoal } from './UsageHistory';
@@ -135,7 +137,9 @@ function HistoryView({
     if (entry.destination === 'note') return t('history.what.note');
     if (entry.ruleId === null) return t('history.unknownRule');
     const known = names.get(entry.ruleId) ?? served.get(entry.ruleId);
-    if (known !== undefined) return untrustedLabel(known[lang]);
+    const own = ruleText(entry.ruleId, lang, 'name');
+    if (own !== undefined) return own;
+    if (known !== undefined) return untrustedLabel(pickLocalized(known, lang));
     return RULES[entry.ruleId] === undefined
       ? t('history.unknownRule')
       : ruleName({ rule_id: entry.ruleId }, lang, t);
@@ -278,7 +282,7 @@ function RunRow({
         </div>
         <div className="history-run-actions">
           {onOpenBin !== undefined && (
-            <button type="button" onClick={onOpenBin}>
+            <button type="button" data-tour="history-bin" onClick={onOpenBin}>
               {t('history.openBin')}
               <span className="visually-hidden">{` (${when})`}</span>
             </button>

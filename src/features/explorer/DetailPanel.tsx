@@ -191,7 +191,7 @@ export function DetailPanel(props: Props) {
       {(enterable || cleanup !== null || canSend || (props.canOpen && nodeId !== null)) && (
         <div className="explorer-detail-actions">
           {enterable && (
-            <button type="button" onClick={() => props.onEnter(d.key)}>
+            <button type="button" data-tour="map-enter" onClick={() => props.onEnter(d.key)}>
               {t('explorer.enter')}
             </button>
           )}

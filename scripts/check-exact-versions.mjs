@@ -6,7 +6,7 @@
 // Salida: 0 si todo cumple, 1 si hay incumplimientos, 2 si el uso es incorrecto.
 
 import { execFileSync } from 'node:child_process';
-import { readFileSync, readdirSync } from 'node:fs';
+import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 
 const root = resolve(process.argv[2] ?? join(import.meta.dirname, '..'));
@@ -112,6 +112,34 @@ if (cargoText !== null) {
     }
     failures.push(`${where} formato no reconocido: ${value}`);
   });
+}
+
+// The version of the app is the same everywhere it is written (REQ-011 of 0.7).
+const VERSION_PLACES = [
+  ['package.json', /^ {2}"version": "([^"]+)"/m],
+  ['Cargo.toml', /^\[workspace\.package\][^[]*?^version = "([^"]+)"/ms],
+  ['src-tauri/tauri.conf.json', /^ {2}"version": "([^"]+)"/m],
+  ['CHANGELOG.md', /^## \[(\d[^\]]*)\]/m],
+  ['README.md', /Spacewise is at version (\d+\.\d+\.\d+)/],
+  ['README.es.md', /Spacewise está en la versión (\d+\.\d+\.\d+)/],
+];
+// The project itself has to have them all.
+const full = existsSync(join(root, 'src-tauri', 'tauri.conf.json'));
+const versions = [];
+for (const [file, pattern] of VERSION_PLACES) {
+  let text;
+  try {
+    text = readFileSync(join(root, file), 'utf8').replaceAll('\r\n', '\n');
+  } catch {
+    if (full) failures.push(`${file}: no está, y lleva la versión de la app`);
+    continue; // A fixture does not have every file.
+  }
+  const found = pattern.exec(text)?.[1];
+  if (found !== undefined) versions.push([file, found]);
+  else if (full) failures.push(`${file}: no se encuentra la versión de la app`);
+}
+if (new Set(versions.map(([, version]) => version)).size > 1) {
+  failures.push(`versión distinta: ${versions.map((pair) => pair.join(' ')).join(', ')}`);
 }
 
 if (failures.length > 0) {

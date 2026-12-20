@@ -19,7 +19,13 @@ describe('idioma de arranque', () => {
     ['es-UY', 'es'],
     ['es_419', 'es'],
     ['en-US', 'en'],
-    ['pt-BR', 'en'],
+    ['pt-BR', 'pt'],
+    ['pt-PT', 'pt'],
+    ['fr', 'fr'],
+    ['fr-CA', 'fr'],
+    ['it-IT', 'it'],
+    ['de-DE', 'en'],
+    ['fro', 'en'],
     ['ess', 'en'],
     ['', 'en'],
   ])('%s -> %s', (tag, expected) => {
@@ -37,7 +43,7 @@ describe('cambio de idioma sin reiniciar', () => {
 
     // El selector de idioma vive en Ajustes, no en el riel.
     await user.click(screen.getByRole('button', { name: 'Ajustes' }));
-    await user.click(await screen.findByRole('button', { name: 'English' }));
+    await user.selectOptions(await screen.findByRole('combobox', { name: 'Idioma' }), 'English');
     expect(screen.getByRole('heading', { level: 1, name: 'Settings' })).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Explore' })).toBeTruthy();
     expect(document.documentElement.lang).toBe('en');

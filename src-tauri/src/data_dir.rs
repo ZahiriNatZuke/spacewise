@@ -115,12 +115,11 @@ impl DataDir {
     /// cannot be trusted; there is never a silent fallback to `%LOCALAPPDATA%`.
     pub fn resolve() -> Result<Self, DataDirError> {
         let local = local_app_data()?;
-        let exe = std::env::current_exe().map_err(|e| {
-            DataDirError::Unavailable(format!("no se encuentra el ejecutable: {e}"))
-        })?;
-        let exe_dir = exe.parent().ok_or_else(|| {
-            DataDirError::Unavailable("el ejecutable no tiene carpeta".to_owned())
-        })?;
+        let exe = std::env::current_exe()
+            .map_err(|e| DataDirError::Unavailable(format!("the executable was not found: {e}")))?;
+        let exe_dir = exe
+            .parent()
+            .ok_or_else(|| DataDirError::Unavailable("the executable has no folder".to_owned()))?;
         let resolved = shared::resolve(exe_dir, &local).map_err(|e| {
             let shared::DataDirError::Unavailable { reason } = e;
             DataDirError::Unavailable(reason)
@@ -207,17 +206,17 @@ impl DataDir {
         let unavailable = |what: &str, e: &dyn std::fmt::Display| {
             DataDirError::Unavailable(format!("{what}: {e}"))
         };
-        fs::create_dir_all(&self.root).map_err(|e| unavailable("no se pudo crear", &e))?;
+        fs::create_dir_all(&self.root).map_err(|e| unavailable("could not be created", &e))?;
         let meta =
-            fs::symlink_metadata(&self.root).map_err(|e| unavailable("no se pudo leer", &e))?;
+            fs::symlink_metadata(&self.root).map_err(|e| unavailable("could not be read", &e))?;
         if is_link(&meta) {
             return Err(DataDirError::Unavailable(
-                "la carpeta de datos es un punto de reanálisis".to_owned(),
+                "the data folder is a reparse point".to_owned(),
             ));
         }
         if !meta.is_dir() {
             return Err(DataDirError::Unavailable(
-                "la ruta de datos no es una carpeta".to_owned(),
+                "the data path is not a folder".to_owned(),
             ));
         }
         let probe = self
@@ -225,7 +224,7 @@ impl DataDir {
             .join(format!(".write-test-{}", std::process::id()));
         let result = fs::File::create(&probe).and_then(|mut f| f.write_all(b"x"));
         let _ = fs::remove_file(&probe);
-        result.map_err(|e| unavailable("no admite escritura", &e))
+        result.map_err(|e| unavailable("not writable", &e))
     }
 
     /// Removes everything inside the folder except the top-level names in `keep`
@@ -305,13 +304,13 @@ fn remove_tree(path: &Path) -> bool {
 fn local_app_data() -> Result<PathBuf, DataDirError> {
     let value = std::env::var_os("LOCALAPPDATA")
         .filter(|v| !v.is_empty())
-        .ok_or_else(|| DataDirError::Unavailable("falta LOCALAPPDATA".to_owned()))?;
+        .ok_or_else(|| DataDirError::Unavailable("LOCALAPPDATA is missing".to_owned()))?;
     let base = PathBuf::from(value);
     if base.is_absolute() {
         Ok(base)
     } else {
         Err(DataDirError::Unavailable(
-            "LOCALAPPDATA no es una ruta absoluta".to_owned(),
+            "LOCALAPPDATA is not an absolute path".to_owned(),
         ))
     }
 }
@@ -430,6 +429,24 @@ mod tests {
         assert_eq!(report.removed_dirs, 1);
         assert!(dir.root().is_dir());
         assert_eq!(fs::read_dir(dir.root()).unwrap().count(), 0);
+    }
+
+    // The sibling file of the language goes with the rest (REQ-006).
+    #[test]
+    fn delete_local_data_removes_the_language_file() {
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = DataDir::installed(tmp.path());
+        fs::create_dir_all(dir.root()).unwrap();
+        fs::write(dir.settings_file(), b"{}").unwrap();
+        spacewise_cleaner::language::Language::save_sibling(
+            &dir.settings_file(),
+            spacewise_cleaner::language::Language::Pt,
+        )
+        .unwrap();
+        let sibling = spacewise_cleaner::language::Language::sibling_path(&dir.settings_file());
+        assert!(sibling.is_file());
+        dir.delete_local_data(&[]).unwrap();
+        assert!(!sibling.exists());
     }
 
     // REQ-079: portable mode with data in %LOCALAPPDATA% keeps `scheduled\`.

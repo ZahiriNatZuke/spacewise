@@ -186,6 +186,7 @@ export function ReviewScreen({ plan }: { plan: CleanupPlan }) {
     <button
       type="button"
       className="link-btn"
+      data-tour="clean-details"
       aria-expanded={open.has(row.ruleId)}
       aria-controls={`confirm-tech-${row.ruleId}`}
       aria-label={t('cleanup.confirm.detailsOf', { name: untrustedLabel(nameOf(row)) })}
@@ -282,7 +283,12 @@ export function ReviewScreen({ plan }: { plan: CleanupPlan }) {
         )}
         {runs && (
           <div className="confirm-options">
-            <button type="button" className="link-btn" onClick={() => void simulate(row)}>
+            <button
+              type="button"
+              className="link-btn"
+              data-tour="clean-simulate"
+              onClick={() => void simulate(row)}
+            >
               {t('cleanup.confirm.simulate')}
             </button>
             {offered.length === row.items.length && (
@@ -638,6 +644,7 @@ export function ReviewScreen({ plan }: { plan: CleanupPlan }) {
           <button
             type="button"
             className="btn-primary"
+            data-tour="clean-go"
             aria-busy={waiting || state.preparing || undefined}
             onClick={() => {
               if (!waiting && !state.preparing) act();

@@ -11,6 +11,7 @@ import {
 } from 'react';
 import type { ReactNode } from 'react';
 
+import { useProfile, type Profile } from '../lib/profile-storage';
 import { progressId, withOutput } from '../features/cleanup/session';
 import type {
   BinOutcome,
@@ -139,6 +140,8 @@ export interface AppState {
   bins: Readonly<Record<string, RecycleBinDto | null>>;
   /** Disco cuya Papelera se está vaciando. */
   emptying: string | null;
+  /** Duplicates are being searched or sent to the Recycle Bin. */
+  duplicatesBusy: boolean;
   /** Discos analizados en esta sesión: al volver a uno se recupera su análisis (0.4.2). */
   analyzed: readonly string[];
   /** Cómo acabó el último vaciado. */
@@ -165,6 +168,7 @@ export interface CleanedSinceScan {
 }
 
 type Action =
+  | { type: 'duplicates-busy'; busy: boolean }
   | CleanupAction
   | { type: 'view'; view: View }
   | { type: 'drive'; letter: string }
@@ -605,6 +609,8 @@ function reduce(state: AppState, action: Action): AppState {
       return { ...state, bins: { ...state.bins, [action.letter]: action.bin } };
     case 'bin-emptying':
       return { ...state, emptying: action.letter, binOutcome: null };
+    case 'duplicates-busy':
+      return { ...state, duplicatesBusy: action.busy };
     case 'bin-done':
       return { ...state, emptying: null, binOutcome: action.outcome };
     case 'focus-handled':
@@ -645,14 +651,16 @@ export const INITIAL_STATE: AppState = {
   run: null,
   bins: {},
   emptying: null,
+  duplicatesBusy: false,
   binOutcome: null,
   cleaned: null,
   recommendationsRevision: 0,
 };
 
-function withSavedSizeMode(initial: AppState): AppState {
+function withSavedSizeMode(profile: Profile): AppState {
+  const initial = INITIAL_STATE;
   try {
-    const saved = window.localStorage.getItem(SIZE_MODE_KEY);
+    const saved = profile.get(SIZE_MODE_KEY);
     if (saved === 'disk' || saved === 'logical') return { ...initial, sizeMode: saved };
   } catch {
     // Sin almacenamiento: se queda el tamaño en disco.
@@ -684,6 +692,7 @@ interface AppContextValue {
   queueCandidate: (id: number) => void;
   /** Limpieza ya mostró la fila pedida. */
   focusHandled: () => void;
+  setDuplicatesBusy: (busy: boolean) => void;
   /** Guarda lo marcado en Limpieza. */
   setPicked: (ids: readonly number[]) => void;
   /** Órdenes de la limpieza: preparar, limpiar, detener, vaciar la Papelera. */
@@ -711,7 +720,8 @@ const startCloudScan: StartScan = (api, letter) => api.startCloudScan(letter);
 const AppContext = createContext<AppContextValue | null>(null);
 
 export function AppProvider({ api, children }: { api: IpcApi; children: ReactNode }) {
-  const [state, dispatch] = useReducer(reducer, INITIAL_STATE, withSavedSizeMode);
+  const profile = useProfile();
+  const [state, dispatch] = useReducer(reducer, profile, withSavedSizeMode);
   // Los escaneos guardados se leen al arrancar, cuando un escaneo termina de guardarse
   // (`scan://saved`, después de `scan://finished`) y tras borrarlos.
   const refreshSaved = useCallback(() => {
@@ -989,15 +999,22 @@ export function AppProvider({ api, children }: { api: IpcApi; children: ReactNod
     refreshSaved();
   }, [refreshSaved]);
   const queueCandidate = useCallback((id: number) => dispatch({ type: 'queue-candidate', id }), []);
+  const setDuplicatesBusy = useCallback(
+    (busy: boolean) => dispatch({ type: 'duplicates-busy', busy }),
+    [],
+  );
   const focusHandled = useCallback(() => dispatch({ type: 'focus-handled' }), []);
-  const setSizeMode = useCallback((mode: SizeMode) => {
-    dispatch({ type: 'size-mode', mode });
-    try {
-      window.localStorage.setItem(SIZE_MODE_KEY, mode);
-    } catch {
-      // Se aplica igual en esta sesión.
-    }
-  }, []);
+  const setSizeMode = useCallback(
+    (mode: SizeMode) => {
+      dispatch({ type: 'size-mode', mode });
+      try {
+        profile.set(SIZE_MODE_KEY, mode);
+      } catch {
+        // Se aplica igual en esta sesión.
+      }
+    },
+    [profile],
+  );
   const value = useMemo<AppContextValue>(
     () => ({
       api,
@@ -1014,6 +1031,7 @@ export function AppProvider({ api, children }: { api: IpcApi; children: ReactNod
       scanLive,
       queueCandidate,
       focusHandled,
+      setDuplicatesBusy,
       setPicked,
       cleanup,
       markCleaned,
@@ -1038,6 +1056,7 @@ export function AppProvider({ api, children }: { api: IpcApi; children: ReactNod
       setScanId,
       queueCandidate,
       focusHandled,
+      setDuplicatesBusy,
       setPicked,
       cleanup,
       markCleaned,

@@ -1,6 +1,7 @@
 import type { Language, MessageKey } from '../i18n';
 import { pickLocalized } from '../i18n/format';
 import type { CandidateDto } from '../ipc/types';
+import { ruleText } from './rule-texts';
 
 interface RuleText {
   name: MessageKey;
@@ -26,6 +27,8 @@ export function ruleName(
   lang: Language,
   t: (key: MessageKey) => string,
 ): string {
+  const own = ruleText(c.rule_id, lang, 'name');
+  if (own !== undefined) return own;
   if (c.name_es !== undefined && c.name_en !== undefined) {
     return pickLocalized({ es: c.name_es, en: c.name_en }, lang);
   }
@@ -43,6 +46,8 @@ export function ruleLoses(
   lang: Language,
   t: (key: MessageKey) => string,
 ): string | null {
+  const own = ruleText(c.rule_id, lang, 'loss');
+  if (own !== undefined) return own;
   if (c.loss_es !== undefined && c.loss_en !== undefined) {
     return pickLocalized({ es: c.loss_es, en: c.loss_en }, lang);
   }

@@ -19,6 +19,8 @@ import {
   type Mode,
   type SizeMode,
 } from './layout';
+import { GAP_TOPIC } from '../help/guide';
+import { useHelp } from '../help/help-context';
 import { MapChart } from './MapChart';
 import { CATEGORY_LABEL } from './text';
 import './explorer.css';
@@ -112,7 +114,8 @@ function ExplorerView({
   onFindDuplicates,
   onMoved,
 }: ExplorerProps) {
-  const { t, bytes, lang } = useI18n();
+  const { t, bytes } = useI18n();
+  const help = useHelp();
   const [mode, setMode] = useState<Mode>('treemap');
   const [target, setTarget] = useState<Place>({
     trail: [{ id: rootId, name: start?.rootName ?? null }, ...(start?.folders ?? [])],
@@ -203,6 +206,7 @@ function ExplorerView({
             <button
               type="button"
               className="explorer-up"
+              data-tour="map-up"
               aria-label={t('explorer.upLevel')}
               disabled={base.trail.length < 2}
               onClick={() => up()}
@@ -463,9 +467,7 @@ function ExplorerView({
           path={path}
           rootId={rootId}
           gap={chosen === root && Math.abs(gap) > (usedBytes ?? 0) * GAP_SHARE ? gap : 0}
-          onLearnMore={() => {
-            api.openLink(lang === 'es' ? 'guide_gap_es' : 'guide_gap_en').catch(() => undefined);
-          }}
+          onLearnMore={() => help.open(GAP_TOPIC)}
           hover={hover}
           onHover={setHover}
           onPick={pick}

@@ -131,7 +131,7 @@ async function launch() {
   // The language is a persisted setting that something else may have changed: force Spanish.
   if ((await page.locator('nav.rail').innerText()).includes('Summary')) {
     await page.locator('nav.rail .rail-view').last().click();
-    await page.getByRole('button', { name: 'Español' }).click();
+    await page.locator('select:has(option[value="es"])').selectOption('es');
     await sleep(600);
   }
 }
@@ -884,11 +884,11 @@ await run(9, 'Papelera: ficheros propios en %TEMP%, simulacion', 115_000 + 3 * 6
 await run(10, 'Ajustes: idioma, tema, tamano', 115_000, async () => {
   await goView('Ajustes');
   const notes = [];
-  await page.getByRole('button', { name: 'English' }).click();
+  await page.locator('select:has(option[value="es"])').selectOption('en');
   await sleep(500);
   check((await rail().innerText()).includes('Summary'), 'UI did not switch to English');
   notes.push('en OK');
-  await page.getByRole('button', { name: 'Español' }).click();
+  await page.locator('select:has(option[value="es"])').selectOption('es');
   await sleep(500);
   check((await rail().innerText()).includes('Resumen'), 'UI did not switch back to Spanish');
   notes.push('es OK');

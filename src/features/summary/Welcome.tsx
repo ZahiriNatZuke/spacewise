@@ -7,11 +7,13 @@ interface Props {
   drive: DriveDto | undefined;
   onScan: () => void;
   onLater: () => void;
+  /** Absent while the tour cannot start. */
+  onTour?: () => void;
   onGuide: () => void;
 }
 
 /** First start: what the app does, what it never touches, and the first scan. Shown once. */
-export function Welcome({ drive, onScan, onLater, onGuide }: Props) {
+export function Welcome({ drive, onScan, onLater, onTour, onGuide }: Props) {
   const { t } = useI18n();
   const name =
     drive === undefined
@@ -48,6 +50,11 @@ export function Welcome({ drive, onScan, onLater, onGuide }: Props) {
         <button type="button" className="btn" onClick={onLater}>
           {t('welcome.later')}
         </button>
+        {onTour !== undefined && (
+          <button type="button" className="btn" onClick={onTour}>
+            {t('welcome.tour')}
+          </button>
+        )}
         <button type="button" className="link-btn" onClick={onGuide}>
           {t('welcome.guide')}
         </button>

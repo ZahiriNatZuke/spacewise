@@ -456,3 +456,10 @@
     background: CanvasText;
   }
 }
+
+@media (width < 800px) {
+  .history-run-head {
+    flex-wrap: wrap;
+    gap: var(--space-2) var(--space-5);
+  }
+}

@@ -17,8 +17,12 @@ import { BinLine, Recoverable, recoverable } from './Recoverable';
 import { ScanMenu, useElevatedScan, useElevationBlocked } from './ScanMenu';
 import { ScanProgress } from './ScanProgress';
 import { StowBar, StowEmpty } from './StowBar';
+import { useProfile } from '../../lib/profile-storage';
 import { loadLastScan, saveLastScan, type SavedScan } from './last-scan';
 import { isScanActive, scanStateFor } from './useScan';
+import { GAP_TOPIC } from '../help/guide';
+import { useHelp } from '../help/help-context';
+import { useTour } from '../tour/tour-context';
 import { Welcome } from './Welcome';
 import './summary.css';
 
@@ -76,6 +80,8 @@ const closedWelcomes = new WeakSet<object>();
 export function SummaryScreen() {
   const { api, state, selectDrive, setScanId, setView, scan, scanLive } = useApp();
   const { t, bytes, lang, date } = useI18n();
+  const help = useHelp();
+  const tour = useTour();
   const when = useWhen();
   const amount = useAmount();
   const drives = state.drives.status === 'ready' ? state.drives.drives : [];
@@ -197,6 +203,7 @@ export function SummaryScreen() {
   const { data: recs } = useRecommendations(api, doneId, state.recommendationsRevision);
   const items = recs === null || recs === 'error' ? null : recs.items;
   // Todo lo que ofrecía el análisis, sin descontar lo que se limpió después.
+  const profile = useProfile();
   const freeable = useMemo(() => {
     if (items === null) return null;
     const { first, second, firstUpTo, secondUpTo } = recoverable(items, NONE);
@@ -225,7 +232,7 @@ export function SummaryScreen() {
   useEffect(() => {
     if (segments === null || freeable === null || liveStats === null || letter === null) return;
     const stats = liveStats;
-    saveLastScan({
+    const summary: SavedScan = {
       version: 2,
       letter,
       finishedAtMs: stats.finishedAtMs,
@@ -236,8 +243,9 @@ export function SummaryScreen() {
       freeableBytes: freeable.bytes,
       freeableUpTo: freeable.upTo,
       cleanedBytes,
-    });
-  }, [segments, freeable, liveStats, letter, sizeMode, cleanedBytes]);
+    };
+    saveLastScan(summary, profile);
+  }, [segments, freeable, liveStats, letter, sizeMode, cleanedBytes, profile]);
 
   if (state.drives.status !== 'ready') return null;
   const scanning = isScanActive(scanState);
@@ -251,7 +259,9 @@ export function SummaryScreen() {
   };
   const showEmpty = doneId === null && !scanning;
   const local =
-    drive !== undefined && (showEmpty || readOnly !== null) ? loadLastScan(drive.letter) : null;
+    drive !== undefined && (showEmpty || readOnly !== null)
+      ? loadLastScan(drive.letter, profile)
+      : null;
   // Datos de otro día (REQ-023): el guardado abierto en memoria, el guardado en disco o, si no hay,
   // el resumen del almacenamiento local. Siempre con su fecha, y la acción es analizar.
   const old: OldData | null =
@@ -311,9 +321,8 @@ export function SummaryScreen() {
             scan.start(firstDrive.letter, false);
           }}
           onLater={closeWelcome}
-          onGuide={() => {
-            api.openLink(lang === 'es' ? 'guide_es' : 'guide_en').catch(() => undefined);
-          }}
+          onTour={tour.blocked ? undefined : () => tour.start('all')}
+          onGuide={() => help.open('index')}
         />
       </div>
     );
@@ -449,11 +458,7 @@ export function SummaryScreen() {
                 active={active}
                 onActive={setActive}
                 asOf={date(old.at)}
-                onLearnMore={() => {
-                  api
-                    .openLink(lang === 'es' ? 'guide_gap_es' : 'guide_gap_en')
-                    .catch(() => undefined);
-                }}
+                onLearnMore={() => help.open(GAP_TOPIC)}
               />
               {(old.cleaned !== null || (old.freeable?.bytes ?? 0) > 0) && (
                 <section className="recoverable">
@@ -516,11 +521,7 @@ export function SummaryScreen() {
                 active={active}
                 onActive={setActive}
                 animate={scanState.status === 'done'}
-                onLearnMore={() => {
-                  api
-                    .openLink(lang === 'es' ? 'guide_gap_es' : 'guide_gap_en')
-                    .catch(() => undefined);
-                }}
+                onLearnMore={() => help.open(GAP_TOPIC)}
                 onElevated={
                   elevated && liveStats?.elevated !== true && otherScan === null
                     ? () => startScan(true)

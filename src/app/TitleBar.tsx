@@ -3,6 +3,7 @@ import { emit } from '@tauri-apps/api/event';
 import { getCurrentWindow, type Window } from '@tauri-apps/api/window';
 
 import { useI18n } from '../i18n';
+import { useStage } from './stage';
 
 /** Solo dentro de Tauri hay ventana nativa; en el navegador (mock) los botones no hacen nada. */
 function nativeWindow(): Window | null {
@@ -32,8 +33,9 @@ function openSystemMenu(x: number, y: number) {
  * Alt+Espacio abren el menú de sistema (Restaurar, Mover, Tamaño, Minimizar, Maximizar, Cerrar),
  * que pinta Windows; arrastrar una ventana maximizada la restaura por el mismo arrastre nativo.
  */
-export function TitleBar() {
+export function TitleBar({ helpOpen, onHelp }: { helpOpen: boolean; onHelp: () => void }) {
   const { t } = useI18n();
+  const stage = useStage();
   const [maximized, setMaximized] = useState(false);
 
   useEffect(() => {
@@ -64,7 +66,7 @@ export function TitleBar() {
   // Alt+Espacio: el menú aparece bajo la esquina de la barra, como en el marco nativo.
   const barRef = useRef<HTMLElement>(null);
   useEffect(() => {
-    if (nativeWindow() === null) return;
+    if (nativeWindow() === null || stage === 'away') return;
     const onKey = (e: KeyboardEvent) => {
       if (!e.altKey || e.ctrlKey || e.metaKey || e.shiftKey || e.code !== 'Space') return;
       e.preventDefault();
@@ -73,7 +75,7 @@ export function TitleBar() {
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, []);
+  }, [stage]);
 
   const onContextMenu = (e: MouseEvent<HTMLDivElement>) => {
     e.preventDefault();
@@ -97,11 +99,31 @@ export function TitleBar() {
         <span className="titlebar-name" data-tauri-drag-region>
           {t('app.name')}
         </span>
+        {stage === 'demo' && (
+          <span className="titlebar-example" data-tauri-drag-region>
+            {t('tour.example')}
+          </span>
+        )}
       </div>
       <div className="titlebar-controls">
         <button
           type="button"
-          className="titlebar-button"
+          className="titlebar-button titlebar-help"
+          data-tour="help"
+          aria-label={t('titlebar.help')}
+          aria-keyshortcuts="F1"
+          aria-expanded={helpOpen}
+          title={`${t('titlebar.help')} (F1)`}
+          onClick={onHelp}
+        >
+          <svg viewBox="0 0 16 16" aria-hidden="true" focusable="false">
+            <circle cx="8" cy="8" r="6.2" />
+            <path d="M6.2 6.4a1.8 1.8 0 1 1 2.6 1.7c-.5.3-.8.6-.8 1.2M8 11.2v.2" />
+          </svg>
+        </button>
+        <button
+          type="button"
+          className="titlebar-button titlebar-window"
           aria-label={t('titlebar.minimize')}
           onClick={run((win) => win.minimize())}
         >
@@ -111,7 +133,7 @@ export function TitleBar() {
         </button>
         <button
           type="button"
-          className="titlebar-button"
+          className="titlebar-button titlebar-window"
           aria-label={t(maximized ? 'titlebar.restore' : 'titlebar.maximize')}
           onClick={run((win) => win.toggleMaximize())}
         >
@@ -125,7 +147,7 @@ export function TitleBar() {
         </button>
         <button
           type="button"
-          className="titlebar-button titlebar-close"
+          className="titlebar-button titlebar-window titlebar-close"
           aria-label={t('titlebar.close')}
           onClick={run((win) => win.close())}
         >

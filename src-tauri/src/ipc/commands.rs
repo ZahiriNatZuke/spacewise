@@ -187,6 +187,7 @@ pub fn delete_local_data<R: Runtime>(
     });
     if deleted.is_ok() {
         crate::appearance::refresh(&app, false);
+        crate::window::forget_placement(&app);
         let dto = state.reports.dto(&state);
         emit_pending(&app, &dto);
     }

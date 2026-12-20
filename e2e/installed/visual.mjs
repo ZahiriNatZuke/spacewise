@@ -177,8 +177,7 @@ async function forceLangAndTheme(theme) {
   await go('Ajustes').catch(async () => {
     await go('Settings');
   });
-  const es = page.getByRole('button', { name: 'Español', exact: true });
-  if (await es.isVisible().catch(() => false)) await es.click();
+  await page.locator('select:has(option[value="es"])').selectOption('es');
   await sleep(300);
   await page
     .getByRole('button', { name: theme === 'dark' ? 'Oscuro' : 'Claro', exact: true })

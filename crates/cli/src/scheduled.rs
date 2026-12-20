@@ -18,6 +18,7 @@ use spacewise_cleaner::scheduled_store::{
     Outcome, RuleBytes, ScheduledStore, ScheduledTask, StoreError, TaskMode, TaskResult,
     is_valid_task_id,
 };
+use spacewise_cleaner::texts::{format_size, text};
 use spacewise_cleaner::unattended::{
     APPROVAL_MARGIN_MIN_BYTES, APPROVAL_MARGIN_PERCENT, History, approval_brake, select,
     within_approved,
@@ -26,51 +27,59 @@ use spacewise_rules::load::load_embedded;
 use spacewise_rules::model::Risk;
 use spacewise_rules::normalize::{ShortNames, UpCase};
 
+use crate::bench::normalize_target;
 use crate::clean::done_bytes;
-use crate::notify::{human_bytes, summary};
+use crate::notify::summary;
 use crate::plan::{build_items, scan_target};
 use crate::services::Services;
 
-/// Reason recorded when the mutex is taken (REQ-078).
-pub const BUSY_REASON: &str = "saltada: otra limpieza en curso";
+/// Reason recorded when the mutex is taken (REQ-078), in the language of the app.
+#[must_use]
+pub fn busy_reason(lang: Language) -> String {
+    text(lang, "task.busy", &[])
+}
 
 /// Reason of a «clean» task saved before approved sets existed (0.2.x, early 0.3.0): it cleans
 /// nothing until the user saves it again from the app, which records what they approve.
 #[must_use]
 pub fn needs_approval_reason(lang: Language) -> String {
-    match lang {
-        Language::Es => "no se limpió nada: esta tarea se creó con una versión anterior y no guarda lo que aprobaste. Ábrela en Ajustes, revisa la vista previa y guárdala de nuevo.".to_owned(),
-        Language::En => "nothing was cleaned: this task was created by an earlier version and does not record what you approved. Open it in Settings, check the preview and save it again.".to_owned(),
-    }
+    text(lang, "task.needs_approval", &[])
 }
 
 fn outside_message(lang: Language, rule_id: &str, items: u64, bytes: u64) -> String {
-    match lang {
-        Language::Es => format!(
-            "Regla `{rule_id}`: quedó sin tocar lo que estaba fuera de lo que aprobaste al guardar la tarea (elementos: {items}, {}).",
-            human_bytes(bytes)
-        ),
-        Language::En => format!(
-            "Rule `{rule_id}`: what was outside what you approved when saving the task was left untouched (items: {items}, {}).",
-            human_bytes(bytes).replace(',', ".")
-        ),
-    }
+    text(
+        lang,
+        "task.outside",
+        &[
+            ("rule_id", rule_id),
+            ("items", &items.to_string()),
+            ("size", &format_size(lang, bytes)),
+        ],
+    )
 }
 
 fn approval_brake_reason(lang: Language, planned: u64, approved: u64) -> String {
-    let margin = human_bytes(APPROVAL_MARGIN_MIN_BYTES);
-    match lang {
-        Language::Es => format!(
-            "frenada: iba a mover {} y aprobaste {} (margen: {APPROVAL_MARGIN_PERCENT} % o {margin}, lo mayor). No se movió nada; si es lo esperado, guarda la tarea de nuevo desde Ajustes.",
-            human_bytes(planned),
-            human_bytes(approved)
-        ),
-        Language::En => format!(
-            "braked: it was going to move {} and you approved {} (margin: {APPROVAL_MARGIN_PERCENT} % or {}, whichever is larger). Nothing was moved; if this is expected, save the task again from Settings.",
-            human_bytes(planned).replace(',', "."),
-            human_bytes(approved).replace(',', "."),
-            margin.replace(',', ".")
-        ),
+    text(
+        lang,
+        "task.brake",
+        &[
+            ("planned", &format_size(lang, planned)),
+            ("approved", &format_size(lang, approved)),
+            ("percent", &APPROVAL_MARGIN_PERCENT.to_string()),
+            ("margin", &format_size(lang, APPROVAL_MARGIN_MIN_BYTES)),
+        ],
+    )
+}
+
+/// What only helps someone who looks into it: the detail stays as it is, said to be one.
+fn technical(lang: Language, detail: &str) -> String {
+    text(lang, "task.technical", &[("detail", detail)])
+}
+
+fn store_reason(lang: Language, error: &StoreError) -> String {
+    match error {
+        StoreError::NotFound(_) => text(lang, "task.missing", &[]),
+        other => text(lang, "task.unreadable", &[("detail", &other.to_string())]),
     }
 }
 
@@ -87,7 +96,7 @@ pub fn run_task(task_id: &str, svc: &Services<'_>) -> TaskResult {
                 _ => Outcome::Invalid,
             };
             let mut r = TaskResult::new(task_id, &started, TaskMode::ScanOnly, outcome);
-            r.reason = Some(e.to_string());
+            r.reason = Some(store_reason(svc.language, &e));
             return finish(&store, svc, r);
         }
     };
@@ -98,11 +107,11 @@ pub fn run_task(task_id: &str, svc: &Services<'_>) -> TaskResult {
         Ok(TryAcquire::Acquired(g)) => g,
         Ok(TryAcquire::Busy) => {
             result.outcome = Outcome::Skipped;
-            result.reason = Some(BUSY_REASON.to_owned());
+            result.reason = Some(busy_reason(svc.language));
             return finish(&store, svc, result);
         }
         Err(e) => {
-            result.reason = Some(e.to_string());
+            result.reason = Some(technical(svc.language, &e.to_string()));
             return finish(&store, svc, result);
         }
     };
@@ -157,9 +166,11 @@ pub fn record_usage_failure(
 
 fn finish(store: &ScheduledStore, svc: &Services<'_>, mut result: TaskResult) -> TaskResult {
     if let Err(e) = store.write_result(&result) {
-        result
-            .warnings
-            .push(format!("the result file could not be saved: {e}"));
+        result.warnings.push(text(
+            svc.language,
+            "task.result_not_saved",
+            &[("error", &e.to_string())],
+        ));
     }
     let (title, body) = summary(&result, svc.language);
     svc.notifier.notify(&title, &body);
@@ -190,7 +201,10 @@ fn execute(
     // A «clean» task acts only on what the user approved; without an approved set (a task of
     // an earlier version) it cleans nothing and says how to fix it. Checked before the scan.
     let approved = if task.mode == TaskMode::Clean {
-        match store.load_approved(task).map_err(|e| e.to_string())? {
+        match store
+            .load_approved(task)
+            .map_err(|e| store_reason(svc.language, &e))?
+        {
             Some(set) => Some(set),
             None => {
                 result.outcome = Outcome::Skipped;
@@ -210,16 +224,34 @@ fn execute(
     };
 
     let (mut history, warning) = History::load(&store.history_path(), guard);
-    result.warnings.extend(warning);
+    result.warnings.extend(warning.map(|error| {
+        text(
+            svc.language,
+            "task.history_unreadable",
+            &[("error", &error)],
+        )
+    }));
 
-    let scanned = scan_target(&task.target)?;
+    if !normalize_target(&task.target).is_dir() {
+        return Err(text(
+            svc.language,
+            "task.no_drive",
+            &[("target", &task.target)],
+        ));
+    }
+    let scanned = scan_target(&task.target).map_err(|e| technical(svc.language, &e))?;
     // A scan-only task with no rules means every safe rule (the UI asks for rules only in clean
     // mode); an empty set would filter everything out and report 0 B. A clean task with no
     // rules stays empty: it never runs a rule the user did not choose (REQ-068).
     let only: BTreeSet<String> = task.rules.iter().cloned().collect();
     let filter = (task.mode != TaskMode::ScanOnly || !only.is_empty()).then_some(&only);
-    let built = build_items(&scanned, svc.rules, svc.runner, filter)?;
-    result.warnings.extend(built.warnings.iter().cloned());
+    let built = build_items(&scanned, svc.rules, svc.runner, filter)
+        .map_err(|e| technical(svc.language, &e))?;
+    let details: Vec<String> = built
+        .warnings
+        .iter()
+        .map(|w| technical(svc.language, w))
+        .collect();
 
     let Some(approved) = approved else {
         let mut per_rule = BTreeMap::<String, u64>::new();
@@ -231,6 +263,7 @@ fn execute(
             .into_iter()
             .map(|(rule_id, bytes)| RuleBytes { rule_id, bytes })
             .collect();
+        result.warnings.extend(details);
         result.outcome = Outcome::Scanned;
         return Ok(());
     };
@@ -244,22 +277,26 @@ fn execute(
         result.items_skipped += left.items;
     }
 
-    let seed = load_embedded().map_err(|e| format!("embedded rules: {e}"))?;
+    let seed =
+        load_embedded().map_err(|e| technical(svc.language, &format!("embedded rules: {e}")))?;
     let is_safe = |rule_id: &str| {
         seed.active()
             .any(|r| r.id == rule_id && r.risk == Risk::Safe)
     };
     let selection = select(task, &inside, &history, &is_safe);
     for skipped in &selection.skipped {
+        let message = skipped.message(svc.language);
         note(
             svc,
             guard,
             "unattended_skip",
             Some(&skipped.rule_id),
-            &skipped.message,
+            &message,
         );
-        result.warnings.push(skipped.message.clone());
+        result.warnings.push(message);
     }
+    // Last: the notice only has room for the first ones.
+    result.warnings.extend(details);
     result.braked = selection.braked();
     result.found_bytes = selection.per_rule.values().sum();
     result.rules = selection
@@ -319,9 +356,12 @@ fn execute(
             None,
         )
         .map_err(|e| match e {
-            ConfirmError::Busy => BUSY_REASON.to_owned(),
-            ConfirmError::Lock(e) => e.to_string(),
-            ConfirmError::Rejected(r) => format!("the engine refused the order: {r:?}"),
+            ConfirmError::Busy => busy_reason(svc.language),
+            ConfirmError::Lock(e) => technical(svc.language, &e.to_string()),
+            ConfirmError::Rejected(r) => technical(
+                svc.language,
+                &format!("the engine refused the order: {r:?}"),
+            ),
         })?;
 
     result.items_total = report.items.len() as u64;
@@ -350,14 +390,17 @@ fn execute(
         history.record(&rule_id, bytes);
     }
     if let Err(e) = history.save(&store.history_path(), guard) {
-        result
-            .warnings
-            .push(format!("history.json could not be saved: {e}"));
+        result.warnings.push(text(
+            svc.language,
+            "task.history_not_saved",
+            &[("error", &e.to_string())],
+        ));
     }
     if report.log_errors > 0 {
-        result.warnings.push(format!(
-            "{} log line(s) could not be written",
-            report.log_errors
+        result.warnings.push(text(
+            svc.language,
+            "task.log_lines",
+            &[("count", &report.log_errors.to_string())],
         ));
     }
     Ok(())

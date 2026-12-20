@@ -43,6 +43,7 @@ export function ExclusionsSection({ settings, readOnly, save }: ExclusionsSectio
   return (
     <SettingRow
       id="settings-exclusions"
+      tour="settings-keep"
       title={t('settings.exclusions.heading')}
       hint={t('settings.exclusions.hint')}
     >

@@ -49,7 +49,7 @@ export function Recoverable({
   else if (second > 0)
     headline = t('summary.recoverable.onlyLook', { size: amount(second, secondUpTo) });
   return (
-    <section className="recoverable" aria-labelledby="recoverable-title">
+    <section className="recoverable" data-tour="summary-free" aria-labelledby="recoverable-title">
       <div>
         <h2 id="recoverable-title">{headline}</h2>
         {first > 0 && second > 0 && (

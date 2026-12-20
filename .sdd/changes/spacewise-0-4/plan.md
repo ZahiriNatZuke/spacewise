@@ -109,11 +109,11 @@ Todo en `feat/0.4-ux`, en cinco PR hacia `main`, cada uno con la suite en verde.
   - Files or modules: `e2e/installed/`
   - Verification: `pnpm e2e:installed`
   - Depends on: T20
-- [ ] T22 — Auditoría de interfaz con Impeccable, repaso de seguridad de lo cambiado desde T25 y prueba con Narrador (REQ-004, REQ-017)
+- [x] T22 — Auditoría de interfaz con Impeccable, repaso de seguridad de lo cambiado desde T25 y prueba con Narrador (REQ-004, REQ-017)
   - Files or modules: `.sdd/changes/spacewise-0-4/review.md`
   - Verification: sin hallazgos graves abiertos
   - Depends on: T21, T25
-- [ ] T23 — Versión 0.4.0, changelog, README, capturas, publicación y comprobación de lo publicado (REQ-030)
+- [x] T23 — Versión 0.4.0, changelog, README, capturas, publicación y comprobación de lo publicado (REQ-030)
   - Files or modules: `CHANGELOG.md`, `README*.md`, `docs/`, manifiestos
   - Verification: descarga, sumas, firmas e instalación; nota de Socket del proyecto
   - Depends on: T22

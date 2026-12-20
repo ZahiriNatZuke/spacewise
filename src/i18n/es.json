@@ -38,6 +38,20 @@
     "removableBinText": "Disco extraíble con la Papelera activa: se puede limpiar, y antes se pide una confirmación que nombra el disco. Nunca se borra para siempre.",
     "removableText": "Disco extraíble sin Papelera: se puede analizar para ver qué ocupa y qué se podría limpiar, pero Spacewise no borra nada en él, porque lo borrado no se podría recuperar."
   },
+  "welcome": {
+    "title": "Bienvenido a Spacewise",
+    "lead": "Te enseña qué ocupa tu disco y te ayuda a recuperar espacio sin riesgo.",
+    "doesTitle": "Qué hace",
+    "does": "Analiza el disco, te muestra en qué se va el espacio y te propone qué limpiar. Tú eliges antes de que se toque nada.",
+    "neverTitle": "Qué no toca nunca",
+    "never": "Tus documentos, fotos y carpetas personales, ni Windows. Lo que limpia va a la Papelera, salvo que tú pidas otra cosa.",
+    "dataTitle": "Tus datos",
+    "data": "Todo se queda en este equipo. Spacewise no envía nada sin preguntarte.",
+    "scanBefore": "Analizar ",
+    "later": "Ahora no",
+    "guide": "Leer la guía",
+    "note": "El primer análisis tarda entre unos segundos y un par de minutos, según el disco. No borra nada."
+  },
   "view": {
     "summaryTitle": "Resumen",
     "explorerTitle": "Explorar",
@@ -59,12 +73,21 @@
     "error": "No se pudo leer esta carpeta.",
     "chartLabel": "Uso del espacio, {size} en total",
     "blockLabel": "{name}, {size}, {percent} % de la carpeta, {category}",
-    "others": "{count} elementos pequeños",
+    "others": {
+      "one": "{count} elemento pequeño",
+      "other": "{count} elementos pequeños"
+    },
     "othersNote": "Demasiado pequeños para dibujarlos uno a uno.",
-    "listSmall": "Ver los {count} elementos",
+    "listSmall": {
+      "one": "Ver el elemento",
+      "other": "Ver los {count} elementos"
+    },
     "smallTitle": "Elementos pequeños de {name}",
     "smallBack": "Volver al mapa",
-    "smallMore": "Y {count} más, que juntos suman {size}.",
+    "smallMore": {
+      "one": "Y {count} más, que suma {size}.",
+      "other": "Y {count} más, que juntos suman {size}."
+    },
     "smallError": "No se pudieron leer estos elementos.",
     "smallOpen": "Abrir",
     "protected": "Protegido: Spacewise no lo toca.",
@@ -106,7 +129,10 @@
     "enter": "Entrar",
     "upTo": "Subir a {name}",
     "inside": "Dentro",
-    "mixed": "Sobre todo {category}; dentro hay {count} categorías",
+    "mixed": {
+      "one": "Sobre todo {category}; dentro hay {count} categoría",
+      "other": "Sobre todo {category}; dentro hay {count} categorías"
+    },
     "rule": "Regla «{rule}»",
     "small": "Elementos pequeños, juntos",
     "locked": "Protegido",
@@ -124,9 +150,7 @@
     "close": "Cerrar"
   },
   "language": {
-    "label": "Idioma",
-    "es": "Español",
-    "en": "English"
+    "label": "Idioma"
   },
   "settings": {
     "loading": "Leyendo los ajustes…",
@@ -181,9 +205,15 @@
       "resultHeading": "Datos locales borrados",
       "files": "Archivos quitados: {count}",
       "dirs": "Carpetas quitadas: {count}",
-      "failed": "No se pudieron quitar {count} elementos:",
+      "failed": {
+        "one": "No se pudo quitar {count} elemento:",
+        "other": "No se pudieron quitar {count} elementos:"
+      },
       "tasksRemoved": "Tareas programadas quitadas: {count}",
-      "tasksFailed": "No se pudieron quitar {count} tareas programadas:",
+      "tasksFailed": {
+        "one": "No se pudo quitar {count} tarea programada:",
+        "other": "No se pudieron quitar {count} tareas programadas:"
+      },
       "close": "Cerrar"
     },
     "exclusions": {
@@ -206,7 +236,10 @@
       "reading": "Midiendo los análisis guardados…",
       "readError": "No se pudo leer cuánto ocupan los análisis guardados.",
       "none": "No hay análisis guardados.",
-      "size": "Análisis guardados: {count}, ocupan {size}.",
+      "size": {
+        "one": "Análisis guardado: {count}, ocupa {size}.",
+        "other": "Análisis guardados: {count}, ocupan {size}."
+      },
       "delete": "Borrar análisis…",
       "working": "Borrando…",
       "deleted": "Se borraron los análisis guardados.",
@@ -303,7 +336,7 @@
     "preview": {
       "verification": {
         "verified": "Herramienta verificada",
-        "unknown": "Versión desconocida: pide tu confirmación",
+        "unknown": "Versión que Spacewise aún no reconoce: necesita tu permiso",
         "untrusted": "No confiable: no se ejecuta",
         "not_verified": "Sin verificar: no se ejecuta",
         "blocked": "Ahora mismo no se puede limpiar"
@@ -375,7 +408,10 @@
     "results": {
       "skippedNoReason": "no se pudo limpiar",
       "abandoned": "Una limpieza anterior se quedó a medias; se dio por cerrada antes de empezar esta.",
-      "logErrors": "Hubo {count} errores al escribir el registro.",
+      "logErrors": {
+        "one": "Hubo {count} error al escribir el registro.",
+        "other": "Hubo {count} errores al escribir el registro."
+      },
       "untrustedAfter": "La herramienta cambió después de comprobarla: {reason}",
       "notRun": {
         "hash_changed": "la herramienta cambió desde que se preparó la lista; vuelve a elegir y continúa otra vez",
@@ -453,13 +489,18 @@
     "needsScan": "Analiza este disco para ver qué se puede limpiar.",
     "needsFreshScan": "Para limpiar hace falta un análisis de ahora: desde el último, los archivos pueden haber cambiado.",
     "upTo": "hasta {size}",
-    "folders": "{count} carpetas",
+    "folders": {
+      "one": "{count} carpeta",
+      "other": "{count} carpetas"
+    },
     "foldersOf": "Carpetas de {name}",
     "chooseAll": "Elegir todo: {name}",
     "pick": "Elige qué limpiar",
     "pickHint": "No has elegido nada.",
-    "chosenOne": "1 elegida",
-    "chosenMany": "{count} elegidas",
+    "chosen": {
+      "one": "{count} elegida",
+      "other": "{count} elegidas"
+    },
     "continue": "Continuar",
     "preparing": "Preparando la lista…",
     "cancel": "Cancelar",
@@ -475,8 +516,11 @@
       "binText": "Lo que ya borraste sigue ocupando espacio hasta vaciarla.",
       "manual": "Para hacer a mano ({count})",
       "manualText": "Spacewise no lo hace por ti. Copia el comando y ejecútalo tú, o abre la pantalla de Windows.",
-      "protected": "Protegido: {count} carpetas",
-      "protectedOne": "Protegido: 1 carpeta",
+      "adminBlocked": "Las limpiezas que necesitan administrador no se ofrecen desde esta carpeta: otras cuentas de este equipo pueden escribir en ella. Mueve Spacewise a una carpeta solo tuya, por ejemplo dentro de tu carpeta de usuario.",
+      "protected": {
+        "one": "Protegido: {count} carpeta",
+        "other": "Protegido: {count} carpetas"
+      },
       "moreZones": "Y {count} más."
     },
     "admin": {
@@ -502,8 +546,6 @@
       "freeSame": "Nada hasta vaciar la Papelera",
       "freeMore": "{size} más",
       "list": "Limpiezas elegidas",
-      "fileIn": "1 archivo en",
-      "filesIn": "{count} archivos en",
       "andMore": "y {count} más",
       "byTool": "Lo limpia {tool}",
       "appRuns": "Lo ejecuta Spacewise al confirmar; no tienes que copiar nada.",
@@ -541,14 +583,19 @@
       "hintTool": "No pasa por la Papelera y no se puede deshacer.",
       "goTool": "Limpiar con {tool}",
       "hintBoth": "Lo de la Papelera se puede restaurar. Lo que limpia {tool}, no.",
-      "goMany": "Limpiar {count} elegidas",
+      "goChosen": {
+        "one": "Limpiar {count} elegida",
+        "other": "Limpiar {count} elegidas"
+      },
       "hintForever": "{size} se borrarán para siempre.",
       "goForever": "Continuar al borrado definitivo…",
       "pending": "Falta tu permiso ({count})",
-      "pendingText": "Spacewise no conoce esta versión de {tool}. Si la instalaste tú, dale permiso y entrará en la lista.",
+      "pendingText": "Spacewise aún no reconoce esta versión de {tool}. Si la instalaste tú, puedes darle permiso y entrará en la lista.",
       "leaveOut": "Dejar fuera",
-      "onePending": "Una limpieza queda fuera hasta que le des permiso.",
-      "manyPending": "{count} limpiezas quedan fuera hasta que les des permiso.",
+      "pendingOut": {
+        "one": "Una limpieza queda fuera hasta que le des permiso.",
+        "other": "{count} limpiezas quedan fuera hasta que les des permiso."
+      },
       "stopped": "No se van a limpiar ({count})",
       "blocked": "Ahora mismo no se puede limpiar con {tool}. Cuando arregles el motivo, vuelve a elegir y continúa otra vez.",
       "untrusted": "Spacewise no pudo comprobar que {tool} sea de fiar, así que no lo ejecuta. Reinstálalo desde su web oficial y analiza otra vez.",
@@ -560,7 +607,11 @@
       "binInstead": "Borrar para siempre en vez de mandarlo a la Papelera…",
       "busy": "Hay otra limpieza en marcha. Podrás seguir cuando termine.",
       "waiting": "Esperando…",
-      "refusedNoCopy": "Spacewise no se fía de este programa, así que no te propone ejecutarlo a mano. Si es el tuyo, reinstálalo desde su web oficial y vuelve a analizar."
+      "refusedNoCopy": "Spacewise no se fía de este programa, así que no te propone ejecutarlo a mano. Si es el tuyo, reinstálalo desde su web oficial y vuelve a analizar.",
+      "filesIn": {
+        "one": "{count} archivo en",
+        "other": "{count} archivos en"
+      }
     },
     "files": {
       "title": "{name}: archivos",
@@ -569,9 +620,15 @@
       "folder": "Carpeta",
       "loading": "Leyendo los archivos…",
       "error": "No se pudieron leer los archivos: {error}",
-      "sum": "{count} archivos, {size}.",
-      "matched": "{count} de {total} archivos, {size}.",
-      "unreadable": "No se pudieron leer {count}.",
+      "sum": {
+        "one": "{count} archivo, {size}.",
+        "other": "{count} archivos, {size}."
+      },
+      "matched": "Archivos: {count} de {total}, {size}.",
+      "unreadable": {
+        "one": "{count} archivo no se pudo leer.",
+        "other": "{count} archivos no se pudieron leer."
+      },
       "root": "En la propia carpeta",
       "more": "Ver más (quedan {count})",
       "why": {
@@ -589,13 +646,15 @@
       "unchecked": "No se pudo comprobar la herramienta ahora: se comprueba otra vez al continuar.",
       "ready": "Spacewise lo limpia con {tool}, que está verificado.",
       "missing": "No se va a limpiar: {tool} no está instalado en este equipo. No cuenta en la cifra.",
-      "approval": "Spacewise no conoce esta versión de {tool}, así que no la ejecuta hasta que le des permiso. Mientras, no cuenta en la cifra.",
+      "approval": "Spacewise aún no reconoce esta versión de {tool}. Puedes darle permiso para usarla; mientras tanto, esta limpieza no cuenta en la cifra.",
       "refused": "No diste permiso: sigue fuera.",
       "untrusted": "No se va a limpiar: Spacewise no pudo comprobar que {tool} sea de fiar. No cuenta en la cifra.",
       "not_verified": "No se va a limpiar: no se pudo verificar {tool}. No cuenta en la cifra.",
       "blocked": "No se va a limpiar ahora: un archivo de configuración cambiaría qué programa se ejecuta como {tool}. No cuenta en la cifra.",
-      "heldOne": "Una limpieza ({size}) no se puede hacer ahora y no cuenta en la cifra: su fila dice por qué.",
-      "heldMany": "{count} limpiezas ({size}) no se pueden hacer ahora y no cuentan en la cifra: cada fila dice por qué.",
+      "held": {
+        "one": "Una limpieza ({size}) queda fuera por ahora y no cuenta en la cifra. Su fila dice por qué.",
+        "other": "{count} limpiezas ({size}) quedan fuera por ahora y no cuentan en la cifra. Cada fila dice por qué."
+      },
       "asking": "Preparando el permiso de {tool}. Responde en la ventana de Windows.",
       "rechecking": "Permiso dado. Comprobando {tool} otra vez…"
     },
@@ -653,8 +712,10 @@
       "failedList": "No se limpiaron",
       "failedRow": "No se limpió",
       "partlyRow": "Se limpió solo una parte",
-      "stayOne": "1 elemento sigue en su sitio",
-      "stayMany": "{count} elementos siguen en su sitio",
+      "stay": {
+        "one": "{count} elemento sigue en su sitio",
+        "other": "{count} elementos siguen en su sitio"
+      },
       "binPart": "Una parte está en la Papelera y ocupa espacio hasta que la vacíes.",
       "doneList": "Limpiadas",
       "byTool": "Lo limpió {tool}.",
@@ -778,7 +839,10 @@
       "nothingToApprove": "El último análisis no encontró nada de lo elegido: no hay nada que aprobar todavía."
     },
     "approval": {
-      "summary": "Solo limpia lo aprobado al guardarla: {count} elementos, {size}.",
+      "summary": {
+        "one": "Solo limpia lo aprobado al guardarla: {count} elemento, {size}.",
+        "other": "Solo limpia lo aprobado al guardarla: {count} elementos, {size}."
+      },
       "missing": "Esta tarea se creó con una versión anterior y no limpiará nada hasta que la guardes de nuevo: pulsa «Editar», revisa lo elegido y pulsa «Guardar».",
       "help": "Al guardar, la tarea aprueba lo que la vista previa muestra ahora de lo elegido. Al ejecutarse solo limpia eso: lo nuevo o lo que esté en otra carpeta se salta y se avisa, y si fuera a mover más de lo aprobado (con un margen del 10 % o de 256 MB, el mayor) no mueve nada."
     },
@@ -827,7 +891,10 @@
     "scanValueText": "{summary}, {percent} %",
     "scanAnnounce": "Analizando, {percent} % hecho",
     "scanPending": "Sin analizar",
-    "scanFiles": "{count} archivos",
+    "scanFiles": {
+      "one": "{count} archivo",
+      "other": "{count} archivos"
+    },
     "scanLargest": "Lo más grande hasta ahora",
     "scanTopHint": "Se actualiza mientras avanza. Las recomendaciones aparecen al terminar.",
     "colItem": "Elemento",
@@ -877,7 +944,9 @@
     "cleanedSince": "Ya limpiaste {size} desde este análisis y no vuelve a salir en la lista. Vuelve a analizar para ver el reparto exacto.",
     "elevatedScan": "Analizar como administrador…",
     "elevatedScanHint": "Ve también carpetas del sistema que hoy salen como «no contabilizado». Windows pedirá permiso.",
+    "elevatedBlockedHint": "No disponible desde esta carpeta: otras cuentas de este equipo pueden escribir en ella. Mueve Spacewise a una carpeta solo tuya, por ejemplo dentro de tu carpeta de usuario.",
     "savedLoadError": "No se pudo leer el análisis guardado de este disco y se apartó. Vuelve a analizarlo.",
+    "driveGone": "El disco dejó de estar disponible mientras se analizaba. Comprueba que sigue conectado y analízalo de nuevo.",
     "saveDiskFull": "Este análisis no se pudo guardar porque el disco está lleno. Se conserva el anterior de este disco.",
     "saveFailed": "Este análisis no se pudo guardar en este equipo. Se conserva el anterior de este disco.",
     "cleanedSinceUnknown": "Desde este análisis ya limpiaste cosas que no vuelven a salir en la lista. No se sabe cuánto liberaron.",
@@ -912,8 +981,14 @@
   },
   "history": {
     "chart": {
-      "intro": "{count} limpiezas. Pulsa una columna para ver qué fue.",
-      "introLatest": "Las {count} limpiezas más recientes. Pulsa una columna para ver qué fue.",
+      "intro": {
+        "one": "{count} limpieza. Pulsa una columna para ver qué fue.",
+        "other": "{count} limpiezas. Pulsa una columna para ver qué fue."
+      },
+      "introLatest": {
+        "one": "La limpieza más reciente. Pulsa una columna para ver qué fue.",
+        "other": "Las {count} limpiezas más recientes. Pulsa una columna para ver qué fue."
+      },
       "freed": "{size} liberados",
       "nothing": "no se liberó nada",
       "legendFreed": "Liberado",
@@ -923,8 +998,10 @@
       "done": "Se limpió",
       "left": "No se limpió",
       "stayed": "quedaron {size}",
-      "pathOne": "{count} ruta",
-      "paths": "{count} rutas"
+      "paths": {
+        "one": "{count} ruta",
+        "other": "{count} rutas"
+      }
     },
     "dayUnknown": "Sin fecha",
     "loading": "Leyendo el historial…",
@@ -964,11 +1041,16 @@
       "protected": "es una zona protegida",
       "notAllowed": "ahí la app no puede limpiar",
       "windowsError": "Windows devolvió un error",
+      "diskFull": "el disco está lleno",
+      "driveGone": "el disco ya no está conectado",
       "keptCopy": "la copia que se iba a quedar ya no está",
       "toolError": "la herramienta terminó con un error"
     },
     "export": "Exportar registro…",
-    "exported": "Registro exportado: {lines} líneas.",
+    "exported": {
+      "one": "Registro exportado: {count} línea.",
+      "other": "Registro exportado: {count} líneas."
+    },
     "exportCancelled": "No se exportó nada.",
     "partial": "Parcial: algunos elementos no se limpiaron",
     "logHeading": "Limpiezas",
@@ -1003,15 +1085,20 @@
     "openBinFailed": "No se pudo abrir la Papelera. Ábrela desde el escritorio.",
     "more": "Ver más antiguas ({count})",
     "moreNames": "{count} más",
-    "omitted": "Hay {count} elementos más. Están todos en el registro exportado.",
+    "omitted": {
+      "one": "Hay {count} elemento más. Está en el registro exportado.",
+      "other": "Hay {count} elementos más. Están todos en el registro exportado."
+    },
     "fact": {
       "recycled": "{size} a la Papelera",
       "permanent": "{size} borrados para siempre",
       "tool": "limpiado por la propia herramienta",
       "toolSize": "{size} limpiados por la propia herramienta",
       "cloud": "{size} liberados, siguen en la nube",
-      "leftOne": "{count} elemento no se limpió",
-      "left": "{count} elementos no se limpiaron"
+      "left": {
+        "one": "{count} elemento no se limpió",
+        "other": "{count} elementos no se limpiaron"
+      }
     }
   },
   "cloud": {
@@ -1021,15 +1108,20 @@
     "local": "En este equipo",
     "online": "Solo en la nube",
     "pinned": "Siempre en este equipo",
-    "files": "{count} archivos, {online} solo en la nube",
+    "files": {
+      "one": "{count} archivo, {online} solo en la nube",
+      "other": "{count} archivos, {online} solo en la nube"
+    },
     "notMeasured": "No se pudo recorrer esta carpeta.",
     "measureOnly": "Este proveedor no libera espacio a petición: solo se mide.",
     "freeUp": "Liberar espacio (sigue en la nube)",
     "freeUpNeedsScan": "Analiza este disco para ver qué archivos se pueden liberar.",
     "drivefsTitle": "Caché de Google Drive",
     "drivefsText": "Google Drive para computadoras guarda en este disco ({drive}:) su caché local, copias de lo que abres: {cache} de caché ({total} en total, {accounts}).",
-    "drivefsAccountsOne": "1 cuenta",
-    "drivefsAccountsMany": "{count} cuentas",
+    "drivefsAccounts": {
+      "one": "{count} cuenta",
+      "other": "{count} cuentas"
+    },
     "drivefsLine": "Caché local de Google Drive para computadoras en {drive}: {cache}.",
     "drivefsGuidance": "Para que ocupe menos, en las preferencias de Google Drive elige «Transmitir archivos» en vez de «Replicar archivos», y en Ajustes avanzados cambia la ubicación o el límite de la caché. Spacewise no toca esta carpeta.",
     "freeUpTitle": "Liberar espacio en este equipo",
@@ -1037,8 +1129,14 @@
     "freeUpIntro": "Los archivos de estas carpetas ya están sincronizados. Al liberarlos se queda solo en la nube su contenido: siguen apareciendo en la carpeta y se descargan al abrirlos. No se borra nada.",
     "freeUpEmpty": "No hay archivos que liberar: o ya están solo en la nube o están marcados para quedarse en este equipo.",
     "freeUpTruncated": "Solo se muestran las carpetas más grandes.",
-    "freeUpFolder": "{files} archivos · {size}",
-    "freeUpSelected": "{size} en {count} carpetas",
+    "freeUpFolder": {
+      "one": "{count} archivo · {size}",
+      "other": "{count} archivos · {size}"
+    },
+    "freeUpSelected": {
+      "one": "{size} en {count} carpeta",
+      "other": "{size} en {count} carpetas"
+    },
     "freeUpRun": "Liberar",
     "freeUpWorking": "Liberando…",
     "cancel": "Cancelar",
@@ -1048,9 +1146,18 @@
     "reportTitle": "Espacio liberado",
     "reportFreed": "Liberado en el disco: {size} de {requested} pedidos.",
     "reportRequested": "Archivos pedidos al cliente de sincronización: {count}",
-    "reportPending": "{count} archivos aún no se han liberado: el cliente de sincronización puede tardar en hacerlo.",
-    "reportSkipped": "{count} archivos se dejaron como estaban porque cambiaron desde la lista.",
-    "reportFailed": "{count} archivos no se pudieron liberar.",
+    "reportPending": {
+      "one": "{count} archivo aún no se ha liberado: el cliente de sincronización puede tardar en hacerlo.",
+      "other": "{count} archivos aún no se han liberado: el cliente de sincronización puede tardar en hacerlo."
+    },
+    "reportSkipped": {
+      "one": "{count} archivo se dejó como estaba porque cambió desde la lista.",
+      "other": "{count} archivos se dejaron como estaban porque cambiaron desde la lista."
+    },
+    "reportFailed": {
+      "one": "{count} archivo no se pudo liberar.",
+      "other": "{count} archivos no se pudieron liberar."
+    },
     "provider": {
       "onedrive": "OneDrive",
       "google_drive": "Google Drive",
@@ -1079,7 +1186,10 @@
       "hint": "Enseña las carpetas por tamaño leyendo solo nombres y tamaños: no descarga nada. Desde él no se puede limpiar.",
       "view": "Ver el mapa",
       "reading": "Leyendo nombres y tamaños…",
-      "found": "{count} encontrados",
+      "found": {
+        "one": "{count} encontrado",
+        "other": "{count} encontrados"
+      },
       "busy": "Hay un análisis en marcha. Espera a que termine y vuelve a intentarlo.",
       "failed": "No se pudo leer Google Drive.",
       "title": "Mapa de {name}",
@@ -1137,30 +1247,54 @@
     "cancelled": "Búsqueda cancelada: estos son los grupos encontrados hasta ahora.",
     "none": "No se encontraron duplicados.",
     "summary": "Grupos: {groups} · se podrían liberar {size}",
-    "dropped": "No se listaron {count} grupos más.",
+    "dropped": {
+      "one": "No se listó {count} grupo más.",
+      "other": "No se listaron {count} grupos más."
+    },
     "skipped": "Quedaron fuera: {list}.",
     "skippedWhy": {
       "cloud": "{count} en la nube",
       "system": "{count} del sistema",
-      "hardlinks": "{count} que ya comparten espacio",
-      "reparse": "{count} accesos a otra carpeta",
-      "excluded": "{count} excluidos en Ajustes",
-      "unreadable": "{count} que no se pudieron leer"
+      "hardlinks": {
+        "one": "{count} que ya comparte espacio",
+        "other": "{count} que ya comparten espacio"
+      },
+      "reparse": {
+        "one": "{count} acceso a otra carpeta",
+        "other": "{count} accesos a otra carpeta"
+      },
+      "excluded": {
+        "one": "{count} excluido en Ajustes",
+        "other": "{count} excluidos en Ajustes"
+      },
+      "unreadable": {
+        "one": "{count} que no se pudo leer",
+        "other": "{count} que no se pudieron leer"
+      }
     },
-    "group": "{count} copias de {size}",
+    "group": {
+      "one": "{count} copia de {size}",
+      "other": "{count} copias de {size}"
+    },
     "frees": "Libera hasta {size}",
     "groupPicked": "Marcadas: {count} de {total}. Se quedan: {staying}.",
     "groupFrees": "Liberas {size}",
     "modified": "modificado el {date}",
-    "personal": "Datos personales",
-    "needsExpert": "necesita el modo experto",
+    "personal": "Es un archivo personal",
+    "needsExpert": "no se ofrece por seguridad: puedes permitirlo en Ajustes, con el modo experto",
     "removed": "En la Papelera",
     "selected": "Elegidas: {count} · {size}",
     "tooMany": "Como mucho 50 copias por orden.",
     "recycle": "Enviar las elegidas a la Papelera",
     "recycling": "Enviando…",
-    "recycled": "{count} copias fueron a la Papelera ({size}).",
-    "leftAlone": "{count} copias no se tocaron: cambiaron desde la búsqueda o ya no está la copia que se queda.",
+    "recycled": {
+      "one": "{count} copia fue a la Papelera ({size}).",
+      "other": "{count} copias fueron a la Papelera ({size})."
+    },
+    "leftAlone": {
+      "one": "{count} copia no se tocó: cambió desde la búsqueda o ya no está la copia que se queda.",
+      "other": "{count} copias no se tocaron: cambiaron desde la búsqueda o ya no está la copia que se queda."
+    },
     "recycleCancelled": "No se envió nada.",
     "error": "No se pudo hacer la búsqueda: {reason}",
     "recycleError": "No se envió: {reason}",

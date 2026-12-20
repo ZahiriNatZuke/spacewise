@@ -29,7 +29,88 @@ fn with_double(state: &mut AppState) -> Arc<FakeScheduler> {
     let fake = Arc::new(FakeScheduler::new());
     state.scheduler = Arc::clone(&fake) as Arc<dyn TaskScheduler + Send + Sync>;
     state.cli_path = Some(PathBuf::from(CLI));
+    // Saving a «clean» task asks in a native window: these tests say yes unless they script it.
+    state.dialog = Arc::new(crate::native_confirm::testing::Agree);
     fake
+}
+
+/// Scripts the native window of this state and returns it to count what it was asked.
+fn scripted(
+    state: &mut AppState,
+    answers: Vec<crate::native_confirm::DialogAnswer>,
+) -> Arc<crate::native_confirm::testing::ScriptedDialog> {
+    let dialog = Arc::new(crate::native_confirm::testing::ScriptedDialog::new(answers));
+    state.dialog = Arc::clone(&dialog) as Arc<dyn crate::native_confirm::NativeDialog>;
+    dialog
+}
+
+// Audit finding: every save of a task that cleans is confirmed in a native window the page
+// cannot press. Cancelling writes nothing; a task that only scans asks nothing; an input that
+// would be refused never opens the window.
+#[test]
+fn saving_a_clean_task_asks_in_a_native_window_every_time() {
+    const YES: crate::native_confirm::DialogAnswer = crate::native_confirm::DialogAnswer {
+        primary: true,
+        checked: false,
+    };
+    let mut f = fixture();
+    let fake = with_double(&mut f.state);
+    let dialog = scripted(&mut f.state, vec![YES, YES]);
+    let clean = |state: &AppState| {
+        let mut clean = input();
+        clean.mode = TaskMode::Clean;
+        clean.drive = "D".to_owned();
+        clean.plan_id = Some(preview(state, &[("crashdumps", r"D:\x\CrashDumps", 4096)]));
+        clean
+    };
+
+    // Only scanning: no window.
+    let report = create_scheduled_impl(&f.state, &input()).expect("report task");
+    assert_eq!(dialog.count(), 0);
+
+    // A refused input (no preview) never opens the window.
+    let mut no_preview = clean(&f.state);
+    no_preview.plan_id = None;
+    assert_eq!(
+        code(create_scheduled_impl(&f.state, &no_preview)),
+        ErrorCode::InvalidArgument
+    );
+    assert_eq!(dialog.count(), 0);
+
+    // From «only scan» to «clean»: asked, and what it shows is what the preview holds.
+    let changed = update_scheduled_impl(&f.state, &report.id, &clean(&f.state)).expect("to clean");
+    assert_eq!(changed.mode, TaskMode::Clean);
+    assert_eq!(dialog.count(), 1);
+    let shown = dialog.shown.lock().unwrap()[0].content.clone();
+    assert!(
+        shown.contains("1 elemento(s)") || shown.contains("1 item(s)"),
+        "{shown}"
+    );
+    assert!(shown.contains("D:"), "{shown}");
+
+    // Saved again with the same rules: asked again (a new set of items is approved).
+    update_scheduled_impl(&f.state, &report.id, &clean(&f.state)).expect("same rules");
+    assert_eq!(dialog.count(), 2);
+
+    // The script is over: the window answers «Cancelar». Nothing is stored nor registered.
+    let before = list_scheduled_impl(&f.state).unwrap();
+    assert_eq!(
+        code(create_scheduled_impl(&f.state, &clean(&f.state))),
+        ErrorCode::Cancelled
+    );
+    assert_eq!(
+        code(update_scheduled_impl(
+            &f.state,
+            &report.id,
+            &clean(&f.state)
+        )),
+        ErrorCode::Cancelled
+    );
+    assert_eq!(dialog.count(), 4);
+    let after = list_scheduled_impl(&f.state).unwrap();
+    assert_eq!(after.len(), 1);
+    assert_eq!(after[0].approval, before[0].approval);
+    assert_eq!(fake.list().unwrap().len(), 1);
 }
 
 fn input() -> ScheduledInput {

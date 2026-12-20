@@ -218,6 +218,44 @@ pub fn confirm_permanent_delete(
     answer.primary && answer.checked
 }
 
+/// Saving a scheduled task that cleans: from then on it deletes on its own, with nobody in front
+/// of the screen, so the yes is asked here, where the page cannot press it. `rules` is how many
+/// rules the task runs; `items` and `bytes` are what the preview of today would clean.
+#[must_use]
+pub fn confirm_scheduled_cleanup(
+    dialog: &dyn NativeDialog,
+    language: Language,
+    drive: &str,
+    rules: usize,
+    items: usize,
+    bytes: u64,
+) -> bool {
+    let size = format_bytes(bytes);
+    let drive = untrusted_text(drive);
+    let answer = dialog.show(&DialogSpec {
+        title: TITLE.to_owned(),
+        instruction: tr(
+            language,
+            "Limpieza programada",
+            "Scheduled cleanup",
+        ),
+        content: tr(
+            language,
+            &format!(
+                "Esta tarea limpiará {drive} sin preguntar cada vez que se ejecute, con {rules} regla(s). Hoy serían {items} elemento(s), {size}."
+            ),
+            &format!(
+                "This task will clean {drive} without asking every time it runs, with {rules} rule(s). Today that would be {items} item(s), {size}."
+            ),
+        ),
+        details: None,
+        checkbox: None,
+        primary: tr(language, "Programar la limpieza", "Schedule the cleanup"),
+        cancel: cancel(language),
+    });
+    answer.primary
+}
+
 /// Cleaning on a removable drive (REQ-098): the drive is named by letter and label, and the
 /// figures come from the stored plan. Only the primary button counts.
 #[must_use]
@@ -689,6 +727,18 @@ pub fn confirm_update(
 pub mod testing {
     use super::*;
     use std::sync::Mutex;
+
+    /// Says yes to everything, with the box ticked: for tests that are about something else.
+    pub struct Agree;
+
+    impl NativeDialog for Agree {
+        fn show(&self, _spec: &DialogSpec) -> DialogAnswer {
+            DialogAnswer {
+                primary: true,
+                checked: true,
+            }
+        }
+    }
 
     /// Answers a script (then «Cancelar») and records what it was asked.
     pub struct ScriptedDialog {

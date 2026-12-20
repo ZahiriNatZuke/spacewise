@@ -127,14 +127,13 @@ export function FileListDialog({
       {page !== null && (
         <p role="status" className="clean-files-sum">
           {query === ''
-            ? t('cleanup.files.sum', { count: number(page.total), size: bytes(page.bytes) })
+            ? t('cleanup.files.sum', { count: page.total, size: bytes(page.bytes) })
             : t('cleanup.files.matched', {
                 count: number(page.matched),
                 total: number(page.total),
                 size: bytes(page.matched_bytes),
               })}
-          {page.unreadable > 0 &&
-            ` ${t('cleanup.files.unreadable', { count: number(page.unreadable) })}`}
+          {page.unreadable > 0 && ` ${t('cleanup.files.unreadable', { count: page.unreadable })}`}
         </p>
       )}
       {page === null && error === null && <p role="status">{t('cleanup.files.loading')}</p>}

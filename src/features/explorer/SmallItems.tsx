@@ -23,7 +23,7 @@ interface Props {
 
 /** Lo que agrupa «elementos pequeños»: una lista que se recorre con el teclado y se puede abrir. */
 export function SmallItems({ folder, items, rest, sizeMode, onBack, onOpen }: Props) {
-  const { t, bytes, number } = useI18n();
+  const { t, bytes } = useI18n();
   const heading = useRef<HTMLHeadingElement>(null);
   useEffect(() => heading.current?.focus(), []);
   // Escape vuelve al mapa desde cualquier punto de la lista.
@@ -92,7 +92,7 @@ export function SmallItems({ folder, items, rest, sizeMode, onBack, onOpen }: Pr
       )}
       {rest !== undefined && (
         <p className="explorer-detail-note">
-          {t('explorer.smallMore', { count: number(rest.count), size: bytes(sizeOf(rest)) })}
+          {t('explorer.smallMore', { count: rest.count, size: bytes(sizeOf(rest)) })}
         </p>
       )}
     </section>

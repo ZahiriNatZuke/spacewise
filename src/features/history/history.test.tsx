@@ -182,6 +182,11 @@ describe('reasonOf', () => {
       expect(reasonOf(`command_not_run:${why}`, null), why).not.toBeNull();
     }
     expect(reasonOf('failed', 'win32=32')).toBe('history.reason.inUse');
+    // Un disco lleno o que ya no está tiene su propio motivo, no «Windows devolvió un error».
+    expect(reasonOf('failed', 'win32=112')).toBe('history.reason.diskFull');
+    expect(reasonOf('failed', 'win32=21')).toBe('history.reason.driveGone');
+    expect(reasonOf('failed', 'win32=1167')).toBe('history.reason.driveGone');
+    expect(reasonOf('failed', 'win32=87')).toBe('history.reason.windowsError');
   });
 });
 

@@ -1,6 +1,9 @@
 name: release
 
 # Release por tag, con dependencias bloqueadas (--frozen-lockfile, --locked) (T35, REQ-044 a REQ-046, REQ-063). No corre en push normal ni en pull request.
+# Cuatro jobs: `build` compila y empaqueta, sin la clave del updater; `sign` firma en un runner
+# limpio que no clona el repo ni instala nada del proyecto; `manifest` comprueba las firmas y arma
+# latest.json, SHA256SUMS, el SBOM y las notas; `release` publica.
 # Sin la firma Authenticode de produccion de Azure (REQ-045, pendiente de la decision de pago) el
 # instalador sale sin firma Authenticode y solo lleva la firma del updater; las notas lo dicen.
 # Este workflow nunca usa el certificado de prueba (SPACEWISE_SIGN_MODE queda en `none`).
@@ -88,7 +91,7 @@ jobs:
           pnpm tauri build --ci --config $conf -- --locked
           if ($LASTEXITCODE -ne 0) { throw 'tauri build falló' }
 
-      - name: Empaquetar el zip portable (REQ-079, se firma en el paso siguiente)
+      - name: Empaquetar el zip portable (REQ-079, se firma en el job `sign`)
         shell: pwsh
         env:
           TAG: ${{ github.ref_name }}
@@ -101,51 +104,146 @@ jobs:
           # sin el fichero `portable` y falla si la firma no coincide con la del instalador.
           ./scripts/release/package-portable.ps1 -Version $version -OutDir $out
 
-      # Unico paso con la clave del updater: no instala, no compila y no corre scripts del proyecto
-      # (lo comprueba scripts/check-signing-key.mjs). Firma los artefactos ya construidos.
-      - name: Firmar el instalador y el zip portable con la clave del updater
+      # Lo que el job `manifest` necesita del arbol instalado: el SBOM de npm y los metadatos de
+      # Cargo. Se calculan aqui, donde estan las dependencias, y viajan como artefacto.
+      - name: Reunir los artefactos sin firmar y los datos del SBOM
         shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $out = Join-Path $env:RUNNER_TEMP 'release-out'
+          $inputs = Join-Path $env:RUNNER_TEMP 'manifest-inputs'
+          New-Item -ItemType Directory -Force -Path $out, $inputs | Out-Null
+          $setup = @(Get-ChildItem target/release/bundle/nsis -Filter '*-setup.exe')
+          if ($setup.Count -ne 1) { throw "Se esperaba un instalador y hay $($setup.Count)" }
+          Copy-Item $setup[0].FullName $out
+          pnpm sbom --sbom-format cyclonedx --prod --lockfile-only | Out-File -Encoding utf8 (Join-Path $inputs 'sbom-npm.json')
+          if ($LASTEXITCODE -ne 0) { throw 'pnpm sbom falló' }
+          cargo metadata --locked --format-version 1 | Out-File -Encoding utf8 (Join-Path $inputs 'cargo-metadata.json')
+          if ($LASTEXITCODE -ne 0) { throw 'cargo metadata falló' }
+
+      - name: Subir el instalador y el zip sin firmar
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: unsigned
+          path: ${{ runner.temp }}/release-out/*
+          if-no-files-found: error
+
+      - name: Subir los datos del SBOM
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: manifest-inputs
+          path: ${{ runner.temp }}/manifest-inputs/*
+          if-no-files-found: error
+
+  # El unico job con la clave del updater. Corre en un runner recien creado y no ejecuta nada del
+  # proyecto ni de sus dependencias: no clona el repo, no instala y no compila (lo comprueba
+  # scripts/check-signing-key.mjs). Baja los artefactos ya construidos y los firma con el binario
+  # oficial de tauri-cli, de la misma version que usa el proyecto, fijado por SHA-256. Asi, un
+  # paquete o un crate comprometido que corra en `build` nunca comparte maquina con la clave.
+  sign:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions: {}
+    steps:
+      - name: Descargar el instalador y el zip sin firmar
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: unsigned
+          path: unsigned
+
+      - name: Descargar el firmador de tauri-cli y comprobar su SHA-256
+        env:
+          SIGNER_URL: https://github.com/tauri-apps/tauri/releases/download/tauri-cli-v2.13.0/cargo-tauri-x86_64-unknown-linux-gnu.tgz
+          SIGNER_SHA256: b1c20ce3911604d27a61b7c7db67bf621e316c6e9d75f52c4b77d78c7069d42a
+        run: |
+          set -euo pipefail
+          mkdir signer
+          curl --fail --silent --show-error --location --output signer/cargo-tauri.tgz "$SIGNER_URL"
+          echo "$SIGNER_SHA256  signer/cargo-tauri.tgz" | sha256sum --check --strict -
+          tar -xzf signer/cargo-tauri.tgz -C signer cargo-tauri
+
+      - name: Firmar el instalador y el zip portable con la clave del updater
         env:
           TAG: ${{ github.ref_name }}
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         run: |
-          $ErrorActionPreference = 'Stop'
-          $version = $env:TAG -replace '^v', ''
-          $out = Join-Path $env:RUNNER_TEMP 'release-out'
-          $zip = Join-Path $out "Spacewise-$version-portable-x64.zip"
-          $setup = @(Get-ChildItem target/release/bundle/nsis -Filter '*-setup.exe')
-          if ($setup.Count -ne 1) { throw "Se esperaba un instalador y hay $($setup.Count)" }
-          foreach ($file in @($setup[0].FullName, $zip)) {
-            pnpm tauri signer sign $file
-            if ($LASTEXITCODE -ne 0) { throw "tauri signer sign falló con $file" }
-            if (-not (Test-Path "$file.sig")) { throw "Falta el .sig de $file" }
-          }
+          set -euo pipefail
+          version="${TAG#v}"
+          zip="unsigned/Spacewise-$version-portable-x64.zip"
+          mapfile -t setup < <(find unsigned -maxdepth 1 -type f -name '*-setup.exe')
+          if [ "${#setup[@]}" -ne 1 ]; then echo "Se esperaba un instalador y hay ${#setup[@]}"; exit 1; fi
+          mkdir signatures
+          for file in "${setup[0]}" "$zip"; do
+            ./signer/cargo-tauri signer sign "$file" > /dev/null
+            test -s "$file.sig"
+            mv "$file.sig" signatures/
+          done
 
-      - name: Reunir artefactos, SHA256SUMS, SBOM y latest.json
-        shell: pwsh
+      - name: Subir las firmas
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: signatures
+          path: signatures/*.sig
+          if-no-files-found: error
+
+  # Sin la clave: comprueba cada firma contra la clave publica que lleva la app y arma los ficheros
+  # de la release. Solo ejecuta scripts del propio repositorio, que no tienen dependencias.
+  manifest:
+    needs: [build, sign]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - name: Clonar el repositorio
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Instalar Node (requerido por package.json)
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+
+      - name: Descargar el instalador y el zip
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: unsigned
+          path: ${{ runner.temp }}/release-out
+
+      - name: Descargar las firmas
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: signatures
+          path: ${{ runner.temp }}/release-out
+
+      - name: Descargar los datos del SBOM
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: manifest-inputs
+          path: ${{ runner.temp }}
+
+      - name: Comprobar las firmas contra la clave publica de la app
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/release-out"
+          mapfile -t setup < <(find "$out" -maxdepth 1 -type f -name '*-setup.exe')
+          if [ "${#setup[@]}" -ne 1 ]; then echo "Se esperaba un instalador y hay ${#setup[@]}"; exit 1; fi
+          node scripts/release/verify-signature.mjs "${setup[0]}" "$out/Spacewise-${TAG#v}-portable-x64.zip"
+
+      - name: Generar SHA256SUMS, SBOM, latest.json y las notas
         env:
           TAG: ${{ github.ref_name }}
           REPO: ${{ github.repository }}
         run: |
-          $ErrorActionPreference = 'Stop'
-          $out = Join-Path $env:RUNNER_TEMP 'release-out'
-          New-Item -ItemType Directory -Force -Path $out | Out-Null
-          $setup = @(Get-ChildItem target/release/bundle/nsis -Filter '*-setup.exe')
-          if ($setup.Count -ne 1) { throw "Se esperaba un instalador y hay $($setup.Count)" }
-          $sig = "$($setup[0].FullName).sig"
-          if (-not (Test-Path $sig)) { throw 'Falta el .sig del updater' }
-          Copy-Item $setup[0].FullName, $sig $out
+          set -euo pipefail
+          OUT_DIR="$RUNNER_TEMP/release-out" node scripts/release/make-release-files.mjs
 
-          # SBOM CycloneDX de npm (pnpm) y de Cargo (cargo metadata), unidos en un fichero.
-          pnpm sbom --sbom-format cyclonedx --prod --lockfile-only | Out-File -Encoding utf8 (Join-Path $env:RUNNER_TEMP 'sbom-npm.json')
-          if ($LASTEXITCODE -ne 0) { throw 'pnpm sbom falló' }
-          cargo metadata --locked --format-version 1 | Out-File -Encoding utf8 (Join-Path $env:RUNNER_TEMP 'cargo-metadata.json')
-          if ($LASTEXITCODE -ne 0) { throw 'cargo metadata falló' }
-          $env:OUT_DIR = $out
-          node scripts/release/make-release-files.mjs
-
-      - name: Subir artefactos del job
+      - name: Subir artefactos de la release
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: release-files
@@ -153,7 +251,7 @@ jobs:
           if-no-files-found: error
 
   release:
-    needs: build
+    needs: manifest
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:

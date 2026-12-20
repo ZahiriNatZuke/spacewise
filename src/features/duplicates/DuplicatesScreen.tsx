@@ -133,7 +133,7 @@ export function DuplicatesScreen({ duplicates, expertOn }: DuplicatesScreenProps
           )}
           {search.result.groups_dropped > 0 && (
             <p className="duplicates-muted">
-              {t('duplicates.dropped', { count: number(search.result.groups_dropped) })}
+              {t('duplicates.dropped', { count: search.result.groups_dropped })}
             </p>
           )}
           <ol className="duplicates-groups">
@@ -146,7 +146,7 @@ export function DuplicatesScreen({ duplicates, expertOn }: DuplicatesScreenProps
                     </b>
                     <span className="duplicates-muted">
                       {t('duplicates.group', {
-                        count: number(group.copies.length),
+                        count: group.copies.length,
                         size: bytes(group.size),
                       })}
                     </span>
@@ -221,11 +221,11 @@ export function DuplicatesScreen({ duplicates, expertOn }: DuplicatesScreenProps
               {sending.status === 'done' && (
                 <p role="status">
                   {t('duplicates.recycled', {
-                    count: number(sending.moved),
+                    count: sending.moved,
                     size: bytes(sending.bytes),
                   })}
                   {sending.leftAlone > 0 &&
-                    ` ${t('duplicates.leftAlone', { count: number(sending.leftAlone) })}`}
+                    ` ${t('duplicates.leftAlone', { count: sending.leftAlone })}`}
                 </p>
               )}
               {sending.status === 'cancelled' && (

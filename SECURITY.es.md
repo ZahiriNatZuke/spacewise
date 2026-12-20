@@ -37,8 +37,6 @@ no podemos cumplirlos te lo diremos.
 Solo la **última versión publicada** recibe correcciones de seguridad. Las versiones anteriores no se parchean:
 actualiza a la última.
 
-Hasta que se publique la primera versión no hay versiones con soporte y el código está en desarrollo.
-
 ## Alcance
 
 Dentro del alcance:

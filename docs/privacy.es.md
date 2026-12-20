@@ -104,6 +104,10 @@ Spacewise funciona sin permisos de administrador. Solo cuando pides una limpieza
 te pregunta y, si aceptas, trabaja un programa aparte (`spacewise-helper.exe`) que se cierra al terminar. Ese programa no
 envía nada: solo habla con la app, dentro de tu equipo.
 
+Un análisis como administrador lee el índice de archivos de toda la unidad, así que también ve los nombres y tamaños de
+los archivos de otras cuentas de este equipo. Esos nombres se guardan con el análisis, dentro de tus datos de Spacewise,
+igual que el resto; nunca su contenido, y nada sale del equipo. Si no quieres guardarlos, usa el análisis normal.
+
 ## Cómo borrar tus datos
 
 1. Abre **Ajustes**, entra en **Avanzado** y pulsa **Borrar datos locales…**.

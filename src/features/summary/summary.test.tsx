@@ -558,6 +558,68 @@ describe('análisis como administrador (REQ-024)', () => {
   });
 });
 
+describe('bienvenida del primer arranque', () => {
+  it('sale una vez: analizar la cierra, la guarda y empieza el análisis', async () => {
+    const mock = createMockIpc({ firstRun: true, autoFinishScan: false });
+    render(<App api={mock.api} language="es" />);
+    await screen.findByRole('heading', { name: 'Bienvenido a Spacewise' });
+    await userEvent.click(screen.getByRole('button', { name: 'Leer la guía' }));
+    expect(mock.controls.calls().some((c) => c.command === 'open_link')).toBe(true);
+    await userEvent.click(screen.getByRole('button', { name: /^Analizar / }));
+    await waitFor(() =>
+      expect(mock.controls.calls().some((c) => c.command === 'start_scan')).toBe(true),
+    );
+    expect(screen.queryByRole('heading', { name: 'Bienvenido a Spacewise' })).toBeNull();
+    await waitFor(async () =>
+      expect((await mock.api.getSettings()).settings.welcome_seen).toBe(true),
+    );
+  });
+
+  it('«Ahora no» la cierra sin analizar, y a quien ya usaba la app no le sale', async () => {
+    const mock = createMockIpc({ firstRun: true });
+    const first = render(<App api={mock.api} language="es" />);
+    await userEvent.click(await screen.findByRole('button', { name: 'Ahora no' }));
+    expect(mock.controls.calls().some((c) => c.command === 'start_scan')).toBe(false);
+    await waitFor(async () =>
+      expect((await mock.api.getSettings()).settings.welcome_seen).toBe(true),
+    );
+    first.unmount();
+    render(<App api={createMockIpc().api} language="es" />);
+    await screen.findByRole('button', { name: 'Analizar ahora' });
+    expect(screen.queryByRole('heading', { name: 'Bienvenido a Spacewise' })).toBeNull();
+  });
+});
+
+describe('disco que desaparece a mitad del análisis', () => {
+  it('lo dice con sus palabras en vez del fallo genérico', async () => {
+    const mock = createMockIpc({ autoFinishScan: false });
+    render(<App api={mock.api} language="es" />);
+    await userEvent.click(await screen.findByRole('button', { name: 'Analizar ahora' }));
+    await waitFor(() =>
+      expect(mock.controls.calls().some((c) => c.command === 'start_scan')).toBe(true),
+    );
+    act(() =>
+      mock.controls.finishScan('failed', 'el disco dejó de estar disponible', 'drive_gone'),
+    );
+    const alert = await screen.findByRole('alert');
+    expect(alert.textContent).toMatch(/dejó de estar disponible mientras se analizaba/);
+  });
+});
+
+describe('carpeta de la app abierta a otras cuentas', () => {
+  it('el menú sale con el análisis como administrador apagado y el motivo', async () => {
+    const mock = createMockIpc({ elevationBlocked: true });
+    render(<App api={mock.api} language="es" />);
+    await screen.findByRole('button', { name: 'Analizar ahora' });
+    await userEvent.click(await screen.findByRole('button', { name: 'Más formas de analizar' }));
+    const off = screen.getByRole('button', { name: /como administrador/ });
+    expect(off.getAttribute('aria-disabled')).toBe('true');
+    expect(off.textContent).toMatch(/otras cuentas de este equipo/);
+    await userEvent.click(off);
+    expect(mock.controls.calls().some((c) => c.command === 'start_scan_elevated')).toBe(false);
+  });
+});
+
 describe('USB y discos externos (REQ-098)', () => {
   it('un USB en exFAT se analiza como C:, sin análisis como administrador y avisando de que no se limpia', async () => {
     const user = userEvent.setup();

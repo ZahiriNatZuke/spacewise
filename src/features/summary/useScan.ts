@@ -30,7 +30,7 @@ export type ScanState =
       saveError?: SavedEvent['save_error'];
     }
   | { status: 'cancelled' }
-  | { status: 'failed'; busy: boolean };
+  | { status: 'failed'; busy: boolean; driveGone?: boolean };
 
 /** Cómo se pide el escaneo; por defecto, el del disco. */
 export type StartScan = (api: IpcApi, letter: string, elevated: boolean) => Promise<ScanStarted>;
@@ -106,7 +106,7 @@ export function useScan(
         setState({ status: 'done', scanId: event.scan_id, event });
         if (scanLetter.current !== null) onDoneRef.current?.(scanLetter.current, event);
       } else if (event.outcome === 'cancelled') setState({ status: 'cancelled' });
-      else setState({ status: 'failed', busy: false });
+      else setState({ status: 'failed', busy: false, driveGone: event.reason === 'drive_gone' });
     },
     [setState],
   );

@@ -4,6 +4,33 @@ All notable changes to Spacewise are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Added
+
+- **A welcome the first time the app opens:** what Spacewise does, what it never touches and a button for the first
+  scan. It is shown once, and not to people who already used an earlier version.
+
+### Security
+
+- **Scanning and cleaning as administrator are only offered from a folder other accounts cannot change.** If the folder
+  of Spacewise (or its drive, like a USB stick in exFAT) lets other accounts of the PC write, the option is shown
+  switched off and says why. The installed version is not affected.
+- **The portable update also renews the administrator helper**, and drops an update someone else could have changed.
+- **Saving a scheduled task that cleans asks for confirmation in a Windows window**, every time.
+- **The folders of Projects and Steam are only changed with the folder picker.**
+- **Releases: the key that signs updates is used on a clean machine**, apart from the one that builds the app, and every
+  signature is checked against the key the app carries before a release is published.
+
+### Fixed
+
+- **A drive that is removed while it is scanned is no longer shown as a finished scan:** the scan ends with a message
+  that says the drive stopped being available, and the previous result stays.
+- **Settings survive a power cut while they are saved**, and a settings file the app could not read is kept as
+  `settings.json.bak` instead of being lost.
+- **History says when something failed because the drive was full or no longer connected.**
+- **The window cannot be made smaller than 960 by 640**, the size below which the screens no longer fit.
+
 ## [0.5.3] - 2026-12-19
 
 ### Changed

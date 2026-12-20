@@ -82,6 +82,7 @@ export const COMMANDS = [
   'cancel_duplicates',
   'recycle_duplicates',
   'elevation_available',
+  'elevation_status',
   'run_elevated_rules',
   'start_scan_elevated',
   'get_appearance',
@@ -125,6 +126,7 @@ export function createClient(): IpcApi {
     startCloudScan: (letter) => call('start_cloud_scan', { letter }),
     startScanElevated: (letter) => call('start_scan_elevated', { letter }),
     elevationAvailable: () => call('elevation_available'),
+    elevationStatus: () => call('elevation_status'),
     runElevatedRules: (scanId, candidateIds) =>
       call('run_elevated_rules', { scanId, candidateIds }),
     cancelScan: (scanId) => call('cancel_scan', { scanId }),

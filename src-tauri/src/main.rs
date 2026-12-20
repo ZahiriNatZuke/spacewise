@@ -138,6 +138,7 @@ fn main() {
             ipc::commands::cancel_duplicates,
             ipc::commands::recycle_duplicates,
             ipc::commands::elevation_available,
+            ipc::commands::elevation_status,
             ipc::commands::run_elevated_rules,
             ipc::commands::start_scan_elevated,
             ipc::commands::get_appearance,

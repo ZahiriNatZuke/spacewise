@@ -4,7 +4,6 @@ import { untrustedLabel } from '../../lib/untrusted-text';
 import type { Datum, Entry } from './layout';
 
 type Translate = ReturnType<typeof useI18n>['t'];
-type Numbers = ReturnType<typeof useI18n>['number'];
 
 export const CATEGORY_LABEL: Record<Category, MessageKey> = {
   games: 'explorer.category.games',
@@ -19,10 +18,8 @@ export const CATEGORY_LABEL: Record<Category, MessageKey> = {
   free: 'explorer.category.free',
 };
 
-export function nameOf(datum: Datum, t: Translate, number: Numbers): string {
-  return datum.isOthers
-    ? t('explorer.others', { count: number(datum.count) })
-    : untrustedLabel(datum.name);
+export function nameOf(datum: Datum, t: Translate): string {
+  return datum.isOthers ? t('explorer.others', { count: datum.count }) : untrustedLabel(datum.name);
 }
 
 /** Parte de la carpeta que la contiene, en tanto por ciento. */

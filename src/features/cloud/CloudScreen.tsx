@@ -86,7 +86,7 @@ export function CloudFigures({
  */
 export function CloudScreen({ drive }: { drive: DriveDto }) {
   const { api, state, cloudScan } = useApp();
-  const { t, bytes, number } = useI18n();
+  const { t, bytes } = useI18n();
   const { data, error, remeasure } = useCloudStorage();
   const [showMap, setShowMap] = useState(false);
   const [openError, setOpenError] = useState<string | null>(null);
@@ -121,7 +121,7 @@ export function CloudScreen({ drive }: { drive: DriveDto }) {
         {t('cloud.map.reading')}
         {scan.status === 'scanning' &&
           scan.progress !== null &&
-          ` ${t('cloud.map.found', { count: number(scan.progress.entries, 0) })}`}
+          ` ${t('cloud.map.found', { count: scan.progress.entries })}`}
       </p>
       <button type="button" onClick={cloudScan.cancel}>
         {t('cloud.cancel')}

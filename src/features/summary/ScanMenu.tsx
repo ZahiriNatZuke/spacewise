@@ -27,17 +27,48 @@ export function useElevatedScan(drive: DriveDto | undefined): boolean {
   );
 }
 
+/**
+ * El disco admitiría el análisis como administrador, pero la carpeta de Spacewise admite escritura
+ * de otras cuentas (o su volumen no tiene permisos): la app no pide permisos de administrador desde
+ * ahí, y el menú lo explica en vez de esconder la opción.
+ */
+export function useElevationBlocked(drive: DriveDto | undefined): boolean {
+  const { api } = useApp();
+  const [blocked, setBlocked] = useState(false);
+  useEffect(() => {
+    let alive = true;
+    api.elevationStatus().then(
+      (status) => alive && setBlocked(status === 'open_folder'),
+      () => alive && setBlocked(false),
+    );
+    return () => {
+      alive = false;
+    };
+  }, [api]);
+  return (
+    blocked && drive !== undefined && drive.class !== 'network' && canScan(drive) && hasMft(drive)
+  );
+}
+
 interface Props {
   primary?: boolean;
   disabled?: boolean;
   /** Se puede analizar como administrador: aparece el menú. */
   elevated: boolean;
+  /** No se puede por la carpeta de la app: el menú aparece con la opción apagada y el motivo. */
+  blocked?: boolean;
   /** `true`: como administrador. */
   onScan: (asAdmin: boolean) => void;
 }
 
 /** «Analizar ahora» y, al lado, un menú con el análisis como administrador (REQ-024). */
-export function ScanMenu({ primary = false, disabled = false, elevated, onScan }: Props) {
+export function ScanMenu({
+  primary = false,
+  disabled = false,
+  elevated,
+  blocked = false,
+  onScan,
+}: Props) {
   const { t } = useI18n();
   const [open, setOpen] = useState(false);
   const box = useRef<HTMLDivElement>(null);
@@ -79,7 +110,7 @@ export function ScanMenu({ primary = false, disabled = false, elevated, onScan }
       <button type="button" className={look} disabled={disabled} onClick={() => choose(false)}>
         {t('cleanup.scanNow')}
       </button>
-      {elevated && (
+      {(elevated || blocked) && (
         <button
           ref={toggle}
           type="button"
@@ -101,10 +132,17 @@ export function ScanMenu({ primary = false, disabled = false, elevated, onScan }
             {t('cleanup.scanNow')}
             <small>{t('summary.scanNormalHint')}</small>
           </button>
-          <button type="button" onClick={() => choose(true)}>
-            {t('summary.elevatedScan')}
-            <small>{t('summary.elevatedScanHint')}</small>
-          </button>
+          {elevated ? (
+            <button type="button" onClick={() => choose(true)}>
+              {t('summary.elevatedScan')}
+              <small>{t('summary.elevatedScanHint')}</small>
+            </button>
+          ) : (
+            <button type="button" aria-disabled="true" className="scan-menu-off">
+              {t('summary.elevatedScan')}
+              <small>{t('summary.elevatedBlockedHint')}</small>
+            </button>
+          )}
         </div>
       )}
     </div>

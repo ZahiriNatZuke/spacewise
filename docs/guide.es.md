@@ -131,6 +131,14 @@ puede leer, y suele ser más rápido. Si el índice de una unidad no se puede le
 El siguiente análisis como administrador de esa unidad lee solo lo que cambió desde el anterior, mientras Windows
 conserve el registro de esos cambios; si no, vuelve a leer el índice entero.
 
+Mientras lee el índice de una unidad grande, el programa que trabaja como administrador puede usar varios cientos de MB
+de memoria (unos 770 MB con siete millones de archivos); los devuelve al terminar.
+
+Si la carpeta donde está Spacewise admite escritura de otras cuentas del equipo (por ejemplo `D:\Herramientas` en muchos
+equipos, una carpeta compartida o una USB en exFAT), la opción sale apagada y lo explica: desde ahí Spacewise no pide
+permisos de administrador, para que nadie más pueda cambiar el programa que los recibiría. Mueve Spacewise a una carpeta
+solo tuya, por ejemplo dentro de tu carpeta de usuario; la versión instalada ya está en una.
+
 Si tienes Windows Sandbox o contenedores de Windows, sus capas (`C:\ProgramData\Microsoft\Windows\Containers\Layers` y
 `BaseImages`) solo se miden así. El análisis normal no entra en ellas, porque abrirlas hace que Windows acumule memoria
 hasta que reinicias, y salen en «Sistema y no contabilizado».
@@ -297,7 +305,8 @@ que explica [Versión portable](#versión-portable).
 Una tarea es para el disco elegido. Pulsa **Nueva tarea** y elige:
 
 - la **Frecuencia** (**Cada día** o **Días elegidos**) y la **Hora**;
-- el **Modo**: **Solo analizar y avisar** (no mueve nada) o **Limpiar** (envía a la Papelera lo que elijas);
+- el **Modo**: **Solo analizar y avisar** (no mueve nada) o **Limpiar** (envía a la Papelera lo que elijas). Al guardar
+  una tarea que limpia, Windows te pide confirmarlo en una ventana aparte, cada vez que la guardas;
 - **Qué puede limpiar**, entre lo seguro. Antes hay que analizar el disco. Lo que usa una herramienta externa solo se
   ejecuta si queda verificada en ese momento.
 

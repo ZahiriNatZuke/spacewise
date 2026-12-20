@@ -131,6 +131,14 @@ index of a drive cannot be read, Spacewise does the normal scan.
 The next scan as administrator of the same drive reads only what changed since the last one, as long as Windows still
 keeps the record of those changes; otherwise it reads the whole index again.
 
+While it reads the index of a large drive, the program that works as administrator can use several hundred MB of memory
+(about 770 MB with seven million files); it gives them back when it ends.
+
+If the folder where Spacewise sits can be written by other accounts of the PC (for example `D:\Tools` on many PCs, a
+shared folder or a USB stick in exFAT), the option is shown switched off and says why: from there Spacewise does not ask
+for administrator rights, so nobody else can swap the program that would receive them. Move Spacewise to a folder only
+you can change, for example inside your user folder; the installed version already sits in one.
+
 If you have Windows Sandbox or Windows containers, their layers (`C:\ProgramData\Microsoft\Windows\Containers\Layers` and
 `BaseImages`) are only measured this way. The normal scan does not go into them, because opening them makes Windows pile up
 memory until you restart, and they show under "System and unaccounted".
@@ -295,7 +303,8 @@ the conditions explained in [Portable version](#portable-version).
 A task is for the chosen drive. Click **New task** and choose:
 
 - the **Frequency** (**Every day** or **Chosen days**) and the **Time**;
-- the **Mode**: **Only scan and notify** (moves nothing) or **Clean** (sends what you choose to the Recycle Bin);
+- the **Mode**: **Only scan and notify** (moves nothing) or **Clean** (sends what you choose to the Recycle Bin). When
+  you save a task that cleans, Windows asks you to confirm it in a separate window, every time you save it;
 - **What it can clean**, among the safe items. You must have scanned the drive first. Items that use an external tool run
   only if it is verified at that moment.
 

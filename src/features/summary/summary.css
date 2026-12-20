@@ -752,6 +752,16 @@
   background: var(--color-track);
 }
 
+/* Shown but off: the hint under it says why (the folder of the app is open to other accounts). */
+.scan-menu .scan-menu-off {
+  color: var(--color-ink-2);
+  cursor: default;
+}
+
+.scan-menu .scan-menu-off:hover {
+  background: none;
+}
+
 .scan-menu small {
   display: block;
   font-size: var(--font-size-xs);
@@ -762,4 +772,47 @@
   margin-inline: var(--space-2);
   font-size: var(--font-size-sm);
   font-weight: var(--font-weight-regular);
+}
+
+/* Welcome of a first install (mockup design/mockups/v06). */
+.welcome {
+  max-width: var(--size-form);
+  margin: var(--space-8) auto 0;
+}
+.welcome-title {
+  margin: 0 0 var(--space-1);
+  font-size: var(--font-size-xl);
+}
+.welcome-lead {
+  margin: var(--space-1) 0 0;
+  color: var(--color-ink-2);
+}
+.welcome-points {
+  margin: var(--space-6) 0;
+  border-top: var(--stroke-rule) solid var(--color-rule-strong);
+}
+.welcome-points > div {
+  display: grid;
+  grid-template-columns: var(--size-field-sm) 1fr;
+  gap: var(--space-4);
+  padding: var(--space-3) 0;
+  border-bottom: var(--stroke-rule) solid var(--color-rule);
+}
+.welcome-points dt {
+  font-weight: 600;
+}
+.welcome-points dd {
+  margin: 0;
+  color: var(--color-ink-2);
+}
+.welcome-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3);
+}
+.welcome-note {
+  margin: var(--space-3) 0 0;
+  color: var(--color-ink-2);
+  font-size: var(--font-size-sm);
 }

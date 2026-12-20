@@ -92,6 +92,38 @@ pub fn set_settings_notify(
     new: &Settings,
     notify: &dyn Fn(&RecommendationsChangedEvent),
 ) -> IpcResult<SettingsDto> {
+    store_settings(state, new, notify, MarkerSource::Picker)
+}
+
+/// `set_settings` as the window calls it: marker folders are not taken from the page. A marker
+/// keeps its stored folder or is removed; a new or changed folder only enters through the native
+/// folder picker (`pick_marker_folder`), which the page cannot press.
+///
+/// # Errors
+/// As [`set_settings`], plus `InvalidArgument` for a marker folder that is not the stored one.
+pub fn set_settings_from_ui(
+    state: &AppState,
+    new: &Settings,
+    notify: &dyn Fn(&RecommendationsChangedEvent),
+) -> IpcResult<SettingsDto> {
+    store_settings(state, new, notify, MarkerSource::Page)
+}
+
+/// Where the marker folders of a save come from.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum MarkerSource {
+    /// The native folder picker or the app itself: the folders are taken as given.
+    Picker,
+    /// The page: only folders that are already stored are accepted.
+    Page,
+}
+
+fn store_settings(
+    state: &AppState,
+    new: &Settings,
+    notify: &dyn Fn(&RecommendationsChangedEvent),
+    markers: MarkerSource,
+) -> IpcResult<SettingsDto> {
     if new.markers.len() > validate::MAX_MARKER_ENTRIES {
         return Err(IpcError::invalid("demasiados marcadores"));
     }
@@ -115,10 +147,22 @@ pub fn set_settings_notify(
     }
     let ctx = state.platform.validation_context();
     let mut held = state.lock_settings();
+    if markers == MarkerSource::Page
+        && new
+            .markers
+            .iter()
+            .any(|(name, value)| held.settings.markers.get(name) != Some(value))
+    {
+        return Err(IpcError::invalid(
+            "la carpeta de un marcador solo se cambia con el selector de carpetas",
+        ));
+    }
     // The permission to send reports only changes through its own commands: a screen holding older
     // settings must never bring back a permission that was withdrawn.
     let new = &Settings {
         crash_reports: held.settings.crash_reports,
+        // Once closed, the welcome stays closed: a screen holding older settings cannot bring it back.
+        welcome_seen: held.settings.welcome_seen || new.welcome_seen,
         ..new.clone()
     };
     settings::save(&state.data_dir.settings_file(), new, &ctx, held.read_only)

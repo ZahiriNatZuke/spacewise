@@ -3,7 +3,8 @@ import { useCallback, useEffect, useState, type ReactNode } from 'react';
 import { useApp, type AccentChoice, type SizeMode, type ThemeChoice } from '../../app/state';
 import { Segmented } from '../../components/Segmented';
 import { StateMessage } from '../../components/StateMessage';
-import { useI18n, type Language, type MessageKey } from '../../i18n';
+import { useI18n, type MessageKey } from '../../i18n';
+import { LANGUAGES } from '../../i18n/languages';
 import type {
   DeleteLocalDataDto,
   IpcApi,
@@ -33,7 +34,6 @@ const THEME_LABEL: Record<ThemeChoice, MessageKey> = {
 };
 const ACCENTS: readonly AccentChoice[] = ['spacewise', 'windows'];
 const MATERIALS: readonly Settings['material'][] = ['solid', 'mica', 'acrylic'];
-const LANGUAGES: readonly Language[] = ['es', 'en'];
 const SIZE_MODES: readonly SizeMode[] = ['disk', 'logical'];
 
 const GROUP_LABEL: Record<Group, MessageKey> = {
@@ -219,10 +219,10 @@ export function SettingsScreen() {
                   label={t('language.label')}
                   value={lang}
                   onChange={setLang}
-                  options={LANGUAGES.map((code) => ({
+                  options={LANGUAGES.map(({ code, name }) => ({
                     value: code,
                     lang: code,
-                    label: t(code === 'es' ? 'language.es' : 'language.en'),
+                    label: name,
                   }))}
                 />
               }

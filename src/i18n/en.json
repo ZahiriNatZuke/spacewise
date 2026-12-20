@@ -38,6 +38,20 @@
     "removableBinText": "Removable drive with the Recycle Bin on: it can be cleaned, after a confirmation that names the drive. Nothing is ever deleted permanently.",
     "removableText": "Removable drive without a Recycle Bin: it can be scanned to see what takes up space and what could be cleaned, but Spacewise deletes nothing on it, because what is deleted could not be recovered."
   },
+  "welcome": {
+    "title": "Welcome to Spacewise",
+    "lead": "It shows what fills your drive and helps you get space back without risk.",
+    "doesTitle": "What it does",
+    "does": "It scans the drive, shows where the space goes and suggests what to clean. You choose before anything is touched.",
+    "neverTitle": "What it never touches",
+    "never": "Your documents, photos and personal folders, or Windows. What it cleans goes to the Recycle Bin, unless you ask for something else.",
+    "dataTitle": "Your data",
+    "data": "Everything stays on this PC. Spacewise sends nothing without asking you.",
+    "scanBefore": "Scan ",
+    "later": "Not now",
+    "guide": "Read the guide",
+    "note": "The first scan takes from a few seconds to a couple of minutes, depending on the drive. It deletes nothing."
+  },
   "view": {
     "summaryTitle": "Summary",
     "explorerTitle": "Explore",
@@ -59,12 +73,21 @@
     "error": "Could not read this folder.",
     "chartLabel": "Space usage, {size} in total",
     "blockLabel": "{name}, {size}, {percent}% of the folder, {category}",
-    "others": "{count} small items",
+    "others": {
+      "one": "{count} small item",
+      "other": "{count} small items"
+    },
     "othersNote": "Too small to draw one by one.",
-    "listSmall": "See the {count} items",
+    "listSmall": {
+      "one": "See the item",
+      "other": "See the {count} items"
+    },
     "smallTitle": "Small items in {name}",
     "smallBack": "Back to the map",
-    "smallMore": "And {count} more, {size} together.",
+    "smallMore": {
+      "one": "And {count} more, {size} in total.",
+      "other": "And {count} more, {size} together."
+    },
     "smallError": "These items could not be read.",
     "smallOpen": "Open",
     "protected": "Protected: Spacewise does not touch it.",
@@ -106,7 +129,10 @@
     "enter": "Open",
     "upTo": "Up to {name}",
     "inside": "Inside",
-    "mixed": "Mostly {category}; {count} categories inside",
+    "mixed": {
+      "one": "Mostly {category}; {count} category inside",
+      "other": "Mostly {category}; {count} categories inside"
+    },
     "rule": "Rule “{rule}”",
     "small": "Small items, together",
     "locked": "Protected",
@@ -124,9 +150,7 @@
     "close": "Close"
   },
   "language": {
-    "label": "Language",
-    "es": "Español",
-    "en": "English"
+    "label": "Language"
   },
   "settings": {
     "loading": "Reading settings…",
@@ -181,9 +205,15 @@
       "resultHeading": "Local data deleted",
       "files": "Files removed: {count}",
       "dirs": "Folders removed: {count}",
-      "failed": "{count} items could not be removed:",
+      "failed": {
+        "one": "{count} item could not be removed:",
+        "other": "{count} items could not be removed:"
+      },
       "tasksRemoved": "Scheduled tasks removed: {count}",
-      "tasksFailed": "{count} scheduled tasks could not be removed:",
+      "tasksFailed": {
+        "one": "{count} scheduled task could not be removed:",
+        "other": "{count} scheduled tasks could not be removed:"
+      },
       "close": "Close"
     },
     "exclusions": {
@@ -206,7 +236,10 @@
       "reading": "Measuring the saved scans…",
       "readError": "The size of the saved scans could not be read.",
       "none": "There are no saved scans.",
-      "size": "Saved scans: {count}, taking {size}.",
+      "size": {
+        "one": "Saved scan: {count}, taking {size}.",
+        "other": "Saved scans: {count}, taking {size}."
+      },
       "delete": "Delete scans…",
       "working": "Deleting…",
       "deleted": "The saved scans were deleted.",
@@ -303,7 +336,7 @@
     "preview": {
       "verification": {
         "verified": "Verified tool",
-        "unknown": "Unknown version: needs your confirmation",
+        "unknown": "Version Spacewise doesn't recognise yet: needs your permission",
         "untrusted": "Untrusted: it will not run",
         "not_verified": "Not verified: it will not run",
         "blocked": "Cannot be cleaned right now"
@@ -375,7 +408,10 @@
     "results": {
       "skippedNoReason": "could not be cleaned",
       "abandoned": "A previous cleanup was left unfinished; it was closed before this one started.",
-      "logErrors": "{count} errors happened while writing the log.",
+      "logErrors": {
+        "one": "{count} error happened while writing the log.",
+        "other": "{count} errors happened while writing the log."
+      },
       "untrustedAfter": "The tool changed after it was checked: {reason}",
       "notRun": {
         "hash_changed": "the tool changed since the list was prepared; choose again and continue",
@@ -453,13 +489,18 @@
     "needsScan": "Scan this drive to see what can be cleaned.",
     "needsFreshScan": "Cleaning needs a fresh scan: files may have changed since the last one.",
     "upTo": "up to {size}",
-    "folders": "{count} folders",
+    "folders": {
+      "one": "{count} folder",
+      "other": "{count} folders"
+    },
     "foldersOf": "Folders of {name}",
     "chooseAll": "Choose all: {name}",
     "pick": "Choose what to clean",
     "pickHint": "Nothing chosen yet.",
-    "chosenOne": "1 chosen",
-    "chosenMany": "{count} chosen",
+    "chosen": {
+      "one": "{count} chosen",
+      "other": "{count} chosen"
+    },
     "continue": "Continue",
     "preparing": "Preparing the list…",
     "cancel": "Cancel",
@@ -475,8 +516,11 @@
       "binText": "What you already deleted takes up space until you empty it.",
       "manual": "To do by hand ({count})",
       "manualText": "Spacewise does not do this for you. Copy the command and run it yourself, or open the Windows screen.",
-      "protected": "Protected: {count} folders",
-      "protectedOne": "Protected: 1 folder",
+      "adminBlocked": "The cleanups that need administrator rights are not offered from this folder: other accounts on this PC can write to it. Move Spacewise to a folder only you can change, for example inside your user folder.",
+      "protected": {
+        "one": "Protected: {count} folder",
+        "other": "Protected: {count} folders"
+      },
       "moreZones": "And {count} more."
     },
     "admin": {
@@ -502,8 +546,6 @@
       "freeSame": "Nothing until you empty the Recycle Bin",
       "freeMore": "{size} more",
       "list": "Chosen cleanups",
-      "fileIn": "1 file in",
-      "filesIn": "{count} files in",
       "andMore": "and {count} more",
       "byTool": "Cleaned by {tool}",
       "appRuns": "Spacewise runs it when you confirm; you do not need to copy anything.",
@@ -541,14 +583,19 @@
       "hintTool": "It skips the Recycle Bin and cannot be undone.",
       "goTool": "Clean with {tool}",
       "hintBoth": "What goes to the Recycle Bin can be restored. What {tool} cleans cannot.",
-      "goMany": "Clean {count} chosen",
+      "goChosen": {
+        "one": "Clean {count} chosen",
+        "other": "Clean {count} chosen"
+      },
       "hintForever": "{size} will be deleted forever.",
       "goForever": "Continue to permanent delete…",
       "pending": "Needs your permission ({count})",
-      "pendingText": "Spacewise does not know this version of {tool}. If you installed it, allow it and it will join the list.",
+      "pendingText": "Spacewise doesn't recognise this version of {tool} yet. If you installed it, you can allow it and it will join the list.",
       "leaveOut": "Leave out",
-      "onePending": "One cleanup stays out until you allow it.",
-      "manyPending": "{count} cleanups stay out until you allow them.",
+      "pendingOut": {
+        "one": "One cleanup stays out until you allow it.",
+        "other": "{count} cleanups stay out until you allow them."
+      },
       "stopped": "Will not be cleaned ({count})",
       "blocked": "It cannot be cleaned with {tool} right now. Once you fix the cause, go back, choose and continue again.",
       "untrusted": "Spacewise could not check that {tool} is trustworthy, so it will not run it. Reinstall it from its official site and scan again.",
@@ -560,7 +607,11 @@
       "binInstead": "Delete for good instead of sending it to the Recycle Bin…",
       "busy": "Another cleanup is running. You can continue when it finishes.",
       "waiting": "Waiting…",
-      "refusedNoCopy": "Spacewise does not trust this program, so it does not suggest running it by hand. If it is yours, reinstall it from its official site and scan again."
+      "refusedNoCopy": "Spacewise does not trust this program, so it does not suggest running it by hand. If it is yours, reinstall it from its official site and scan again.",
+      "filesIn": {
+        "one": "{count} file in",
+        "other": "{count} files in"
+      }
     },
     "files": {
       "title": "{name}: files",
@@ -569,9 +620,15 @@
       "folder": "Folder",
       "loading": "Reading the files…",
       "error": "Could not read the files: {error}",
-      "sum": "{count} files, {size}.",
-      "matched": "{count} of {total} files, {size}.",
-      "unreadable": "{count} could not be read.",
+      "sum": {
+        "one": "{count} file, {size}.",
+        "other": "{count} files, {size}."
+      },
+      "matched": "Files: {count} of {total}, {size}.",
+      "unreadable": {
+        "one": "{count} file could not be read.",
+        "other": "{count} files could not be read."
+      },
       "root": "In the folder itself",
       "more": "Show more ({count} left)",
       "why": {
@@ -589,13 +646,15 @@
       "unchecked": "The tool could not be checked now: it is checked again when you continue.",
       "ready": "Spacewise cleans it with {tool}, which is verified.",
       "missing": "Won't be cleaned: {tool} is not installed on this computer. It is not counted in the total.",
-      "approval": "Spacewise doesn't know this version of {tool}, so it won't run it until you allow it. Until then it is not counted in the total.",
+      "approval": "Spacewise doesn't recognise this version of {tool} yet. You can allow it to be used; until then this cleanup is not counted in the total.",
       "refused": "You didn't allow it: it stays out.",
       "untrusted": "Won't be cleaned: Spacewise could not check that {tool} can be trusted. It is not counted in the total.",
       "not_verified": "Won't be cleaned: {tool} could not be verified. It is not counted in the total.",
       "blocked": "Won't be cleaned now: a configuration file would change which program runs as {tool}. It is not counted in the total.",
-      "heldOne": "One cleanup ({size}) can't be done now and is not counted in the total: its row says why.",
-      "heldMany": "{count} cleanups ({size}) can't be done now and are not counted in the total: each row says why.",
+      "held": {
+        "one": "One cleanup ({size}) is left out for now and is not counted in the total. Its row says why.",
+        "other": "{count} cleanups ({size}) are left out for now and are not counted in the total. Each row says why."
+      },
       "asking": "Preparing the permission for {tool}. Answer in the Windows dialog.",
       "rechecking": "Permission given. Checking {tool} again…"
     },
@@ -653,8 +712,10 @@
       "failedList": "Not cleaned",
       "failedRow": "Not cleaned",
       "partlyRow": "Only partly cleaned",
-      "stayOne": "1 item is still in place",
-      "stayMany": "{count} items are still in place",
+      "stay": {
+        "one": "{count} item is still in place",
+        "other": "{count} items are still in place"
+      },
       "binPart": "Part of it is in the Recycle Bin and takes up space until you empty it.",
       "doneList": "Cleaned",
       "byTool": "Cleaned by {tool}.",
@@ -778,7 +839,10 @@
       "nothingToApprove": "The last scan found nothing of what you chose: there is nothing to approve yet."
     },
     "approval": {
-      "summary": "Cleans only what was approved when saved: {count} items, {size}.",
+      "summary": {
+        "one": "Cleans only what was approved when saved: {count} item, {size}.",
+        "other": "Cleans only what was approved when saved: {count} items, {size}."
+      },
       "missing": "This task was created with an earlier version and will clean nothing until you save it again: press “Edit”, check what is chosen and press “Save”.",
       "help": "When you save, the task approves what the preview shows now for what you chose. When it runs it cleans only that: anything new or in another folder is skipped and reported, and if it would move more than was approved (with a margin of 10 % or 256 MB, whichever is larger) it moves nothing."
     },
@@ -827,7 +891,10 @@
     "scanValueText": "{summary}, {percent} %",
     "scanAnnounce": "Scanning, {percent} % done",
     "scanPending": "Not scanned yet",
-    "scanFiles": "{count} files",
+    "scanFiles": {
+      "one": "{count} file",
+      "other": "{count} files"
+    },
     "scanLargest": "Largest so far",
     "scanTopHint": "Updates as it goes. Recommendations appear when it finishes.",
     "colItem": "Item",
@@ -877,7 +944,9 @@
     "cleanedSince": "You already cleaned {size} since this scan, and it is not listed again. Scan again to see the exact breakdown.",
     "elevatedScan": "Scan as administrator…",
     "elevatedScanHint": "Also sees system folders that now show as “unaccounted”. Windows will ask for permission.",
+    "elevatedBlockedHint": "Not available from this folder: other accounts on this PC can write to it. Move Spacewise to a folder only you can change, for example inside your user folder.",
     "savedLoadError": "The saved scan of this drive could not be read and was set aside. Scan the drive again.",
+    "driveGone": "The drive stopped being available while it was scanned. Check that it is still connected and scan it again.",
     "saveDiskFull": "This scan could not be saved because the drive is full. The previous one for this drive is kept.",
     "saveFailed": "This scan could not be saved on this computer. The previous one for this drive is kept.",
     "cleanedSinceUnknown": "Since this scan you already cleaned things that are no longer listed. How much they freed is not known.",
@@ -912,8 +981,14 @@
   },
   "history": {
     "chart": {
-      "intro": "{count} cleanups. Pick a column to see what it was.",
-      "introLatest": "The {count} most recent cleanups. Pick a column to see what it was.",
+      "intro": {
+        "one": "{count} cleanup. Pick a column to see what it was.",
+        "other": "{count} cleanups. Pick a column to see what it was."
+      },
+      "introLatest": {
+        "one": "The most recent cleanup. Pick a column to see what it was.",
+        "other": "The {count} most recent cleanups. Pick a column to see what it was."
+      },
       "freed": "{size} freed",
       "nothing": "nothing was freed",
       "legendFreed": "Freed",
@@ -923,8 +998,10 @@
       "done": "Cleaned",
       "left": "Not cleaned",
       "stayed": "{size} stayed",
-      "pathOne": "{count} path",
-      "paths": "{count} paths"
+      "paths": {
+        "one": "{count} path",
+        "other": "{count} paths"
+      }
     },
     "dayUnknown": "No date",
     "loading": "Reading the history…",
@@ -964,11 +1041,16 @@
       "protected": "it is a protected area",
       "notAllowed": "the app cannot clean there",
       "windowsError": "Windows returned an error",
+      "diskFull": "the drive is full",
+      "driveGone": "the drive is no longer connected",
       "keptCopy": "the copy that was to stay is no longer there",
       "toolError": "the tool ended with an error"
     },
     "export": "Export log…",
-    "exported": "Log exported: {lines} lines.",
+    "exported": {
+      "one": "Log exported: {count} line.",
+      "other": "Log exported: {count} lines."
+    },
     "exportCancelled": "Nothing was exported.",
     "partial": "Partial: some items were not cleaned",
     "logHeading": "Cleanups",
@@ -1003,15 +1085,20 @@
     "openBinFailed": "The Recycle Bin could not be opened. Open it from the desktop.",
     "more": "Show older ({count})",
     "moreNames": "{count} more",
-    "omitted": "There are {count} more items. All of them are in the exported log.",
+    "omitted": {
+      "one": "There is {count} more item. It is in the exported log.",
+      "other": "There are {count} more items. All of them are in the exported log."
+    },
     "fact": {
       "recycled": "{size} to the Recycle Bin",
       "permanent": "{size} deleted for good",
       "tool": "cleaned by the tool itself",
       "toolSize": "{size} cleaned by the tool itself",
       "cloud": "{size} freed, still in the cloud",
-      "leftOne": "{count} item was not cleaned",
-      "left": "{count} items were not cleaned"
+      "left": {
+        "one": "{count} item was not cleaned",
+        "other": "{count} items were not cleaned"
+      }
     }
   },
   "cloud": {
@@ -1021,15 +1108,20 @@
     "local": "On this computer",
     "online": "Online only",
     "pinned": "Always on this computer",
-    "files": "{count} files, {online} online only",
+    "files": {
+      "one": "{count} file, {online} online only",
+      "other": "{count} files, {online} online only"
+    },
     "notMeasured": "This folder could not be walked.",
     "measureOnly": "This provider does not free up space on request: it is only measured.",
     "freeUp": "Free up space (stays in the cloud)",
     "freeUpNeedsScan": "Scan this drive to see which files can be freed up.",
     "drivefsTitle": "Google Drive cache",
     "drivefsText": "Google Drive for desktop keeps its local cache, copies of what you open, on this drive ({drive}:): {cache} of cache ({total} in total, {accounts}).",
-    "drivefsAccountsOne": "1 account",
-    "drivefsAccountsMany": "{count} accounts",
+    "drivefsAccounts": {
+      "one": "{count} account",
+      "other": "{count} accounts"
+    },
     "drivefsLine": "Google Drive for desktop local cache on {drive}: {cache}.",
     "drivefsGuidance": "To make it smaller, choose “Stream files” instead of “Mirror files” in the Google Drive preferences, and change the cache location or limit in Advanced settings. Spacewise does not touch this folder.",
     "freeUpTitle": "Free up space on this PC",
@@ -1037,8 +1129,14 @@
     "freeUpIntro": "The files in these folders are already synced. Freeing them up leaves their content only in the cloud: they still show in the folder and download when opened. Nothing is deleted.",
     "freeUpEmpty": "There are no files to free up: they are already online only or marked to stay on this computer.",
     "freeUpTruncated": "Only the largest folders are shown.",
-    "freeUpFolder": "{files} files · {size}",
-    "freeUpSelected": "{size} in {count} folders",
+    "freeUpFolder": {
+      "one": "{count} file · {size}",
+      "other": "{count} files · {size}"
+    },
+    "freeUpSelected": {
+      "one": "{size} in {count} folder",
+      "other": "{size} in {count} folders"
+    },
     "freeUpRun": "Free up",
     "freeUpWorking": "Freeing up…",
     "cancel": "Cancel",
@@ -1048,9 +1146,18 @@
     "reportTitle": "Space freed up",
     "reportFreed": "Freed on the drive: {size} of {requested} requested.",
     "reportRequested": "Files handed to the sync client: {count}",
-    "reportPending": "{count} files are not freed yet: the sync client may take a while to do it.",
-    "reportSkipped": "{count} files were left as they were because they changed since the list.",
-    "reportFailed": "{count} files could not be freed up.",
+    "reportPending": {
+      "one": "{count} file is not freed yet: the sync client may take a while to do it.",
+      "other": "{count} files are not freed yet: the sync client may take a while to do it."
+    },
+    "reportSkipped": {
+      "one": "{count} file was left as it was because it changed since the list.",
+      "other": "{count} files were left as they were because they changed since the list."
+    },
+    "reportFailed": {
+      "one": "{count} file could not be freed up.",
+      "other": "{count} files could not be freed up."
+    },
     "provider": {
       "onedrive": "OneDrive",
       "google_drive": "Google Drive",
@@ -1079,7 +1186,10 @@
       "hint": "Shows the folders by size, reading only names and sizes: nothing is downloaded. Nothing can be cleaned from it.",
       "view": "View the map",
       "reading": "Reading names and sizes…",
-      "found": "{count} found",
+      "found": {
+        "one": "{count} found",
+        "other": "{count} found"
+      },
       "busy": "A scan is running. Wait for it to finish and try again.",
       "failed": "Google Drive could not be read.",
       "title": "Map of {name}",
@@ -1137,30 +1247,54 @@
     "cancelled": "Search cancelled: these are the groups found so far.",
     "none": "No duplicates found.",
     "summary": "Groups: {groups} · could free {size}",
-    "dropped": "{count} more groups were not listed.",
+    "dropped": {
+      "one": "{count} more group was not listed.",
+      "other": "{count} more groups were not listed."
+    },
     "skipped": "Left out: {list}.",
     "skippedWhy": {
       "cloud": "{count} in the cloud",
       "system": "{count} from the system",
-      "hardlinks": "{count} that already share space",
-      "reparse": "{count} links to another folder",
-      "excluded": "{count} excluded in Settings",
-      "unreadable": "{count} that could not be read"
+      "hardlinks": {
+        "one": "{count} that already shares space",
+        "other": "{count} that already share space"
+      },
+      "reparse": {
+        "one": "{count} link to another folder",
+        "other": "{count} links to another folder"
+      },
+      "excluded": {
+        "one": "{count} excluded in Settings",
+        "other": "{count} excluded in Settings"
+      },
+      "unreadable": {
+        "one": "{count} that could not be read",
+        "other": "{count} that could not be read"
+      }
     },
-    "group": "{count} copies of {size}",
+    "group": {
+      "one": "{count} copy of {size}",
+      "other": "{count} copies of {size}"
+    },
     "frees": "Frees up to {size}",
     "groupPicked": "Selected: {count} of {total}. Staying: {staying}.",
     "groupFrees": "Frees {size}",
     "modified": "modified {date}",
-    "personal": "Personal data",
-    "needsExpert": "needs expert mode",
+    "personal": "Personal file",
+    "needsExpert": "not offered, for safety: you can allow it in Settings, with expert mode",
     "removed": "In the Recycle Bin",
     "selected": "Selected: {count} · {size}",
     "tooMany": "At most 50 copies per order.",
     "recycle": "Send selected to Recycle Bin",
     "recycling": "Sending…",
-    "recycled": "{count} copies went to the Recycle Bin ({size}).",
-    "leftAlone": "{count} copies were left alone: they changed since the search or the copy that stays is gone.",
+    "recycled": {
+      "one": "{count} copy went to the Recycle Bin ({size}).",
+      "other": "{count} copies went to the Recycle Bin ({size})."
+    },
+    "leftAlone": {
+      "one": "{count} copy was left alone: it changed since the search or the copy that stays is gone.",
+      "other": "{count} copies were left alone: they changed since the search or the copy that stays is gone."
+    },
     "recycleCancelled": "Nothing was sent.",
     "error": "The search could not be done: {reason}",
     "recycleError": "Not sent: {reason}",

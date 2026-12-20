@@ -36,7 +36,7 @@ export function RunDetail({
       {list(t('history.detail.done'), done)}
       {list(t('history.detail.left'), left)}
       {run.omitted > 0 && (
-        <p className="history-note">{t('history.omitted', { count: number(run.omitted) })}</p>
+        <p className="history-note">{t('history.omitted', { count: run.omitted })}</p>
       )}
       {restoreHint && <p className="history-note">{t('history.restoreHint')}</p>}
     </div>
@@ -44,7 +44,7 @@ export function RunDetail({
 }
 
 function GroupBar({ group, max, title }: { group: RunGroup; max: number; title: string }) {
-  const { t, bytes, number } = useI18n();
+  const { t, bytes } = useI18n();
   const done = group.items.some(isDone);
   const total = group.doneBytes + group.leftBytes;
   const notes = [
@@ -53,11 +53,7 @@ function GroupBar({ group, max, title }: { group: RunGroup; max: number; title: 
     done && group.leftBytes > 0
       ? t('history.detail.stayed', { size: bytes(group.leftBytes) })
       : null,
-    group.stayed > 0
-      ? t(group.stayed === 1 ? 'history.fact.leftOne' : 'history.fact.left', {
-          count: number(group.stayed),
-        })
-      : null,
+    group.stayed > 0 ? t('history.fact.left', { count: group.stayed }) : null,
     ...group.reasons.map((reason) => t(reason)),
   ].filter((note) => note !== null);
   return (
@@ -76,9 +72,7 @@ function GroupBar({ group, max, title }: { group: RunGroup; max: number; title: 
           </span>
           <span className="run-note">{notes.join(' · ')}</span>
           <span className="run-count">
-            {t(group.items.length === 1 ? 'history.detail.pathOne' : 'history.detail.paths', {
-              count: number(group.items.length),
-            })}
+            {t('history.detail.paths', { count: group.items.length })}
           </span>
         </summary>
         <ul className="history-items">

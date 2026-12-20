@@ -50,6 +50,8 @@ unsafe extern "system" {
     fn GetFileInformationByHandle(h: *mut c_void, info: *mut ByHandleFileInformation) -> i32;
     fn FindFirstFileW(lp_file_name: *const u16, data: *mut Win32FindDataW) -> isize;
     fn FindClose(h: isize) -> i32;
+    fn GetCurrentProcess() -> *mut c_void;
+    fn GetProcessHandleCount(process: *mut c_void, count: *mut u32) -> i32;
 }
 
 fn wide(path: &Path) -> Vec<u16> {
@@ -111,4 +113,17 @@ pub(crate) fn reparse_tag(path: &Path) -> io::Result<u32> {
     } else {
         0
     })
+}
+
+/// Number of open handles of this process (`GetProcessHandleCount`).
+pub fn process_handle_count() -> io::Result<u32> {
+    let mut count = 0u32;
+    // SAFETY: `GetCurrentProcess` returns a pseudo-handle that needs no closing and is always
+    // valid, and `count` is a live, writable u32 for the whole call.
+    let ok = unsafe { GetProcessHandleCount(GetCurrentProcess(), &raw mut count) };
+    if ok == 0 {
+        Err(io::Error::last_os_error())
+    } else {
+        Ok(count)
+    }
 }

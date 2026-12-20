@@ -54,6 +54,12 @@ pub enum Link {
     Bug,
     Idea,
     License,
+    /// The user guide in Spanish, as GitHub shows it.
+    #[serde(rename = "guide_es")]
+    GuideEs,
+    /// The user guide in English.
+    #[serde(rename = "guide_en")]
+    GuideEn,
 }
 
 /// Percent-encodes everything but the unreserved characters of RFC 3986.
@@ -83,6 +89,8 @@ pub fn link_url(link: Link, version: &str, windows_build: u32) -> String {
     match link {
         Link::Repo => REPO_URL.to_owned(),
         Link::License => format!("{REPO_URL}/blob/main/LICENSE"),
+        Link::GuideEs => format!("{REPO_URL}/blob/main/docs/guide.es.md"),
+        Link::GuideEn => format!("{REPO_URL}/blob/main/docs/guide.en.md"),
         Link::Bug => form("bug.yml"),
         Link::Idea => form("idea.yml"),
     }

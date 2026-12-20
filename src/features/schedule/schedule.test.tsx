@@ -114,8 +114,27 @@ describe('crear la tarea', () => {
     expect(JSON.stringify(input)).not.toContain('\\\\');
     expect(last?.args.candidateIds).toHaveLength(1);
     expect(
-      await screen.findByText(/Solo limpia lo aprobado al guardarla: 1 elementos/),
+      await screen.findByText(/Solo limpia lo aprobado al guardarla: 1 elemento,/),
     ).toBeTruthy();
+  });
+
+  it('cancelar la ventana de Windows al guardar una tarea que limpia deja el formulario abierto, sin error', async () => {
+    const { mock, user } = await setup();
+    await openNew(user);
+    await user.click(screen.getByRole('radio', { name: 'Limpiar' }));
+    await user.click(
+      await screen.findByRole('checkbox', { name: /Archivos temporales|Temporales/ }),
+    );
+    mock.controls.setDialogAnswer('cancel');
+    await user.click(screen.getByRole('button', { name: 'Guardar' }));
+    await waitFor(() => expect(calls(mock, 'create_scheduled')).toHaveLength(1));
+    await waitFor(() =>
+      expect((screen.getByRole('button', { name: 'Guardar' }) as HTMLButtonElement).disabled).toBe(
+        false,
+      ),
+    );
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect((screen.getByRole('radio', { name: 'Limpiar' }) as HTMLInputElement).checked).toBe(true);
   });
 
   it('una tarea «Limpiar» sin lo aprobado avisa que no limpiará y pide analizar para guardarla', async () => {

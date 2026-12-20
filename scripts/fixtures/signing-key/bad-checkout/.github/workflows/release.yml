@@ -1,0 +1,28 @@
+name: release
+on:
+  push:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - name: Instalar dependencias
+        run: pnpm install --frozen-lockfile
+      - name: Construir sin la clave
+        env:
+          SPACEWISE_SIGN_MODE: none
+        run: pnpm tauri build --ci
+  sign:
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - name: Descargar el firmador y comprobar su hash
+        run: |
+          curl --output signer.tgz "$SIGNER_URL"
+          echo "$SIGNER_SHA256  signer.tgz" | sha256sum --check --strict -
+      - name: Firmar
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+        run: ./cargo-tauri signer sign app.zip

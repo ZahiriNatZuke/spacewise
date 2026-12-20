@@ -112,9 +112,17 @@ export function isDone(item: HistoryItem): boolean {
   return MOVED.has(item.kind) || item.kind === 'commandRan';
 }
 
-/** Errores de Windows con un motivo propio: 5 (acceso denegado), 32 y 33 (en uso). */
+/** Códigos de Windows de un disco que ya no está (extraído, desconectado, recurso de red caído). */
+const DRIVE_GONE = new Set(['21', '15', '55', '1167', '433', '53', '64']);
+
+/**
+ * Errores de Windows con un motivo propio: 5 (acceso denegado), 32 y 33 (en uso), 112 y 39 (disco
+ * lleno) y los de un disco que ya no está. La misma lista que `disk_fault.rs` en el motor.
+ */
 function windowsReason(code: string): MessageKey {
   if (code === '5') return 'history.reason.accessDenied';
+  if (code === '112' || code === '39') return 'history.reason.diskFull';
+  if (DRIVE_GONE.has(code)) return 'history.reason.driveGone';
   return code === '32' || code === '33' ? 'history.reason.inUse' : 'history.reason.windowsError';
 }
 

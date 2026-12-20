@@ -18,7 +18,8 @@
       "material": "mica",
       "theme": "dark",
       "updates_enabled": true,
-      "version": 6
+      "version": 7,
+      "welcome_seen": false
     }
   }
 }

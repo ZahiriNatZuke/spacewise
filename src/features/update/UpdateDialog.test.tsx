@@ -264,6 +264,7 @@ describe('Comprobación al abrir', () => {
       crash_reports: 'ask',
       material: 'solid',
       exclusions: [],
+      welcome_seen: true,
     });
     renderWith(withOverrides(api, {}), <UpdateGate />);
     await waitFor(() =>

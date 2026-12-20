@@ -28,7 +28,9 @@ async function expectBannerAbove(page: Page, below: string, where: string) {
   );
 }
 
+// 960x640 is the smallest size the window allows (tauri.conf.json `minWidth`/`minHeight`).
 for (const [width, height] of [
+  [960, 640],
   [1000, 700],
   [1280, 800],
 ] as const) {

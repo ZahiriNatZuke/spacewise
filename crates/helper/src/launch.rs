@@ -36,9 +36,49 @@ const CONNECT: Duration = Duration::from_secs(30);
 /// Path of the helper of this installation, if it is there.
 #[must_use]
 pub fn installed_helper() -> Option<PathBuf> {
-    let exe = std::env::current_exe().ok()?;
-    let helper = exe.parent()?.join(HELPER_EXE);
+    let helper = std::env::current_exe().ok()?.parent()?.join(HELPER_EXE);
     helper.is_file().then_some(helper)
+}
+
+/// Whether the helper of this installation can be started with administrator rights.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum HelperState {
+    /// It is there, and only the user, SYSTEM and Administrators can change it.
+    Ready(PathBuf),
+    /// There is no helper next to the app.
+    Missing,
+    /// Another account of the PC can write the helper or its folder (or the volume has no
+    /// permissions at all): it is never started elevated from there, because whoever swapped it
+    /// would get administrator rights when the user accepts the UAC prompt.
+    OpenFolder,
+}
+
+/// [`HelperState`] of a helper path, with `closed` answering "only the user, SYSTEM and
+/// Administrators can write this?" for the folder and for the file.
+#[must_use]
+pub fn judge_helper(helper: Option<PathBuf>, closed: &dyn Fn(&Path) -> bool) -> HelperState {
+    let Some(helper) = helper else {
+        return HelperState::Missing;
+    };
+    let folder_closed = helper.parent().is_some_and(closed);
+    if folder_closed && closed(&helper) {
+        HelperState::Ready(helper)
+    } else {
+        HelperState::OpenFolder
+    }
+}
+
+/// [`HelperState`] of this installation. The development build is not judged: it runs from the
+/// build folder of a repository.
+#[must_use]
+pub fn helper_state() -> HelperState {
+    if cfg!(debug_assertions) {
+        return installed_helper().map_or(HelperState::Missing, HelperState::Ready);
+    }
+    judge_helper(
+        installed_helper(),
+        &spacewise_cleaner::closed_folder::closed_to_others,
+    )
 }
 
 /// A pipe for one launch, only for the current user.
@@ -58,7 +98,15 @@ pub fn create_pipe() -> io::Result<(String, Pipe)> {
 /// [`HelperError::Declined`] when the user says no; otherwise what failed.
 pub fn start(scope: &Scope) -> Result<Session, HelperError> {
     const ERROR_CANCELLED: i32 = 1223;
-    let helper = installed_helper().ok_or_else(|| io::Error::from(io::ErrorKind::NotFound))?;
+    let helper = match helper_state() {
+        HelperState::Ready(helper) => helper,
+        HelperState::Missing => return Err(io::Error::from(io::ErrorKind::NotFound).into()),
+        HelperState::OpenFolder => {
+            return Err(HelperError::Untrusted(
+                "the helper sits where other accounts can write",
+            ));
+        }
+    };
     let (name, pipe) = create_pipe()?;
     let scope = scope.to_string();
     if Scope::parse(&scope).is_none() {
@@ -146,4 +194,42 @@ pub fn is_app_of(dir: &Path, image: &Path) -> bool {
         a.to_string_lossy().to_lowercase() == b.to_string_lossy().to_lowercase()
     };
     APP_EXE.iter().any(|name| same(&dir.join(name), image))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn helper() -> PathBuf {
+        PathBuf::from(r"P\spacewise-helper.exe")
+    }
+
+    #[test]
+    fn a_helper_is_ready_only_when_its_folder_and_itself_are_closed() {
+        assert_eq!(
+            judge_helper(Some(helper()), &|_| true),
+            HelperState::Ready(helper())
+        );
+        // The folder is open to other accounts (or the volume has no permissions).
+        assert_eq!(
+            judge_helper(Some(helper()), &|path| path != Path::new("P")),
+            HelperState::OpenFolder
+        );
+        // The folder is closed but the file itself was given wider permissions.
+        assert_eq!(
+            judge_helper(Some(helper()), &|path| path == Path::new("P")),
+            HelperState::OpenFolder
+        );
+        // Permissions that cannot be read answer `false`: never ready.
+        assert_eq!(
+            judge_helper(Some(helper()), &|_| false),
+            HelperState::OpenFolder
+        );
+    }
+
+    #[test]
+    fn no_helper_is_missing_whatever_the_folder() {
+        assert_eq!(judge_helper(None, &|_| true), HelperState::Missing);
+        assert_eq!(judge_helper(None, &|_| false), HelperState::Missing);
+    }
 }

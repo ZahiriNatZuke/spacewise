@@ -83,7 +83,7 @@ export function CloudPanel({ letter, scanId }: Props) {
                 </dl>
                 <p className="cloud-note">
                   {t('cloud.files', {
-                    count: number(root.files, 0),
+                    count: root.files,
                     online: number(root.online_only_files, 0),
                   })}
                 </p>
@@ -117,10 +117,7 @@ export function CloudPanel({ letter, scanId }: Props) {
               drive: drivefs.drive.toUpperCase(),
               cache: bytes(drivefs.content_cache_bytes),
               total: bytes(drivefs.total_bytes),
-              accounts:
-                drivefs.accounts === 1
-                  ? t('cloud.drivefsAccountsOne')
-                  : t('cloud.drivefsAccountsMany', { count: number(drivefs.accounts, 0) }),
+              accounts: t('cloud.drivefsAccounts', { count: drivefs.accounts }),
             })}
           </p>
           <p className="cloud-note">{t('cloud.drivefsGuidance')}</p>

@@ -150,10 +150,7 @@ function PlanResult({ run }: { run: PlanRun }) {
     const key = reasonOf(item.result, item.detail ?? null);
     if (key !== null) return t(key);
     const left = item.contents_failed ?? 0;
-    if (left > 0)
-      return left === 1
-        ? t('cleanup.done.stayOne')
-        : t('cleanup.done.stayMany', { count: number(left) });
+    if (left > 0) return t('cleanup.done.stay', { count: left });
     return t(
       resultKind(item.result) === 'notRecycled'
         ? 'cleanup.result.notRecycled'

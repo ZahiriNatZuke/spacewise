@@ -86,7 +86,7 @@ export interface MockControls {
   /** Emits `scan://progress` for the current scan. */
   emitProgress(partial?: Partial<ProgressEvent>): void;
   /** Emits `scan://finished` and, when completed, makes the scan readable. */
-  finishScan(outcome?: ScanOutcome, message?: string): void;
+  finishScan(outcome?: ScanOutcome, message?: string, reason?: FinishedEvent['reason']): void;
   /** While true, the scheduling commands answer `UnsupportedInPortable` (REQ-079). */
   setPortable(portable: boolean): void;
   /** What Windows reports about its accent and its materials. */
@@ -135,8 +135,12 @@ export interface MockOptions {
   savedScans?: readonly string[];
   /** Add two `elevated` candidates (the same rule twice plus another), default false. */
   elevatedCandidates?: boolean;
+  /** A new install: the welcome has not been seen yet (default false). */
+  firstRun?: boolean;
   /** The administrator helper exists (default true). */
   elevationAvailable?: boolean;
+  /** The folder of the app is open to other accounts: nothing is elevated from there (default false). */
+  elevationBlocked?: boolean;
   /** Command rules whose tool is not on the computer: rule id → tool name (default none). */
   missingTools?: Readonly<Record<string, string>>;
   /** Tools the user allowed (default none). */
@@ -628,7 +632,8 @@ export function createMockIpc(options: MockOptions = {}): MockIpc {
     ...(options.permanentDeleteCandidate ? [PERMANENT_CANDIDATE] : []),
     ...(options.elevatedCandidates ? ELEVATED_CANDIDATES : []),
   ];
-  let elevationOn = options.elevationAvailable ?? true;
+  const elevationBlocked = options.elevationBlocked ?? false;
+  let elevationOn = !elevationBlocked && (options.elevationAvailable ?? true);
   const { byId } = buildTree();
   const fileCount = [...byId.values()].filter((n) => n.kind === 'file').length;
   const protectedZones = (): ProtectedZoneDto[] =>
@@ -736,7 +741,7 @@ export function createMockIpc(options: MockOptions = {}): MockIpc {
   }
   let planCounter = 0;
   let settings: Settings = {
-    version: 6,
+    version: 7,
     markers: {},
     updates_enabled: true,
     language: 'es',
@@ -745,6 +750,7 @@ export function createMockIpc(options: MockOptions = {}): MockIpc {
     crash_reports: 'ask',
     material: 'solid',
     exclusions: [],
+    welcome_seen: !(options.firstRun ?? false),
   };
   let history: ScanHistoryDto = mockHistory();
   let nextPickedFolder: string | null = null;
@@ -957,7 +963,11 @@ export function createMockIpc(options: MockOptions = {}): MockIpc {
       handler(event);
     });
   };
-  const finishScan = (outcome: ScanOutcome = 'completed', message?: string): void => {
+  const finishScan = (
+    outcome: ScanOutcome = 'completed',
+    message?: string,
+    reason?: FinishedEvent['reason'],
+  ): void => {
     const finishedAt = Date.now();
     const saveError = outcome === 'completed' ? nextSaveError : null;
     if (outcome === 'completed' && mapping) {
@@ -976,6 +986,7 @@ export function createMockIpc(options: MockOptions = {}): MockIpc {
       finished_at_ms: finishedAt,
       elevated: elevatedScans.has(currentScan),
       ...(message === undefined ? {} : { message }),
+      ...(reason === undefined ? {} : { reason }),
     };
     finishedListeners.forEach((handler) => {
       handler(event);
@@ -1174,6 +1185,11 @@ export function createMockIpc(options: MockOptions = {}): MockIpc {
       enter('elevation_available');
       return Promise.resolve(elevationOn);
     },
+    elevationStatus() {
+      enter('elevation_status');
+      if (elevationBlocked) return Promise.resolve('open_folder');
+      return Promise.resolve(elevationOn ? 'ready' : 'missing');
+    },
     runElevatedRules(scanId, candidateIds) {
       enter('run_elevated_rules', { scanId, candidateIds });
       if (candidateIds.length === 0 || new Set(candidateIds).size !== candidateIds.length) {
@@ -1276,6 +1292,14 @@ export function createMockIpc(options: MockOptions = {}): MockIpc {
       if (Object.keys(next.markers).length > 16) {
         throw new IpcError('InvalidArgument', 'demasiados marcadores');
       }
+      // Like the backend: the page keeps a stored marker folder or removes it; a new one only
+      // enters through `pickMarkerFolder`.
+      if (Object.entries(next.markers).some(([name, value]) => settings.markers[name] !== value)) {
+        throw new IpcError(
+          'InvalidArgument',
+          'la carpeta de un marcador solo se cambia con el selector de carpetas',
+        );
+      }
       if (typeof next.updates_enabled !== 'boolean') {
         throw new IpcError('InvalidArgument', 'ajuste de actualizaciones no válido');
       }
@@ -1307,6 +1331,8 @@ export function createMockIpc(options: MockOptions = {}): MockIpc {
         crash_reports: settings.crash_reports,
         material: next.material,
         exclusions: next.exclusions.map((p) => p.trim().replace(/\//g, '\\').replace(/\\+$/, '')),
+        // Como el backend: una vez cerrada, la bienvenida no vuelve.
+        welcome_seen: settings.welcome_seen || next.welcome_seen,
       };
       if (material !== settings.material) tellAppearance();
       // REQ-097: como el backend, otras exclusiones recalculan las recomendaciones en memoria (aquí
@@ -1702,6 +1728,8 @@ export function createMockIpc(options: MockOptions = {}): MockIpc {
     createScheduled(input) {
       enter('create_scheduled', { input });
       guardPortable();
+      // Like the backend: saving a task that cleans asks in a native window.
+      if (input.mode === 'clean') guardDialog();
       taskCounter += 1;
       const task = buildTask(`tarea-${taskCounter}`, input);
       tasks.set(task.id, task);
@@ -1711,6 +1739,7 @@ export function createMockIpc(options: MockOptions = {}): MockIpc {
       enter('update_scheduled', { taskId, input });
       guardPortable();
       if (!tasks.has(taskId)) throw new IpcError('NotFound', 'la tarea no existe');
+      if (input.mode === 'clean') guardDialog();
       const task = buildTask(taskId, input);
       tasks.set(taskId, task);
       return Promise.resolve(structuredClone(task));

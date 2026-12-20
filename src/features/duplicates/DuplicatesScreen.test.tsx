@@ -130,7 +130,7 @@ describe('Duplicados: enviar copias (REQ-096)', () => {
     await search(user);
     const personal = box(/Downloads.viaje\.mp4/);
     expect(personal.disabled).toBe(true);
-    expect(screen.getByText(/necesita el modo experto/)).toBeTruthy();
+    expect(screen.getByText(/no se ofrece por seguridad/)).toBeTruthy();
 
     await user.click(box(/fotos\.zip/));
     expect(box(/fotos \(2\)\.zip/).disabled).toBe(true);

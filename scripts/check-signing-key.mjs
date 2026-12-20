@@ -1,68 +1,107 @@
 #!/usr/bin/env node
-// La clave privada del updater (TAURI_SIGNING_PRIVATE_KEY) solo puede estar en el `env` de un paso
-// que firma, nunca en el de un paso que ejecuta codigo de terceros ni en el del job o del workflow
-// (hallazgo H1 de la auditoria). Reglas:
-//  - la clave no aparece en el `env` raiz ni en el `env` de un job;
-//  - un paso que lleva la clave no ejecuta `pnpm install`, `tauri build`, `vite`, `cargo build`,
-//    `cargo test` (ni sus parientes cercanos).
-// Analisis por lineas, con el mismo estilo de YAML simple que check-workflows.mjs.
-// Uso: node scripts/check-signing-key.mjs [directorioRaiz]
-// Salida: 0 si cumple, 1 si no cumple.
+// The updater private key (TAURI_SIGNING_PRIVATE_KEY) signs the updates every installed copy
+// accepts, so it must never share a machine with code of third parties (audit finding H1 and the
+// 0.5.3 review). Rules, per job of every workflow:
+//  - the key is never in the `env` of the workflow or of a job: only in the `env` of a step;
+//  - a job that holds the key is a clean one: it does not check out the repository, does not use
+//    a package manager or a build tool (pnpm, npm, npx, node, cargo, tauri build, vite) and uses no
+//    action other than downloading and uploading artifacts;
+//  - that job checks the SHA-256 of what it downloads (`sha256sum --check`) before it signs.
+// Line-based analysis, in the same simple YAML style check-workflows.mjs understands.
+// Use: node scripts/check-signing-key.mjs [rootDir]
+// Exit: 0 when it holds, 1 when it does not.
 
-import { readFileSync, readdirSync, existsSync } from 'node:fs';
+import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 
-const root = resolve(process.argv[2] ?? join(import.meta.dirname, '..'));
-const dir = join(root, '.github', 'workflows');
 const KEY = /TAURI_SIGNING_PRIVATE_KEY/;
 const FORBIDDEN =
-  /\bpnpm\s+(?:install|i|add|build|test|dev|run|exec|dlx)\b|\bnpm\s+(?:install|ci|run|exec)\b|\bnpx\b|\btauri\s+build\b|\bvite\b|\bcargo\s+(?:build|test|check|clippy|run|install)\b/;
+  /\bpnpm\b|\bnpm\b|\byarn\b|\bnpx\b|\bnode\s|\btauri\s+build\b|\bvite\b|\bcargo\s+[a-z]|\bgit\s+clone\b|\bgh\s+repo\b|\bpython3?\b|\|\s*(?:ba)?sh\b|secrets:\s*inherit|toJSON\(\s*secrets\s*\)/;
+/** Actions a signing job may use: they only move artifacts between jobs. */
+const ALLOWED_ACTIONS = /^actions\/(?:download-artifact|upload-artifact)@/;
+const HASH_CHECK = /\bsha256sum\s+(?:--check|-c)\b/;
 
-const files = existsSync(dir) ? readdirSync(dir).filter((n) => /\.ya?ml$/.test(n)) : [];
-const findings = [];
-
-for (const name of files) {
-  const lines = readFileSync(join(dir, name), 'utf8').split(/\r?\n/);
-  let steps = []; // { start, lines: [{ n, text }] }
-  let current = null;
-  const outside = []; // lineas con la clave fuera de un paso
-  lines.forEach((raw, idx) => {
+/** Findings of one workflow text. Exported for the tests. */
+export function findingsOf(name, text) {
+  const findings = [];
+  const jobs = []; // { name, start, lines: [{ n, text, inStep }] }
+  let inJobs = false;
+  let job = null;
+  let inStep = false;
+  text.split(/\r?\n/).forEach((raw, idx) => {
     if (/^\s*#/.test(raw) || raw.trim() === '') return;
-    const text = raw.replace(/\s+#.*$/, '');
-    const indent = /^ */.exec(text)[0].length;
-    if (/^ {6}- /.test(text)) {
-      current = { start: idx + 1, lines: [] };
-      steps.push(current);
-    } else if (indent < 6) {
-      current = null;
+    const line = raw.replace(/\s+#.*$/, '');
+    const indent = /^ */.exec(line)[0].length;
+    const n = idx + 1;
+    if (indent === 0) {
+      inJobs = /^jobs:\s*$/.test(line);
+      job = null;
+    } else if (inJobs && indent === 2 && /^ {2}[\w-]+:\s*$/.test(line)) {
+      job = { name: line.trim().slice(0, -1), start: n, lines: [] };
+      jobs.push(job);
+      inStep = false;
+      return;
     }
-    if (current) current.lines.push({ n: idx + 1, text });
-    else if (KEY.test(text)) outside.push({ n: idx + 1, text });
+    if (job === null) {
+      if (KEY.test(line)) {
+        findings.push(
+          `${name}:${n}: the updater key is in the env of the workflow: it may only be in the env of a signing step`,
+        );
+      }
+      return;
+    }
+    if (/^ {6}- /.test(line)) inStep = true;
+    else if (indent < 6) inStep = false;
+    job.lines.push({ n, text: line, inStep });
   });
-  for (const o of outside) {
-    findings.push(
-      `${name}:${o.n}: la clave del updater esta en el env del job o del workflow, solo puede ir en el env de un paso que firma`,
-    );
-  }
-  for (const s of steps) {
-    if (!s.lines.some((l) => KEY.test(l.text))) continue;
-    for (const l of s.lines) {
-      if (/^\s*-?\s*(?:name|env):/.test(l.text)) continue;
-      if (/^\s*[A-Z_]+:\s/.test(l.text) && !/^\s*run:/.test(l.text)) continue;
+
+  for (const j of jobs) {
+    if (!j.lines.some((l) => KEY.test(l.text))) continue;
+    for (const l of j.lines) {
+      if (KEY.test(l.text) && !l.inStep) {
+        findings.push(
+          `${name}:${l.n}: the updater key is in the env of the job «${j.name}»: it may only be in the env of a signing step`,
+        );
+      }
+      const uses = /^\s*(?:-\s*)?uses:\s*(\S+)/.exec(l.text);
+      if (uses && !ALLOWED_ACTIONS.test(uses[1])) {
+        findings.push(
+          `${name}:${l.n}: the job «${j.name}» holds the updater key and uses ${uses[1]}: a signing job only downloads and uploads artifacts`,
+        );
+      }
+      // The names of steps and of variables are not commands.
+      if (/^\s*-?\s*name:/.test(l.text)) continue;
       if (FORBIDDEN.test(l.text)) {
         findings.push(
-          `${name}:${l.n}: el paso que empieza en la linea ${s.start} lleva la clave del updater y ejecuta codigo de terceros (${l.text.trim()})`,
+          `${name}:${l.n}: the job «${j.name}» holds the updater key and runs code of the project or of third parties (${l.text.trim()})`,
         );
       }
     }
+    if (!j.lines.some((l) => HASH_CHECK.test(l.text))) {
+      findings.push(
+        `${name}:${j.start}: the job «${j.name}» holds the updater key and does not check the SHA-256 of its signer (sha256sum --check)`,
+      );
+    }
   }
+  return findings;
 }
 
-if (findings.length > 0) {
-  console.error('FALLO check-signing-key:');
-  for (const f of findings) console.error(`  - ${f}`);
-  process.exit(1);
+function main() {
+  const root = resolve(process.argv[2] ?? join(import.meta.dirname, '..'));
+  const dir = join(root, '.github', 'workflows');
+  const files = existsSync(dir) ? readdirSync(dir).filter((n) => /\.ya?ml$/.test(n)) : [];
+  const findings = files.flatMap((name) => findingsOf(name, readFileSync(join(dir, name), 'utf8')));
+  if (findings.length > 0) {
+    console.error('FALLO check-signing-key:');
+    for (const f of findings) console.error(`  - ${f}`);
+    return 1;
+  }
+  console.log(
+    `OK check-signing-key: ${files.length} workflow(s), la clave del updater solo esta en un job limpio que firma.`,
+  );
+  return 0;
 }
-console.log(
-  `OK check-signing-key: ${files.length} workflow(s), la clave del updater solo esta en pasos de firma.`,
-);
+
+if (process.argv[1] && import.meta.filename === process.argv[1]) {
+  process.exit(main());
+}

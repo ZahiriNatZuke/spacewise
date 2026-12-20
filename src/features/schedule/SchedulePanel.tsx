@@ -338,6 +338,9 @@ export function SchedulePanel({ api, drive, scanId, onBack }: SchedulePanelProps
       setEditing(null);
       await refresh();
     } catch (error) {
+      // «Cancelar» en la ventana de Windows que confirma una tarea que limpia: no es un fallo, el
+      // formulario sigue abierto con lo escrito.
+      if (error instanceof IpcError && error.code === 'Cancelled') return;
       setFailure(errorDetail(error) || t('schedule.error.save'));
     } finally {
       setBusy(false);

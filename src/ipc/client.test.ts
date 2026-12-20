@@ -42,7 +42,7 @@ describe('command names', () => {
       .map((m) => m[1])
       .filter((n) => n !== 'splash_painted');
     expect(commandsRs).toContain('"splash_painted"');
-    expect(names).toHaveLength(63);
+    expect(names).toHaveLength(64);
     expect([...COMMANDS]).toEqual(names);
   });
 });
@@ -54,6 +54,7 @@ describe('client calls invoke with the exact name and arguments', () => {
     ['startCloudScan', (c) => c.startCloudScan('G'), 'start_cloud_scan', { letter: 'G' }],
     ['startScanElevated', (c) => c.startScanElevated('C'), 'start_scan_elevated', { letter: 'C' }],
     ['elevationAvailable', (c) => c.elevationAvailable(), 'elevation_available', undefined],
+    ['elevationStatus', (c) => c.elevationStatus(), 'elevation_status', undefined],
     [
       'runElevatedRules',
       (c) => c.runElevatedRules(7, [1, 2]),
@@ -93,6 +94,7 @@ describe('client calls invoke with the exact name and arguments', () => {
           crash_reports: 'ask',
           material: 'solid',
           exclusions: [],
+          welcome_seen: true,
         }),
       'set_settings',
       {
@@ -106,6 +108,7 @@ describe('client calls invoke with the exact name and arguments', () => {
           crash_reports: 'ask',
           material: 'solid',
           exclusions: [],
+          welcome_seen: true,
         },
       },
     ],

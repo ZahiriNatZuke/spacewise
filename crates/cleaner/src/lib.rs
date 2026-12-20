@@ -1,6 +1,7 @@
 //! Spacewise cleaner crate.
 
 pub mod child_env;
+pub mod closed_folder;
 pub mod command;
 pub mod data_dir;
 pub mod decide;

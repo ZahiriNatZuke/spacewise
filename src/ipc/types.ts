@@ -158,6 +158,13 @@ export type Method = 'command' | 'delete' | 'recycle';
 export type InformativeReason =
   'removable_volume' | 'network_volume' | 'requires_admin' | 'dangerous';
 
+/**
+ * `ready`: administrator actions can be offered. `missing`: there is no helper next to the app.
+ * `open_folder`: other accounts of the PC can write the folder of the app (or its volume has no
+ * permissions), so nothing is ever started with administrator rights from there.
+ */
+export type ElevationStatus = 'ready' | 'missing' | 'open_folder';
+
 export type ElevatedResultKind = 'done' | 'partial' | 'nothing' | 'in_use' | 'failed' | 'cancelled';
 
 /** Outcome of one rule run with administrator permissions (the unit is the rule). */
@@ -273,7 +280,7 @@ export interface RecommendationsPage {
   estimated_from_ms?: number;
 }
 
-/** Settings file contents (format version 5): markers, switches and exclusions. */
+/** Settings file contents (format version 7): markers, switches and exclusions. */
 export interface Settings {
   version: number;
   markers: Record<string, string>;
@@ -294,6 +301,8 @@ export interface Settings {
    * variables such as `%LOCALAPPDATA%`. Saved in normalized form; they only add protection.
    */
   exclusions: string[];
+  /** The welcome was shown and closed: it never comes back. A new install starts with `false`. */
+  welcome_seen: boolean;
 }
 
 export type Material = 'solid' | 'mica' | 'acrylic';
@@ -316,7 +325,7 @@ export interface AboutDto {
 }
 
 /** Pages the app may open. The UI sends the name; the backend owns the address (REQ-011). */
-export type LinkId = 'repo' | 'bug' | 'idea' | 'license';
+export type LinkId = 'repo' | 'bug' | 'idea' | 'license' | 'guide_es' | 'guide_en';
 
 export type CrashPermission = 'ask' | 'always' | 'never';
 export type CrashAnswer = 'once' | 'always' | 'never';
@@ -727,6 +736,11 @@ export interface FinishedEvent {
   finished_at_ms: number;
   /** Read with administrator permissions; `false` when the normal scan stood in. */
   elevated: boolean;
+  /**
+   * Only on a failed scan with a cause the person can act on: `drive_gone`, the drive stopped
+   * answering or was removed while it was read.
+   */
+  reason?: 'drive_gone';
 }
 
 /**
@@ -1064,8 +1078,10 @@ export interface IpcApi {
    * by its id; it cannot be cleaned, is not saved, and the scan in memory stays.
    */
   startCloudScan(letter: string): Promise<ScanStarted>;
-  /** The helper that runs administrator actions exists next to the app. */
+  /** The helper that runs administrator actions exists next to the app and can be started. */
   elevationAvailable(): Promise<boolean>;
+  /** Why administrator actions can or cannot be offered. */
+  elevationStatus(): Promise<ElevationStatus>;
   /** Runs the rules of these `elevated` candidates; Windows asks for permission first. */
   runElevatedRules(scanId: number, candidateIds: number[]): Promise<ElevatedReportDto>;
   cancelScan(scanId: number): Promise<void>;

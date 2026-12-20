@@ -166,7 +166,7 @@ pub fn set_settings<R: Runtime>(
     settings: Settings,
 ) -> IpcResult<SettingsDto> {
     let saved = guard::run(|| {
-        app::set_settings_notify(&state, &settings, &|event| {
+        app::set_settings_from_ui(&state, &settings, &|event| {
             emit_recommendations(&app, event);
         })
     });
@@ -522,6 +522,15 @@ pub fn elevation_available(state: State<'_, AppState>) -> IpcResult<bool> {
     guard::run(|| Ok(elevated::elevation_available(&state)))
 }
 
+/// Whether administrator actions can be offered and, if not, why (no helper, or a folder that
+/// other accounts can write).
+#[tauri::command(async)]
+pub fn elevation_status(
+    state: State<'_, AppState>,
+) -> IpcResult<crate::helper_client::ElevationStatus> {
+    guard::run(|| Ok(elevated::elevation_status(&state)))
+}
+
 /// Opens the native confirmation and the UAC prompt, and waits for the helper (async pool).
 #[tauri::command(async)]
 pub fn run_elevated_rules<R: Runtime>(
@@ -645,6 +654,7 @@ pub const COMMAND_NAMES: &[&str] = &[
     "cancel_duplicates",
     "recycle_duplicates",
     "elevation_available",
+    "elevation_status",
     "run_elevated_rules",
     "start_scan_elevated",
     "get_appearance",

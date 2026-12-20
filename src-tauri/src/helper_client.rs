@@ -8,10 +8,32 @@ use spacewise_scanner::cancel::CancelToken;
 use spacewise_scanner::mft::DirListing;
 use spacewise_scanner::usn::{Changes, JournalCursor};
 
+/// Whether administrator actions can be offered (the answer of `elevation_status`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ElevationStatus {
+    /// The helper is there and can be started.
+    Ready,
+    /// There is no helper next to the app.
+    Missing,
+    /// Other accounts can write the folder of the app (or its volume has no permissions): the
+    /// helper is never started with administrator rights from there.
+    OpenFolder,
+}
+
 /// How to get a helper.
 pub trait Elevation: Send + Sync {
-    /// The helper is installed next to the app.
+    /// The helper is installed next to the app and can be started.
     fn available(&self) -> bool;
+
+    /// Why it can or cannot be started. A double only has to say `available`.
+    fn status(&self) -> ElevationStatus {
+        if self.available() {
+            ElevationStatus::Ready
+        } else {
+            ElevationStatus::Missing
+        }
+    }
 
     /// Starts it, only for the orders of `scope`: Windows shows the UAC prompt. Blocks until the
     /// user answers.
@@ -84,7 +106,15 @@ pub struct SystemElevation;
 
 impl Elevation for SystemElevation {
     fn available(&self) -> bool {
-        launch::installed_helper().is_some()
+        self.status() == ElevationStatus::Ready
+    }
+
+    fn status(&self) -> ElevationStatus {
+        match launch::helper_state() {
+            launch::HelperState::Ready(_) => ElevationStatus::Ready,
+            launch::HelperState::Missing => ElevationStatus::Missing,
+            launch::HelperState::OpenFolder => ElevationStatus::OpenFolder,
+        }
     }
 
     fn open(&self, scope: &Scope) -> Result<Box<dyn ElevatedSession>, HelperError> {

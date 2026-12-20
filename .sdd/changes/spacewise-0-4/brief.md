@@ -73,3 +73,4 @@ stopped and what remains. -->
   pida: publicación (T23).
 - 2026-12-14: por orden del usuario no queda ningún defecto conocido aceptado: se corrigen la cuenta de la limpieza programada, el tirón
   de la primera animación, los tonos grises, las carpetas mixtas y la casilla de patrones.
+- 2026-12-19: cierre del registro. La 0.4.0 se publicó el 2026-12-14 16:35 (hora de Uruguay) con el flujo de publicación en verde (run 49372284173): instalador, portable, firmas, sumas y SBOM. La revisión de interfaz y de seguridad quedó cerrada el 2026-12-14 (`review.md`). Excepción que queda escrita: el Narrador no se llegó a escuchar; los papeles y nombres accesibles se comprueban por programa en el recorrido de la app compilada.

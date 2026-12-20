@@ -2,7 +2,7 @@
 //!
 //! On the user's confirmation the release zip is downloaded by the updater plugin (the only
 //! network path of the app), checked against the updater's public key embedded in
-//! `tauri.conf.json` with the release's `.sig`, and the two executables are unpacked into
+//! `tauri.conf.json` with the release's `.sig`, and the three executables are unpacked into
 //! `<portable>\update\`. Nothing next to the running executables changes then. At the next start,
 //! before any window or single-instance check, [`apply_staged`] swaps the executables: each one is
 //! renamed to `.old` and the new one moved in; if any step fails, every rename is undone and the
@@ -19,7 +19,7 @@ pub const UPDATE_DIR: &str = "update";
 /// Written last when staging, with the version: an update without it is incomplete.
 pub const READY_FILE: &str = "ready";
 /// The executables the portable zip carries and the swap replaces.
-pub const EXECUTABLES: [&str; 2] = ["Spacewise.exe", "spacewise-cli.exe"];
+pub const EXECUTABLES: [&str; 3] = ["Spacewise.exe", "spacewise-cli.exe", "spacewise-helper.exe"];
 /// Suffix of the replaced executables, removed at the following start.
 const OLD_SUFFIX: &str = ".old";
 /// Largest executable accepted from the zip.
@@ -135,7 +135,7 @@ fn io_error(e: &dyn std::fmt::Display) -> PortableUpdateError {
 }
 
 /// Unpacks the executables of a verified zip into `exe_dir\update\` and writes `ready` last. Any
-/// earlier `update\` is replaced. Only the two executables are taken; both must be there.
+/// earlier `update\` is replaced. Only the three executables are taken; all must be there.
 ///
 /// # Errors
 /// `BadPackage` (not a zip, an executable missing or too large) or `Io`.
@@ -185,6 +185,8 @@ pub trait SwapFs {
     /// The folder could not be removed.
     fn remove_dir_all(&self, path: &Path) -> io::Result<()>;
     fn read_to_string(&self, path: &Path) -> Option<String>;
+    /// Whether only the user, SYSTEM and Administrators can write `path`.
+    fn closed_to_others(&self, path: &Path) -> bool;
 }
 
 /// The real file system.
@@ -206,6 +208,9 @@ impl SwapFs for SystemSwapFs {
     }
     fn read_to_string(&self, path: &Path) -> Option<String> {
         std::fs::read_to_string(path).ok()
+    }
+    fn closed_to_others(&self, path: &Path) -> bool {
+        spacewise_cleaner::closed_folder::closed_to_others(path)
     }
 }
 
@@ -254,6 +259,11 @@ pub fn apply_staged(fs: &dyn SwapFs, exe_dir: &Path) -> ApplyOutcome {
         let _ = fs.remove_dir_all(&dir);
         return ApplyOutcome::Discarded;
     };
+    if staged_by_someone_else(fs, exe_dir, &dir) {
+        tracing::warn!("la actualización preparada admite escritura de otras cuentas; se descarta");
+        let _ = fs.remove_dir_all(&dir);
+        return ApplyOutcome::Discarded;
+    }
     remove_old(fs, exe_dir);
     let outcome = match swap(fs, exe_dir, &dir) {
         Ok(()) => ApplyOutcome::Applied(version),
@@ -266,6 +276,18 @@ pub fn apply_staged(fs: &dyn SwapFs, exe_dir: &Path) -> ApplyOutcome {
         tracing::warn!(%error, "no se pudo borrar la carpeta de la actualización");
     }
     outcome
+}
+
+/// The folder of the copy is closed to other accounts, but the staged update is not: someone gave
+/// it wider permissions, so its executables are not trusted. When the folder of the copy is
+/// itself open (a USB stick in exFAT, a shared folder), there is nothing to protect here and the
+/// update goes on as always: the portable copy runs from any folder.
+fn staged_by_someone_else(fs: &dyn SwapFs, exe_dir: &Path, staged: &Path) -> bool {
+    fs.closed_to_others(exe_dir)
+        && !(fs.closed_to_others(staged)
+            && EXECUTABLES
+                .iter()
+                .all(|name| fs.closed_to_others(&staged.join(name))))
 }
 
 fn swap(fs: &dyn SwapFs, exe_dir: &Path, staged: &Path) -> io::Result<()> {
@@ -433,7 +455,13 @@ mod tests {
     #[test]
     fn staging_takes_only_the_executables() {
         let dir = tempfile::tempdir().unwrap();
-        let zip = zip_with(&["LEEME.txt", "Spacewise.exe", "spacewise-cli.exe", "LICENSE"]);
+        let zip = zip_with(&[
+            "LEEME.txt",
+            "Spacewise.exe",
+            "spacewise-cli.exe",
+            "spacewise-helper.exe",
+            "LICENSE",
+        ]);
         stage(&zip, dir.path(), "0.3.0").unwrap();
         let update = dir.path().join(UPDATE_DIR);
         assert_eq!(
@@ -447,8 +475,12 @@ mod tests {
         assert!(!update.join("LEEME.txt").exists());
         // Nothing next to the executables changed.
         assert!(!dir.path().join("Spacewise.exe").exists());
-        // A zip without the CLI is refused and leaves no `update\`.
-        let short = zip_with(&["Spacewise.exe"]);
+        assert_eq!(
+            std::fs::read(update.join("spacewise-helper.exe")).unwrap(),
+            b"spacewise-helper.exe"
+        );
+        // A zip without the helper is refused and leaves no `update\`.
+        let short = zip_with(&["Spacewise.exe", "spacewise-cli.exe"]);
         assert!(matches!(
             stage(&short, dir.path(), "0.3.0"),
             Err(PortableUpdateError::BadPackage(_))
@@ -462,6 +494,8 @@ mod tests {
         files: RefCell<BTreeMap<PathBuf, String>>,
         renames: RefCell<u32>,
         fail_on: Option<u32>,
+        /// Paths that other accounts can write; everything else is closed.
+        open: Vec<PathBuf>,
     }
 
     impl MemFs {
@@ -475,7 +509,12 @@ mod tests {
                 ),
                 renames: RefCell::new(0),
                 fail_on,
+                open: Vec::new(),
             }
+        }
+        fn open_to_others(mut self, paths: &[&str]) -> Self {
+            self.open = paths.iter().map(PathBuf::from).collect();
+            self
         }
         fn get(&self, p: &str) -> Option<String> {
             self.files.borrow().get(Path::new(p)).cloned()
@@ -513,13 +552,18 @@ mod tests {
         fn read_to_string(&self, path: &Path) -> Option<String> {
             self.files.borrow().get(path).cloned()
         }
+        fn closed_to_others(&self, path: &Path) -> bool {
+            !self.open.iter().any(|open| open == path)
+        }
     }
 
-    const STAGED: [(&str, &str); 5] = [
+    const STAGED: [(&str, &str); 7] = [
         (r"P\Spacewise.exe", "old app"),
         (r"P\spacewise-cli.exe", "old cli"),
+        (r"P\spacewise-helper.exe", "old helper"),
         (r"P\update\Spacewise.exe", "new app"),
         (r"P\update\spacewise-cli.exe", "new cli"),
+        (r"P\update\spacewise-helper.exe", "new helper"),
         (r"P\update\ready", "0.3.0"),
     ];
 
@@ -533,15 +577,68 @@ mod tests {
         );
         assert_eq!(fs.get(r"P\Spacewise.exe").as_deref(), Some("new app"));
         assert_eq!(fs.get(r"P\spacewise-cli.exe").as_deref(), Some("new cli"));
+        assert_eq!(
+            fs.get(r"P\spacewise-helper.exe").as_deref(),
+            Some("new helper")
+        );
         assert_eq!(fs.get(r"P\Spacewise.exe.old").as_deref(), Some("old app"));
+        assert_eq!(
+            fs.get(r"P\spacewise-helper.exe.old").as_deref(),
+            Some("old helper")
+        );
         assert!(!fs.exists(Path::new(r"P\update")));
+    }
+
+    /// A copy that has no helper yet (one made by a version that did not carry it) gets it.
+    #[test]
+    fn a_copy_without_the_helper_gets_it() {
+        let files: Vec<(&str, &str)> = STAGED
+            .iter()
+            .copied()
+            .filter(|(path, _)| *path != r"P\spacewise-helper.exe")
+            .collect();
+        let fs = MemFs::with(&files, None);
+        assert_eq!(
+            apply_staged(&fs, Path::new("P")),
+            ApplyOutcome::Applied("0.3.0".to_owned())
+        );
+        assert_eq!(
+            fs.get(r"P\spacewise-helper.exe").as_deref(),
+            Some("new helper")
+        );
+    }
+
+    /// In a folder closed to other accounts, an `update\` that others can write is dropped, and
+    /// so is one with a single executable they can write. In an open folder (exFAT, a shared
+    /// one) the update is applied as always.
+    #[test]
+    fn a_staged_update_others_can_write_is_dropped_in_a_closed_folder() {
+        for open in [r"P\update", r"P\update\spacewise-helper.exe"] {
+            let fs = MemFs::with(&STAGED, None).open_to_others(&[open]);
+            assert_eq!(
+                apply_staged(&fs, Path::new("P")),
+                ApplyOutcome::Discarded,
+                "{open}"
+            );
+            assert_eq!(fs.get(r"P\Spacewise.exe").as_deref(), Some("old app"));
+            assert_eq!(
+                fs.get(r"P\spacewise-helper.exe").as_deref(),
+                Some("old helper")
+            );
+            assert!(!fs.exists(Path::new(r"P\update")));
+        }
+        let everywhere = MemFs::with(&STAGED, None).open_to_others(&["P", r"P\update"]);
+        assert_eq!(
+            apply_staged(&everywhere, Path::new("P")),
+            ApplyOutcome::Applied("0.3.0".to_owned())
+        );
     }
 
     /// REQ-101: a failure at any step of the swap leaves the old executables in place.
     #[test]
     fn req101_swap_failure_keeps_the_old_executables() {
-        // Renames: 1-2 old ones out, 3-4 new ones in.
-        for fail_on in 1..=4 {
+        // Renames: 1-3 old ones out, 4-6 new ones in.
+        for fail_on in 1..=6 {
             let fs = MemFs::with(&STAGED, Some(fail_on));
             let outcome = apply_staged(&fs, Path::new("P"));
             assert!(
@@ -558,17 +655,22 @@ mod tests {
                 Some("old cli"),
                 "{fail_on}"
             );
+            assert_eq!(
+                fs.get(r"P\spacewise-helper.exe").as_deref(),
+                Some("old helper"),
+                "{fail_on}"
+            );
             assert!(!fs.exists(Path::new(r"P\update")));
         }
     }
 
     #[test]
     fn an_incomplete_update_is_dropped() {
-        let fs = MemFs::with(&STAGED[..4], None);
+        let fs = MemFs::with(&STAGED[..6], None);
         assert_eq!(apply_staged(&fs, Path::new("P")), ApplyOutcome::Discarded);
         assert_eq!(fs.get(r"P\Spacewise.exe").as_deref(), Some("old app"));
         assert!(!fs.exists(Path::new(r"P\update")));
-        let none = MemFs::with(&STAGED[..2], None);
+        let none = MemFs::with(&STAGED[..3], None);
         assert_eq!(apply_staged(&none, Path::new("P")), ApplyOutcome::Nothing);
     }
 }

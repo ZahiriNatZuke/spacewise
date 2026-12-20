@@ -224,7 +224,7 @@ async function launch() {
   await page.locator('.rail-disk').first().waitFor();
   if ((await page.locator('nav.rail').innerText()).includes('Summary')) {
     await go(5);
-    await button('Español').click();
+    await page.locator('select:has(option[value="es"])').selectOption('es');
     await page.getByRole('heading', { name: 'Ajustes', level: 1 }).waitFor();
   }
 }

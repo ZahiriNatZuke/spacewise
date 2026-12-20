@@ -53,7 +53,10 @@ $env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS = "--remote-debugging-port=$Port"
 # as a CI runner, whose window station has no room for a desktop of our own (the app ends with a
 # panic there).
 if ($env:SPACEWISE_E2E_PLAIN -eq '1') {
-  $process = Start-Process -FilePath (Resolve-Path $Exe).Path -PassThru
+  # Not Start-Process: it goes through the shell, and the app would not get the variable above.
+  $start = [System.Diagnostics.ProcessStartInfo]::new((Resolve-Path $Exe).Path)
+  $start.UseShellExecute = $false
+  $process = [System.Diagnostics.Process]::Start($start)
 } else {
   $process = Get-Process -Id ([HiddenDesktop]::Start((Resolve-Path $Exe).Path, 'spacewise-e2e'))
 }

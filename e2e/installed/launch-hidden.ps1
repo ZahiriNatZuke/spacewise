@@ -21,6 +21,18 @@ public static class HiddenDesktop {
   struct PROCESS_INFORMATION { public IntPtr hProcess, hThread; public int pid, tid; }
   [DllImport("user32", CharSet = CharSet.Unicode, SetLastError = true)]
   static extern IntPtr CreateDesktopW(string name, IntPtr device, IntPtr mode, int flags, uint access, IntPtr sa);
+  [DllImport("user32", SetLastError = true)]
+  static extern IntPtr GetProcessWindowStation();
+  [DllImport("user32", CharSet = CharSet.Unicode, SetLastError = true)]
+  static extern bool GetUserObjectInformationW(IntPtr h, int index, System.Text.StringBuilder info, int length, out int needed);
+  // The window station of this process: "WinSta0" for someone at the computer, another one for a
+  // service such as a CI runner. A desktop only exists inside the station that created it.
+  static string Station() {
+    var name = new System.Text.StringBuilder(256);
+    int needed;
+    if (!GetUserObjectInformationW(GetProcessWindowStation(), 2, name, name.Capacity * 2, out needed)) throw new Win32Exception();
+    return name.ToString();
+  }
   [DllImport("kernel32", CharSet = CharSet.Unicode, SetLastError = true)]
   static extern bool CreateProcessW(string app, string cmd, IntPtr pa, IntPtr ta, bool inherit, uint flags,
     IntPtr env, string cwd, ref STARTUPINFO si, out PROCESS_INFORMATION pi);
@@ -28,7 +40,7 @@ public static class HiddenDesktop {
     const uint GENERIC_ALL = 0x10000000;
     // The handle stays open while this process lives.
     if (CreateDesktopW(desktop, IntPtr.Zero, IntPtr.Zero, 0, GENERIC_ALL, IntPtr.Zero) == IntPtr.Zero) throw new Win32Exception();
-    var si = new STARTUPINFO { lpDesktop = "WinSta0\\" + desktop };
+    var si = new STARTUPINFO { lpDesktop = Station() + "\\" + desktop };
     si.cb = Marshal.SizeOf(si);
     PROCESS_INFORMATION pi;
     if (!CreateProcessW(exe, null, IntPtr.Zero, IntPtr.Zero, false, 0, IntPtr.Zero, null, ref si, out pi)) throw new Win32Exception();

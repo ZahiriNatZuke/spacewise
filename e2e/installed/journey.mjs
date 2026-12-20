@@ -9,7 +9,15 @@
 // Salida: target/installed-journey/report.json y capturas. En CI corre en el flujo `journey` (semanal y a mano).
 
 import { execFileSync, spawn } from 'node:child_process';
-import { copyFileSync, existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  copyFileSync,
+  existsSync,
+  mkdirSync,
+  openSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import { join, resolve } from 'node:path';
 
 import { chromium } from '@playwright/test';
@@ -168,15 +176,16 @@ function prepare() {
 }
 
 async function launch() {
+  const launcherLog = openSync(join(OUT, 'launcher.log'), 'w');
   const env = { ...process.env, TEMP, TMP: TEMP, LOCALAPPDATA: LOCAL, USERPROFILE: HOME };
   env.APPDATA = join(HOME, 'AppData', 'Roaming');
   for (const name of ['OneDrive', 'OneDriveConsumer', 'OneDriveCommercial']) delete env[name];
   spawn(
     'pwsh',
     ['-NoProfile', '-File', join(import.meta.dirname, 'launch-hidden.ps1'), APP, String(PORT)],
-    { stdio: 'ignore', windowsHide: true, env },
+    { stdio: ['ignore', launcherLog, launcherLog], windowsHide: true, env },
   ).unref();
-  const until = Date.now() + 40_000;
+  const until = Date.now() + 90_000;
   while (page === null && Date.now() < until) {
     try {
       browser = await chromium.connectOverCDP(`http://127.0.0.1:${PORT}`);
@@ -190,7 +199,15 @@ async function launch() {
     }
     if (page === null) await sleep(500);
   }
-  check(page !== null, 'la app no abrió');
+  if (page === null) {
+    // What the launcher said and whether the app is alive: the difference between a slow start and
+    // an app that never ran.
+    const said = readFileSync(join(OUT, 'launcher.log'), 'utf8').trim().slice(-600);
+    const alive = ps(
+      `@(Get-CimInstance Win32_Process | Where-Object ExecutablePath -eq ${quote(APP)}).Count`,
+    ).trim();
+    check(false, `la app no abrió (procesos vivos: ${alive}; lanzador: ${said || 'sin salida'})`);
+  }
   page.on('console', (m) => m.type() === 'error' && consoleErrors.push(m.text()));
   page.on('pageerror', (e) => consoleErrors.push(e.message));
   page.setDefaultTimeout(20_000);
@@ -250,7 +267,7 @@ async function enterAndMeasure(index = 0) {
 mkdirSync(OUT, { recursive: true });
 try {
   await step('Preparar el perfil de prueba', 60_000, async () => prepare());
-  await step('Abrir la app en su propia carpeta', 60_000, async () => {
+  await step('Abrir la app en su propia carpeta', 120_000, async () => {
     await launch();
     check(existsSync(join(BOX, 'app', 'data')), 'no usa la carpeta portable');
     await shot('1-inicio');

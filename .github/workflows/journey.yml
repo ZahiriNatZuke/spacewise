@@ -52,6 +52,14 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'tauri build falló' }
 
       - name: Recorrido sobre la app compilada
+        id: hidden
+        continue-on-error: true
+        run: node e2e/installed/journey.mjs
+
+      - name: Recorrido sobre la app compilada, en el escritorio del runner
+        if: steps.hidden.outcome == 'failure'
+        env:
+          SPACEWISE_E2E_PLAIN: '1'
         run: node e2e/installed/journey.mjs
 
       - name: Subir el informe y las capturas del recorrido

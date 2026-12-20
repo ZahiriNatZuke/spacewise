@@ -471,6 +471,15 @@ input[type='checkbox']:disabled {
   height: 100%;
 }
 
+/* The real app and the example of the tour (src/features/tour): one of the two is in sight. */
+.stage {
+  display: contents;
+}
+
+.stage[hidden] {
+  display: none;
+}
+
 /* Frame shown while the language loads: same background and rail as the app, no content. */
 .boot-frame > .rail {
   grid-row: 2;
@@ -789,6 +798,14 @@ input[type='checkbox']:disabled {
   font-weight: var(--font-weight-semibold);
 }
 
+.titlebar-example {
+  padding: 0 var(--space-2);
+  color: var(--color-action-ink);
+  font-weight: var(--font-weight-semibold);
+  background: var(--color-action);
+  border-radius: var(--radius-control);
+}
+
 .titlebar-controls {
   display: flex;
   height: 100%;
@@ -814,6 +831,17 @@ input[type='checkbox']:disabled {
 
 .titlebar-button:focus-visible {
   outline-offset: calc(-1 * var(--stroke-focus));
+}
+
+.titlebar-help[aria-expanded='true'] {
+  color: var(--color-rail-ink);
+  background: var(--color-rail-hover);
+}
+
+.titlebar-button.titlebar-help svg {
+  width: var(--size-help-icon);
+  height: var(--size-help-icon);
+  stroke-linecap: round;
 }
 
 .titlebar-close:hover {

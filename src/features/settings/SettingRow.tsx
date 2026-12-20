@@ -11,15 +11,25 @@ interface SettingRowProps {
   hint?: ReactNode;
   /** Control a la derecha del texto. */
   control?: ReactNode;
+  /** Name of the line for the tour (`data-tour`). */
+  tour?: string;
   /** Lo que va debajo, a todo el ancho: listas, formularios y avisos. */
   children?: ReactNode;
 }
 
 /** Una línea de Ajustes: qué es, qué hace y su control. */
-export function SettingRow({ id, title, level = 3, hint, control, children }: SettingRowProps) {
+export function SettingRow({
+  id,
+  title,
+  level = 3,
+  hint,
+  control,
+  tour,
+  children,
+}: SettingRowProps) {
   const Title = level === 2 ? 'h2' : 'h3';
   return (
-    <section className="settings-section" aria-labelledby={id}>
+    <section className="settings-section" aria-labelledby={id} data-tour={tour}>
       <div className="settings-line">
         <div>
           <Title id={id}>{title}</Title>

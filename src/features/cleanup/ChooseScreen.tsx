@@ -4,7 +4,7 @@ import type { ReactNode } from 'react';
 import { useApp } from '../../app/state';
 import { StateMessage } from '../../components/StateMessage';
 import { useI18n, type MessageKey } from '../../i18n';
-import { pickLocalized } from '../../i18n/format';
+import { zoneKey } from '../rule-texts';
 import type { CandidateDto, DriveDto, ProtectedZoneDto } from '../../ipc/types';
 import { driveDisplayName } from '../../lib/drive-label';
 import { UntrustedText } from '../../lib/UntrustedText';
@@ -59,6 +59,7 @@ function TriCheckbox({
       ref={ref}
       id={id}
       type="checkbox"
+      data-tour="clean-check"
       aria-label={label}
       disabled={disabled}
       checked={checked}
@@ -210,6 +211,7 @@ function Row({ row, sizes, selected, onSelect, initialOpen, tools, children }: R
       <button
         type="button"
         className="clean-open"
+        data-tour="clean-open"
         aria-expanded={open}
         aria-controls={`${id}-paths`}
         aria-label={t('cleanup.foldersOf', { name: untrustedLabel(name) })}
@@ -281,7 +283,7 @@ export function ChooseScreen({
   onSchedule: () => void;
 }) {
   const { api, state, scan, scanLive, cleanup, setPicked, focusHandled } = useApp();
-  const { t, lang, bytes, number } = useI18n();
+  const { t, bytes, number } = useI18n();
   const amount = useAmount();
   const when = useWhen();
   const listRef = useRef<HTMLDivElement>(null);
@@ -417,10 +419,10 @@ export function ChooseScreen({
     );
   };
 
-  const zoneName = (zone: ProtectedZoneDto) =>
-    zone.name_es !== undefined && zone.name_en !== undefined
-      ? pickLocalized({ es: zone.name_es, en: zone.name_en }, lang)
-      : zone.name;
+  const zoneName = (zone: ProtectedZoneDto) => {
+    const known = zoneKey(zone.name);
+    return known === undefined ? zone.name : t(known);
+  };
   const scanButton = canScan(drive) && (
     <button
       type="button"
@@ -455,7 +457,7 @@ export function ChooseScreen({
           )}
         </div>
         <div className="clean-head-actions">
-          <button type="button" onClick={onSchedule}>
+          <button type="button" data-tour="schedule" onClick={onSchedule}>
             {t('cleanup.schedule')}
           </button>
           {scanningHere ? (
@@ -662,6 +664,7 @@ export function ChooseScreen({
               <button
                 type="button"
                 className="btn-primary"
+                data-tour="clean-next"
                 aria-busy={state.preparing || tools.checking || undefined}
                 onClick={() => {
                   if (scanId === null || all === null || state.preparing || tools.checking) return;

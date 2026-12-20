@@ -500,6 +500,17 @@ export function MapChart(props: Props) {
       />
     ));
 
+  /** The piece the tour points at: the biggest folder of this level that can be entered. */
+  const biggest = useMemo(() => {
+    let found: Entry | undefined;
+    for (const key of pieces.keys()) {
+      const entry = index.get(key);
+      if (entry === undefined || entry.depth !== 1 || !canEnter(entry.datum)) continue;
+      if (found === undefined || entry.datum.bytes > found.datum.bytes) found = entry;
+    }
+    return found?.datum.key;
+  }, [pieces, index]);
+
   const now = useMemo(
     () =>
       Array.from(pieces, ([key, geo]) => {
@@ -515,6 +526,7 @@ export function MapChart(props: Props) {
               style={tintStyle(entry.tint)}
               data-key={key}
               data-piece={key}
+              data-tour={key === biggest ? 'map-block' : undefined}
               data-category={d.category}
               data-others={d.isOthers ? 'true' : undefined}
               data-protected={d.protectedZone ? 'true' : undefined}
@@ -531,7 +543,7 @@ export function MapChart(props: Props) {
       }),
     // `overlays` solo depende de `colorPatterns` y de `id`.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [pieces, index, mode, radii, tabStop, selected, labelled, colorPatterns],
+    [pieces, index, mode, radii, tabStop, selected, labelled, colorPatterns, biggest],
   );
 
   const labels = useMemo(

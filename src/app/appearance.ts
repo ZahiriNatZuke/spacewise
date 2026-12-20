@@ -35,8 +35,10 @@ export function useApplyAppearance(
   appearance: AppearanceDto | null,
   accent: AccentChoice,
   scheme: 'light' | 'dark',
+  /** Only the real app dresses `<html>`; the example of the tour takes it as it is. */
+  on = true,
 ) {
-  const color = accent === 'windows' ? (appearance?.accent ?? null) : null;
+  const color = on && accent === 'windows' ? (appearance?.accent ?? null) : null;
   useEffect(() => {
     const colors = color === null ? null : readableAccent(color, scheme);
     if (colors === null) return;
@@ -52,7 +54,7 @@ export function useApplyAppearance(
     };
   }, [color, scheme]);
 
-  const material = appearance?.material ?? 'solid';
+  const material = (on ? appearance?.material : undefined) ?? 'solid';
   useEffect(() => {
     const root = document.documentElement;
     if (material === 'solid') return;

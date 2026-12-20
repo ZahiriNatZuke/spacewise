@@ -1,6 +1,7 @@
 import { Loader } from '../../components/Loader';
 import { useState } from 'react';
 
+import { ruleText } from '../rule-texts';
 import { useI18n } from '../../i18n';
 import { localeOf } from '../../i18n/format';
 import type { CandidateDto, IpcApi } from '../../ipc/types';
@@ -37,7 +38,9 @@ export function Working({ text }: { text: string }) {
  */
 export function ByHand({ candidate, command }: { candidate: CandidateDto; command?: string }) {
   const { lang } = useI18n();
-  const steps = lang === 'es' ? candidate.steps_es : candidate.steps_en;
+  const steps =
+    ruleText(candidate.rule_id, lang, 'steps') ??
+    (lang === 'es' ? candidate.steps_es : candidate.steps_en);
   return (
     <>
       {steps !== undefined && (

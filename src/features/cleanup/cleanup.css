@@ -631,3 +631,19 @@
     flex: 1 1 0;
   }
 }
+
+@media (width < 800px) {
+  .clean-foot {
+    flex-wrap: wrap;
+    gap: var(--space-2) var(--space-4);
+  }
+
+  .clean-foot-text {
+    flex: 1 1 var(--size-foot-text);
+  }
+
+  .clean-foot-acts {
+    flex-wrap: wrap;
+    margin-inline-start: auto;
+  }
+}

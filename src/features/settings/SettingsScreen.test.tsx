@@ -72,7 +72,7 @@ describe('Ajustes: idioma', () => {
     const user = userEvent.setup();
     setup(api);
     await screen.findByRole('heading', { name: 'Tema' });
-    await user.click(screen.getByRole('button', { name: 'English' }));
+    await user.selectOptions(screen.getByRole('combobox', { name: 'Idioma' }), 'English');
     expect(await screen.findByRole('heading', { name: 'Theme' })).toBeTruthy();
   });
 });

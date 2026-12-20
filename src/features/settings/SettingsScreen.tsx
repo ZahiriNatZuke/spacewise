@@ -4,7 +4,7 @@ import { useApp, type AccentChoice, type SizeMode, type ThemeChoice } from '../.
 import { Segmented } from '../../components/Segmented';
 import { StateMessage } from '../../components/StateMessage';
 import { useI18n, type MessageKey } from '../../i18n';
-import { LANGUAGES } from '../../i18n/languages';
+import { isLanguage, LANGUAGES } from '../../i18n/languages';
 import type {
   DeleteLocalDataDto,
   IpcApi,
@@ -215,16 +215,19 @@ export function SettingsScreen() {
               id="settings-language"
               title={t('settings.language.heading')}
               control={
-                <Segmented
-                  label={t('language.label')}
+                <select
+                  aria-label={t('language.label')}
                   value={lang}
-                  onChange={setLang}
-                  options={LANGUAGES.map(({ code, name }) => ({
-                    value: code,
-                    lang: code,
-                    label: name,
-                  }))}
-                />
+                  onChange={(event) => {
+                    if (isLanguage(event.target.value)) setLang(event.target.value);
+                  }}
+                >
+                  {LANGUAGES.map(({ code, name }) => (
+                    <option key={code} value={code} lang={code}>
+                      {name}
+                    </option>
+                  ))}
+                </select>
               }
             />
             <SettingRow

@@ -33,6 +33,7 @@ export function EmptyBinButton({ drive, primary = false }: { drive: DriveDto; pr
       <button
         type="button"
         className={primary ? 'btn-primary' : undefined}
+        data-tour="clean-bin"
         aria-busy={working || undefined}
         onClick={() => {
           if (state.emptying !== null) return;

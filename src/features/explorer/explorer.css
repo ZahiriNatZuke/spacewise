@@ -510,3 +510,15 @@ button.explorer-small-row:hover {
   font-size: var(--font-size-sm);
   color: var(--color-ink-2);
 }
+
+/* Small window (1366x768 at 200 %): the map above, at full width, and its details below. */
+@media (width < 800px) {
+  .explorer-main {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .explorer-chart {
+    min-height: var(--size-map-small);
+    padding-inline-end: 0;
+  }
+}

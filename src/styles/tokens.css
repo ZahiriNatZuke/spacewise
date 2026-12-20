@@ -80,6 +80,12 @@
   --size-btn-primary: 36px;
   --size-btn-sm: 26px;
   --size-dialog: 460px;
+  --size-help: 420px; /* panel de ayuda */
+  --size-map-small: 300px;
+  --size-foot-text: 200px;
+  --size-tour: 340px;
+  --size-tour-small: 224px;
+  --size-help-icon: 14px; /* globo del recorrido */
   --size-form: 560px;
   --size-page: 820px; /* columna de texto de una sola columna (formularios, listas cortas) */
   --size-measure: 72ch; /* medida legible del texto corrido */

@@ -3,8 +3,6 @@ import './segmented.css';
 export interface SegmentedOption<T extends string> {
   value: T;
   label: string;
-  /** Idioma propio de la etiqueta (el nombre de un idioma se escribe en ese idioma). */
-  lang?: string;
 }
 
 interface SegmentedProps<T extends string> {
@@ -42,7 +40,6 @@ export function Segmented<T extends string>({
         <button
           key={option.value}
           type="button"
-          lang={option.lang}
           aria-pressed={value === option.value}
           disabled={disabled}
           onClick={() => onChange(option.value)}

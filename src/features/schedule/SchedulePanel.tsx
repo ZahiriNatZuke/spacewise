@@ -406,7 +406,13 @@ export function SchedulePanel({ api, drive, scanId, onBack }: SchedulePanelProps
       {load.status === 'ready' && tasks.length === 0 && editing === null && (
         <StateMessage
           title={t('schedule.empty')}
-          action={{ label: t('schedule.new'), onClick: startNew, disabled: busy, primary: true }}
+          action={{
+            label: t('schedule.new'),
+            onClick: startNew,
+            disabled: busy,
+            primary: true,
+            tour: 'schedule-new',
+          }}
         />
       )}
 
@@ -562,7 +568,7 @@ export function SchedulePanel({ api, drive, scanId, onBack }: SchedulePanelProps
               />
             </div>
             <div className="sched-col">
-              <fieldset>
+              <fieldset data-tour="schedule-mode">
                 <legend>{t('schedule.mode.label')}</legend>
                 <label>
                   <input

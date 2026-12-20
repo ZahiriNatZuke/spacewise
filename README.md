@@ -22,6 +22,9 @@ Built with Tauri 2, Rust and React.
 - **Protects sensitive folders**: protected areas are measured and shown with a padlock, but never offer actions.
 - **Sends no telemetry.** It only connects to check for updates, which you can turn off, and to send an error report if
   you allow it.
+- **Explains itself.** A guided tour on example data goes through each feature click by click, and the whole guide is in
+  the app, offline.
+- **Speaks English, Spanish, Brazilian Portuguese, French and Italian.**
 - **Works without administrator rights.** Windows' own leftovers need admin rights: they are cleaned only when
   you ask, through a separate helper and after the Windows prompt.
 - **Comes as an installer or as a portable zip** that keeps its data next to the program.
@@ -38,7 +41,8 @@ The screenshots use sample data.
 
 ## Documentation
 
-- [User guide (English)](docs/guide.en.md)
+- User guide: [English](docs/guide.en.md), [Español](docs/guide.es.md), [Português](docs/guide.pt.md),
+  [Français](docs/guide.fr.md), [Italiano](docs/guide.it.md). It is also inside the app: the `?` button or F1
 - [Security policy](SECURITY.md) and [how to report a vulnerability](SECURITY.md#reporting-a-vulnerability)
 - [Privacy](docs/privacy.en.md) (what data is stored and what leaves your machine)
 - [Signing and checking downloads](docs/signing.en.md)
@@ -75,7 +79,7 @@ why and how to verify the file.
 
 ## Status
 
-Spacewise is at version 0.6.0. The [user guide](docs/guide.en.md) describes the app as it
+Spacewise is at version 0.7.0. The [user guide](docs/guide.en.md) describes the app as it
 is today.
 
 ## Contributing and security

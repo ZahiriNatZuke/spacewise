@@ -6,3 +6,4 @@ Pendiente de corregir en la implementación (decidido al aprobar):
 Bienvenida del primer arranque aprobada por el usuario: 2026-12-19 (maqueta design/mockups/v06/pantallas.html, sección «bienvenida»).
 La sección «ayuda» de esa maqueta NO está aprobada: el usuario la rechazó el 2026-12-19; no se implementa.
 Ayuda aprobada por el usuario: 2026-12-20. Es la segunda propuesta (capturas design/mockups/v06/ayuda-v2-*.png): fila «Guía de uso» en Acerca de y enlace «Saber más» junto a la diferencia con Windows.
+Ayuda dentro de la app (panel lateral con «?» y F1) y recorrido de 9 pasos (desde la bienvenida y desde la ayuda) aprobados por el usuario: 2026-12-20 (capturas design/mockups/v07/*.png). Sustituye a la ayuda por enlaces del mismo día. Al programarlo se corrige la flecha del globo en el paso de Limpieza.

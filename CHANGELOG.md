@@ -4,6 +4,33 @@ All notable changes to Spacewise are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 [Semantic Versioning](https://semver.org/).
 
+## [0.7.0] - 2026-12-20
+
+### Added
+
+- **Help inside the app.** The new `?` button at the top right, or F1, opens the whole guide in a side panel, offline, at
+  the topic of the screen you are on, with a search. Before, the guide opened in GitHub.
+- **A guided tour.** It goes through each main feature click by click, pointing at the button to press each time: choosing
+  a drive, scanning, the map, cleaning, duplicates, scheduled cleanups, history and settings. It runs on an example drive:
+  it does not read or touch yours. Take it from the welcome or from the help, whole or one feature at a time.
+- **Brazilian Portuguese, French and Italian.** The interface, the guide, the rules, the Windows confirmations and the
+  notices of scheduled cleanups. The first time, the app uses the language of Windows.
+
+### Changed
+
+- **The window opens at a size that fits the screen, centred, and remembers its size, its place and whether it was
+  maximized.** If that display is gone, it goes back to the main one.
+- **Small screens and Windows scaling at 150 and 200 %:** nothing is cut any more. The map goes above its details, and the
+  bottom bars wrap.
+- The language is chosen from a list in Settings.
+
+### Fixed
+
+- **The administrator cleanups say what you really lose.** Their text, also in the confirmation, said that Spacewise
+  deleted nothing there, from when those cleanups were only a guide.
+- **The notices of scheduled cleanups no longer mix languages**, and say it plainly when the drive is not connected.
+- Sizes in the Windows confirmations in English use a decimal point.
+
 ## [0.6.0] - 2026-12-20
 
 ### Added
@@ -446,6 +473,8 @@ First public release.
 - Only NTFS drives can be scanned; FAT32 and exFAT drives are listed as not supported.
 - To stay under 1 GB of memory, one drive's analysis is kept at a time; analysing another drive discards it.
 
+[0.7.0]: https://github.com/ZahiriNatZuke/spacewise/releases/tag/v0.7.0
+[0.6.0]: https://github.com/ZahiriNatZuke/spacewise/releases/tag/v0.6.0
 [0.5.3]: https://github.com/ZahiriNatZuke/spacewise/releases/tag/v0.5.3
 [0.5.2]: https://github.com/ZahiriNatZuke/spacewise/releases/tag/v0.5.2
 [0.5.1]: https://github.com/ZahiriNatZuke/spacewise/releases/tag/v0.5.1

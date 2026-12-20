@@ -25,7 +25,7 @@
 | REQ-014 | — | skip | El dueño rechazó la maqueta de la ayuda el 2026-12-19; espera una propuesta nueva (T15) |
 | REQ-015 | `cleanup-flow.test.tsx`, `DuplicatesScreen.test.tsx` | pass | Textos nuevos en los dos idiomas |
 | REQ-016 | Pruebas de `src/i18n`; `node scripts/check-i18n-keys.mjs`; `node scripts/fixtures/run.mjs` | pass | 1024 claves en paridad, 29 ejemplos |
-| REQ-017 | Lectura de los documentos; `node scripts/check-personal-paths.mjs` | skip | Documentos al día en los dos idiomas; las capturas de `docs/` se rehacen cuando exista la bienvenida (T16) |
+| REQ-017 | Lectura de los documentos; `node scripts/check-personal-paths.mjs`; `pnpm screenshot` | pass | Documentos al día en los dos idiomas y capturas regeneradas el 2026-12-20 |
 | REQ-018 | `personal-harness sdd check` | pass | Solo lista `audit-hardening`; los de la 0.3 y la 0.4 se cerraron con la aprobación del dueño |
 
 ## Commands

@@ -70,7 +70,7 @@ nueva (bienvenida y ayuda) espera a la maqueta aprobada; lo demás no.
   - Files or modules: `src/features/welcome/`, `src/app`, `src/features/summary`, `src-tauri/src/ipc/app.rs` (enlace a la guía), `src/i18n`
   - Verification: pruebas de componentes, axe y recorrido en `e2e/`
   - Depends on: T5, T12, T13, T14 (con `design/APPROVED` al día)
-- [ ] T16 — Documentos y capturas al día (REQ-017)
+- [x] T16 — Documentos y capturas al día (REQ-017)
   - Files or modules: `SECURITY*.md`, `docs/security/threat-model*.md` (incluido que una carpeta que el propio usuario puede escribir se acepta), `docs/guide.*`, `docs/privacy*`, `docs/*.png`, `CHANGELOG.md`
   - Verification: revisión; `node scripts/check-personal-paths.mjs`
   - Depends on: T1, T15

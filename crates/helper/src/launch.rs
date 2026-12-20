@@ -81,6 +81,20 @@ pub fn helper_state() -> HelperState {
     )
 }
 
+/// Opens `path` for reading and lets others only read it: while the handle lives, the file cannot
+/// be written, deleted or renamed, and neither can the folders above it.
+///
+/// # Errors
+/// The file cannot be opened that way (someone holds it open for writing, or it is gone).
+fn hold(path: &std::path::Path) -> io::Result<std::fs::File> {
+    use std::os::windows::fs::OpenOptionsExt;
+    const FILE_SHARE_READ: u32 = 1;
+    std::fs::OpenOptions::new()
+        .read(true)
+        .share_mode(FILE_SHARE_READ)
+        .open(path)
+}
+
 /// A pipe for one launch, only for the current user.
 ///
 /// # Errors
@@ -107,6 +121,15 @@ pub fn start(scope: &Scope) -> Result<Session, HelperError> {
             ));
         }
     };
+    // Between judging the helper and the UAC prompt nobody may swap it: the file stays open
+    // without sharing writes or deletes (which also keeps its folders from being renamed), and
+    // it is judged again once it is held.
+    let _held = hold(&helper)?;
+    if helper_state() != HelperState::Ready(helper.clone()) {
+        return Err(HelperError::Untrusted(
+            "the helper changed while it was being checked",
+        ));
+    }
     let (name, pipe) = create_pipe()?;
     let scope = scope.to_string();
     if Scope::parse(&scope).is_none() {
@@ -202,6 +225,42 @@ mod tests {
 
     fn helper() -> PathBuf {
         PathBuf::from(r"P\spacewise-helper.exe")
+    }
+
+    #[test]
+    fn a_held_helper_cannot_be_swapped_nor_its_folder_renamed() {
+        let root = tempfile::tempdir().expect("temp dir");
+        let folder = root.path().join("app");
+        std::fs::create_dir(&folder).expect("folder");
+        let exe = folder.join("spacewise-helper.exe");
+        std::fs::write(&exe, b"helper").expect("helper");
+
+        let held = hold(&exe).expect("hold");
+        assert!(std::fs::write(&exe, b"other").is_err());
+        assert!(std::fs::remove_file(&exe).is_err());
+        assert!(std::fs::rename(&exe, folder.join("moved.exe")).is_err());
+        assert!(std::fs::rename(&folder, root.path().join("moved")).is_err());
+        // Reading it, which is what starting it needs, still works.
+        assert_eq!(std::fs::read(&exe).expect("read"), b"helper");
+
+        drop(held);
+        std::fs::rename(&folder, root.path().join("moved")).expect("free again");
+    }
+
+    #[test]
+    fn a_held_program_can_still_be_started() {
+        let system = std::env::var_os("SystemRoot").expect("SystemRoot");
+        let source = PathBuf::from(system).join("System32").join("whoami.exe");
+        let root = tempfile::tempdir().expect("temp dir");
+        let exe = root.path().join("held.exe");
+        std::fs::copy(&source, &exe).expect("copy");
+
+        let _held = hold(&exe).expect("hold");
+        let status = std::process::Command::new(&exe)
+            .stdout(std::process::Stdio::null())
+            .status()
+            .expect("start the held program");
+        assert!(status.success());
     }
 
     #[test]

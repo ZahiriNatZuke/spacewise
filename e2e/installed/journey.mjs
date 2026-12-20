@@ -9,7 +9,15 @@
 // Salida: target/installed-journey/report.json y capturas. En CI corre en el flujo `journey` (semanal y a mano).
 
 import { execFileSync, spawn } from 'node:child_process';
-import { copyFileSync, existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  copyFileSync,
+  existsSync,
+  mkdirSync,
+  openSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import { join, resolve } from 'node:path';
 
 import { chromium } from '@playwright/test';
@@ -168,15 +176,17 @@ function prepare() {
 }
 
 async function launch() {
+  const launcherLog = openSync(join(OUT, 'launcher.log'), 'w');
   const env = { ...process.env, TEMP, TMP: TEMP, LOCALAPPDATA: LOCAL, USERPROFILE: HOME };
   env.APPDATA = join(HOME, 'AppData', 'Roaming');
   for (const name of ['OneDrive', 'OneDriveConsumer', 'OneDriveCommercial']) delete env[name];
   spawn(
     'pwsh',
     ['-NoProfile', '-File', join(import.meta.dirname, 'launch-hidden.ps1'), APP, String(PORT)],
-    { stdio: 'ignore', windowsHide: true, env },
+    { stdio: ['ignore', launcherLog, launcherLog], windowsHide: true, env },
   ).unref();
-  const until = Date.now() + 40_000;
+  const until = Date.now() + 90_000;
+  let seen = '';
   while (page === null && Date.now() < until) {
     try {
       browser = await chromium.connectOverCDP(`http://127.0.0.1:${PORT}`);
@@ -185,12 +195,29 @@ async function launch() {
           .contexts()[0]
           .pages()
           .find((p) => p.url().startsWith('http://tauri.localhost')) ?? null;
-    } catch {
+      seen =
+        browser
+          .contexts()
+          .flatMap((c) => c.pages().map((p) => p.url()))
+          .join(', ') || 'sin páginas';
+    } catch (error) {
       // Todavía no escucha.
+      seen = String(error.message).split('\n')[0].slice(0, 160);
     }
     if (page === null) await sleep(500);
   }
-  check(page !== null, 'la app no abrió');
+  if (page === null) {
+    // What the launcher said and whether the app is alive: the difference between a slow start and
+    // an app that never ran.
+    const said = readFileSync(join(OUT, 'launcher.log'), 'utf8').trim().slice(-600);
+    const alive = ps(
+      `@(Get-CimInstance Win32_Process | Where-Object ExecutablePath -eq ${quote(APP)}).Count`,
+    ).trim();
+    check(
+      false,
+      `la app no abrió (procesos vivos: ${alive}; lanzador: ${said || 'sin salida'}; último intento: ${seen})`,
+    );
+  }
   page.on('console', (m) => m.type() === 'error' && consoleErrors.push(m.text()));
   page.on('pageerror', (e) => consoleErrors.push(e.message));
   page.setDefaultTimeout(20_000);
@@ -203,6 +230,15 @@ async function launch() {
 }
 
 /** Fotogramas desde el doble clic en la pieza con más dentro, hasta después de la transición. */
+/** Position of the biggest piece that can be entered: the biggest of all may be a file. */
+async function firstFolder() {
+  const at = await page.evaluate(() =>
+    [...document.querySelectorAll('.explorer-block')].findIndex((b) => b.dataset.enter === 'true'),
+  );
+  check(at >= 0, 'el mapa no tiene ninguna carpeta en la que entrar');
+  return at;
+}
+
 async function enterAndMeasure(index = 0) {
   await still();
   return page.evaluate(
@@ -250,7 +286,7 @@ async function enterAndMeasure(index = 0) {
 mkdirSync(OUT, { recursive: true });
 try {
   await step('Preparar el perfil de prueba', 60_000, async () => prepare());
-  await step('Abrir la app en su propia carpeta', 60_000, async () => {
+  await step('Abrir la app en su propia carpeta', 120_000, async () => {
     await launch();
     check(existsSync(join(BOX, 'app', 'data')), 'no usa la carpeta portable');
     await shot('1-inicio');
@@ -302,7 +338,7 @@ try {
           await cdp.send('Profiler.setSamplingInterval', { interval: 200 });
           await cdp.send('Profiler.start');
         }
-        const f = await enterAndMeasure();
+        const f = await enterAndMeasure(await firstFolder());
         if (cdp !== null) {
           const { profile } = await cdp.send('Profiler.stop');
           await cdp.detach();
@@ -436,8 +472,12 @@ try {
     await button('General').click();
     await patterns.click();
     await go(3);
-    const back = button('Volver a Limpieza');
-    if (await back.isVisible().catch(() => false)) await back.click();
+    // The result of the cleanup is still on screen, and it offers one way out or another: what
+    // went to the Recycle Bin can stay there, and a partial cleanup goes back to the list.
+    for (const name of ['Dejarlo ahí por ahora', 'Volver a Limpieza']) {
+      const out = button(name);
+      if (await out.isVisible().catch(() => false)) await out.click();
+    }
     await button('Programar…').click();
     // Solo se abre: este guion no crea tareas en Windows.
     await page.locator('.sched h1').waitFor();

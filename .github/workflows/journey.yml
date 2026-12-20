@@ -51,7 +51,19 @@ jobs:
           pnpm tauri build --ci --no-bundle -- --locked
           if ($LASTEXITCODE -ne 0) { throw 'tauri build falló' }
 
+      # The runner works as administrator, and WebView2 then ignores the variable the journey uses to
+      # ask for the debugging port: here it is asked for through its policy, on this machine only.
+      - name: Pedir el puerto de depuración por la directiva de WebView2
+        shell: pwsh
+        run: |
+          $key = 'HKLM:\SOFTWARE\Policies\Microsoft\Edge\WebView2\AdditionalBrowserArguments'
+          New-Item -Path $key -Force | Out-Null
+          New-ItemProperty -Path $key -Name 'Spacewise.exe' -Value '--remote-debugging-port=9334' -PropertyType String -Force | Out-Null
+
+      # The runner has no desktop to hide the app on: it opens the ordinary way.
       - name: Recorrido sobre la app compilada
+        env:
+          SPACEWISE_E2E_PLAIN: '1'
         run: node e2e/installed/journey.mjs
 
       - name: Subir el informe y las capturas del recorrido

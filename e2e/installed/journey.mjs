@@ -186,6 +186,7 @@ async function launch() {
     { stdio: ['ignore', launcherLog, launcherLog], windowsHide: true, env },
   ).unref();
   const until = Date.now() + 90_000;
+  let seen = '';
   while (page === null && Date.now() < until) {
     try {
       browser = await chromium.connectOverCDP(`http://127.0.0.1:${PORT}`);
@@ -194,8 +195,14 @@ async function launch() {
           .contexts()[0]
           .pages()
           .find((p) => p.url().startsWith('http://tauri.localhost')) ?? null;
-    } catch {
+      seen =
+        browser
+          .contexts()
+          .flatMap((c) => c.pages().map((p) => p.url()))
+          .join(', ') || 'sin páginas';
+    } catch (error) {
       // Todavía no escucha.
+      seen = String(error.message).split('\n')[0].slice(0, 160);
     }
     if (page === null) await sleep(500);
   }
@@ -206,7 +213,10 @@ async function launch() {
     const alive = ps(
       `@(Get-CimInstance Win32_Process | Where-Object ExecutablePath -eq ${quote(APP)}).Count`,
     ).trim();
-    check(false, `la app no abrió (procesos vivos: ${alive}; lanzador: ${said || 'sin salida'})`);
+    check(
+      false,
+      `la app no abrió (procesos vivos: ${alive}; lanzador: ${said || 'sin salida'}; último intento: ${seen})`,
+    );
   }
   page.on('console', (m) => m.type() === 'error' && consoleErrors.push(m.text()));
   page.on('pageerror', (e) => consoleErrors.push(e.message));

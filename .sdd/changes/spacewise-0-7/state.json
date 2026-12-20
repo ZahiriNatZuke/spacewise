@@ -1,0 +1,140 @@
+{
+  "schemaVersion": 1,
+  "slug": "spacewise-0-7",
+  "title": "In-app help, guided tour and three more languages (0.7.0)",
+  "mode": "standard",
+  "traceability": "strict",
+  "status": "result-review",
+  "createdAt": "2026-12-20T18:01:02.903Z",
+  "updatedAt": "2026-12-20T20:11:03.379Z",
+  "gates": {
+    "spec": {
+      "status": "approved",
+      "updatedAt": "2026-12-20T18:10:11.970Z",
+      "evidence": "spec.md: 12 requirements with request and verification; mockup approved by the owner on 2026-12-20 (design/APPROVED)",
+      "actor": "user"
+    },
+    "plan": {
+      "status": "approved",
+      "updatedAt": "2026-12-20T18:15:24.570Z",
+      "evidence": "Independent plan review returned revise; findings 1-11 applied to plan.md, spec.md and design/tour-script.md; minors 12-13 scheduled in T1 follow-up",
+      "actor": "user"
+    },
+    "quality": {
+      "status": "approved",
+      "updatedAt": "2026-12-20T20:11:02.883Z",
+      "evidence": "After the second judge: 1196 Rust, 830 unit, 85 browser, 81 report tests pass; clippy, eslint, fmt, tsc clean; compiled app re-checked",
+      "actor": "user"
+    },
+    "conformance": {
+      "status": "approved",
+      "updatedAt": "2026-12-20T20:11:03.379Z",
+      "evidence": "Two independent judges (pass; conforms-with-notes, all notes fixed) and security review; see review.md",
+      "actor": "user"
+    },
+    "memory": {
+      "status": "pending",
+      "updatedAt": null,
+      "evidence": null,
+      "actor": null
+    }
+  },
+  "history": [
+    {
+      "type": "transition",
+      "from": null,
+      "to": "understanding",
+      "at": "2026-12-20T18:01:02.903Z",
+      "reason": "SDD change created"
+    },
+    {
+      "type": "transition",
+      "from": "understanding",
+      "to": "researching",
+      "at": "2026-12-20T18:10:11.481Z",
+      "reason": "research.md written from the code"
+    },
+    {
+      "type": "transition",
+      "from": "researching",
+      "to": "specifying",
+      "at": "2026-12-20T18:10:11.727Z",
+      "reason": "research.md written from the code"
+    },
+    {
+      "type": "gate",
+      "gate": "spec",
+      "status": "approved",
+      "at": "2026-12-20T18:10:11.970Z",
+      "evidence": "spec.md: 12 requirements with request and verification; mockup approved by the owner on 2026-12-20 (design/APPROVED)",
+      "actor": "user"
+    },
+    {
+      "type": "transition",
+      "from": "specifying",
+      "to": "planning",
+      "at": "2026-12-20T18:10:12.197Z",
+      "reason": "spec approved"
+    },
+    {
+      "type": "gate",
+      "gate": "plan",
+      "status": "approved",
+      "at": "2026-12-20T18:15:24.570Z",
+      "evidence": "Independent plan review returned revise; findings 1-11 applied to plan.md, spec.md and design/tour-script.md; minors 12-13 scheduled in T1 follow-up",
+      "actor": "user"
+    },
+    {
+      "type": "transition",
+      "from": "planning",
+      "to": "plan-review",
+      "at": "2026-12-20T18:15:32.026Z",
+      "reason": "Review done"
+    },
+    {
+      "type": "transition",
+      "from": "plan-review",
+      "to": "implementing",
+      "at": "2026-12-20T18:15:32.257Z",
+      "reason": "Plan approved after review"
+    },
+    {
+      "type": "transition",
+      "from": "implementing",
+      "to": "verifying",
+      "at": "2026-12-20T19:16:51.146Z",
+      "reason": "All tasks done; commands, compiled app and reviews passed"
+    },
+    {
+      "type": "gate",
+      "gate": "quality",
+      "status": "approved",
+      "at": "2026-12-20T19:16:51.421Z",
+      "evidence": "1196 Rust, 829 unit, 83 browser and 81 report tests pass; clippy, eslint, fmt, tsc, deny clean; see verification.md",
+      "actor": "user"
+    },
+    {
+      "type": "gate",
+      "gate": "quality",
+      "status": "approved",
+      "at": "2026-12-20T20:11:02.883Z",
+      "evidence": "After the second judge: 1196 Rust, 830 unit, 85 browser, 81 report tests pass; clippy, eslint, fmt, tsc clean; compiled app re-checked",
+      "actor": "user"
+    },
+    {
+      "type": "transition",
+      "from": "verifying",
+      "to": "result-review",
+      "at": "2026-12-20T20:11:03.138Z",
+      "reason": "Verification complete"
+    },
+    {
+      "type": "gate",
+      "gate": "conformance",
+      "status": "approved",
+      "at": "2026-12-20T20:11:03.379Z",
+      "evidence": "Two independent judges (pass; conforms-with-notes, all notes fixed) and security review; see review.md",
+      "actor": "user"
+    }
+  ]
+}

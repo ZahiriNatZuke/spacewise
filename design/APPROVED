@@ -5,3 +5,4 @@ Pendiente de corregir en la implementación (decidido al aprobar):
 - Revisar la profundidad visible del anillo exterior del explorador (la poda deja solo 2-3 carpetas detalladas).
 Bienvenida del primer arranque aprobada por el usuario: 2026-12-19 (maqueta design/mockups/v06/pantallas.html, sección «bienvenida»).
 La sección «ayuda» de esa maqueta NO está aprobada: el usuario la rechazó el 2026-12-19; no se implementa.
+Ayuda aprobada por el usuario: 2026-12-20. Es la segunda propuesta (capturas design/mockups/v06/ayuda-v2-*.png): fila «Guía de uso» en Acerca de y enlace «Saber más» junto a la diferencia con Windows.

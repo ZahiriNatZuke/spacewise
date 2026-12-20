@@ -1,0 +1,10 @@
+import { chromium } from '@playwright/test';
+import { pathToFileURL } from 'node:url';
+const [, , html, pdf] = process.argv;
+const browser = await chromium.launch();
+const page = await browser.newPage();
+await page.goto(pathToFileURL(html).href);
+await page.evaluate(() => document.fonts.ready);
+await page.pdf({ path: pdf, format: 'A4', printBackground: true, preferCSSPageSize: true });
+console.log('pages ok');
+await browser.close();

@@ -38,12 +38,9 @@ public static class HiddenDesktop {
     IntPtr env, string cwd, ref STARTUPINFO si, out PROCESS_INFORMATION pi);
   public static int Start(string exe, string desktop) {
     const uint GENERIC_ALL = 0x10000000;
-    var si = new STARTUPINFO();
-    if (desktop != null) {
-      // The handle stays open while this process lives.
-      if (CreateDesktopW(desktop, IntPtr.Zero, IntPtr.Zero, 0, GENERIC_ALL, IntPtr.Zero) == IntPtr.Zero) throw new Win32Exception();
-      si.lpDesktop = Station() + "\\" + desktop;
-    }
+    // The handle stays open while this process lives.
+    if (CreateDesktopW(desktop, IntPtr.Zero, IntPtr.Zero, 0, GENERIC_ALL, IntPtr.Zero) == IntPtr.Zero) throw new Win32Exception();
+    var si = new STARTUPINFO { lpDesktop = Station() + "\\" + desktop };
     si.cb = Marshal.SizeOf(si);
     PROCESS_INFORMATION pi;
     if (!CreateProcessW(exe, null, IntPtr.Zero, IntPtr.Zero, false, 0, IntPtr.Zero, null, ref si, out pi)) throw new Win32Exception();
@@ -52,12 +49,15 @@ public static class HiddenDesktop {
 }
 '@
 $env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS = "--remote-debugging-port=$Port"
-# SPACEWISE_E2E_PLAIN=1 opens it on the desktop of this process instead: for a machine nobody is
-# sitting at, such as a CI runner.
-$desktop = if ($env:SPACEWISE_E2E_PLAIN -eq '1') { $null } else { 'spacewise-e2e' }
-$id = [HiddenDesktop]::Start((Resolve-Path $Exe).Path, $desktop)
-Write-Output $id
-$process = Get-Process -Id $id
+# SPACEWISE_E2E_PLAIN=1 opens it the ordinary way instead: for a machine nobody is sitting at, such
+# as a CI runner, whose window station has no room for a desktop of our own (the app ends with a
+# panic there).
+if ($env:SPACEWISE_E2E_PLAIN -eq '1') {
+  $process = Start-Process -FilePath (Resolve-Path $Exe).Path -PassThru
+} else {
+  $process = Get-Process -Id ([HiddenDesktop]::Start((Resolve-Path $Exe).Path, 'spacewise-e2e'))
+}
+Write-Output $process.Id
 $null = $process.Handle
 $process.WaitForExit()
 Write-Output ('exit code 0x{0:X8}' -f $process.ExitCode)

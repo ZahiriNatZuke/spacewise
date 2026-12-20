@@ -51,29 +51,8 @@ jobs:
           pnpm tauri build --ci --no-bundle -- --locked
           if ($LASTEXITCODE -ne 0) { throw 'tauri build falló' }
 
-      - name: Diagnóstico temporal del arranque
-        shell: pwsh
-        run: |
-          New-Item -ItemType Directory -Force diag | Out-Null
-          Copy-Item target/release/spacewise.exe diag/Spacewise.exe
-          Copy-Item target/release/spacewise-cli.exe, target/release/spacewise-helper.exe diag/
-          New-Item -ItemType File diag/portable | Out-Null
-          $p = Start-Process -FilePath (Resolve-Path diag/Spacewise.exe) -RedirectStandardError diag/err.txt -RedirectStandardOutput diag/out.txt -PassThru
-          $null = $p.Handle
-          if ($p.WaitForExit(30000)) { 'exit code {0}' -f $p.ExitCode } else { 'still alive after 30 s'; $p.Kill() }
-          Get-Content diag/err.txt, diag/out.txt -ErrorAction SilentlyContinue | Select-Object -First 60
-          Get-ChildItem diag -Recurse -Depth 2 | Select-Object -First 30 -ExpandProperty FullName
-          Get-ChildItem diag/data/logs -ErrorAction SilentlyContinue | ForEach-Object { Get-Content $_.FullName -Tail 30 }
-          $wv = Get-ItemProperty 'HKLM:\SOFTWARE\WOW6432Node\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}' -ErrorAction SilentlyContinue
-          'WebView2 runtime: {0}' -f $wv.pv
-
+      # The runner has no desktop to hide the app on: it opens the ordinary way.
       - name: Recorrido sobre la app compilada
-        id: hidden
-        continue-on-error: true
-        run: node e2e/installed/journey.mjs
-
-      - name: Recorrido sobre la app compilada, en el escritorio del runner
-        if: steps.hidden.outcome == 'failure'
         env:
           SPACEWISE_E2E_PLAIN: '1'
         run: node e2e/installed/journey.mjs

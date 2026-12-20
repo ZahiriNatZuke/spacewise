@@ -145,7 +145,7 @@ function HistoryView({
     try {
       const done = await api.exportOplog();
       setMessage(
-        done.exported ? t('history.exported', { lines: done.lines }) : t('history.exportCancelled'),
+        done.exported ? t('history.exported', { count: done.lines }) : t('history.exportCancelled'),
       );
     } catch (error) {
       setMessage(error instanceof Error ? error.message : String(error));
@@ -265,11 +265,7 @@ function RunRow({
         : t('history.fact.tool'),
     run.cloudBytes > 0 ? t('history.fact.cloud', { size: bytes(run.cloudBytes) }) : null,
     run.emptiedBin ? t('history.what.bin') : null,
-    run.left > 0
-      ? t(run.left === 1 ? 'history.fact.leftOne' : 'history.fact.left', {
-          count: number(run.left),
-        })
-      : null,
+    run.left > 0 ? t('history.fact.left', { count: run.left }) : null,
   ].filter((fact) => fact !== null);
 
   return (

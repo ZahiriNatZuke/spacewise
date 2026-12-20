@@ -20,7 +20,7 @@ export function CleanupsChart({
   more?: boolean;
   onOpen: (key: string) => void;
 }) {
-  const { t, lang, bytes, number, date, dateTime } = useI18n();
+  const { t, lang, bytes, date, dateTime } = useI18n();
   const [pointed, setPointed] = useState<string | null>(null);
   const columns = runColumns(runs);
   const max = Math.max(0, ...columns.map((c) => c.freed + c.recycled));
@@ -55,7 +55,7 @@ export function CleanupsChart({
         <span className="runs-readout num">
           {now === undefined
             ? t(more ? 'history.chart.introLatest' : 'history.chart.intro', {
-                count: number(columns.length),
+                count: columns.length,
               })
             : `${when(now)}: ${what(now)}`}
         </span>

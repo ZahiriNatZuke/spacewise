@@ -4,9 +4,9 @@
   "title": "Spacewise 0.4: revisión de UX de toda la app",
   "mode": "standard",
   "traceability": "strict",
-  "status": "implementing",
+  "status": "closed",
   "createdAt": "2026-12-13T16:52:39.834Z",
-  "updatedAt": "2026-12-14T13:23:29.181Z",
+  "updatedAt": "2026-12-20T00:47:19.229Z",
   "gates": {
     "spec": {
       "status": "approved",
@@ -21,22 +21,22 @@
       "actor": "user"
     },
     "quality": {
-      "status": "pending",
-      "updatedAt": null,
-      "evidence": null,
-      "actor": null
+      "status": "approved",
+      "updatedAt": "2026-12-19T22:56:21.846Z",
+      "evidence": "Publicada como v0.4.0 (2026-12-14): flujo de publicación en verde, run 49372284173, con build, pruebas, lint y auditoría de dependencias; sdd check en verde el 2026-12-19",
+      "actor": "user"
     },
     "conformance": {
-      "status": "pending",
-      "updatedAt": null,
-      "evidence": null,
-      "actor": null
+      "status": "approved",
+      "updatedAt": "2026-12-20T00:47:18.769Z",
+      "evidence": "review.md: dos jueces y revisor de seguridad, cerrada el 2026-12-14; nota aceptada por el dueño el 2026-12-19: Narrador sin escuchar",
+      "actor": "user"
     },
     "memory": {
-      "status": "pending",
-      "updatedAt": null,
-      "evidence": null,
-      "actor": null
+      "status": "approved",
+      "updatedAt": "2026-12-20T00:46:54.808Z",
+      "evidence": "handoff.md del cambio y nota del proyecto en el vault (projects/spacewise/overview.md)",
+      "actor": "user"
     }
   },
   "history": [
@@ -97,6 +97,58 @@
       "to": "implementing",
       "at": "2026-12-14T13:23:29.181Z",
       "reason": "Plan aprobado; empieza T24"
+    },
+    {
+      "type": "transition",
+      "from": "implementing",
+      "to": "verifying",
+      "at": "2026-12-19T22:56:03.008Z",
+      "reason": "Publicada como v0.4.0 el 2026-12-14; se cierra el registro"
+    },
+    {
+      "type": "gate",
+      "gate": "quality",
+      "status": "approved",
+      "at": "2026-12-19T22:56:21.846Z",
+      "evidence": "Publicada como v0.4.0 (2026-12-14): flujo de publicación en verde, run 49372284173, con build, pruebas, lint y auditoría de dependencias; sdd check en verde el 2026-12-19",
+      "actor": "user"
+    },
+    {
+      "type": "gate",
+      "gate": "memory",
+      "status": "approved",
+      "at": "2026-12-20T00:46:54.808Z",
+      "evidence": "handoff.md del cambio y nota del proyecto en el vault (projects/spacewise/overview.md)",
+      "actor": "user"
+    },
+    {
+      "type": "transition",
+      "from": "verifying",
+      "to": "result-review",
+      "at": "2026-12-20T00:47:02.018Z",
+      "reason": "Revisión hecha el 2026-12-14 (review.md)"
+    },
+    {
+      "type": "gate",
+      "gate": "conformance",
+      "status": "approved",
+      "at": "2026-12-20T00:47:18.769Z",
+      "evidence": "review.md: dos jueces y revisor de seguridad, cerrada el 2026-12-14; nota aceptada por el dueño el 2026-12-19: Narrador sin escuchar",
+      "actor": "user"
+    },
+    {
+      "type": "transition",
+      "from": "result-review",
+      "to": "closing",
+      "at": "2026-12-20T00:47:18.990Z",
+      "reason": "Publicada"
+    },
+    {
+      "type": "transition",
+      "from": "closing",
+      "to": "closed",
+      "at": "2026-12-20T00:47:19.229Z",
+      "reason": "Versión publicada y sustituida por las siguientes; cierre aprobado por el dueño el 2026-12-19"
     }
   ]
 }

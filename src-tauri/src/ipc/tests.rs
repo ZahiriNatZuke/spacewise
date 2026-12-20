@@ -116,6 +116,8 @@ struct TestPlatform {
     known_dir: Mutex<Option<PathBuf>>,
     /// Answers of `free_bytes`, in order; `None` once they run out.
     free: Mutex<VecDeque<Option<u64>>>,
+    /// The drive was pulled out while it was read.
+    gone: AtomicBool,
 }
 
 impl TestPlatform {
@@ -133,6 +135,7 @@ impl TestPlatform {
             cloud: AtomicBool::new(false),
             known_dir: Mutex::new(None),
             free: Mutex::new(VecDeque::new()),
+            gone: AtomicBool::new(false),
         })
     }
 
@@ -167,6 +170,10 @@ impl TestPlatform {
 }
 
 impl Platform for TestPlatform {
+    fn root_is_gone(&self, _root: &Path) -> bool {
+        self.gone.load(Ordering::SeqCst)
+    }
+
     fn volumes(&self) -> Vec<Volume> {
         assert!(
             !self.panic_on_volumes.load(Ordering::SeqCst),
@@ -584,6 +591,30 @@ fn a_failed_scan_keeps_the_last_finished_result() {
     assert!(read::get_node(&f.state, first, 0, None).is_ok());
 }
 
+// A drive pulled out while it is read leaves a short tree: the scan ends as failed with its
+// reason, the result that was there stays, and nothing of it can be read as a scan.
+#[test]
+fn a_drive_that_goes_away_while_it_is_read_is_a_failed_scan_with_its_reason() {
+    let f = fixture();
+    populate(&f.tree);
+    let (first, finished, _) = scan_and_wait(&f, "c");
+    assert_eq!(finished.outcome, Outcome::Completed);
+    assert_eq!(finished.reason, None);
+
+    f.platform.gone.store(true, Ordering::SeqCst);
+    let (sink, rx) = recorder();
+    let second = read::start_scan(&f.state, sink, "C").expect("start");
+    let done = rx.recv_timeout(WAIT).expect("finished");
+    assert_eq!(done.scan_id, second.scan_id);
+    assert_eq!(done.outcome, Outcome::Failed);
+    assert_eq!(done.reason, Some("drive_gone"));
+    assert_eq!((done.entries, done.files), (0, 0));
+    assert!(!f.state.hub.is_running());
+    // The good result of before is still the one that is read.
+    assert!(read::get_node(&f.state, first, 0, None).is_ok());
+    assert!(read::get_node(&f.state, second.scan_id, 0, None).is_err());
+}
+
 #[test]
 fn a_second_scan_while_one_runs_is_busy_and_so_is_deleting_local_data() {
     let f = fixture();
@@ -832,6 +863,77 @@ fn req057_settings_arguments_are_checked_and_nothing_is_written() {
     }
     assert!(!file.exists(), "a rejected setting reached the disk");
     assert!(app::get_settings(&f.state).settings.markers.is_empty());
+}
+
+// The welcome is for a first install: a data folder with a saved scan or a history point belongs
+// to someone who already used the app, even if they never saved a setting.
+#[test]
+fn the_welcome_is_only_for_a_data_folder_never_used() {
+    let f = fixture();
+    assert!(!app::get_settings(&f.state).settings.welcome_seen);
+    assert!(!f.state.data_dir.settings_file().exists());
+
+    let history = f.state.data_dir.history_dir();
+    std::fs::create_dir_all(&history).expect("history folder");
+    std::fs::write(history.join("0000000000000001.swh"), b"x").expect("history point");
+    let again = state_over(f.data.path(), &f.platform);
+    assert!(app::get_settings(&again).settings.welcome_seen);
+
+    // Once closed it stays closed, and a screen holding older settings cannot bring it back.
+    let fresh = fixture();
+    let mut seen = app::get_settings(&fresh.state).settings;
+    seen.welcome_seen = true;
+    app::set_settings_from_ui(&fresh.state, &seen, &|_| {}).expect("close the welcome");
+    let mut stale = seen.clone();
+    stale.welcome_seen = false;
+    let saved = app::set_settings_from_ui(&fresh.state, &stale, &|_| {}).expect("stale save");
+    assert!(saved.settings.welcome_seen);
+    let restarted = state_over(fresh.data.path(), &fresh.platform);
+    assert!(app::get_settings(&restarted).settings.welcome_seen);
+}
+
+// The page cannot bring a marker folder: it keeps the stored one or removes it (audit finding).
+#[test]
+fn the_page_cannot_add_or_change_a_marker_folder() {
+    let f = fixture();
+    let with = |folder: Option<&str>| Settings {
+        markers: folder
+            .map(|v| ("Projects".to_owned(), v.to_owned()))
+            .into_iter()
+            .collect::<BTreeMap<_, _>>(),
+        ..Settings::default()
+    };
+    let from_ui = |settings: &Settings| app::set_settings_from_ui(&f.state, settings, &|_| {});
+    let stored = || app::get_settings(&f.state).settings.markers;
+
+    // Nothing stored: a folder sent by the page is refused and nothing is written.
+    assert_eq!(
+        code(from_ui(&with(Some(r"D:\Projects")))),
+        ErrorCode::InvalidArgument
+    );
+    assert!(stored().is_empty());
+    assert!(!f.state.data_dir.settings_file().exists());
+
+    // The picker's path stores it; the page may send the same value back with other changes.
+    app::set_settings(&f.state, &with(Some(r"D:\Projects"))).expect("picker path");
+    let mut same = with(Some(r"D:\Projects"));
+    same.updates_enabled = !same.updates_enabled;
+    let saved = from_ui(&same).expect("same folder");
+    assert_eq!(saved.settings.updates_enabled, same.updates_enabled);
+
+    // Another folder for the same marker is refused and the stored one stays.
+    assert_eq!(
+        code(from_ui(&with(Some(r"D:\Other")))),
+        ErrorCode::InvalidArgument
+    );
+    assert_eq!(
+        stored().get("Projects").map(String::as_str),
+        Some(r"D:\Projects")
+    );
+
+    // Removing it is allowed.
+    from_ui(&with(None)).expect("remove");
+    assert!(stored().is_empty());
 }
 
 // ---- settings (REQ-062) -----------------------------------------------------------------------

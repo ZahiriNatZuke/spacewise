@@ -52,6 +52,12 @@ pub trait Platform: Send + Sync {
         volumes::free_bytes(letter)
     }
 
+    /// Whether the root of a scan that has just been read is gone (the drive was pulled out, the
+    /// share dropped): what was read is then not the drive. A double never says so by itself.
+    fn root_is_gone(&self, _root: &std::path::Path) -> bool {
+        false
+    }
+
     /// Current position of the USN journal of a drive; `None` when it has none. The scan asks
     /// before it starts, so what changes meanwhile is seen by the next rescan.
     fn journal(&self, _letter: char) -> Option<JournalCursor> {
@@ -70,6 +76,11 @@ pub trait Platform: Send + Sync {
 pub struct SystemPlatform;
 
 impl Platform for SystemPlatform {
+    fn root_is_gone(&self, root: &std::path::Path) -> bool {
+        std::fs::metadata(root)
+            .is_err_and(|error| spacewise_scanner::disk_fault::root_is_gone(&error))
+    }
+
     fn volumes(&self) -> Vec<Volume> {
         let mut list = volumes::enumerate();
         // A removable NTFS drive with an active Recycle Bin can be cleaned after a confirmation

@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-elevation-status"
+description = "Enables the elevation_status command without any pre-configured scope."
+commands.allow = ["elevation_status"]
+
+[[permission]]
+identifier = "deny-elevation-status"
+description = "Denies the elevation_status command without any pre-configured scope."
+commands.deny = ["elevation_status"]

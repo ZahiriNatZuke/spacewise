@@ -45,3 +45,7 @@ cierra la fase 2 y la fase 3 del MVP. Todo con el flujo SDD y la misma vara de s
 - El ayudante elevado sin firma muestra UAC de «editor desconocido»: aceptado, porque la firma queda fuera.
 - Un escaneo de C: tiene unos 7 millones de entradas; el fichero guardado tiene que caber en disco y cargarse
   dentro del límite de memoria de REQ-041.
+
+## Log
+
+- 2026-12-19: la carpeta pasa de `spacewise-0.3` a `spacewise-0-3` (el nombre con punto no lo admite la herramienta; solo cambia el nombre). La 0.3.0 se publicó el 2026-12-12 (hora de Uruguay) con el flujo de publicación en verde (run 49047133565) y siete ficheros; las casillas del plan no se llevaron al día durante el trabajo y se dejan como están. Se cierra el registro.

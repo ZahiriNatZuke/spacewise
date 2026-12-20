@@ -302,6 +302,7 @@ const settings = obj<Settings>({
   crash_reports: en(CRASH_REPORTS),
   material: en(MATERIAL),
   exclusions: arr(str),
+  welcome_seen: bool,
 });
 
 const folderDelta = obj<FolderDeltaDto>({
@@ -653,6 +654,7 @@ const SHAPES: Record<string, Req> = {
     elapsed_ms: num,
     finished_at_ms: num,
     elevated: bool,
+    reason: opt(en(['drive_gone'])),
   }),
   saved_event: obj<SavedEvent>({ scan_id: num, save_error: opt(en(['disk_full', 'failed'])) }),
   recommendations_changed_event: obj<RecommendationsChangedEvent>({

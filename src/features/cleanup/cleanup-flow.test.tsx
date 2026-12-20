@@ -194,11 +194,11 @@ describe('confirmar', () => {
     const env = await open();
     const row = await waitFor(() => {
       const found = choiceRow('windows-update');
-      expect(found.textContent).toContain('no conoce esta versión');
+      expect(found.textContent).toContain('aún no reconoce esta versión');
       return found;
     });
     expect(box(/Caché de Windows Update/).disabled).toBe(true);
-    expect(foot().textContent).toMatch(/no se puede hacer ahora y no cuenta en la cifra/);
+    expect(foot().textContent).toMatch(/queda fuera por ahora y no cuenta en la cifra/);
     // Tampoco en la cifra de su grupo.
     const groupFigure = () =>
       choiceRow('windows-update').closest('section')!.querySelector('.num')!.textContent;
@@ -358,7 +358,7 @@ describe('confirmar', () => {
     expect(dialog.textContent).toContain('protegido: no se borra');
     expect(dialog.textContent).toContain('Según el análisis');
     await env.user.type(within(dialog).getByRole('searchbox'), 'bloque-1');
-    await within(dialog).findByText(/^1 de 4 archivos/);
+    await within(dialog).findByText(/^Archivos: 1 de 4/);
     expect(within(dialog).queryByText('indice.db')).toBeNull();
   });
 
@@ -710,6 +710,16 @@ describe('progreso y resultado', () => {
 });
 
 describe('administrador', () => {
+  it('desde una carpeta abierta a otras cuentas dice por qué no se ofrece', async () => {
+    await open({ elevatedCandidates: true, elevationBlocked: true });
+    await waitFor(() =>
+      expect(document.body.textContent).toContain(
+        'Las limpiezas que necesitan administrador no se ofrecen desde esta carpeta',
+      ),
+    );
+    expect(screen.queryByRole('heading', { level: 2, name: 'Necesita administrador' })).toBeNull();
+  });
+
   it('va con su propio botón y solo con lo suyo', async () => {
     const env = await open({ elevatedCandidates: true });
     const group = (
@@ -879,7 +889,7 @@ describe('0.4.2: esperas que se ven', () => {
     const row = document.querySelector<HTMLElement>('.clean-row[data-rule="windows-update"]')!;
     await within(row).findByText(/Permiso dado\. Comprobando/);
     expect(row.querySelector('.loader')).toBeTruthy();
-    expect(row.textContent).not.toContain('no conoce esta versión');
+    expect(row.textContent).not.toContain('aún no reconoce esta versión');
     hold = false;
     await act(async () => {
       release();

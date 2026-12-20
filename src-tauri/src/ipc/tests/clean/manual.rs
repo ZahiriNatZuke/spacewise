@@ -137,7 +137,7 @@ fn req091_a_personal_folder_is_listed_in_the_dialog_and_reaches_the_engine_only_
             "{}",
             spec.content
         );
-        assert!(spec.content.contains("1 elemento(s)"));
+        assert!(spec.content.contains("1 elemento,"));
     }
     // Accepted: the order goes to the engine (the double stops it there).
     assert_eq!(

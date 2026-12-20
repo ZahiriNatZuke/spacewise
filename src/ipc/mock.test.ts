@@ -260,21 +260,33 @@ describe('mock cleanup flow', () => {
 });
 
 describe('mock settings', () => {
-  it('stores what it is given', async () => {
-    const { api } = createMockIpc();
-    const dto = await api.setSettings({
+  it('stores what it is given, but a marker folder only from the folder picker', async () => {
+    const { api, controls } = createMockIpc();
+    const wanted = {
       version: 3,
       markers: { Projects: 'D:\\Dev' },
       updates_enabled: true,
-      language: 'en',
-      theme: 'system',
-      accent: 'spacewise',
-      crash_reports: 'ask',
-      material: 'solid',
+      language: 'en' as const,
+      theme: 'system' as const,
+      accent: 'spacewise' as const,
+      crash_reports: 'ask' as const,
+      material: 'solid' as const,
       exclusions: [],
-    });
+      welcome_seen: true,
+    };
+    // The page cannot bring a folder of its own.
+    expect(await codeOf(api.setSettings(wanted))).toBe('InvalidArgument');
+    controls.setPickedFolder('D:\\Dev');
+    await api.pickMarkerFolder('Projects');
+    const dto = await api.setSettings(wanted);
     expect(dto.settings.markers).toEqual({ Projects: 'D:\\Dev' });
+    expect(dto.settings.language).toBe('en');
     expect((await api.getSettings()).settings).toEqual(dto.settings);
+    // Another folder is refused; removing the marker is allowed.
+    expect(await codeOf(api.setSettings({ ...wanted, markers: { Projects: 'D:\\Other' } }))).toBe(
+      'InvalidArgument',
+    );
+    expect((await api.setSettings({ ...wanted, markers: {} })).settings.markers).toEqual({});
   });
 
   it('starts with updates on', async () => {
@@ -295,6 +307,7 @@ describe('mock updates', () => {
       crash_reports: 'ask',
       material: 'solid',
       exclusions: [],
+      welcome_seen: true,
     });
 
   it('reports a new version and installs only after the dialog says yes', async () => {

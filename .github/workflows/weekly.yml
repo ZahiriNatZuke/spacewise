@@ -1,0 +1,77 @@
+name: weekly
+
+# Weekly checks that do not wait for a push (audit finding):
+# - `audit`: advisories of the crates (cargo-deny) and of the npm packages (pnpm audit). A new
+#   advisory turns the run red and GitHub e-mails the owner of the repository.
+# - `coverage`: line coverage of the two crates that decide what is deleted (cleaner and rules),
+#   written to the summary of the run. It has no threshold: it is a number to look at, not a gate.
+# Read-only: it never opens a pull request nor changes the repository.
+
+on:
+  schedule:
+    - cron: '43 7 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: weekly-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Clonar el repositorio
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Instalar Node (requerido por package.json)
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+
+      - name: Instalar pnpm (versión fijada en packageManager)
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+
+      - name: Instalar cargo-deny
+        uses: taiki-e/install-action@43dc658ea8a4fa76c68a84c0acd17c34169b6e2a # v2.90.12
+        with:
+          tool: cargo-deny
+
+      - name: Auditoría de crates (cargo-deny)
+        run: cargo deny check advisories licenses sources bans
+
+      # Reads the lockfile only: nothing is installed and no package script runs.
+      - name: Auditoría de paquetes npm
+        run: pnpm audit --audit-level=low
+
+  coverage:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - name: Clonar el repositorio
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Instalar cargo-llvm-cov
+        uses: taiki-e/install-action@43dc658ea8a4fa76c68a84c0acd17c34169b6e2a # v2.90.12
+        with:
+          tool: cargo-llvm-cov
+
+      - name: Añadir las herramientas de LLVM de la versión fijada de Rust
+        run: rustup component add llvm-tools-preview
+
+      - name: Medir la cobertura de cleaner y rules
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $report = cargo llvm-cov --locked --package spacewise-cleaner --package spacewise-rules --summary-only
+          if ($LASTEXITCODE -ne 0) { throw 'cargo llvm-cov falló' }
+          $lines = @('## Cobertura de `spacewise-cleaner` y `spacewise-rules`', '', '```') + $report + @('```')
+          $lines | Out-File -Encoding utf8 -Append $env:GITHUB_STEP_SUMMARY
+          $report | Select-Object -Last 3

@@ -25,7 +25,7 @@ use super::error::{IpcError, IpcResult};
 use super::read::{self, ScanStarted};
 use super::scan::{self, EventSink, ExclusionMatcher, Loaded, ScanMethod, require_live_scan};
 use super::validate;
-use crate::helper_client::ElevatedSession;
+use crate::helper_client::{ElevatedSession, ElevationStatus};
 use crate::native_confirm::{self, ElevatedItem};
 use crate::state::AppState;
 
@@ -95,11 +95,25 @@ pub fn elevation_available(state: &AppState) -> bool {
     state.elevation.available()
 }
 
+/// `elevation_status`: whether administrator actions can be offered and, if not, why.
+#[must_use]
+pub fn elevation_status(state: &AppState) -> ElevationStatus {
+    state.elevation.status()
+}
+
 fn open(state: &AppState, scope: &Scope) -> IpcResult<Box<dyn ElevatedSession>> {
-    if !state.elevation.available() {
-        return Err(IpcError::not_found(
-            "falta el ayudante con permisos de administrador; reinstala Spacewise",
-        ));
+    match state.elevation.status() {
+        ElevationStatus::Ready => {}
+        ElevationStatus::Missing => {
+            return Err(IpcError::not_found(
+                "falta el ayudante con permisos de administrador; reinstala Spacewise",
+            ));
+        }
+        ElevationStatus::OpenFolder => {
+            return Err(IpcError::rejected(
+                "otras cuentas de este equipo pueden escribir en la carpeta de Spacewise; desde ahí no se piden permisos de administrador",
+            ));
+        }
     }
     state.elevation.open(scope).map_err(|error| match error {
         HelperError::Declined => {

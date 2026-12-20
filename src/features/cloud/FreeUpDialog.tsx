@@ -90,14 +90,10 @@ export function FreeUpDialog({ scanId, onClose }: { scanId: number; onClose: () 
           })}
         </p>
         <p>{t('cloud.reportRequested', { count: number(report.requested, 0) })}</p>
-        {report.pending > 0 && (
-          <p>{t('cloud.reportPending', { count: number(report.pending, 0) })}</p>
-        )}
-        {report.skipped > 0 && (
-          <p>{t('cloud.reportSkipped', { count: number(report.skipped, 0) })}</p>
-        )}
+        {report.pending > 0 && <p>{t('cloud.reportPending', { count: report.pending })}</p>}
+        {report.skipped > 0 && <p>{t('cloud.reportSkipped', { count: report.skipped })}</p>}
         {report.failed > 0 && (
-          <p role="alert">{t('cloud.reportFailed', { count: number(report.failed, 0) })}</p>
+          <p role="alert">{t('cloud.reportFailed', { count: report.failed })}</p>
         )}
       </ModalDialog>
     );
@@ -164,7 +160,7 @@ export function FreeUpDialog({ scanId, onClose }: { scanId: number; onClose: () 
                       </span>
                       <span className="free-up-size num">
                         {t('cloud.freeUpFolder', {
-                          files: number(g.files, 0),
+                          count: g.files,
                           size: bytes(g.bytes),
                         })}
                       </span>

@@ -5,6 +5,7 @@ pub mod categorize;
 pub mod chunked;
 pub mod cloud;
 pub mod digest;
+pub mod disk_fault;
 pub mod entry;
 pub mod ffi;
 pub mod hardlinks;

@@ -156,7 +156,7 @@ function ToolLine({ check, id, tools }: { check: ToolCheck; id: number; tools: T
 
 /** Una limpieza: nombre, qué se pierde y tamaño; sus carpetas salen al desplegarla (REQ-003). */
 function Row({ row, sizes, selected, onSelect, initialOpen, tools, children }: RowProps) {
-  const { t, lang, number } = useI18n();
+  const { t, lang } = useI18n();
   const amount = useAmount();
   const [open, setOpen] = useState(initialOpen);
   const name = ruleName(row.head, lang, t);
@@ -174,7 +174,7 @@ function Row({ row, sizes, selected, onSelect, initialOpen, tools, children }: R
         {many && (
           <span className="clean-count">
             {' · '}
-            {t('cleanup.folders', { count: number(row.items.length) })}
+            {t('cleanup.folders', { count: row.items.length })}
           </span>
         )}
       </span>
@@ -286,6 +286,7 @@ export function ChooseScreen({
   const when = useWhen();
   const listRef = useRef<HTMLDivElement>(null);
   const [elevationOn, setElevationOn] = useState(false);
+  const [elevationBlocked, setElevationBlocked] = useState(false);
   const readOnly = state.readOnly !== null && state.readOnly.scanId === state.scanId;
   // Solo se limpia sobre el análisis vivo (REQ-084).
   const scanId = readOnly ? null : state.scanId;
@@ -297,6 +298,12 @@ export function ChooseScreen({
     let alive = true;
     api.elevationAvailable().then(
       (ok) => alive && setElevationOn(ok),
+      () => undefined,
+    );
+    // The folder of the app is open to other accounts: say why the cleanups that need
+    // administrator rights are not offered, instead of the generic "do it by hand".
+    api.elevationStatus().then(
+      (status) => alive && setElevationBlocked(status === 'open_folder'),
       () => undefined,
     );
     return () => {
@@ -538,6 +545,10 @@ export function ChooseScreen({
                 <details className="clean-more">
                   <summary>{t('cleanup.group.manual', { count: number(manual.length) })}</summary>
                   <p>{t('cleanup.group.manualText')}</p>
+                  {elevationBlocked &&
+                    manual.some((row) => row.head.actionability.kind === 'elevated') && (
+                      <p className="clean-note">{t('cleanup.group.adminBlocked')}</p>
+                    )}
                   <ul className="clean-rows">
                     {manual.map((row) =>
                       rowOf(
@@ -558,16 +569,7 @@ export function ChooseScreen({
               )}
               {zones.length + info.length > 0 && (
                 <details className="clean-more">
-                  <summary>
-                    {t(
-                      protectedCount === 1
-                        ? 'cleanup.group.protectedOne'
-                        : 'cleanup.group.protected',
-                      {
-                        count: number(protectedCount),
-                      },
-                    )}
-                  </summary>
+                  <summary>{t('cleanup.group.protected', { count: protectedCount })}</summary>
                   {info.length > 0 && (
                     <ul className="clean-rows">
                       {info.map((row) =>
@@ -626,11 +628,7 @@ export function ChooseScreen({
                   t('cleanup.pickHint')
                 ) : (
                   <>
-                    <b>
-                      {chosenRows.length === 1
-                        ? t('cleanup.chosenOne')
-                        : t('cleanup.chosenMany', { count: number(chosenRows.length) })}
-                    </b>
+                    <b>{t('cleanup.chosen', { count: chosenRows.length })}</b>
                     {' · '}
                     <span className="num">{amount(sizes.total(chosen), upTo(chosenRows))}</span>
                   </>
@@ -638,13 +636,12 @@ export function ChooseScreen({
               </p>
             )}
             {heldRows.length > 0 && !tools.checking && (
-              <p className="clean-note" data-tone="warn">
-                {heldRows.length === 1
-                  ? t('cleanup.tool.heldOne', { size: bytes(total(heldRows)) })
-                  : t('cleanup.tool.heldMany', {
-                      count: number(heldRows.length),
-                      size: bytes(total(heldRows)),
-                    })}
+              // Information, not a risk: the rows say why each one is left out.
+              <p className="clean-note">
+                {t('cleanup.tool.held', {
+                  count: heldRows.length,
+                  size: bytes(total(heldRows)),
+                })}
               </p>
             )}
           </div>

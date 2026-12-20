@@ -105,7 +105,7 @@ describe('Ajustes: tema', () => {
     const sets = controls.calls().filter((c) => c.command === 'set_settings');
     expect(sets.at(-1)?.args).toEqual({
       settings: {
-        version: 6,
+        version: 7,
         markers: {},
         updates_enabled: true,
         language: 'es',
@@ -114,6 +114,7 @@ describe('Ajustes: tema', () => {
         crash_reports: 'ask',
         material: 'solid',
         exclusions: [],
+        welcome_seen: true,
       },
     });
   });
@@ -167,7 +168,7 @@ describe('Ajustes: actualizaciones', () => {
     const sets = controls.calls().filter((c) => c.command === 'set_settings');
     expect(sets.at(-1)?.args).toEqual({
       settings: {
-        version: 6,
+        version: 7,
         markers: {},
         updates_enabled: false,
         language: 'es',
@@ -176,6 +177,7 @@ describe('Ajustes: actualizaciones', () => {
         crash_reports: 'ask',
         material: 'solid',
         exclusions: [],
+        welcome_seen: true,
       },
     });
 
@@ -285,7 +287,7 @@ describe('Ajustes: borrar datos locales', () => {
     expect(result.textContent).toContain('<script>x</script>');
     expect(result.querySelector('script')).toBeNull();
     expect(result.querySelector('b')).toBeNull();
-    expect(result.textContent).toContain('No se pudieron quitar 1 elementos');
+    expect(result.textContent).toContain('No se pudo quitar 1 elemento');
   });
 
   it('un fallo del borrado se explica y deja el diálogo abierto', async () => {
@@ -505,7 +507,7 @@ describe('Ajustes: escaneos guardados (REQ-085)', () => {
     setup(mock.api);
     await openGroup(user, 'Avanzado');
     const section = screen.getByRole('heading', { name: 'Análisis guardados' }).closest('section')!;
-    await within(section).findByText(/^Análisis guardados: 1, ocupan /);
+    await within(section).findByText(/^Análisis guardado: 1, ocupa /);
     await user.click(screen.getByRole('button', { name: 'Borrar datos locales…' }));
     const dialog = await screen.findByRole('dialog');
     await user.click(within(dialog).getByRole('button', { name: 'Borrar' }));
@@ -519,7 +521,7 @@ describe('Ajustes: escaneos guardados (REQ-085)', () => {
     setup(mock.api);
     await openGroup(user, 'Avanzado');
     const section = screen.getByRole('heading', { name: 'Análisis guardados' }).closest('section')!;
-    await within(section).findByText(/^Análisis guardados: 1, ocupan /);
+    await within(section).findByText(/^Análisis guardado: 1, ocupa /);
     await user.click(within(section).getByRole('button', { name: 'Borrar análisis…' }));
     const dialog = screen.getByRole('dialog');
     await user.click(within(dialog).getByRole('button', { name: 'Borrar' }));

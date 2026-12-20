@@ -464,11 +464,11 @@ export function MapChart(props: Props) {
 
   const labelled = useMemo(
     () => ({
-      name: (entry: Entry) => nameOf(entry.datum, t, number),
+      name: (entry: Entry) => nameOf(entry.datum, t),
       aria: (entry: Entry) => {
         const d = entry.datum;
         const base = t('explorer.blockLabel', {
-          name: nameOf(d, t, number),
+          name: nameOf(d, t),
           size: bytes(d.bytes),
           percent: number(shareOf(entry)),
           category: t(CATEGORY_LABEL[d.category]),
@@ -691,7 +691,7 @@ export function MapChart(props: Props) {
             </svg>
           )}
           <span className="explorer-center-size">{bytes(centerDatum.bytes)}</span>{' '}
-          <span className="explorer-center-name">{nameOf(centerDatum, t, number)}</span>{' '}
+          <span className="explorer-center-name">{nameOf(centerDatum, t)}</span>{' '}
           {center !== undefined && (
             <span className="explorer-center-share">{`${number(shareOf(center), 1)} %`}</span>
           )}
@@ -705,7 +705,7 @@ export function MapChart(props: Props) {
       )}
       {told !== undefined && (
         <div className="explorer-tip" ref={tip} aria-hidden="true">
-          <b>{fit(nameOf(told.datum, t, number), 260)}</b>
+          <b>{fit(nameOf(told.datum, t), 260)}</b>
           <span>
             {t('explorer.tip', {
               size: bytes(told.datum.bytes),

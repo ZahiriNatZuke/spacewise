@@ -38,8 +38,6 @@ meet them.
 Only the **latest published release** receives security fixes. Older releases are not patched; update to the
 latest release instead.
 
-Until the first release is published, there are no supported versions and the code is under development.
-
 ## Scope
 
 In scope:

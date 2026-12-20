@@ -21,7 +21,6 @@ use spacewise_cleaner::scheduled_store::{
     MAX_TASKS, ScheduledStore, ScheduledTask, StoreError, TaskMode, TaskResult, is_valid_task_id,
     validate_task,
 };
-use spacewise_scheduler::security::owner_is_trusted;
 use spacewise_scheduler::{
     CLI_FILE_NAME, PathCorrection, Schedule, SchedulerError, TaskDefinition, TaskScheduler,
     Weekday, cli_is_missing, correct_cli_paths, validate_cli_path, validate_portable_cli_path,
@@ -30,6 +29,7 @@ use spacewise_scheduler::{
 use crate::ipc::error::{IpcError, IpcResult};
 use crate::ipc::guard;
 use crate::ipc::validate;
+use crate::native_confirm;
 use crate::state::AppState;
 
 /// Most preview entries a task keeps (one per rule).
@@ -292,36 +292,8 @@ impl InstallProbe for SystemInstall {
     }
 
     fn closed_to_others(&self, path: &Path) -> bool {
-        let user = match spacewise_cleaner::ffi::mutex::current_user_sid() {
-            Ok(user) => user,
-            Err(error) => {
-                tracing::warn!(%error, "no se pudo leer el SID del usuario");
-                return false;
-            }
-        };
-        match spacewise_cleaner::ffi::acl::exposure(path) {
-            Ok(found) => exposure_is_closed(&found, &user),
-            Err(error) => {
-                tracing::warn!(%error, "no se pudieron leer los permisos de la carpeta instalada");
-                false
-            }
-        }
+        spacewise_cleaner::closed_folder::closed_to_others(path)
     }
-}
-
-/// SID of `NT SERVICE\TrustedInstaller`, which owns and writes system folders.
-const TRUSTED_INSTALLER: &str = "S-1-5-80-956008885-3418522649-1831038044-1853292631-2271478464";
-
-/// Owner and writers of an object are all the user, SYSTEM or Administrators (the owner rule of
-/// the scheduler crate, `owner_is_trusted`; `TrustedInstaller` and CREATOR OWNER also count as
-/// writers).
-fn exposure_is_closed(found: &spacewise_cleaner::ffi::acl::Exposure, user: &str) -> bool {
-    owner_is_trusted(&found.owner, user)
-        && found.writers.iter().all(|sid| {
-            owner_is_trusted(sid, user)
-                || sid.eq_ignore_ascii_case(TRUSTED_INSTALLER)
-                || sid == "S-1-3-0"
-        })
 }
 
 /// `path` without the `\\?\` prefix of a final path. `None` for a network (`UNC`) path: the task
@@ -620,6 +592,42 @@ fn approve(
     Ok(Some(set))
 }
 
+/// Id of the task built only to validate the input and count what the dialog shows.
+const DRAFT_ID: &str = "draft";
+
+/// Every save of a task that cleans asks in a native window first (creating it, changing it,
+/// also with the same rules: each save approves a new set of items). The input is validated and
+/// its preview resolved before asking, so the window never opens for something that would be
+/// refused, and it opens before the write lock is taken: a window left open blocks nothing.
+/// A task that only scans asks nothing.
+///
+/// # Errors
+/// The errors of the input and of its preview, or `Cancelled` when the user says no.
+fn confirm_clean(state: &AppState, input: &ScheduledInput) -> IpcResult<()> {
+    let (mut draft, _) = build(DRAFT_ID, input)?;
+    let Some(set) = approve(state, &mut draft, input)? else {
+        return Ok(());
+    };
+    let bytes = set
+        .items
+        .iter()
+        .fold(0_u64, |sum, item| sum.saturating_add(item.bytes));
+    if native_confirm::confirm_scheduled_cleanup(
+        state.dialog.as_ref(),
+        state.lock_settings().settings.language,
+        &draft.target,
+        draft.rules.len(),
+        set.items.len(),
+        bytes,
+    ) {
+        Ok(())
+    } else {
+        Err(IpcError::cancelled(
+            "se canceló la confirmación; la tarea no se guardó",
+        ))
+    }
+}
+
 /// Removes the approved sets no stored task references (best effort).
 fn prune_approved(store: &ScheduledStore) {
     match store.load_tasks() {
@@ -704,6 +712,7 @@ pub fn list_scheduled_impl(state: &AppState) -> IpcResult<Vec<ScheduledDto>> {
 /// `InvalidArgument` (drive, rules, schedule, limits), `UnsupportedInPortable` or `Failed`.
 pub fn create_scheduled_impl(state: &AppState, input: &ScheduledInput) -> IpcResult<ScheduledDto> {
     cli_path(state)?;
+    confirm_clean(state, input)?;
     let _guard = lock_writes();
     let store = store(state);
     let previous = store.load_tasks().map_err(store_error)?;
@@ -738,6 +747,15 @@ pub fn update_scheduled_impl(
 ) -> IpcResult<ScheduledDto> {
     let task_id = check_task_id(task_id)?;
     cli_path(state)?;
+    if !store(state)
+        .load_tasks()
+        .map_err(store_error)?
+        .iter()
+        .any(|t| t.id == task_id)
+    {
+        return Err(IpcError::not_found("la tarea no existe"));
+    }
+    confirm_clean(state, input)?;
     let _guard = lock_writes();
     let store = store(state);
     let previous = store.load_tasks().map_err(store_error)?;

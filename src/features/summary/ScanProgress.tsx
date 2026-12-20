@@ -132,7 +132,7 @@ export function ScanProgress({ drive, progress, elapsedMs }: Props) {
               {stepText}
             </span>
           )}
-          <span className="num">{t('summary.scanFiles', { count: number(files, 0) })}</span>
+          <span className="num">{t('summary.scanFiles', { count: files })}</span>
           <span className="num">{t('summary.elapsed', { time: formatElapsed(elapsedMs) })}</span>
           {progress?.current_path !== undefined && progress.current_path !== '' && (
             <span className="scan-reading" title={untrustedLabel(progress.current_path)}>

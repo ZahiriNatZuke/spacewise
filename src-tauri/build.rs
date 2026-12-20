@@ -57,6 +57,7 @@ const COMMANDS: &[&str] = &[
     "cancel_duplicates",
     "recycle_duplicates",
     "elevation_available",
+    "elevation_status",
     "run_elevated_rules",
     "start_scan_elevated",
     "get_appearance",

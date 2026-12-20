@@ -1,8 +1,13 @@
 // Números, tamaños y fechas con el formato del idioma activo (REQ-038). Tamaños en base 1024.
 
-export type Language = 'es' | 'en';
+import { LANGUAGES, type Language } from './languages';
 
-const LOCALE: Record<Language, string> = { es: 'es-ES', en: 'en-US' };
+export type { Language } from './languages';
+
+const LOCALE = Object.fromEntries(LANGUAGES.map((l) => [l.code, l.locale])) as Record<
+  Language,
+  string
+>;
 const UNITS = ['B', 'KB', 'MB', 'GB', 'TB'] as const;
 export type SizeUnit = (typeof UNITS)[number];
 
@@ -10,10 +15,17 @@ export function localeOf(lang: Language): string {
   return LOCALE[lang];
 }
 
+/** Building an `Intl.NumberFormat` is slow and this runs for every figure on screen: keep them. */
+const NUMBER_FORMATS = new Map<string, Intl.NumberFormat>();
+
 export function formatNumber(value: number, lang: Language, maxFractionDigits = 1): string {
-  return new Intl.NumberFormat(LOCALE[lang], { maximumFractionDigits: maxFractionDigits }).format(
-    value,
-  );
+  const key = `${lang}:${String(maxFractionDigits)}`;
+  let format = NUMBER_FORMATS.get(key);
+  if (format === undefined) {
+    format = new Intl.NumberFormat(LOCALE[lang], { maximumFractionDigits: maxFractionDigits });
+    NUMBER_FORMATS.set(key, format);
+  }
+  return format.format(value);
 }
 
 /** Divide `bytes` por potencias de 1024 y devuelve el valor y la unidad. */

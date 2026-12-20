@@ -26,6 +26,7 @@ use spacewise_rules::resolve::{MarkerSettings, Resolver};
 use spacewise_scanner::cancel::CancelToken;
 use spacewise_scanner::categorize::Category;
 use spacewise_scanner::digest::{self, Digest};
+use spacewise_scanner::disk_fault::DiskFault;
 use spacewise_scanner::mft::{self, Assembler};
 use spacewise_scanner::persist::{self, ScanMeta};
 use spacewise_scanner::progress::{Progress, ProgressSink, SystemClock};
@@ -246,6 +247,10 @@ pub struct FinishedEvent {
     pub finished_at_ms: u64,
     /// The disk was read with administrator permissions; `false` when the normal scan stood in.
     pub elevated: bool,
+    /// Why a failed scan failed, when it is something the person can act on: `drive_gone` (the
+    /// drive stopped answering or was removed while it was read).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub reason: Option<&'static str>,
 }
 
 /// Payload of [`SAVED_EVENT`]: sent after [`FINISHED_EVENT`] of a completed scan, once its `.sws`
@@ -273,6 +278,7 @@ impl FinishedEvent {
             elapsed_ms: 0,
             finished_at_ms,
             elevated: false,
+            reason: None,
         }
     }
 }
@@ -1155,6 +1161,14 @@ fn run_scan(
         Ok(None) => return (ended(Outcome::Cancelled, None), None),
         Err(message) => return (failed(message), None),
     };
+    // A drive pulled out (or a share that dropped) while it was read does not stop the walk: every
+    // folder after that fails on its own and the tree ends short. It is not a completed scan: it
+    // must not be shown as the drive, saved over the good one nor used to clean.
+    if !cloud && platform.root_is_gone(&request.root) {
+        let mut event = failed("el disco dejó de estar disponible durante el análisis".to_owned());
+        event.reason = Some(DiskFault::DriveGone.as_str());
+        return (event, None);
+    }
     let volume_serial = request.volume_serial.or(read_serial);
     // One environment per scan: the `ProtectedSet` is built (and its cloud-root warnings logged)
     // once and shared by the report and by `Loaded`.

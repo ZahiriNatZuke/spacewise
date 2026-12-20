@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="es" data-tema="oscuro">
+  <head>
+    <meta charset="utf-8" />
+    <title>Spacewise 0.6 · Maquetas de bienvenida y ayuda</title>
+    <link rel="stylesheet" href="../../../src/styles/tokens.css" />
+    <link rel="stylesheet" href="../../../src/styles/global.css" />
+    <link rel="stylesheet" href="maqueta.css" />
+  </head>
+  <body>
+    <template id="rail">
+      <nav class="m-rail">
+        <h2>Discos</h2>
+        <p class="m-disk" data-on><b>Sistema (C:)</b><span>464,9 GB</span><i></i><small>202,3 GB libres</small></p>
+        <p class="m-disk"><b>Datos (D:)</b><span>931,5 GB</span><i></i><small>292 GB libres</small></p>
+        <h2>Ver</h2>
+        <a data-v="resumen">Resumen</a><a data-v="explorar">Explorar</a><a data-v="limpieza">Limpieza</a
+        ><a data-v="duplicados">Duplicados</a><a data-v="historial">Historial</a>
+        <div class="m-gap"></div>
+        <a data-v="ayuda">Ayuda</a><a data-v="ajustes">Ajustes</a><a data-v="acerca">Acerca de</a>
+      </nav>
+    </template>
+
+    <!-- 1. Bienvenida: ocupa el sitio del Resumen la primera vez que se abre la app. -->
+    <section class="m-app" id="bienvenida" data-view="resumen">
+      <main>
+        <div class="m-welcome">
+          <h1>Bienvenido a Spacewise</h1>
+          <p class="m-sub">Te enseña qué ocupa tu disco y te ayuda a recuperar espacio sin riesgo.</p>
+          <ul class="m-points">
+            <li><b>Qué hace</b><span>Analiza el disco, te muestra en qué se va el espacio y te propone qué limpiar. Tú eliges antes de que se toque nada.</span></li>
+            <li><b>Qué no toca nunca</b><span>Tus documentos, fotos y carpetas personales, ni Windows. Lo que limpia va a la Papelera, salvo que tú pidas otra cosa.</span></li>
+            <li><b>Tus datos</b><span>Todo se queda en este equipo. Spacewise no envía nada sin preguntarte.</span></li>
+          </ul>
+          <div class="m-actions">
+            <button class="btn btn-primary">Analizar Sistema (C:)</button>
+            <button class="btn">Ahora no</button>
+            <a class="m-link" href="#">Leer la guía</a>
+          </div>
+          <p class="m-note">El primer análisis tarda entre unos segundos y un par de minutos, según el disco. No borra nada.</p>
+        </div>
+      </main>
+    </section>
+
+    <!-- 2. Ayuda en la barra lateral: abre la guía en el idioma de la app, en el navegador. -->
+    <section class="m-app" id="ayuda" data-view="ayuda">
+      <main>
+        <h1>Resumen</h1>
+        <p class="m-sub">«Ayuda» va en la barra lateral, encima de Ajustes. Abre la guía en tu navegador, en el idioma de la app. No es una pantalla nueva.</p>
+        <p class="m-label">Y en el Resumen, junto a la diferencia con Windows</p>
+        <p class="m-figure">Lo analizado suma 45 GB más de lo que cuenta Windows. <a class="m-link" href="#">¿Por qué?</a></p>
+        <p class="m-why">Algunos archivos comparten el mismo espacio en el disco (Windows guarda una sola copia y la enseña en varias carpetas) y otros están en la nube y solo ocupan cuando los abres. Spacewise suma cada uno donde aparece; Windows cuenta lo que ocupa de verdad. No falta ni sobra nada.</p>
+        <p class="m-label">Cuando Windows cuenta más que lo analizado</p>
+        <p class="m-figure">Hay 12 GB que no se pudieron leer. <a class="m-link" href="#">¿Por qué?</a></p>
+        <p class="m-why">Son carpetas del sistema y de otras cuentas que tu usuario no puede abrir. «Analizar como administrador» las incluye.</p>
+      </main>
+    </section>
+
+    <script>
+      for (const app of document.querySelectorAll('.m-app')) {
+        app.prepend(document.getElementById('rail').content.cloneNode(true));
+        app.querySelector(`[data-v="${app.dataset.view}"]`).setAttribute('data-on', '');
+      }
+    </script>
+  </body>
+</html>

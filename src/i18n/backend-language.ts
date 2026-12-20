@@ -1,10 +1,11 @@
 import type { IpcApi } from '../ipc/types';
 import { STORAGE_KEY, type Language } from './index';
+import { isLanguage } from './languages';
 
 function readLegacy(): Language | null {
   try {
     const saved = window.localStorage.getItem(STORAGE_KEY);
-    return saved === 'es' || saved === 'en' ? saved : null;
+    return isLanguage(saved) ? saved : null;
   } catch {
     return null;
   }

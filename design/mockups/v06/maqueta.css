@@ -1,0 +1,17 @@
+/* Maquetas de la 0.6: bienvenida y ayuda. Colores y medidas de src/styles/tokens.css. */
+@import url('../v05/maqueta.css');
+
+.m-welcome { max-width: 640px; margin: 56px auto 0; }
+.m-welcome h1 { font-size: var(--font-size-2xl, 28px); }
+.m-welcome .m-sub { font-size: var(--font-size-md); }
+.m-points { margin: 24px 0; padding: 0; list-style: none; border-top: 1px solid var(--color-rule-strong); }
+.m-points li { display: grid; grid-template-columns: 150px 1fr; gap: 16px; padding: 14px 0; border-bottom: 1px solid var(--color-rule); }
+.m-points b { font-weight: 600; }
+.m-points span { color: var(--color-ink-2); }
+.m-actions { display: flex; align-items: center; gap: 12px; }
+.m-why { margin: 8px 0 0; padding: 12px 14px; border-radius: 4px; background: var(--color-surface); color: var(--color-ink-2); font-size: var(--font-size-sm); max-width: 640px; }
+.m-figure { margin: 20px 0 6px; font-size: var(--font-size-lg); }
+.m-label { margin: 28px 0 6px; color: var(--color-ink-2); font-size: 12px; text-transform: uppercase; letter-spacing: 0.04em; }
+
+/* 0.5.3: the small bar of a drive has one colour. */
+.m-disk i { background: linear-gradient(90deg, var(--color-rail-ink-2) 55%, var(--color-rail-hover) 55%); }

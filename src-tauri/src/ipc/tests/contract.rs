@@ -953,6 +953,7 @@ fn cases() -> Vec<Case> {
                 elapsed_ms: 1200,
                 finished_at_ms: 1_764_750_000_000,
                 elevated: false,
+                reason: Some("drive_gone"),
             },
             Some(&FinishedEvent {
                 scan_id: 1,
@@ -963,6 +964,7 @@ fn cases() -> Vec<Case> {
                 elapsed_ms: 38_000,
                 finished_at_ms: 1_764_750_038_000,
                 elevated: true,
+                reason: None,
             }),
         ),
         case(

@@ -19,6 +19,8 @@ async function pickApi(): Promise<IpcApi> {
     // lo mueva con `window.__mockProgress(...)` (no hay escaneo que acabe solo).
     const { api, controls } = createMockIpc({
       autoFinishScan: !params.has('holdscan'),
+      // `?firstrun=1`: a data folder never used, so the welcome is shown.
+      firstRun: params.has('firstrun'),
       permanentDeleteCandidate: true,
       approvedTools: params.has('tools')
         ? [

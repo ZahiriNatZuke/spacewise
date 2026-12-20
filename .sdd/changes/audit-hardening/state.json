@@ -1,0 +1,132 @@
+{
+  "schemaVersion": 1,
+  "slug": "audit-hardening",
+  "title": "Close the findings of the 0.5.3 audit (security, robustness, usability)",
+  "mode": "standard",
+  "traceability": "strict",
+  "status": "result-review",
+  "createdAt": "2026-12-19T22:22:50.312Z",
+  "updatedAt": "2026-12-20T03:44:44.474Z",
+  "gates": {
+    "spec": {
+      "status": "approved",
+      "updatedAt": "2026-12-19T22:27:52.348Z",
+      "evidence": "spec.md: 18 verifiable requirements, each traced to an audit finding; research.md cites file:line for every observed behaviour; sdd check green",
+      "actor": "user"
+    },
+    "plan": {
+      "status": "approved",
+      "updatedAt": "2026-12-19T22:33:58.849Z",
+      "evidence": "Independent adversarial plan review (personal-sdd-plan-reviewer, 2026-12-19): 2 blocking and 15 other findings, all folded into plan.md and spec.md; no blocking finding left",
+      "actor": "user"
+    },
+    "quality": {
+      "status": "approved",
+      "updatedAt": "2026-12-20T03:44:44.038Z",
+      "evidence": "2026-12-20: cargo test --workspace, vitest (794), test:reports, playwright (42), clippy, eslint, prettier, cargo fmt, tsc, check:scripts, cargo deny y build en verde; recorrido sobre la app compilada en verde; sdd check ok",
+      "actor": "user"
+    },
+    "conformance": {
+      "status": "approved",
+      "updatedAt": "2026-12-20T03:44:44.474Z",
+      "evidence": "review.md: conformidad-1 y adversarial-2 (conforms-with-notes) y personal-security-reviewer (aprobable); diez hallazgos, ocho corregidos, uno aceptado y uno del dueño",
+      "actor": "user"
+    },
+    "memory": {
+      "status": "pending",
+      "updatedAt": null,
+      "evidence": null,
+      "actor": null
+    }
+  },
+  "history": [
+    {
+      "type": "transition",
+      "from": null,
+      "to": "understanding",
+      "at": "2026-12-19T22:22:50.312Z",
+      "reason": "SDD change created"
+    },
+    {
+      "type": "transition",
+      "from": "understanding",
+      "to": "researching",
+      "at": "2026-12-19T22:23:20.154Z",
+      "reason": "Audit reports of 2026-12-19 are the base; reading the code of each finding"
+    },
+    {
+      "type": "transition",
+      "from": "researching",
+      "to": "specifying",
+      "at": "2026-12-19T22:27:33.088Z",
+      "reason": "research.md written from the audit and the inspected code"
+    },
+    {
+      "type": "gate",
+      "gate": "spec",
+      "status": "approved",
+      "at": "2026-12-19T22:27:52.348Z",
+      "evidence": "spec.md: 18 verifiable requirements, each traced to an audit finding; research.md cites file:line for every observed behaviour; sdd check green",
+      "actor": "user"
+    },
+    {
+      "type": "transition",
+      "from": "specifying",
+      "to": "planning",
+      "at": "2026-12-19T22:27:52.597Z",
+      "reason": "spec gate approved"
+    },
+    {
+      "type": "gate",
+      "gate": "plan",
+      "status": "approved",
+      "at": "2026-12-19T22:33:58.849Z",
+      "evidence": "Independent adversarial plan review (personal-sdd-plan-reviewer, 2026-12-19): 2 blocking and 15 other findings, all folded into plan.md and spec.md; no blocking finding left",
+      "actor": "user"
+    },
+    {
+      "type": "transition",
+      "from": "planning",
+      "to": "plan-review",
+      "at": "2026-12-19T22:34:04.738Z",
+      "reason": "plan written"
+    },
+    {
+      "type": "transition",
+      "from": "plan-review",
+      "to": "implementing",
+      "at": "2026-12-19T22:34:04.952Z",
+      "reason": "plan gate approved after the independent review"
+    },
+    {
+      "type": "transition",
+      "from": "implementing",
+      "to": "verifying",
+      "at": "2026-12-20T03:44:31.451Z",
+      "reason": "Todas las tareas hechas; batería completa en verde el 2026-12-20"
+    },
+    {
+      "type": "gate",
+      "gate": "quality",
+      "status": "approved",
+      "at": "2026-12-20T03:44:44.038Z",
+      "evidence": "2026-12-20: cargo test --workspace, vitest (794), test:reports, playwright (42), clippy, eslint, prettier, cargo fmt, tsc, check:scripts, cargo deny y build en verde; recorrido sobre la app compilada en verde; sdd check ok",
+      "actor": "user"
+    },
+    {
+      "type": "transition",
+      "from": "verifying",
+      "to": "result-review",
+      "at": "2026-12-20T03:44:44.266Z",
+      "reason": "Dos jueces y revisor de seguridad"
+    },
+    {
+      "type": "gate",
+      "gate": "conformance",
+      "status": "approved",
+      "at": "2026-12-20T03:44:44.474Z",
+      "evidence": "review.md: conformidad-1 y adversarial-2 (conforms-with-notes) y personal-security-reviewer (aprobable); diez hallazgos, ocho corregidos, uno aceptado y uno del dueño",
+      "actor": "user"
+    }
+  ]
+}

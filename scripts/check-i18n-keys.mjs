@@ -33,17 +33,40 @@ function readJson(path) {
   }
 }
 
-// Aplana el objeto en claves con punto.
+// Formas de plural que acepta `Intl.PluralRules`. Un objeto que trae `other` y solo formas de
+// plural es UN mensaje con plural (`t('clave', { count })`), no un grupo de claves: `clave.one` no
+// existe como clave. Un grupo con una clave `other` y otras (p. ej. `category.other`) sigue siendo grupo.
+const PLURAL_FORMS = ['zero', 'one', 'two', 'few', 'many', 'other'];
+const REQUIRED_FORMS = ['one', 'other'];
+
+function isPlural(v) {
+  return (
+    v !== null &&
+    typeof v === 'object' &&
+    !Array.isArray(v) &&
+    'other' in v &&
+    Object.keys(v).every((form) => PLURAL_FORMS.includes(form))
+  );
+}
+
+// Aplana el objeto en claves con punto; un mensaje con plural es una sola clave.
 function flatten(obj, prefix = '', out = new Map()) {
   for (const [k, v] of Object.entries(obj)) {
     const key = prefix ? `${prefix}.${k}` : k;
-    if (v !== null && typeof v === 'object' && !Array.isArray(v)) {
+    if (isPlural(v)) {
+      out.set(key, v);
+    } else if (v !== null && typeof v === 'object' && !Array.isArray(v)) {
       flatten(v, key, out);
     } else {
       out.set(key, v);
     }
   }
   return out;
+}
+
+// Cada forma de un plural sale como texto; así la validación y las palabras retiradas ven todas.
+function forms(value) {
+  return isPlural(value) ? Object.entries(value) : [[null, value]];
 }
 
 const es = flatten(readJson(esPath));
@@ -56,9 +79,20 @@ for (const key of es.keys()) {
 for (const key of en.keys()) {
   if (!es.has(key)) problems.push(`falta en es.json: ${key}`);
 }
+for (const key of es.keys()) {
+  if (en.has(key) && isPlural(es.get(key)) !== isPlural(en.get(key)))
+    problems.push(`plural en un idioma y texto simple en el otro: ${key}`);
+}
 for (const [key, value] of [...es, ...en]) {
-  if (typeof value !== 'string' || value.trim() === '')
-    problems.push(`valor vacío o no textual: ${key}`);
+  if (isPlural(value)) {
+    for (const form of REQUIRED_FORMS) {
+      if (!(form in value)) problems.push(`falta la forma «${form}» del plural: ${key}`);
+    }
+  }
+  for (const [form, text] of forms(value)) {
+    if (typeof text !== 'string' || text.trim() === '')
+      problems.push(`valor vacío o no textual: ${key}${form === null ? '' : `.${form}`}`);
+  }
 }
 
 // Un solo vocabulario (REQ-027): estas palabras ya tienen sustituta y no vuelven a la interfaz.
@@ -82,12 +116,15 @@ for (const [lang, entries] of [
   ['es', es],
   ['en', en],
 ]) {
-  for (const [key, text] of entries) {
-    if (key === BRAND || typeof text !== 'string') continue;
-    for (const [word, instead] of RETIRED[lang]) {
-      const found = text.match(word);
-      if (found)
-        problems.push(`palabra retirada en ${lang}.json: ${key}: «${found[0]}» → ${instead}`);
+  for (const [key, value] of entries) {
+    if (key === BRAND) continue;
+    for (const [, text] of forms(value)) {
+      if (typeof text !== 'string') continue;
+      for (const [word, instead] of RETIRED[lang]) {
+        const found = text.match(word);
+        if (found)
+          problems.push(`palabra retirada en ${lang}.json: ${key}: «${found[0]}» → ${instead}`);
+      }
     }
   }
 }

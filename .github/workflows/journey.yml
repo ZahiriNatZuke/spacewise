@@ -1,0 +1,63 @@
+name: journey
+
+# The whole journey (scan, explore, preview and run a cleanup, history) over the COMPILED app, not
+# the simulator the other end-to-end tests use (audit finding). The script starts the app on a
+# desktop of its own with a throwaway profile and drives it through the WebView2 debugging port:
+# e2e/installed/journey.mjs. Weekly and by hand: it builds in release, so it is too slow for every
+# push. Read-only for the repository.
+
+on:
+  schedule:
+    - cron: '13 8 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: journey-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  journey:
+    runs-on: windows-latest
+    timeout-minutes: 60
+    steps:
+      - name: Clonar el repositorio
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Instalar Node (requerido por package.json)
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+
+      - name: Instalar pnpm (versión fijada en packageManager)
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+
+      - name: Instalar dependencias con lockfile congelado
+        run: pnpm install --frozen-lockfile
+
+      - name: Compilar el CLI y el ayudante (van junto a la app)
+        run: cargo build --release --locked -p spacewise-cli -p spacewise-helper
+
+      - name: Compilar la app sin empaquetar
+        shell: pwsh
+        env:
+          SPACEWISE_SIGN_MODE: none
+        run: |
+          $ErrorActionPreference = 'Stop'
+          pnpm tauri build --ci --no-bundle -- --locked
+          if ($LASTEXITCODE -ne 0) { throw 'tauri build falló' }
+
+      - name: Recorrido sobre la app compilada
+        run: node e2e/installed/journey.mjs
+
+      - name: Subir el informe y las capturas del recorrido
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: journey-report
+          path: target/installed-journey/*
+          if-no-files-found: warn

@@ -14,11 +14,12 @@ import { CloudPanel } from '../cloud/CloudPanel';
 import { canScan, DriveList, unsupportedFormat } from './DriveList';
 import { buildSegments, savedSegments, type Segment, type SegmentKey } from './model';
 import { BinLine, Recoverable, recoverable } from './Recoverable';
-import { ScanMenu, useElevatedScan } from './ScanMenu';
+import { ScanMenu, useElevatedScan, useElevationBlocked } from './ScanMenu';
 import { ScanProgress } from './ScanProgress';
 import { StowBar, StowEmpty } from './StowBar';
 import { loadLastScan, saveLastScan, type SavedScan } from './last-scan';
 import { isScanActive, scanStateFor } from './useScan';
+import { Welcome } from './Welcome';
 import './summary.css';
 
 const ROOT_ID = 0;
@@ -68,10 +69,13 @@ function ScanElsewhere({ letter, onGo }: { letter: string; onGo: (letter: string
   );
 }
 
+/** Apps whose welcome was closed in this run: it stays closed even if saving that fails. */
+const closedWelcomes = new WeakSet<object>();
+
 /** Resumen de la unidad elegida: lista de discos, escaneo, barra por categorías y recomendaciones. */
 export function SummaryScreen() {
   const { api, state, selectDrive, setScanId, setView, scan, scanLive } = useApp();
-  const { t, bytes, lang, date, number } = useI18n();
+  const { t, bytes, lang, date } = useI18n();
   const when = useWhen();
   const amount = useAmount();
   const drives = state.drives.status === 'ready' ? state.drives.drives : [];
@@ -109,6 +113,33 @@ export function SummaryScreen() {
   const loading = state.loadingSaved !== null && state.loadingSaved === state.drive;
   const { sizeMode } = state;
   const elevated = useElevatedScan(drive);
+  const elevationBlocked = useElevationBlocked(drive);
+  // The welcome of a first install: shown until it is closed, and that is saved in the settings.
+  // `null` until the settings answer, so neither the welcome nor the summary flashes first.
+  const [welcome, setWelcome] = useState<boolean | null>(null);
+  useEffect(() => {
+    let alive = true;
+    api.getSettings().then(
+      // Settings that cannot be saved could never record that it was closed: no welcome then.
+      (dto) =>
+        alive &&
+        setWelcome(!dto.settings.welcome_seen && !dto.read_only && !closedWelcomes.has(api)),
+      () => alive && setWelcome(false),
+    );
+    return () => {
+      alive = false;
+    };
+  }, [api]);
+  const closeWelcome = () => {
+    // Closed for this run at once, whatever happens to the save.
+    closedWelcomes.add(api);
+    setWelcome(false);
+    api
+      .getSettings()
+      .then((dto) => api.setSettings({ ...dto.settings, welcome_seen: true }))
+      .catch(() => undefined);
+  };
+  const firstDrive = drive !== undefined && canScan(drive) ? drive : drives.find(canScan);
   const startScan = (asAdmin: boolean) => {
     if (drive !== undefined && canScan(drive)) scan.start(drive.letter, asAdmin);
   };
@@ -261,10 +292,31 @@ export function SummaryScreen() {
       primary={doneId === null || readOnly !== null}
       disabled={scanning || otherScan !== null}
       elevated={elevated}
+      blocked={elevationBlocked}
       onScan={startScan}
     />
   );
   const saveError = scanState.status === 'done' ? scanState.saveError : undefined;
+
+  if (welcome === null) return <div className="summary" />;
+  if (welcome)
+    return (
+      <div className="summary">
+        <Welcome
+          drive={firstDrive}
+          onScan={() => {
+            closeWelcome();
+            if (firstDrive === undefined) return;
+            selectDrive(firstDrive.letter);
+            scan.start(firstDrive.letter, false);
+          }}
+          onLater={closeWelcome}
+          onGuide={() => {
+            api.openLink(lang === 'es' ? 'guide_es' : 'guide_en').catch(() => undefined);
+          }}
+        />
+      </div>
+    );
 
   return (
     <div className="summary">
@@ -305,9 +357,7 @@ export function SummaryScreen() {
                     <span className="disk-sep" aria-hidden="true">
                       {'/'}
                     </span>
-                    <span className="num">
-                      {t('summary.scanFiles', { count: number(stats.files, 0) })}
-                    </span>
+                    <span className="num">{t('summary.scanFiles', { count: stats.files })}</span>
                   </>
                 )}
               </p>
@@ -355,7 +405,11 @@ export function SummaryScreen() {
           )}
           {scanState.status === 'failed' && (
             <p role="alert" className="summary-strip" data-tone="error">
-              {scanState.busy ? t('summary.busy') : t('summary.failed')}
+              {scanState.busy
+                ? t('summary.busy')
+                : scanState.driveGone === true
+                  ? t('summary.driveGone')
+                  : t('summary.failed')}
             </p>
           )}
           {saveError !== undefined && (
@@ -395,6 +449,11 @@ export function SummaryScreen() {
                 active={active}
                 onActive={setActive}
                 asOf={date(old.at)}
+                onLearnMore={() => {
+                  api
+                    .openLink(lang === 'es' ? 'guide_gap_es' : 'guide_gap_en')
+                    .catch(() => undefined);
+                }}
               />
               {(old.cleaned !== null || (old.freeable?.bytes ?? 0) > 0) && (
                 <section className="recoverable">
@@ -457,6 +516,11 @@ export function SummaryScreen() {
                 active={active}
                 onActive={setActive}
                 animate={scanState.status === 'done'}
+                onLearnMore={() => {
+                  api
+                    .openLink(lang === 'es' ? 'guide_gap_es' : 'guide_gap_en')
+                    .catch(() => undefined);
+                }}
                 onElevated={
                   elevated && liveStats?.elevated !== true && otherScan === null
                     ? () => startScan(true)

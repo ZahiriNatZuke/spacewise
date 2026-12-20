@@ -11,6 +11,7 @@
 use std::collections::BTreeMap;
 use std::fs;
 use std::io::Read;
+use std::io::Write;
 use std::path::Path;
 
 use serde::{Deserialize, Serialize};
@@ -24,7 +25,9 @@ use spacewise_rules::resolve::{MarkerSettings, Resolver};
 /// Largest settings file that is parsed (REQ-062).
 pub const MAX_SETTINGS_BYTES: u64 = 256 * 1024;
 /// Format version this build reads and writes.
-pub const CURRENT_VERSION: u32 = 6;
+pub const CURRENT_VERSION: u32 = 7;
+/// First format version with `welcome_seen`: an older file belongs to someone who already used the app.
+const WELCOME_VERSION: u64 = 7;
 /// Longest accepted marker value, in characters.
 const MAX_MARKER_CHARS: usize = 1024;
 
@@ -55,6 +58,9 @@ pub struct Settings {
     pub crash_reports: CrashReports,
     /// Material of the window frame the user asked for. Added in format version 6 (REQ-017).
     pub material: Material,
+    /// The welcome was shown and closed: it never comes back. Added in format version 7; an older
+    /// file is read as `true`, because whoever has one already used the app.
+    pub welcome_seen: bool,
 }
 
 /// Accent the user chose (REQ-009).
@@ -113,6 +119,7 @@ impl Default for Settings {
             accent: Accent::Spacewise,
             crash_reports: CrashReports::Ask,
             material: Material::Solid,
+            welcome_seen: false,
         }
     }
 }
@@ -307,6 +314,9 @@ fn try_load(path: &Path, ctx: &ValidationContext) -> Result<Option<LoadOutcome>,
     // Migration by `version`: an older file is read with the defaults of the fields it lacks and
     // goes on as the current version (it is rewritten on the next save).
     settings.version = CURRENT_VERSION;
+    if version < WELCOME_VERSION {
+        settings.welcome_seen = true;
+    }
     validate(&settings, ctx)?;
     let settings = normalized(&settings)?;
     Ok(Some(LoadOutcome {
@@ -342,11 +352,37 @@ pub fn save(
         });
     }
     let tmp = path.with_extension("json.tmp");
-    fs::write(&tmp, &text).map_err(|e| SettingsError::Io(e.to_string()))?;
+    write_synced(&tmp, &text).map_err(|e| {
+        let _ = fs::remove_file(&tmp);
+        SettingsError::Io(e.to_string())
+    })?;
+    keep_rejected_copy(path, ctx);
     fs::rename(&tmp, path).map_err(|e| {
         let _ = fs::remove_file(&tmp);
         SettingsError::Io(e.to_string())
     })
+}
+
+/// Writes `bytes` and flushes them to the disk before returning: after the rename that follows, a
+/// power cut leaves either the old file or the whole new one, never an empty one.
+fn write_synced(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
+    let mut file = fs::File::create(path)?;
+    file.write_all(bytes)?;
+    file.sync_all()
+}
+
+/// Extension of the copy kept of a settings file that could not be read.
+pub const REJECTED_COPY_EXTENSION: &str = "json.bak";
+
+/// A settings file the app could not read (malformed, invalid or too big) is about to be replaced:
+/// it is moved aside first, so whoever edited it by hand can recover it. One copy only: a newer
+/// rejected file replaces the older copy. Best effort: a failure never blocks the save.
+fn keep_rejected_copy(path: &Path, ctx: &ValidationContext) {
+    // Only what was read and refused. A file that could not be read at all (in use, no access,
+    // something else in its place) is left where it is: the save fails on its own.
+    if matches!(try_load(path, ctx), Err(error) if !matches!(error, SettingsError::Io(_))) {
+        let _ = fs::rename(path, path.with_extension(REJECTED_COPY_EXTENSION));
+    }
 }
 
 #[cfg(test)]
@@ -629,6 +665,66 @@ mod tests {
         assert_eq!(s.accent, Accent::Spacewise);
         assert_eq!(s.crash_reports, CrashReports::Ask);
         assert_eq!(s.material, Material::Solid);
+    }
+
+    // The welcome is for a first install only: any file written by an earlier format already
+    // belongs to someone who used the app.
+    #[test]
+    fn an_older_file_has_seen_the_welcome_and_a_new_install_has_not() {
+        let dir = tempfile::tempdir().unwrap();
+        assert!(
+            !load(&dir.path().join("none.json"), &ctx())
+                .settings
+                .welcome_seen
+        );
+        let old = write(dir.path(), br#"{"version":6,"markers":{},"language":"en"}"#);
+        assert!(load(&old, &ctx()).settings.welcome_seen);
+        let fresh = Settings::default();
+        assert!(!fresh.welcome_seen);
+        save(&old, &fresh, &ctx(), false).unwrap();
+        assert!(
+            !load(&old, &ctx()).settings.welcome_seen,
+            "format 7 keeps what was saved"
+        );
+        let seen = Settings {
+            welcome_seen: true,
+            ..Settings::default()
+        };
+        save(&old, &seen, &ctx(), false).unwrap();
+        assert!(load(&old, &ctx()).settings.welcome_seen);
+    }
+
+    // A file the app could not read is moved aside before the next save replaces it.
+    #[test]
+    fn a_rejected_file_is_kept_as_a_copy_when_it_is_replaced() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = write(dir.path(), b"{ not json, edited by hand");
+        let copy = path.with_extension(REJECTED_COPY_EXTENSION);
+        assert!(load(&path, &ctx()).rejected.is_some());
+        save(&path, &Settings::default(), &ctx(), false).unwrap();
+        assert_eq!(fs::read(&copy).unwrap(), b"{ not json, edited by hand");
+        assert_eq!(load(&path, &ctx()).rejected, None);
+
+        // A good file is replaced without a copy, and the old copy stays as it was.
+        save(&path, &Settings::default(), &ctx(), false).unwrap();
+        assert_eq!(fs::read(&copy).unwrap(), b"{ not json, edited by hand");
+
+        // A newer rejected file replaces the copy: copies never pile up.
+        fs::write(&path, b"second bad file").unwrap();
+        save(&path, &Settings::default(), &ctx(), false).unwrap();
+        assert_eq!(fs::read(&copy).unwrap(), b"second bad file");
+        let left: Vec<_> = fs::read_dir(dir.path()).unwrap().flatten().collect();
+        assert_eq!(left.len(), 2, "only the settings and one copy: {left:?}");
+    }
+
+    // No temporary file is left behind, and what is written is the whole document.
+    #[test]
+    fn a_save_leaves_no_temporary_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("settings.json");
+        save(&path, &Settings::default(), &ctx(), false).unwrap();
+        assert!(!path.with_extension("json.tmp").exists());
+        assert_eq!(load(&path, &ctx()).settings, Settings::default());
     }
 
     // The new choices survive a save and reload, and bad values are rejected.

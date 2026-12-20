@@ -103,6 +103,10 @@ Spacewise works without administrator rights. Only when you ask for a cleanup or
 and, if you accept, a separate program (`spacewise-helper.exe`) does the work and closes when it ends. That program sends
 nothing: it only talks to the app, inside your computer.
 
+A scan as administrator reads the file index of the whole drive, so it also sees the names and sizes of the files of
+other accounts on this PC. Those names are saved with the scan, inside your Spacewise data, like everything else; never
+their contents, and nothing leaves the computer. If you do not want to keep them, use the normal scan.
+
 ## How to delete your data
 
 1. Open **Settings**, go to **Advanced** and click **Delete local data…**.

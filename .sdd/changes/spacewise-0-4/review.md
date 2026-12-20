@@ -9,8 +9,8 @@ for example "Judges: result-reviewer-1, result-reviewer-2". -->
 
 - Level: deep
 - Judges: conformidad-1, adversarial-2
-- Security reviewer: personal-security-reviewer (dos pasadas)
-- Verdict: conforms, salvo la publicación (REQ-030), que espera la orden del usuario
+- Security reviewer: yes
+- Verdict: conforms-with-notes
 
 Los dos jueces y el de seguridad leyeron código, sin ejecutarlo. Sus hallazgos se corrigieron después y se comprobaron con pruebas,
 no con otra pasada suya.
@@ -95,3 +95,5 @@ mirar los arreglos (se repasan en T22).
 | Una limpieza contenida podía acabar borrada para siempre sin que su regla lo permita | Baja | La carpeta de fuera pierde el borrado definitivo si algo de dentro no lo admite | `req050_what_is_inside_keeps_its_folder_out_of_the_permanent_delete` |
 | Un plan hecho con exclusiones viejas podía guardarse después de anularlos todos | Baja | Contador de generación en `PlanStore`, comprobado con el cerrojo tomado | `a_plan_built_before_the_store_was_cleared_is_not_stored` |
 | Una entrada del historial podía ocupar todo el registro | Baja | Tope de 20.000 líneas y 8 MB por entrada; lo que falta se cuenta en `omitted` | `an_entry_too_big_is_cut_and_says_how_many_lines_are_missing` |
+
+Nota del 2026-12-19: la revisión de seguridad la hizo `personal-security-reviewer` en dos pasadas. La publicación (REQ-030) se hizo el 2026-12-14 como v0.4.0. Queda escrito que el Narrador no se llegó a escuchar; el dueño lo acepta al cerrar.

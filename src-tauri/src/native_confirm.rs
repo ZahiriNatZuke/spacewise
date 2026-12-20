@@ -186,6 +186,15 @@ fn cancel(language: Language) -> String {
 
 /// The second confirmation of a permanent delete (REQ-050): number of items and size come from
 /// the stored plan. Only a ticked box and the primary button count.
+/// `n` with its noun in the form that agrees with it: "1 elemento", "12 elementos".
+fn counted<T>(n: T, one: &str, many: &str) -> String
+where
+    T: PartialEq + From<u8> + std::fmt::Display,
+{
+    let noun = if n == T::from(1) { one } else { many };
+    format!("{n} {noun}")
+}
+
 #[must_use]
 pub fn confirm_permanent_delete(
     dialog: &dyn NativeDialog,
@@ -200,10 +209,12 @@ pub fn confirm_permanent_delete(
         content: tr(
             language,
             &format!(
-                "Se borrarán para siempre {items} elemento(s), {size}. No pasarán por la Papelera y no se podrán recuperar."
+                "Lo elegido se borrará para siempre: {}, {size}. No pasará por la Papelera y no se podrá recuperar.",
+                counted(items, "elemento", "elementos")
             ),
             &format!(
-                "{items} item(s), {size}, will be deleted forever. They will not go through the Recycle Bin and cannot be recovered."
+                "What you chose will be deleted forever: {}, {size}. It will not go through the Recycle Bin and cannot be recovered.",
+                counted(items, "item", "items")
             ),
         ),
         details: None,
@@ -216,6 +227,48 @@ pub fn confirm_permanent_delete(
         cancel: cancel(language),
     });
     answer.primary && answer.checked
+}
+
+/// Saving a scheduled task that cleans: from then on it deletes on its own, with nobody in front
+/// of the screen, so the yes is asked here, where the page cannot press it. `rules` is how many
+/// rules the task runs; `items` and `bytes` are what the preview of today would clean.
+#[must_use]
+pub fn confirm_scheduled_cleanup(
+    dialog: &dyn NativeDialog,
+    language: Language,
+    drive: &str,
+    rules: usize,
+    items: usize,
+    bytes: u64,
+) -> bool {
+    let size = format_bytes(bytes);
+    let drive = untrusted_text(drive);
+    let answer = dialog.show(&DialogSpec {
+        title: TITLE.to_owned(),
+        instruction: tr(
+            language,
+            "Limpieza programada",
+            "Scheduled cleanup",
+        ),
+        content: tr(
+            language,
+            &format!(
+                "Esta tarea limpiará {drive} sin preguntar cada vez que se ejecute, con {}. Hoy limpiaría {}, {size}.",
+                counted(rules, "regla", "reglas"),
+                counted(items, "elemento", "elementos")
+            ),
+            &format!(
+                "This task will clean {drive} without asking every time it runs, with {}. Today it would clean {}, {size}.",
+                counted(rules, "rule", "rules"),
+                counted(items, "item", "items")
+            ),
+        ),
+        details: None,
+        checkbox: None,
+        primary: tr(language, "Programar la limpieza", "Schedule the cleanup"),
+        cancel: cancel(language),
+    });
+    answer.primary
 }
 
 /// Cleaning on a removable drive (REQ-098): the drive is named by letter and label, and the
@@ -241,10 +294,12 @@ pub fn confirm_removable_cleanup(
         content: tr(
             language,
             &format!(
-                "Se enviarán a la Papelera de {drive} {items} elemento(s), {size}. Si el disco se desconecta o se cambia por otro antes de terminar, no se tocará nada más."
+                "Lo elegido irá a la Papelera de {drive}: {}, {size}. Si el disco se desconecta o se cambia por otro antes de terminar, no se tocará nada más.",
+                counted(items, "elemento", "elementos")
             ),
             &format!(
-                "{items} item(s), {size}, will go to the Recycle Bin of {drive}. If the drive is unplugged or swapped for another before the end, nothing else is touched."
+                "What you chose will go to the Recycle Bin of {drive}: {}, {size}. If the drive is unplugged or swapped for another before the end, nothing else is touched.",
+                counted(items, "item", "items")
             ),
         ),
         details: None,
@@ -281,10 +336,12 @@ pub fn confirm_free_up(
         content: tr(
             language,
             &format!(
-                "{provider} quitará la copia local de {files} archivo(s), {size}. Los archivos siguen en la nube y se descargan otra vez al abrirlos. No se borra nada."
+                "{provider} quitará la copia local de {}, {size}. Lo liberado sigue en la nube y se descarga otra vez al abrirlo. No se borra nada.",
+                counted(files, "archivo", "archivos")
             ),
             &format!(
-                "{provider} will remove the local copy of {files} file(s), {size}. The files stay in the cloud and download again when opened. Nothing is deleted."
+                "{provider} will remove the local copy of {}, {size}. What is freed stays in the cloud and downloads again when opened. Nothing is deleted.",
+                counted(files, "file", "files")
             ),
         ),
         details: None,
@@ -448,8 +505,9 @@ pub fn confirm_empty_bin(
     bytes: u64,
 ) -> bool {
     let drive = drive_name(letter, label);
-    let what = format!("{items} elemento(s), {}", format_bytes(bytes));
-    let what_en = format!("{items} item(s), {}", format_bytes(bytes));
+    let size = format_bytes(bytes);
+    let what = format!("{}, {size}", counted(items, "elemento", "elementos"));
+    let what_en = format!("{}, {size}", counted(items, "item", "items"));
     let answer = dialog.show(&DialogSpec {
         title: TITLE.to_owned(),
         instruction: tr(
@@ -556,10 +614,12 @@ pub fn confirm_expert_recycle(
         content: tr(
             language,
             &format!(
-                "Se enviarán a la Papelera {count} elemento(s), {size}. Son datos personales protegidos:\n\n{shown}"
+                "Lo elegido irá a la Papelera: {}, {size}. Son datos personales protegidos:\n\n{shown}",
+                counted(count, "elemento", "elementos")
             ),
             &format!(
-                "{count} item(s), {size}, will go to the Recycle Bin. They are protected personal data:\n\n{shown}"
+                "What you chose will go to the Recycle Bin: {}, {size}. It is protected personal data:\n\n{shown}",
+                counted(count, "item", "items")
             ),
         ),
         details: Some(all),
@@ -592,10 +652,14 @@ pub fn confirm_duplicates_recycle(
         content: tr(
             language,
             &format!(
-                "Se enviarán a la Papelera {count} copia(s), {size}, de {groups} grupo(s). En cada grupo queda al menos una copia.\n\n{shown}"
+                "A la Papelera: {}, {size}, de {}. En cada grupo queda al menos una copia.\n\n{shown}",
+                counted(count, "copia", "copias"),
+                counted(groups, "grupo", "grupos")
             ),
             &format!(
-                "{count} copy(ies), {size}, from {groups} group(s) will go to the Recycle Bin. At least one copy of each group stays.\n\n{shown}"
+                "To the Recycle Bin: {}, {size}, from {}. At least one copy of each group stays.\n\n{shown}",
+                counted(count, "copy", "copies"),
+                counted(groups, "group", "groups")
             ),
         ),
         details: Some(all),
@@ -689,6 +753,18 @@ pub fn confirm_update(
 pub mod testing {
     use super::*;
     use std::sync::Mutex;
+
+    /// Says yes to everything, with the box ticked: for tests that are about something else.
+    pub struct Agree;
+
+    impl NativeDialog for Agree {
+        fn show(&self, _spec: &DialogSpec) -> DialogAnswer {
+            DialogAnswer {
+                primary: true,
+                checked: true,
+            }
+        }
+    }
 
     /// Answers a script (then «Cancelar») and records what it was asked.
     pub struct ScriptedDialog {
@@ -1092,15 +1168,15 @@ mod tests {
         ));
         let shown = dialog.shown.lock().unwrap();
         let expert = &shown[0];
-        assert!(expert.content.contains("12 elemento(s)"));
+        assert!(expert.content.contains("12 elementos"));
         assert!(expert.content.contains(r"D:\Descargas\f9"));
         assert!(!expert.content.contains(r"D:\Descargas\f10"));
         assert!(expert.content.contains("y 2 más"));
         let details = expert.details.clone().unwrap();
         assert!(details.contains(r"D:\Descargas\f11"));
         assert!(!expert.content.contains(rlo) && !details.contains(rlo));
-        assert!(shown[1].content.contains("2 copy(ies)"));
-        assert!(shown[1].content.contains("1 group(s)"));
+        assert!(shown[1].content.contains("2 copies"));
+        assert!(shown[1].content.contains("from 1 group."));
         assert!(!shown[1].content.contains("more"));
         assert!(!confirm_expert_recycle(
             &ScriptedDialog::new(vec![]),

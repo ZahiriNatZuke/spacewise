@@ -94,6 +94,8 @@ interface StowBarProps {
   asOf?: string;
   /** Con esto, «Sistema y no contabilizado» ofrece ver más como administrador (REQ-024). */
   onElevated?: () => void;
+  /** Opens the explanation of the difference with the figures of Windows. */
+  onLearnMore?: () => void;
 }
 
 /**
@@ -109,6 +111,7 @@ export function StowBar({
   animate = false,
   asOf,
   onElevated,
+  onLearnMore,
 }: StowBarProps) {
   const { t, bytes, number } = useI18n();
   const [own, setOwn] = useState<SegmentKey | null>(null);
@@ -193,7 +196,17 @@ export function StowBar({
         </span>
       </p>
       {extra > used * EXTRA_SHARE && (
-        <p className="stow-note">{t('summary.gapExtra', { size: bytes(extra) })}</p>
+        <p className="stow-note">
+          {t('summary.gapExtra', { size: bytes(extra) })}
+          {onLearnMore !== undefined && (
+            <>
+              {' '}
+              <button type="button" className="link-btn" onClick={onLearnMore}>
+                {t('summary.learnMore')}
+              </button>
+            </>
+          )}
+        </p>
       )}
       {asTable ? (
         <table className="stow-table" aria-labelledby="stow-title">

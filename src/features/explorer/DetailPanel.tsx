@@ -40,6 +40,8 @@ interface Props {
   rootId: NodeId;
   /** Lo que el disco usa de más (o de menos, en negativo) respecto al mapa (REQ-021). */
   gap: number;
+  /** Opens the explanation of that difference in the guide. */
+  onLearnMore?: () => void;
   /** La pieza señalada en el mapa, para marcar su fila. */
   hover: string | null;
   onHover: (key: string | null) => void;
@@ -120,7 +122,7 @@ export function DetailPanel(props: Props) {
     <aside className="explorer-detail" aria-label={t('explorer.details')}>
       <div className="explorer-detail-head">
         <h2 className="explorer-detail-name">
-          {d.isOthers ? nameOf(d, t, number) : <UntrustedText value={d.name} />}
+          {d.isOthers ? nameOf(d, t) : <UntrustedText value={d.name} />}
         </h2>
         <p className="explorer-detail-size">{bytes(d.bytes)}</p>
         {entry.parent !== null && (
@@ -137,7 +139,7 @@ export function DetailPanel(props: Props) {
             {t('explorer.othersNote')}{' '}
             {props.onList !== undefined && d.count > 0 && (
               <button type="button" className="link-btn" onClick={() => props.onList?.(d.key)}>
-                {t('explorer.listSmall', { count: number(d.count) })}
+                {t('explorer.listSmall', { count: d.count })}
               </button>
             )}
           </p>
@@ -152,7 +154,7 @@ export function DetailPanel(props: Props) {
         <p className="explorer-detail-note explorer-detail-cat">
           <span className="explorer-swatch" data-category={main} aria-hidden="true" />
           {kinds > 1
-            ? t('explorer.mixed', { category, count: number(kinds) })
+            ? t('explorer.mixed', { category, count: kinds })
             : match === undefined
               ? category
               : t('explorer.ruleSuffix', {
@@ -170,6 +172,14 @@ export function DetailPanel(props: Props) {
             {t(props.gap > 0 ? 'explorer.gapMissing' : 'explorer.gapExtra', {
               size: bytes(Math.abs(props.gap)),
             })}
+            {props.onLearnMore !== undefined && (
+              <>
+                {' '}
+                <button type="button" className="link-btn" onClick={props.onLearnMore}>
+                  {t('summary.learnMore')}
+                </button>
+              </>
+            )}
           </p>
         )}
         {d.protectedZone && expertNote === null && (
@@ -229,7 +239,7 @@ export function DetailPanel(props: Props) {
                     aria-hidden="true"
                   />
                   <span className="explorer-detail-child">
-                    {kid.isOthers ? nameOf(kid, t, number) : <UntrustedText value={kid.name} />}
+                    {kid.isOthers ? nameOf(kid, t) : <UntrustedText value={kid.name} />}
                   </span>
                   {kid.excluded && (
                     <span className="explorer-excluded-mark">{t('explorer.excluded')}</span>

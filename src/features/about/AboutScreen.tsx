@@ -10,7 +10,7 @@ const REPO = 'github.com/ZahiriNatZuke/spacewise';
 
 /** Quién hace Spacewise, qué versión es y cómo escribirnos (REQ-010, REQ-011). */
 export function AboutScreen({ api }: { api: IpcApi }) {
-  const { t } = useI18n();
+  const { t, lang } = useI18n();
   const [about, setAbout] = useState<AboutDto | null>(null);
   const [failed, setFailed] = useState(false);
   const update = useUpdateCheck(api, 'about.checkUpdates');
@@ -97,6 +97,16 @@ export function AboutScreen({ api }: { api: IpcApi }) {
       <section className="settings-group" data-current="true" aria-labelledby="about-help">
         <h2 id="about-help">{t('about.help')}</h2>
         <div className="settings-lines">
+          <SettingRow
+            id="about-guide"
+            title={t('about.guide')}
+            hint={t('about.guideHint')}
+            control={
+              <button type="button" onClick={() => open(lang === 'es' ? 'guide_es' : 'guide_en')}>
+                {t('about.guideGo')}
+              </button>
+            }
+          />
           <SettingRow
             id="about-bug"
             title={t('about.bug')}

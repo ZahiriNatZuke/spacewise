@@ -8,3 +8,5 @@ pub mod env;
 mod ffi;
 pub mod sandbox;
 pub mod tree;
+
+pub use ffi::process_handle_count;

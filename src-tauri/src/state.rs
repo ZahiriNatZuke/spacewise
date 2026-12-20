@@ -120,9 +120,14 @@ impl AppState {
         log: Option<Arc<RotatingLog>>,
         platform: Arc<dyn Platform>,
     ) -> Self {
-        let outcome = settings::load(&data_dir.settings_file(), &platform.validation_context());
+        let mut outcome = settings::load(&data_dir.settings_file(), &platform.validation_context());
         if let Some(reason) = &outcome.rejected {
             tracing::warn!(%reason, "ajustes rechazados, se usan los valores por defecto");
+        }
+        // The welcome is for a first install. Someone who never changed a setting has no settings
+        // file, but a saved scan or a history point says they already used the app.
+        if !outcome.settings.welcome_seen && used_before(&data_dir) {
+            outcome.settings.welcome_seen = true;
         }
         let portable = data_dir.mode() == DataMode::Portable;
         let shares_installed_data = data_dir.keeps_scheduled();
@@ -195,6 +200,14 @@ impl AppState {
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
     }
+}
+
+/// Whether this data folder already holds a saved scan or a history point: the mark of someone
+/// who used an earlier version, even without a settings file.
+fn used_before(data_dir: &DataDir) -> bool {
+    [data_dir.scans_dir(), data_dir.history_dir()]
+        .iter()
+        .any(|dir| std::fs::read_dir(dir).is_ok_and(|mut entries| entries.next().is_some()))
 }
 
 #[cfg(test)]

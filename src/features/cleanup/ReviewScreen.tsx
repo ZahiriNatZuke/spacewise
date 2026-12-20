@@ -334,8 +334,7 @@ export function ReviewScreen({ plan }: { plan: CleanupPlan }) {
             </span>
           )}
           <span className="confirm-folders">
-            {row.files > 0 &&
-              `${row.files === 1 ? t('cleanup.confirm.fileIn') : t('cleanup.confirm.filesIn', { count: number(row.files) })} `}
+            {row.files > 0 && `${t('cleanup.confirm.filesIn', { count: row.files })} `}
             {shown.map((item, index) => (
               <span key={item.id}>
                 {index > 0 && ', '}
@@ -443,7 +442,7 @@ export function ReviewScreen({ plan }: { plan: CleanupPlan }) {
       label = t('cleanup.confirm.goTool', { tool: untrustedLabel(toolNames) });
     } else {
       hint = t('cleanup.confirm.hintBoth', { tool: untrustedLabel(toolNames) });
-      label = t('cleanup.confirm.goMany', { count: number(rows.length) });
+      label = t('cleanup.confirm.goChosen', { count: rows.length });
     }
   }
   const waiting = busy && rows.length > 0;
@@ -627,11 +626,7 @@ export function ReviewScreen({ plan }: { plan: CleanupPlan }) {
             {waiting ? t('cleanup.confirm.busy') : hint}
             {pending.length > 0 &&
               rows.length > 0 &&
-              ` ${
-                pending.length === 1
-                  ? t('cleanup.confirm.onePending')
-                  : t('cleanup.confirm.manyPending', { count: number(pending.length) })
-              }`}
+              ` ${t('cleanup.confirm.pendingOut', { count: pending.length })}`}
           </p>
         </div>
         <div className="clean-foot-acts">

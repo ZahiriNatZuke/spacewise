@@ -54,12 +54,12 @@ pub fn summary(result: &TaskResult, lang: Language) -> (String, String) {
         )),
         Outcome::Cleaned => lines.push(pick(
             format!(
-                "Se movieron {} a la Papelera ({} elementos).",
+                "Se movieron {} a la Papelera (elementos: {}).",
                 human_bytes(result.moved_to_recycle_bin_bytes),
                 result.items_done
             ),
             format!(
-                "{} moved to the Recycle Bin ({} items).",
+                "{} moved to the Recycle Bin (items: {}).",
                 human_bytes(result.moved_to_recycle_bin_bytes).replace(',', "."),
                 result.items_done
             ),
@@ -95,14 +95,14 @@ pub fn summary(result: &TaskResult, lang: Language) -> (String, String) {
     }
     if result.items_skipped > 0 && result.outcome == Outcome::Cleaned {
         lines.push(pick(
-            format!("{} elementos saltados.", result.items_skipped),
-            format!("{} items skipped.", result.items_skipped),
+            format!("Elementos saltados: {}.", result.items_skipped),
+            format!("Items skipped: {}.", result.items_skipped),
         ));
     }
     if !result.braked.is_empty() {
         lines.push(pick(
-            format!("{} regla(s) frenada(s).", result.braked.len()),
-            format!("{} rule(s) braked.", result.braked.len()),
+            format!("Reglas frenadas: {}.", result.braked.len()),
+            format!("Rules braked: {}.", result.braked.len()),
         ));
     }
     for w in result.warnings.iter().take(3) {
@@ -212,11 +212,11 @@ mod tests {
             });
         let (_, body) = summary(&r, Language::Es);
         assert!(
-            body.contains("2,0 MB a la Papelera (3 elementos)"),
+            body.contains("2,0 MB a la Papelera (elementos: 3)"),
             "{body}"
         );
-        assert!(body.contains("1 elementos saltados"), "{body}");
-        assert!(body.contains("1 regla(s) frenada(s)"), "{body}");
+        assert!(body.contains("Elementos saltados: 1."), "{body}");
+        assert!(body.contains("Reglas frenadas: 1."), "{body}");
     }
 
     #[test]
@@ -233,7 +233,7 @@ mod tests {
         let (_, en) = summary(&r, Language::En);
         assert!(es.contains("a la Papelera"), "{es}");
         assert!(
-            en.contains("2.0 MB moved to the Recycle Bin (3 items)"),
+            en.contains("2.0 MB moved to the Recycle Bin (items: 3)"),
             "{en}"
         );
         assert_ne!(es, en);

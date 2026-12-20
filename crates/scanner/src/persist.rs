@@ -166,9 +166,7 @@ impl PersistError {
     pub fn is_disk_full(&self) -> bool {
         match self {
             Self::Io(e) => {
-                matches!(e.raw_os_error(), Some(112 | 39))
-                    || e.kind() == io::ErrorKind::StorageFull
-                    || e.kind() == io::ErrorKind::QuotaExceeded
+                crate::disk_fault::classify(e) == Some(crate::disk_fault::DiskFault::Full)
             }
             _ => false,
         }

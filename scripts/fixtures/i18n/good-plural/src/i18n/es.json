@@ -1,0 +1,4 @@
+{
+  "app": { "title": "Spacewise" },
+  "disk": { "folders": { "one": "{count} carpeta", "other": "{count} carpetas" } }
+}

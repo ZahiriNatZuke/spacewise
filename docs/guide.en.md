@@ -112,6 +112,20 @@ downloaded count as 0 bytes on your drive and are not downloaded.
 A size with **up to** in front is a maximum: part of it is decided by the tool that cleans (npm, pnpm, Windows…) and
 cannot be known beforehand.
 
+### Differences with Windows
+
+The sum of what was scanned almost never matches, to the byte, what Windows says is used, and that is normal:
+
+- **The scan adds up to more.** Some files share the same space on the drive: Windows keeps one copy and shows it in
+  several folders (common with Windows components and some development tools). Others live in the cloud and only take
+  space when you open them. Spacewise adds each file where it appears; Windows counts what is really used. Summary says
+  so with the sentence "What was scanned adds up to … more than Windows counts".
+- **Windows counts more.** Those are system folders and folders of other accounts your user cannot open, plus what
+  Windows reserves for itself. They show as **System and unaccounted**.
+  [Scanning as administrator](#scanning-as-administrator) includes those folders.
+
+Nothing is missing or extra on your drive: they are two ways of counting.
+
 ### Saved scans
 
 When a scan finishes, Spacewise saves it on your computer, one per drive. The next time you open the app, the Summary of

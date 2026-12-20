@@ -112,7 +112,7 @@ function ExplorerView({
   onFindDuplicates,
   onMoved,
 }: ExplorerProps) {
-  const { t, bytes } = useI18n();
+  const { t, bytes, lang } = useI18n();
   const [mode, setMode] = useState<Mode>('treemap');
   const [target, setTarget] = useState<Place>({
     trail: [{ id: rootId, name: start?.rootName ?? null }, ...(start?.folders ?? [])],
@@ -463,6 +463,9 @@ function ExplorerView({
           path={path}
           rootId={rootId}
           gap={chosen === root && Math.abs(gap) > (usedBytes ?? 0) * GAP_SHARE ? gap : 0}
+          onLearnMore={() => {
+            api.openLink(lang === 'es' ? 'guide_gap_es' : 'guide_gap_en').catch(() => undefined);
+          }}
           hover={hover}
           onHover={setHover}
           onPick={pick}

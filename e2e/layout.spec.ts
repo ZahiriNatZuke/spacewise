@@ -16,6 +16,23 @@ async function expectNoDocumentScroll(page: Page, where: string) {
   expect(size.width, `${where}: document width`).toBeLessThanOrEqual(size.innerWidth);
 }
 
+/** Nothing inside the content panel is wider than the panel: no sideways clip or scroll. */
+async function expectNoSidewaysClip(page: Page, where: string) {
+  const wide = await page.evaluate(() => {
+    const panel = document.querySelector('main');
+    if (panel === null) return ['no main'];
+    const edge = panel.getBoundingClientRect().right;
+    return Array.from(panel.querySelectorAll<HTMLElement>('*'))
+      .filter((el) => {
+        const box = el.getBoundingClientRect();
+        return box.width > 0 && box.right > edge + 1 && el.closest('.visually-hidden') === null;
+      })
+      .slice(0, 3)
+      .map((el) => `${el.tagName.toLowerCase()}.${el.className}`);
+  });
+  expect(wide, `${where}: wider than the panel`).toEqual([]);
+}
+
 /** La franja del modo experto va encima del contenido, sin tapar nada (REQ-090). */
 async function expectBannerAbove(page: Page, below: string, where: string) {
   const banner = await page.locator('.expert-banner').boundingBox();
@@ -50,20 +67,34 @@ for (const [width, height] of [
       }
       await goTo(page, 1);
       await expectNoDocumentScroll(page, `summary ${mode}`);
+      await expectNoSidewaysClip(page, `summary ${mode}`);
       await goTo(page, 2);
       await expect(page.locator('.explorer-bar')).toBeVisible();
       await expectNoDocumentScroll(page, `explore ${mode}`);
       if (expert) await expectBannerAbove(page, '.explorer-bar', `explore ${mode}`);
       await goTo(page, 3);
       await expectNoDocumentScroll(page, `cleanup ${mode}`);
+      await expectNoSidewaysClip(page, `cleanup ${mode}`);
       await page.getByRole('button', { name: text.en.next, exact: true }).click();
       const confirm = confirmScreen(page);
       await expect(confirm).toBeVisible();
       await expectNoDocumentScroll(page, `confirm ${mode}`);
       await confirm.getByRole('button', { name: text.en.back }).click();
       await expect(confirm).toBeHidden();
+      await page.getByRole('button', { name: text.en.schedule }).click();
+      await page.getByRole('button', { name: text.en.newTask }).click();
+      await expect(page.locator('.sched-form')).toBeVisible();
+      await expectNoDocumentScroll(page, `schedule ${mode}`);
+      await expectNoSidewaysClip(page, `schedule ${mode}`);
+      await goTo(page, 4);
+      await expectNoDocumentScroll(page, `duplicates ${mode}`);
+      await expectNoSidewaysClip(page, `duplicates ${mode}`);
       await goTo(page, 5);
       await expectNoDocumentScroll(page, `history ${mode}`);
+      await expectNoSidewaysClip(page, `history ${mode}`);
+      await goTo(page, 7);
+      await expectNoDocumentScroll(page, `about ${mode}`);
+      await expectNoSidewaysClip(page, `about ${mode}`);
       await goTo(page, 6);
       for (const group of text.en.groups) {
         await page.getByRole('button', { name: group, exact: true }).click();

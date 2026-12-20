@@ -966,6 +966,7 @@
     "oldStrip": "Scanned {when}. Space may have changed since: cleaning needs a fresh scan.",
     "seeCleanup": "See Cleanup",
     "gapExtra": "What was scanned adds up to {size} more than Windows counts: some files share space.",
+    "learnMore": "Learn more",
     "oldFreeable": "{size} could be freed then",
     "freeOn": "free on {date}",
     "moreScans": "More ways to scan",
@@ -1322,6 +1323,9 @@
     "ideaHint": "Tell us what you would like it to do.",
     "ideaGo": "Suggest an idea",
     "helpNote": "GitHub opens in your browser with the form already started. You need an account.",
+    "guide": "User guide",
+    "guideHint": "How to scan, clean and schedule, step by step. It opens in your browser.",
+    "guideGo": "Open the guide",
     "openFailed": "The browser could not be opened."
   },
   "crash": {

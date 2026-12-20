@@ -66,7 +66,7 @@ nueva (bienvenida y ayuda) espera a la maqueta aprobada; lo demás no.
   - Files or modules: `design/mockups/v06/`
   - Verification: aprobación del dueño, recogida en `design/APPROVED`
   - Depends on: none
-- [ ] T15 — Bienvenida y ayuda en la app (REQ-013, REQ-014)
+- [x] T15 — Bienvenida y ayuda en la app (REQ-013, REQ-014)
   - Files or modules: `src/features/welcome/`, `src/app`, `src/features/summary`, `src-tauri/src/ipc/app.rs` (enlace a la guía), `src/i18n`
   - Verification: pruebas de componentes, axe y recorrido en `e2e/`
   - Depends on: T5, T12, T13, T14 (con `design/APPROVED` al día)

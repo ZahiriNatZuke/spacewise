@@ -47,11 +47,11 @@ pub fn needs_approval_reason(lang: Language) -> String {
 fn outside_message(lang: Language, rule_id: &str, items: u64, bytes: u64) -> String {
     match lang {
         Language::Es => format!(
-            "Regla `{rule_id}`: {items} elemento(s) ({}) fuera de lo que aprobaste al guardar la tarea; no se tocaron.",
+            "Regla `{rule_id}`: quedó sin tocar lo que estaba fuera de lo que aprobaste al guardar la tarea (elementos: {items}, {}).",
             human_bytes(bytes)
         ),
         Language::En => format!(
-            "Rule `{rule_id}`: {items} item(s) ({}) outside what you approved when saving the task; left untouched.",
+            "Rule `{rule_id}`: what was outside what you approved when saving the task was left untouched (items: {items}, {}).",
             human_bytes(bytes).replace(',', ".")
         ),
     }

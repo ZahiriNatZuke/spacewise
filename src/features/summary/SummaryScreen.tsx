@@ -69,6 +69,9 @@ function ScanElsewhere({ letter, onGo }: { letter: string; onGo: (letter: string
   );
 }
 
+/** Apps whose welcome was closed in this run: it stays closed even if saving that fails. */
+const closedWelcomes = new WeakSet<object>();
+
 /** Resumen de la unidad elegida: lista de discos, escaneo, barra por categorías y recomendaciones. */
 export function SummaryScreen() {
   const { api, state, selectDrive, setScanId, setView, scan, scanLive } = useApp();
@@ -112,18 +115,24 @@ export function SummaryScreen() {
   const elevated = useElevatedScan(drive);
   const elevationBlocked = useElevationBlocked(drive);
   // The welcome of a first install: shown until it is closed, and that is saved in the settings.
-  const [welcome, setWelcome] = useState(false);
+  // `null` until the settings answer, so neither the welcome nor the summary flashes first.
+  const [welcome, setWelcome] = useState<boolean | null>(null);
   useEffect(() => {
     let alive = true;
     api.getSettings().then(
-      (dto) => alive && setWelcome(!dto.settings.welcome_seen),
-      () => undefined,
+      // Settings that cannot be saved could never record that it was closed: no welcome then.
+      (dto) =>
+        alive &&
+        setWelcome(!dto.settings.welcome_seen && !dto.read_only && !closedWelcomes.has(api)),
+      () => alive && setWelcome(false),
     );
     return () => {
       alive = false;
     };
   }, [api]);
   const closeWelcome = () => {
+    // Closed for this run at once, whatever happens to the save.
+    closedWelcomes.add(api);
     setWelcome(false);
     api
       .getSettings()
@@ -289,6 +298,7 @@ export function SummaryScreen() {
   );
   const saveError = scanState.status === 'done' ? scanState.saveError : undefined;
 
+  if (welcome === null) return <div className="summary" />;
   if (welcome)
     return (
       <div className="summary">
@@ -439,6 +449,11 @@ export function SummaryScreen() {
                 active={active}
                 onActive={setActive}
                 asOf={date(old.at)}
+                onLearnMore={() => {
+                  api
+                    .openLink(lang === 'es' ? 'guide_gap_es' : 'guide_gap_en')
+                    .catch(() => undefined);
+                }}
               />
               {(old.cleaned !== null || (old.freeable?.bytes ?? 0) > 0) && (
                 <section className="recoverable">
@@ -501,6 +516,11 @@ export function SummaryScreen() {
                 active={active}
                 onActive={setActive}
                 animate={scanState.status === 'done'}
+                onLearnMore={() => {
+                  api
+                    .openLink(lang === 'es' ? 'guide_gap_es' : 'guide_gap_en')
+                    .catch(() => undefined);
+                }}
                 onElevated={
                   elevated && liveStats?.elevated !== true && otherScan === null
                     ? () => startScan(true)

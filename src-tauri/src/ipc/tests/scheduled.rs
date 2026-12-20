@@ -83,7 +83,7 @@ fn saving_a_clean_task_asks_in_a_native_window_every_time() {
     assert_eq!(dialog.count(), 1);
     let shown = dialog.shown.lock().unwrap()[0].content.clone();
     assert!(
-        shown.contains("1 elemento(s)") || shown.contains("1 item(s)"),
+        shown.contains("1 elemento,") || shown.contains("1 item,"),
         "{shown}"
     );
     assert!(shown.contains("D:"), "{shown}");

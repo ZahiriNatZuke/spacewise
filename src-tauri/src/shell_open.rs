@@ -60,6 +60,11 @@ pub enum Link {
     /// The user guide in English.
     #[serde(rename = "guide_en")]
     GuideEn,
+    /// The section of the guide about the difference with the figures of Windows.
+    #[serde(rename = "guide_gap_es")]
+    GuideGapEs,
+    #[serde(rename = "guide_gap_en")]
+    GuideGapEn,
 }
 
 /// Percent-encodes everything but the unreserved characters of RFC 3986.
@@ -91,6 +96,12 @@ pub fn link_url(link: Link, version: &str, windows_build: u32) -> String {
         Link::License => format!("{REPO_URL}/blob/main/LICENSE"),
         Link::GuideEs => format!("{REPO_URL}/blob/main/docs/guide.es.md"),
         Link::GuideEn => format!("{REPO_URL}/blob/main/docs/guide.en.md"),
+        Link::GuideGapEs => {
+            format!("{REPO_URL}/blob/main/docs/guide.es.md#diferencias-con-windows")
+        }
+        Link::GuideGapEn => {
+            format!("{REPO_URL}/blob/main/docs/guide.en.md#differences-with-windows")
+        }
         Link::Bug => form("bug.yml"),
         Link::Idea => form("idea.yml"),
     }

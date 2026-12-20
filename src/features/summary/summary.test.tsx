@@ -529,6 +529,25 @@ describe('análisis como administrador (REQ-024)', () => {
     expect(onElevated).toHaveBeenCalledTimes(1);
   });
 
+  it('la frase de la diferencia con Windows lleva a su explicación en la guía', async () => {
+    const onLearnMore = vi.fn();
+    // Lo analizado (90) suma más que lo usado (capacidad 100, libre 30).
+    const segments = [
+      { key: 'games' as const, bytes: 90, fraction: 0.7 },
+      { key: 'free' as const, bytes: 30, fraction: 0.3 },
+    ];
+    render(
+      <I18nProvider initial="es">
+        <StowBar segments={segments} capacity={100} onLearnMore={onLearnMore} />
+      </I18nProvider>,
+    );
+    expect(document.querySelector('.stow-note')?.textContent).toMatch(
+      /más de lo que cuenta Windows/,
+    );
+    await userEvent.click(screen.getByRole('button', { name: 'Saber más' }));
+    expect(onLearnMore).toHaveBeenCalledTimes(1);
+  });
+
   it('desaparece tras analizar como administrador y vuelve con un análisis normal', async () => {
     const mock = createMockIpc({});
     // Más usado de lo que suma el árbol: queda una parte sin contabilizar.

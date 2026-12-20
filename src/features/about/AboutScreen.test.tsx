@@ -27,6 +27,7 @@ describe('Acerca de (REQ-010, REQ-011)', () => {
     for (const name of [
       'github.com/ZahiriNatZuke/spacewise',
       'Leer la licencia',
+      'Abrir la guía',
       'Informar de un error',
       'Proponer una idea',
     ]) {
@@ -34,7 +35,7 @@ describe('Acerca de (REQ-010, REQ-011)', () => {
     }
     const links = controls.calls().filter((c) => c.command === 'open_link');
     expect(links.map((c) => c.args)).toEqual(
-      ['repo', 'license', 'bug', 'idea'].map((link) => ({ link })),
+      ['repo', 'license', 'guide_es', 'bug', 'idea'].map((link) => ({ link })),
     );
 
     controls.failNext('open_link', 'Internal');

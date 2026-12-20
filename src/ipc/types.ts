@@ -325,7 +325,8 @@ export interface AboutDto {
 }
 
 /** Pages the app may open. The UI sends the name; the backend owns the address (REQ-011). */
-export type LinkId = 'repo' | 'bug' | 'idea' | 'license' | 'guide_es' | 'guide_en';
+export type LinkId =
+  'repo' | 'bug' | 'idea' | 'license' | 'guide_es' | 'guide_en' | 'guide_gap_es' | 'guide_gap_en';
 
 export type CrashPermission = 'ask' | 'always' | 'never';
 export type CrashAnswer = 'once' | 'always' | 'never';

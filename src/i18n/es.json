@@ -966,6 +966,7 @@
     "oldStrip": "Analizado {when}. El espacio puede haber cambiado: para limpiar hace falta un análisis nuevo.",
     "seeCleanup": "Ver Limpieza",
     "gapExtra": "Lo analizado suma {size} más de lo que cuenta Windows: hay archivos que comparten espacio.",
+    "learnMore": "Saber más",
     "oldFreeable": "Entonces se podrían liberar {size}",
     "freeOn": "libres el {date}",
     "moreScans": "Más formas de analizar",
@@ -1322,6 +1323,9 @@
     "ideaHint": "Dinos qué te gustaría que hiciera.",
     "ideaGo": "Proponer una idea",
     "helpNote": "Se abre GitHub en el navegador con el formulario empezado. Hace falta una cuenta.",
+    "guide": "Guía de uso",
+    "guideHint": "Cómo analizar, limpiar y programar, paso a paso. Se abre en tu navegador.",
+    "guideGo": "Abrir la guía",
     "openFailed": "No se pudo abrir el navegador."
   },
   "crash": {

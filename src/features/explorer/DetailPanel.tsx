@@ -40,6 +40,8 @@ interface Props {
   rootId: NodeId;
   /** Lo que el disco usa de más (o de menos, en negativo) respecto al mapa (REQ-021). */
   gap: number;
+  /** Opens the explanation of that difference in the guide. */
+  onLearnMore?: () => void;
   /** La pieza señalada en el mapa, para marcar su fila. */
   hover: string | null;
   onHover: (key: string | null) => void;
@@ -170,6 +172,14 @@ export function DetailPanel(props: Props) {
             {t(props.gap > 0 ? 'explorer.gapMissing' : 'explorer.gapExtra', {
               size: bytes(Math.abs(props.gap)),
             })}
+            {props.onLearnMore !== undefined && (
+              <>
+                {' '}
+                <button type="button" className="link-btn" onClick={props.onLearnMore}>
+                  {t('summary.learnMore')}
+                </button>
+              </>
+            )}
           </p>
         )}
         {d.protectedZone && expertNote === null && (

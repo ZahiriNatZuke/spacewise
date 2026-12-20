@@ -256,6 +256,11 @@ try {
     await shot('1-inicio');
   });
   await step('Analizar y cancelar a mitad', 60_000, async () => {
+    await go(1);
+    // A data folder never used: the welcome is shown once, and closing it is remembered.
+    await page.getByRole('heading', { name: 'Bienvenido a Spacewise' }).waitFor();
+    await shot('0-bienvenida');
+    await button('Ahora no').click();
     await disk().first().click();
     await go(1);
     await button('Analizar ahora').click();
@@ -290,7 +295,19 @@ try {
       check((await name.innerText()) !== folder, `${mode}: Espacio no elige`);
       check((await crumbs.count()) === before, `${mode}: elegir ha entrado`);
       for (let turn = 1; turn <= 3; turn += 1) {
+        const profiling = turn === 1 && process.argv.includes('--profile');
+        const cdp = profiling ? await page.context().newCDPSession(page) : null;
+        if (cdp !== null) {
+          await cdp.send('Profiler.enable');
+          await cdp.send('Profiler.setSamplingInterval', { interval: 200 });
+          await cdp.send('Profiler.start');
+        }
         const f = await enterAndMeasure();
+        if (cdp !== null) {
+          const { profile } = await cdp.send('Profiler.stop');
+          await cdp.detach();
+          writeFileSync(join(OUT, `profile-${mode}.json`), JSON.stringify(profile));
+        }
         check((await crumbs.count()) === before + 1, `${mode}: el doble clic no entra`);
         jerk = Math.max(jerk, f.jerk);
         if (turn === 1) await shot(`3-${mode.toLowerCase()}`);

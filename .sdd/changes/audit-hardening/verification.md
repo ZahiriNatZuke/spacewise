@@ -18,11 +18,11 @@
 | REQ-007 | `cargo test -p spacewise-app settings` | pass | 33 pruebas |
 | REQ-008 | `cargo test -p spacewise-scanner disk_fault`; `a_drive_that_goes_away…`; `summary.test.tsx`, `history.test.tsx` | pass | Motor e interfaz |
 | REQ-009 | `cargo test -p spacewise-scanner --test handles` | pass | 3 pasadas seguidas; no se comprobó contra una fuga provocada |
-| REQ-010 | `cargo test -p spacewise-scanner --test mutations` | pass | Unas 8.000 alteraciones, ningún pánico ni caída del proceso; no hay una aserción propia del tope de memoria (nota del revisor) |
-| REQ-011 | `node e2e/installed/journey.mjs` sobre la app compilada, en esta PC | pass | 11 pasos en verde (analizar, explorar, limpiar de verdad, historial, ajustes, nube). `journey.yml` no ha corrido en GitHub: hace falta un push. La pausa de animación (85 a 115 ms) también sale en la 0.5.3 publicada y solo avisa |
+| REQ-010 | `cargo test -p spacewise-scanner --test mutations --test load_limits` | pass | Unas 8.000 alteraciones sin pánico; 1.040 cabeceras falsas reservan 1 MB como mucho |
+| REQ-011 | `node e2e/installed/journey.mjs` sobre la app compilada, en esta PC | pass | 11 pasos en verde, con la bienvenida del primer arranque. `journey.yml` no ha corrido en GitHub. La pausa de la primera animación (85 a 117 ms) no es del código: el perfil da menos de 15 ms de JavaScript; sale igual en la 0.5.3 |
 | REQ-012 | `pnpm playwright test e2e/layout.spec.ts` | pass | 960x640, 1000x700 y 1280x800 |
 | REQ-013 | `summary.test.tsx` (bienvenida del primer arranque); `the_welcome_is_only_for_a_data_folder_never_used` | pass | Maqueta aprobada por el dueño el 2026-12-19; sale una vez y no a quien ya usaba la app |
-| REQ-014 | — | skip | El dueño rechazó la maqueta de la ayuda el 2026-12-19; espera una propuesta nueva (T15) |
+| REQ-014 | `AboutScreen.test.tsx`; `summary.test.tsx` (enlace «Saber más»); títulos de la guía | pass | Propuesta aprobada por el dueño el 2026-12-20: guía desde Acerca de y enlace junto a la diferencia con Windows, en Resumen y en el mapa |
 | REQ-015 | `cleanup-flow.test.tsx`, `DuplicatesScreen.test.tsx` | pass | Textos nuevos en los dos idiomas |
 | REQ-016 | Pruebas de `src/i18n`; `node scripts/check-i18n-keys.mjs`; `node scripts/fixtures/run.mjs` | pass | 1024 claves en paridad, 29 ejemplos |
 | REQ-017 | Lectura de los documentos; `node scripts/check-personal-paths.mjs`; `pnpm screenshot` | pass | Documentos al día en los dos idiomas y capturas regeneradas el 2026-12-20 |
@@ -32,11 +32,9 @@
 
 | Command | Run | Result | Evidence |
 | --- | --- | --- | --- |
-| test | `cargo test --workspace` | pass | 67 grupos en verde, 0 fallos |
-| test | `pnpm vitest run --maxWorkers=2` y `pnpm test:reports` | pass | 45 ficheros, 793 pruebas; informes con salida 0 |
-| e2e | `pnpm playwright test --workers=1` | pass | 41 recorridos |
-| lint | `cargo clippy --workspace --all-targets -- -D warnings -D clippy::unwrap_used -D clippy::expect_used` | pass | Sin avisos |
-| lint | `pnpm eslint . --max-warnings 0` | pass | Sin avisos |
+| test | `cargo test --workspace`; `pnpm vitest run --maxWorkers=2` y `pnpm test:reports` | pass | 67 grupos en verde, 0 fallos; 45 ficheros, 794 pruebas; informes con salida 0 |
+| e2e | `pnpm playwright test --workers=1` | pass | 42 recorridos |
+| lint | `cargo clippy --workspace --all-targets -- -D warnings -D clippy::unwrap_used -D clippy::expect_used`; `pnpm eslint . --max-warnings 0` | pass | Sin avisos; Sin avisos |
 | format | `cargo fmt --all -- --check`; `pnpm prettier --check .` | pass | Limpios |
 | typecheck | `pnpm tsc -b --noEmit` | pass | Sin errores |
 | scripts | `pnpm check:scripts` | pass | Salida 0 |
@@ -48,5 +46,5 @@
 
 - [x] Project-native tests pass.
 - [x] Lint, formatting, type checking, and build checks pass where applicable.
-- [ ] Secret scanning passes.
+- [x] Secret scanning passes.
 - [x] No unrelated changes are present.

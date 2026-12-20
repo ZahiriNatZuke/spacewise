@@ -4,12 +4,14 @@ All notable changes to Spacewise are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 [Semantic Versioning](https://semver.org/).
 
-## [Unreleased]
+## [0.6.0] - 2026-12-20
 
 ### Added
 
 - **A welcome the first time the app opens:** what Spacewise does, what it never touches and a button for the first
   scan. It is shown once, and not to people who already used an earlier version.
+- **The user guide is one click away:** About has an "Open the guide" button, and the sentence in Summary about the
+  difference with the figures of Windows has a "Learn more" link to its explanation in the guide.
 
 ### Security
 
@@ -30,6 +32,13 @@ All notable changes to Spacewise are recorded here. The format follows
   `settings.json.bak` instead of being lost.
 - **History says when something failed because the drive was full or no longer connected.**
 - **The window cannot be made smaller than 960 by 640**, the size below which the screens no longer fit.
+
+### Changed
+
+- **The settings file has a new format.** If you go back to an earlier version, it will not change the settings saved by
+  this one: it shows them and says they come from a newer version.
+- **A portable copy in a folder other accounts can write to** (common on a second drive, or on a USB stick in exFAT) no
+  longer offers scanning and cleaning as administrator until it is moved to a folder only you can change.
 
 ## [0.5.3] - 2026-12-19
 

@@ -111,6 +111,20 @@ están descargados cuentan como 0 bytes en tu disco y no se descargan.
 Si un tamaño lleva delante **hasta**, es un máximo: una parte la decide la herramienta que limpia (npm, pnpm, Windows…) y
 no se puede saber antes.
 
+### Diferencias con Windows
+
+La suma de lo analizado casi nunca coincide al byte con lo que Windows dice que está ocupado, y es normal:
+
+- **Lo analizado suma más.** Hay archivos que comparten el mismo espacio del disco: Windows guarda una sola copia y la
+  enseña en varias carpetas (pasa mucho con los componentes de Windows y con algunas herramientas de desarrollo). Otros
+  están en la nube y solo ocupan cuando los abres. Spacewise suma cada archivo donde aparece; Windows cuenta lo que ocupa
+  de verdad. El Resumen lo avisa con la frase «Lo analizado suma … más de lo que cuenta Windows».
+- **Windows cuenta más.** Son carpetas del sistema y de otras cuentas que tu usuario no puede abrir, más lo que Windows
+  reserva para sí. Salen como **Sistema y no contabilizado**. [Analizar como administrador](#analizar-como-administrador)
+  incluye esas carpetas.
+
+No falta ni sobra nada en tu disco: son dos formas de contar.
+
 ### Análisis guardados
 
 Al terminar un análisis, Spacewise lo guarda en tu equipo, uno por disco. La próxima vez que abras la app, el Resumen de

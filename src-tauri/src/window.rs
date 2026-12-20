@@ -4,9 +4,11 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use tauri::{
-    App, AppHandle, Listener, Manager, Runtime, Url, WebviewWindowBuilder,
-    webview::NewWindowResponse,
+    App, AppHandle, Listener, Manager, PhysicalPosition, PhysicalSize, Runtime, Url,
+    WebviewWindowBuilder, WindowEvent, webview::NewWindowResponse,
 };
+
+use crate::placement::{self, Rect, Saved, Screen};
 
 /// How long the hidden window waits for `splash_painted` (or `app_ready`) before it is shown
 /// anyway, in case the boot script fails.
@@ -22,6 +24,16 @@ impl Reveal {
     /// `true` only for the first caller: the one that must show the window.
     pub fn claim(&self) -> bool {
         !self.0.swap(true, Ordering::SeqCst)
+    }
+}
+
+/// Set when the user deletes the local data: closing the window must not write its place again.
+#[derive(Default)]
+pub struct PlacementForgotten(AtomicBool);
+
+pub fn forget_placement<R: Runtime>(app: &AppHandle<R>) {
+    if let Some(forgotten) = app.try_state::<PlacementForgotten>() {
+        forgotten.0.store(true, Ordering::SeqCst);
     }
 }
 
@@ -100,6 +112,14 @@ pub fn create_main_window(
         })
         .on_new_window(|_url, _features| NewWindowResponse::Deny)
         .build()?;
+    // Still hidden: the user never sees it jump.
+    let data_dir = app
+        .state::<crate::state::AppState>()
+        .data_dir
+        .root()
+        .to_path_buf();
+    let normal = apply_placement(&window, &data_dir);
+    remember_placement(&window, data_dir, normal);
     // Before the window is shown: no flash of the wrong background.
     crate::appearance::set_material(&window, material);
     #[cfg(windows)]
@@ -116,6 +136,129 @@ pub fn create_main_window(
         reveal_main_window(&handle);
     });
     Ok(())
+}
+
+/// Sizes and places the window for the screens there are now (REQ-009). Whatever fails leaves the
+/// values of `tauri.conf.json`. Returns the place the window has when it is not maximized.
+fn apply_placement(window: &tauri::WebviewWindow, data_dir: &std::path::Path) -> Option<Saved> {
+    let main = window.primary_monitor().ok().flatten();
+    let all = window.available_monitors().unwrap_or_default();
+    let screens: Vec<Screen> = main
+        .iter()
+        .chain(all.iter())
+        .map(|m| {
+            let work = m.work_area();
+            Screen {
+                work: Rect {
+                    x: work.position.x,
+                    y: work.position.y,
+                    width: work.size.width,
+                    height: work.size.height,
+                },
+                scale: m.scale_factor(),
+            }
+        })
+        .collect();
+    let to = placement::place(placement::load(data_dir), &screens)?;
+    let (rect, min) = (to.rect, to.min);
+    let done = window
+        .set_min_size(Some(PhysicalSize::new(min.0, min.1)))
+        // First the place: on a screen of another scale Windows resizes the window by itself.
+        .and_then(|()| window.set_position(PhysicalPosition::new(rect.x, rect.y)))
+        .and_then(|()| window.set_size(PhysicalSize::new(rect.width, rect.height)))
+        .and_then(|()| window.set_position(PhysicalPosition::new(rect.x, rect.y)))
+        // In logical pixels from here on: the smallest size follows the window to a screen of
+        // another scale.
+        .and_then(|()| {
+            let scale = window.scale_factor()?;
+            let min = PhysicalSize::new(min.0, min.1).to_logical::<f64>(scale);
+            window.set_min_size(Some(min))
+        });
+    // Before maximizing: a session that opens and closes maximized never sees the normal size.
+    let normal = current_place(window);
+    let done = done.and_then(|()| {
+        if to.maximized {
+            window.maximize()
+        } else {
+            Ok(())
+        }
+    });
+    if let Err(e) = done {
+        tracing::warn!("window placement: {e}");
+    }
+    normal
+}
+
+fn current_place(window: &tauri::WebviewWindow) -> Option<Saved> {
+    let at = window.outer_position().ok()?;
+    let size = window.inner_size().ok()?;
+    let size = size.to_logical::<f64>(window.scale_factor().ok()?);
+    Some(Saved::new(at.x, at.y, size.width, size.height, false))
+}
+
+/// Follows the window and writes its placement when it closes. While it is maximized or minimized
+/// the last normal place stays, so restoring it gives back what the user had.
+fn remember_placement(
+    window: &tauri::WebviewWindow,
+    data_dir: std::path::PathBuf,
+    normal: Option<Saved>,
+) {
+    // Minimized, the window no longer says it was maximized: what it last was counts.
+    let was_maximized = AtomicBool::new(window.is_maximized().unwrap_or(false));
+    let last = std::sync::Mutex::new(normal);
+    let target = window.clone();
+    window.on_window_event(move |event| {
+        let mut last = last
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        match event {
+            WindowEvent::Moved(_) | WindowEvent::Resized(_) => {
+                if !target.is_minimized().unwrap_or(true) {
+                    was_maximized.store(target.is_maximized().unwrap_or(false), Ordering::SeqCst);
+                }
+                let normal = !target.is_maximized().unwrap_or(true)
+                    && !target.is_minimized().unwrap_or(true)
+                    && !target.is_fullscreen().unwrap_or(true);
+                if normal {
+                    *last = current_place(&target).or(*last);
+                }
+            }
+            WindowEvent::CloseRequested { .. } => {
+                let forgotten = target.try_state::<PlacementForgotten>();
+                if forgotten.is_some_and(|f| f.0.load(Ordering::SeqCst)) {
+                    return;
+                }
+                let maximized = if target.is_minimized().unwrap_or(false) {
+                    was_maximized.load(Ordering::SeqCst)
+                } else {
+                    target.is_maximized().unwrap_or(false)
+                };
+                let mut place = last
+                    .or_else(|| current_place(&target))
+                    .map(|s| Saved { maximized, ..s });
+                // Maximized and then sent to another screen: it opens again on that one.
+                if maximized
+                    && let Some(place) = place.as_mut()
+                    && let Ok(Some(screen)) = target.current_monitor()
+                {
+                    let (at, size) = (screen.position(), screen.size());
+                    let area = Rect {
+                        x: at.x,
+                        y: at.y,
+                        width: size.width,
+                        height: size.height,
+                    };
+                    (place.x, place.y) = placement::corner_on(&area, place.x, place.y);
+                }
+                if let Some(place) = place
+                    && let Err(e) = placement::save(&data_dir, &place)
+                {
+                    tracing::warn!("window placement not saved: {e}");
+                }
+            }
+            _ => {}
+        }
+    });
 }
 
 /// Name of the event the title bar emits to ask for the system menu.

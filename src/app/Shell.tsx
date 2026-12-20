@@ -1,6 +1,6 @@
 import { Loader } from '../components/Loader';
 import { driveDisplayName } from '../lib/drive-label';
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 
 import { StateMessage } from '../components/StateMessage';
@@ -12,6 +12,9 @@ import { UpdateGate } from '../features/update/UpdateGate';
 import { CleanupView } from '../features/cleanup/CleanupView';
 import { DuplicatesScreen } from '../features/duplicates/DuplicatesScreen';
 import { useDuplicates } from '../features/duplicates/useDuplicates';
+import { HelpPanel } from '../features/help/HelpPanel';
+import { useHelp } from '../features/help/help-context';
+import { VIEW_TOPIC } from '../features/help/guide';
 import { ExpertBanner } from '../features/expert/ExpertBanner';
 import { useExpertMode } from '../features/expert/expert-mode';
 import { Explorer } from '../features/explorer/Explorer';
@@ -27,6 +30,7 @@ import type { FolderGoal } from '../features/history/UsageHistory';
 import { SummaryScreen } from '../features/summary/SummaryScreen';
 import { formatElapsed } from '../features/summary/scan-model';
 import { UntrustedText } from '../lib/UntrustedText';
+import { useStage } from './stage';
 import { TitleBar } from './TitleBar';
 import { useColorScheme, useReducedMotion } from './media';
 import { useAppearance, useApplyAppearance } from './appearance';
@@ -158,6 +162,7 @@ function ViewButton({ view, index }: { view: View; index: number }) {
     <button
       type="button"
       className="rail-item rail-view"
+      data-tour={`nav-${view}`}
       aria-current={state.cloud === null && state.view === view ? 'page' : undefined}
       aria-keyshortcuts={`Alt+${index + 1}`}
       aria-disabled={needsDisk ? true : undefined}
@@ -182,12 +187,15 @@ export function Shell() {
     cloudScan,
     queueCandidate,
     markCleaned,
+    setDuplicatesBusy,
     loadSaved,
     scanGone,
     scan,
   } = useApp();
+  const stage = useStage();
+  const help = useHelp();
   const scheme = useColorScheme(state.theme);
-  useApplyAppearance(useAppearance(api), state.accent, scheme);
+  useApplyAppearance(useAppearance(api), state.accent, scheme, stage !== 'demo');
   const reduced = useReducedMotion();
   const mainRef = useRef<HTMLElement>(null);
   const contentRef = useRef<HTMLDivElement>(null);
@@ -243,6 +251,8 @@ export function Shell() {
   // Duplicados trabaja solo sobre el análisis vivo (REQ-095).
   const liveScan = readOnly === null ? scanId : null;
   const duplicates = useDuplicates(api, liveScan, (of) => markCleaned(of, [], 0));
+  const { busy: duplicatesBusy } = duplicates;
+  useEffect(() => setDuplicatesBusy(duplicatesBusy), [duplicatesBusy, setDuplicatesBusy]);
   // Explorar abre el mapa guardado sin pedir otro clic (REQ-023), y el Resumen y Limpieza recuperan
   // el de un disco analizado en esta sesión (0.4.2). No con algo en marcha: la limpieza o el
   // análisis están usando el que hay en memoria.
@@ -270,13 +280,34 @@ export function Shell() {
 
   // `tokens.css` pinta según `data-tema` en <html> cuando se fuerza; sin él sigue a Windows.
   useEffect(() => {
+    if (stage === 'demo') return undefined;
     const root = document.documentElement;
     if (state.theme === 'system') root.removeAttribute('data-tema');
     else root.setAttribute('data-tema', state.theme === 'light' ? 'claro' : 'oscuro');
     return () => root.removeAttribute('data-tema');
-  }, [state.theme]);
+  }, [state.theme, stage]);
+
+  const { topic: helpTopic, open: openHelp, close: closeHelp } = help;
+  // Never over a dialog that waits for an answer: neither with F1 nor with its button.
+  const toggleHelp = useCallback(() => {
+    if (document.querySelector('[aria-modal="true"]') !== null) return;
+    if (helpTopic === null) openHelp(VIEW_TOPIC[state.view]);
+    else closeHelp();
+  }, [helpTopic, openHelp, closeHelp, state.view]);
+  // F1 opens the help of this screen.
+  useEffect(() => {
+    if (stage !== 'live') return undefined;
+    const onKeyDown = (event: globalThis.KeyboardEvent) => {
+      if (event.key !== 'F1') return;
+      event.preventDefault();
+      toggleHelp();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [stage, toggleHelp]);
 
   useEffect(() => {
+    if (stage !== 'live') return undefined;
     const onKeyDown = (event: globalThis.KeyboardEvent) => {
       const view = shortcutView(event);
       if (view === null) return;
@@ -286,7 +317,7 @@ export function Shell() {
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [setView, state.cloud]);
+  }, [setView, state.cloud, stage]);
 
   return (
     <div
@@ -304,7 +335,7 @@ export function Shell() {
       >
         {t('app.skipToContent')}
       </a>
-      <TitleBar />
+      <TitleBar helpOpen={helpTopic !== null} onHelp={toggleHelp} />
       <nav className="rail" aria-label={t('nav.label')}>
         <h2 className="rail-heading">{t('nav.drives')}</h2>
         <ButtonGroup>
@@ -330,6 +361,7 @@ export function Shell() {
                 key={drive.letter}
                 type="button"
                 className="rail-item rail-disk"
+                data-tour="drive"
                 aria-pressed={state.cloud === null && state.drive === drive.letter}
                 onClick={() => selectDrive(drive.letter)}
               >
@@ -536,6 +568,7 @@ export function Shell() {
           </CrashNotice>
         </div>
       </main>
+      <HelpPanel api={api} />
     </div>
   );
 }

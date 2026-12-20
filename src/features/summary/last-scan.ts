@@ -3,6 +3,7 @@
 // el reparto por categoría, cuánto se podía recuperar y la fecha. Ninguna ruta ni nombre de
 // archivo. Va en `localStorage`, dentro del perfil de WebView2 que «Borrar datos locales» elimina.
 import type { SizeMode } from '../../app/state';
+import { APP_PROFILE, type Profile } from '../../lib/profile-storage';
 import { SEGMENT_ORDER, type Segment } from './model';
 
 const PREFIX = 'spacewise.lastScan.';
@@ -51,10 +52,10 @@ function isSegment(value: unknown): value is Segment {
 }
 
 /** Lee y valida lo guardado; cualquier cosa rara (versión, forma, otra letra) cuenta como nada. */
-export function loadLastScan(letter: string): SavedScan | null {
+export function loadLastScan(letter: string, profile: Profile = APP_PROFILE): SavedScan | null {
   let raw: string | null;
   try {
-    raw = window.localStorage.getItem(keyOf(letter));
+    raw = profile.get(keyOf(letter));
   } catch {
     return null;
   }
@@ -84,9 +85,9 @@ export function loadLastScan(letter: string): SavedScan | null {
 }
 
 /** Guarda el resumen; si el almacenamiento falla (lleno, deshabilitado), no pasa nada. */
-export function saveLastScan(scan: SavedScan): void {
+export function saveLastScan(scan: SavedScan, profile: Profile = APP_PROFILE): void {
   try {
-    window.localStorage.setItem(keyOf(scan.letter), JSON.stringify(scan));
+    profile.set(keyOf(scan.letter), JSON.stringify(scan));
   } catch {
     // Sin almacenamiento solo se pierde la vista previa del próximo arranque.
   }

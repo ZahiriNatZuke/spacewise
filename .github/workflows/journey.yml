@@ -39,23 +39,24 @@ jobs:
       - name: Instalar dependencias con lockfile congelado
         run: pnpm install --frozen-lockfile
 
-      - name: Compilar el CLI y el ayudante (van junto a la app)
-        run: cargo build --release --locked -p spacewise-cli -p spacewise-helper
-
-      - name: Compilar la app sin empaquetar
+      - name: TEMPORAL bajar la portable publicada
         shell: pwsh
         env:
-          SPACEWISE_SIGN_MODE: none
+          GH_TOKEN: ${{ github.token }}
         run: |
-          $ErrorActionPreference = 'Stop'
-          pnpm tauri build --ci --no-bundle -- --locked
-          if ($LASTEXITCODE -ne 0) { throw 'tauri build falló' }
+          gh release download v0.6.0 -R ${{ github.repository }} -p '*portable-x64.zip' -D dl
+          Expand-Archive -LiteralPath (Get-ChildItem dl/*.zip).FullName -DestinationPath rel
 
-      # The runner has no desktop to hide the app on: it opens the ordinary way.
-      - name: Recorrido sobre la app compilada
+      - name: TEMPORAL recorrido con diagnóstico
+        shell: pwsh
         env:
           SPACEWISE_E2E_PLAIN: '1'
-        run: node e2e/installed/journey.mjs
+        run: |
+          $job = Start-Job { Start-Sleep 60; Get-CimInstance Win32_Process | Where-Object { $_.Name -match 'msedgewebview2|Spacewise' } | ForEach-Object { '{0} {1} {2}' -f $_.ProcessId, $_.Name, ($_.CommandLine -replace '\s+', ' ').Substring(0, [Math]::Min(400, $_.CommandLine.Length)) }; netstat -ano | Select-String 'LISTENING' | Select-String '93[0-9][0-9]' }
+          node e2e/installed/journey.mjs "--app=$((Resolve-Path rel/Spacewise.exe).Path)"
+          $code = $LASTEXITCODE
+          Receive-Job $job -Wait
+          exit $code
 
       - name: Subir el informe y las capturas del recorrido
         if: always()

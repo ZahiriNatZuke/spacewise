@@ -230,6 +230,15 @@ async function launch() {
 }
 
 /** Fotogramas desde el doble clic en la pieza con más dentro, hasta después de la transición. */
+/** Position of the biggest piece that can be entered: the biggest of all may be a file. */
+async function firstFolder() {
+  const at = await page.evaluate(() =>
+    [...document.querySelectorAll('.explorer-block')].findIndex((b) => b.dataset.enter === 'true'),
+  );
+  check(at >= 0, 'el mapa no tiene ninguna carpeta en la que entrar');
+  return at;
+}
+
 async function enterAndMeasure(index = 0) {
   await still();
   return page.evaluate(
@@ -329,7 +338,7 @@ try {
           await cdp.send('Profiler.setSamplingInterval', { interval: 200 });
           await cdp.send('Profiler.start');
         }
-        const f = await enterAndMeasure();
+        const f = await enterAndMeasure(await firstFolder());
         if (cdp !== null) {
           const { profile } = await cdp.send('Profiler.stop');
           await cdp.detach();

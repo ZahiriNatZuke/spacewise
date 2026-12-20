@@ -4,9 +4,9 @@
   "title": "In-app help, guided tour and three more languages (0.7.0)",
   "mode": "standard",
   "traceability": "strict",
-  "status": "result-review",
+  "status": "closed",
   "createdAt": "2026-12-20T18:01:02.903Z",
-  "updatedAt": "2026-12-20T20:11:03.379Z",
+  "updatedAt": "2026-12-20T21:47:23.014Z",
   "gates": {
     "spec": {
       "status": "approved",
@@ -33,10 +33,10 @@
       "actor": "user"
     },
     "memory": {
-      "status": "pending",
-      "updatedAt": null,
-      "evidence": null,
-      "actor": null
+      "status": "approved",
+      "updatedAt": "2026-12-20T21:47:22.590Z",
+      "evidence": "Vault note projects/spacewise/overview.md updated (decisions and lessons of 0.7.0); handoff written; no secrets",
+      "actor": "user"
     }
   },
   "history": [
@@ -135,6 +135,28 @@
       "at": "2026-12-20T20:11:03.379Z",
       "evidence": "Two independent judges (pass; conforms-with-notes, all notes fixed) and security review; see review.md",
       "actor": "user"
+    },
+    {
+      "type": "transition",
+      "from": "result-review",
+      "to": "closing",
+      "at": "2026-12-20T21:47:22.163Z",
+      "reason": "Released as v0.7.0 and checked"
+    },
+    {
+      "type": "gate",
+      "gate": "memory",
+      "status": "approved",
+      "at": "2026-12-20T21:47:22.590Z",
+      "evidence": "Vault note projects/spacewise/overview.md updated (decisions and lessons of 0.7.0); handoff written; no secrets",
+      "actor": "user"
+    },
+    {
+      "type": "transition",
+      "from": "closing",
+      "to": "closed",
+      "at": "2026-12-20T21:47:23.014Z",
+      "reason": "Merged in #36 and published as v0.7.0"
     }
   ]
 }

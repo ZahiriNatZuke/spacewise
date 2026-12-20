@@ -47,7 +47,7 @@
     "never": "Your documents, photos and personal folders, or Windows. What it cleans goes to the Recycle Bin, unless you ask for something else.",
     "dataTitle": "Your data",
     "data": "Everything stays on this PC. Spacewise sends nothing without asking you.",
-    "scanBefore": "Scan ",
+    "scan": "Scan {drive}",
     "later": "Not now",
     "guide": "Read the guide",
     "note": "The first scan takes from a few seconds to a couple of minutes, depending on the drive. It deletes nothing."

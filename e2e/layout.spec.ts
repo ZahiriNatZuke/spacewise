@@ -74,3 +74,20 @@ for (const [width, height] of [
     }
   });
 }
+
+test('la bienvenida del primer arranque cabe entera en la ventana mínima', async ({ page }) => {
+  await page.setViewportSize({ width: 960, height: 640 });
+  await page.goto('/?firstrun=1');
+  const welcome = page.locator('.welcome');
+  await expect(welcome.getByRole('heading', { name: 'Bienvenido a Spacewise' })).toBeVisible();
+  await expectNoDocumentScroll(page, 'bienvenida 960x640');
+  const box = await welcome.boundingBox();
+  expect(box).not.toBeNull();
+  if (box !== null) expect(box.y + box.height, 'la bienvenida se sale por abajo').toBeLessThan(640);
+  await expect(page.locator('#splash')).toHaveCount(0);
+  // The splash leaves with a view transition: wait for it to end before the picture.
+  await page.waitForTimeout(600);
+  await page.screenshot({ path: 'test-results/welcome-960.png' });
+  await welcome.getByRole('button', { name: 'Ahora no' }).click();
+  await expect(welcome).toHaveCount(0);
+});

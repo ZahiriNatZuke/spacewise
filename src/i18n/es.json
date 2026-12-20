@@ -47,7 +47,7 @@
     "never": "Tus documentos, fotos y carpetas personales, ni Windows. Lo que limpia va a la Papelera, salvo que tú pidas otra cosa.",
     "dataTitle": "Tus datos",
     "data": "Todo se queda en este equipo. Spacewise no envía nada sin preguntarte.",
-    "scanBefore": "Analizar ",
+    "scan": "Analizar {drive}",
     "later": "Ahora no",
     "guide": "Leer la guía",
     "note": "El primer análisis tarda entre unos segundos y un par de minutos, según el disco. No borra nada."

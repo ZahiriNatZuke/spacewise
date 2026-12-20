@@ -1,5 +1,5 @@
 import { useI18n } from '../../i18n';
-import { UntrustedText } from '../../lib/UntrustedText';
+import { untrustedLabel } from '../../lib/untrusted-text';
 import type { DriveDto } from '../../ipc/types';
 
 interface Props {
@@ -42,8 +42,7 @@ export function Welcome({ drive, onScan, onLater, onGuide }: Props) {
       <div className="welcome-actions">
         {drive !== undefined && (
           <button type="button" className="btn btn-primary" onClick={onScan}>
-            {t('welcome.scanBefore')}
-            <UntrustedText value={name} />
+            {t('welcome.scan', { drive: untrustedLabel(name) })}
           </button>
         )}
         <button type="button" className="btn" onClick={onLater}>

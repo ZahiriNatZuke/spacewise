@@ -143,6 +143,9 @@ jobs:
   sign:
     needs: build
     runs-on: ubuntu-latest
+    # The key lives only in this environment, which accepts only `v*` tags: a workflow on a branch
+    # or a pull request cannot ask for it.
+    environment: release
     timeout-minutes: 15
     permissions: {}
     steps:

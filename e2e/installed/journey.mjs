@@ -472,8 +472,12 @@ try {
     await button('General').click();
     await patterns.click();
     await go(3);
-    const back = button('Volver a Limpieza');
-    if (await back.isVisible().catch(() => false)) await back.click();
+    // The result of the cleanup is still on screen, and it offers one way out or another: what
+    // went to the Recycle Bin can stay there, and a partial cleanup goes back to the list.
+    for (const name of ['Dejarlo ahí por ahora', 'Volver a Limpieza']) {
+      const out = button(name);
+      if (await out.isVisible().catch(() => false)) await out.click();
+    }
     await button('Programar…').click();
     // Solo se abre: este guion no crea tareas en Windows.
     await page.locator('.sched h1').waitFor();

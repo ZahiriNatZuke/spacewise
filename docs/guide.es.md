@@ -94,6 +94,13 @@ Al abrir Spacewise ves a la izquierda la lista de **Discos** (con cuánto espaci
 tienes Google Drive para computadoras, y las secciones **Resumen**, **Explorar**, **Limpieza**,
 **Duplicados**, **Historial**, **Ajustes** y **Acerca de**. Con el teclado, Alt y un número del 1 al 7 abre cada una.
 
+La primera vez, la bienvenida te deja analizar ya, **Ver el recorrido** o **Leer la guía**. El recorrido te enseña cada
+funcionalidad clic a clic, con un disco de ejemplo: no lee ni toca el tuyo. Esta guía está también dentro de la app, sin
+internet: pulsa **?** arriba a la derecha, o F1, y se abre por el tema de la pantalla en la que estás. Desde ahí puedes
+buscar, repetir el recorrido o ver solo el de un tema.
+
+La ventana recuerda su tamaño y su sitio. Si esa pantalla ya no está conectada, se abre centrada en la principal.
+
 1. Elige un disco.
 2. Pulsa **Analizar ahora**. Verás cuánto se ha leído y «Lo más grande hasta ahora». Puedes pulsar **Cancelar análisis**
    en cualquier momento; si cancelas no se guarda nada y se conserva el análisis anterior del disco.
@@ -216,7 +223,7 @@ Abajo ves cuántas has elegido y cuánto suman. Pulsa **Continuar**.
 
 La pantalla **Esto es lo que se va a limpiar** enseña la lista exacta. Todavía no se borró nada.
 
-- Arriba, dos cifras separadas: lo que **Va a la Papelera** y lo que quedará **Libre al terminar**.
+- Arriba, dos cifras separadas: lo que **Va a la Papelera** y lo que **Se libera al confirmar**.
 - **Ver archivos** abre la lista de archivos de una limpieza, por carpetas y con buscador. Si uno no aporta espacio, dice
   por qué: protegido, solo en la nube o compartido con otra carpeta. Cuando limpia una herramienta no hay lista, porque
   es ella quien decide qué sobra.
@@ -341,7 +348,7 @@ Todo está en una sola pantalla. Los accesos de la izquierda llevan a cada grupo
 
 **General**
 
-- **Idioma:** Español o English.
+- **Idioma:** Español, English, Português (de Brasil), Français o Italiano. La primera vez usa el de Windows, o inglés si no está en la lista.
 - **Tema:** Sistema (por defecto, sigue el modo claro u oscuro de Windows), Claro u Oscuro.
 - **Color de acento:** el de los enlaces, lo que está elegido y el tono de toda la ventana. Puede ser el verde de Spacewise o el que tengas en Windows.
 - **Fondo de la ventana:** **Sólido**, **Mica** o **Acrílico**. Mica toma los colores de tu fondo de pantalla y

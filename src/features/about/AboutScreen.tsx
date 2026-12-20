@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 
 import { useI18n } from '../../i18n';
+import { useHelp } from '../help/help-context';
 import type { AboutDto, IpcApi, LinkId } from '../../ipc/types';
 import { SettingRow } from '../settings/SettingRow';
 import { useUpdateCheck } from '../update/UpdateCheck';
@@ -10,7 +11,8 @@ const REPO = 'github.com/ZahiriNatZuke/spacewise';
 
 /** Quién hace Spacewise, qué versión es y cómo escribirnos (REQ-010, REQ-011). */
 export function AboutScreen({ api }: { api: IpcApi }) {
-  const { t, lang } = useI18n();
+  const { t } = useI18n();
+  const help = useHelp();
   const [about, setAbout] = useState<AboutDto | null>(null);
   const [failed, setFailed] = useState(false);
   const update = useUpdateCheck(api, 'about.checkUpdates');
@@ -102,7 +104,7 @@ export function AboutScreen({ api }: { api: IpcApi }) {
             title={t('about.guide')}
             hint={t('about.guideHint')}
             control={
-              <button type="button" onClick={() => open(lang === 'es' ? 'guide_es' : 'guide_en')}>
+              <button type="button" onClick={() => help.open('index')}>
                 {t('about.guideGo')}
               </button>
             }

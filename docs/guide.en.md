@@ -95,6 +95,13 @@ When you open Spacewise you see the list of **Drives** on the left (with how muc
 you use Google Drive for desktop, and the **Summary**, **Explore**, **Cleanup**, **Duplicates**, **History**, **Settings** and
 **About** sections. With the keyboard, Alt and a number from 1 to 7 opens each one.
 
+The first time, the welcome lets you scan right away, **Take the tour** or **Read the guide**. The tour shows you each
+feature click by click, with an example drive: it does not read or touch yours. This guide is also inside the app,
+offline: click **?** at the top right, or press F1, and it opens at the topic of the screen you are on. From there you can
+search, repeat the tour or take only the one of a topic.
+
+The window remembers its size and its place. If that display is no longer connected, it opens centered on the main one.
+
 1. Pick a drive.
 2. Click **Scan now**. You see how much has been read and "Largest so far". You can click **Cancel scan** at any time; if
    you cancel, nothing is saved and the drive's previous scan is kept.
@@ -214,7 +221,7 @@ At the bottom you see how many you chose and what they add up to. Click **Contin
 
 The **This is what will be cleaned** screen shows the exact list. Nothing has been deleted yet.
 
-- At the top, two separate figures: what **Goes to the Recycle Bin** and what will be **Free when done**.
+- At the top, two separate figures: what **Goes to the Recycle Bin** and what is **Freed when you confirm**.
 - **See files** opens the list of files of a cleanup, by folder and with a search box. If a file frees nothing, it says
   why: protected, only in the cloud or shared with another folder. When a tool does the cleaning there is no list, because
   the tool decides what is not needed.
@@ -339,7 +346,7 @@ Everything is on a single screen. The links on the left take you to each group.
 
 **General**
 
-- **Language:** Español or English.
+- **Language:** Español, English, Português (Brazil), Français or Italiano. The first time it uses the one of Windows, or English if it is not on the list.
 - **Theme:** System (the default, follows Windows light or dark mode), Light or Dark.
 - **Accent color:** the one of links, of what is selected and of the tone of the whole window. It can be the Spacewise green or the one you have in Windows.
 - **Window background:** **Solid**, **Mica** or **Acrylic**. Mica takes the colors of your wallpaper and acrylic

@@ -4,9 +4,9 @@
   "title": "Close the findings of the 0.5.3 audit (security, robustness, usability)",
   "mode": "standard",
   "traceability": "strict",
-  "status": "result-review",
+  "status": "closed",
   "createdAt": "2026-12-19T22:22:50.312Z",
-  "updatedAt": "2026-12-20T03:44:44.474Z",
+  "updatedAt": "2026-12-20T04:30:26.069Z",
   "gates": {
     "spec": {
       "status": "approved",
@@ -33,10 +33,10 @@
       "actor": "user"
     },
     "memory": {
-      "status": "pending",
-      "updatedAt": null,
-      "evidence": null,
-      "actor": null
+      "status": "approved",
+      "updatedAt": "2026-12-20T04:30:25.845Z",
+      "evidence": "Nota del proyecto en el vault actualizada el 2026-12-20 (hallazgos cerrados, decisiones del dueño, cómo probar la actualización portable); sin secretos ni datos personales",
+      "actor": "user"
     }
   },
   "history": [
@@ -127,6 +127,28 @@
       "at": "2026-12-20T03:44:44.474Z",
       "evidence": "review.md: conformidad-1 y adversarial-2 (conforms-with-notes) y personal-security-reviewer (aprobable); diez hallazgos, ocho corregidos, uno aceptado y uno del dueño",
       "actor": "user"
+    },
+    {
+      "type": "transition",
+      "from": "result-review",
+      "to": "closing",
+      "at": "2026-12-20T04:30:25.612Z",
+      "reason": "0.6.0 publicada y comprobada"
+    },
+    {
+      "type": "gate",
+      "gate": "memory",
+      "status": "approved",
+      "at": "2026-12-20T04:30:25.845Z",
+      "evidence": "Nota del proyecto en el vault actualizada el 2026-12-20 (hallazgos cerrados, decisiones del dueño, cómo probar la actualización portable); sin secretos ni datos personales",
+      "actor": "user"
+    },
+    {
+      "type": "transition",
+      "from": "closing",
+      "to": "closed",
+      "at": "2026-12-20T04:30:26.069Z",
+      "reason": "Publicado, comprobado y registrado"
     }
   ]
 }

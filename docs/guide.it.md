@@ -195,6 +195,7 @@ solo una salvata, clicca su **Apri la mappa salvata**.
   Backspace sale di un livello. Il percorso in alto ti porta a qualsiasi livello precedente.
 - Il pannello a destra riguarda ciò che è selezionato: dimensione, percorso, quali categorie ci sono dentro e le sue
   cartelle dalla più grande alla più piccola. Se la cartella ha qualcosa da pulire, c’è **Aggiungi alla pulizia**.
+- **Copia percorso**, accanto al percorso, lo copia per incollarlo in Esplora file o in una console.
 - Ciò che è troppo piccolo per essere disegnato viene raggruppato come «N elementi piccoli».
 - Il lucchetto segna ciò che è protetto: Spacewise non lo tocca.
 

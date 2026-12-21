@@ -185,6 +185,7 @@ pulsa **Abrir el mapa guardado**.
   Retroceso sube un nivel. Arriba, la ruta te lleva a cualquier nivel anterior.
 - El panel de la derecha habla de lo seleccionado: tamaño, ruta, qué categorías hay dentro y sus carpetas de mayor a
   menor. Si la carpeta tiene algo que limpiar, ahí está **Añadir a la limpieza**.
+- **Copiar ruta**, junto a la ruta, la copia para pegarla en el Explorador de archivos o en una consola.
 - Lo demasiado pequeño para dibujarlo va junto, como «N elementos pequeños».
 - El candado marca lo protegido: Spacewise no lo toca.
 

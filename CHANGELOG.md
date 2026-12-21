@@ -4,6 +4,20 @@ All notable changes to Spacewise are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 [Semantic Versioning](https://semver.org/).
 
+## [0.7.1] - 2026-12-21
+
+### Changed
+
+- **The interface reads like an app, not a web page.** Its text can no longer be selected by accident, and the pointer
+  stays an arrow over titles, buttons and notices. What is useful to copy can still be selected, with the text cursor:
+  paths and file names, commands and their SHA-256, what a tool prints while it runs, the code in the guide, error
+  messages and warnings, the crash report, the download address of a portable update, and the version and Windows build
+  in About. A path next to a checkbox is not, because clicking it ticks the box: copy it from the review or the map.
+
+### Added
+
+- **Copy path** in the details of the map copies the full path of the folder, to paste it in File Explorer or a console.
+
 ## [0.7.0] - 2026-12-20
 
 ### Added
@@ -473,6 +487,7 @@ First public release.
 - Only NTFS drives can be scanned; FAT32 and exFAT drives are listed as not supported.
 - To stay under 1 GB of memory, one drive's analysis is kept at a time; analysing another drive discards it.
 
+[0.7.1]: https://github.com/ZahiriNatZuke/spacewise/releases/tag/v0.7.1
 [0.7.0]: https://github.com/ZahiriNatZuke/spacewise/releases/tag/v0.7.0
 [0.6.0]: https://github.com/ZahiriNatZuke/spacewise/releases/tag/v0.6.0
 [0.5.3]: https://github.com/ZahiriNatZuke/spacewise/releases/tag/v0.5.3

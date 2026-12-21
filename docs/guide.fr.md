@@ -184,6 +184,7 @@ analyse enregistrée, cliquez sur **Ouvrir la carte enregistrée**.
   Retour arrière remonte d’un niveau. Le chemin en haut vous amène à n’importe quel niveau précédent.
 - Le panneau de droite concerne ce qui est sélectionné : taille, chemin, quelles catégories il contient et ses dossiers du plus grand
   au plus petit. Si le dossier contient quelque chose à nettoyer, **Ajouter au nettoyage** est là.
+- **Copier le chemin**, à côté du chemin, le copie pour le coller dans l’Explorateur de fichiers ou dans une console.
 - Ce qui est trop petit pour être dessiné est regroupé en « N petits éléments ».
 - Le cadenas marque ce qui est protégé : Spacewise n’y touche pas.
 

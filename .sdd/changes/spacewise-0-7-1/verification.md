@@ -41,6 +41,13 @@ Without a declaration, list what was run. Never invent a command. -->
 - [x] Secret scanning passes. (gitleaks sobre el diff y los ficheros nuevos)
 - [x] No unrelated changes are present.
 
+## Release
+
+- `v0.7.1` publicada el 2026-12-21 (PR #38, merge 288fae5; flujo release en verde).
+- `SHA256SUMS` cuadra con los seis ficheros; `verify-signature.mjs` valida el instalador y el zip portable con la clave del updater y rechaza un instalador alterado.
+- `latest.json` anuncia 0.7.1 con la URL del instalador de la etiqueta.
+- Authenticode: instalador y los tres exe del zip sin firmar, igual que en 0.7.0 (todavía no hay certificado); la paridad se mantiene.
+
 ## Deviations and residual risk
 
 - En la app compilada la copia se intercepta en la página: no se comprobó la escritura en el portapapeles de Windows, que usa la misma vía que «Copiar» de los comandos desde 0.4.1.

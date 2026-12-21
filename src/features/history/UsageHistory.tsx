@@ -212,7 +212,7 @@ function Delta({
         </button>
       ) : (
         <span className="usage-path">
-          <UntrustedText value={path} />
+          <UntrustedText value={path} selectable />
           {onOpenFolder !== undefined && (
             <span className="usage-gone">{` · ${t('history.usage.gone')}`}</span>
           )}

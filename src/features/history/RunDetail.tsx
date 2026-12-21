@@ -79,7 +79,7 @@ function GroupBar({ group, max, title }: { group: RunGroup; max: number; title: 
           {group.items.map((item, index) => (
             <li key={index}>
               <span className="history-path">
-                {item.path !== null && <UntrustedText value={item.path} />}
+                {item.path !== null && <UntrustedText value={item.path} selectable />}
               </span>
               <span className="num">{item.size > 0 ? bytes(item.size) : ''}</span>
               <span>

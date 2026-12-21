@@ -53,7 +53,7 @@ export function ExclusionsSection({ settings, readOnly, save }: ExclusionsSectio
         <ul className="settings-list" aria-label={t('settings.exclusions.listLabel')}>
           {list.map((pattern, index) => (
             <li key={pattern}>
-              <UntrustedText value={pattern} className="settings-path" />
+              <UntrustedText value={pattern} className="settings-path" selectable />
               <button
                 type="button"
                 className="link-btn"

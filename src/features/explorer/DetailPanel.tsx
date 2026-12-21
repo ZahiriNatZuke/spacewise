@@ -1,10 +1,10 @@
-import type { ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 
 import { useI18n, type MessageKey } from '../../i18n';
 import type { CandidateDto, ManualReportDto, NodeId, NodeView } from '../../ipc/types';
 import { UntrustedText } from '../../lib/UntrustedText';
 import { untrustedLabel } from '../../lib/untrusted-text';
-import { defaultSelection, isInRecycleBin } from '../cleanup/cleanup-model';
+import { copyText, defaultSelection, isInRecycleBin } from '../cleanup/cleanup-model';
 import { ruleName } from '../rule-name';
 import { canEnter, type Entry } from './layout';
 import { CATEGORY_LABEL, nameOf, shareOf } from './text';
@@ -23,6 +23,42 @@ function sendable(node: NodeView, scanRoot: NodeId): boolean {
     node.contains_system !== true &&
     node.excluded !== true &&
     !(node.flags ?? []).some((flag) => NOT_SENDABLE.includes(flag))
+  );
+}
+
+/** Tiempo que se ve el aviso de «Copiado» antes de borrarse. */
+const COPY_NOTICE_MS = 4000;
+
+/** Copia la ruta completa para pegarla en el Explorador o en una consola (0.7.1). */
+function CopyPath({ path }: { path: string }) {
+  const { t } = useI18n();
+  const [state, setState] = useState<'idle' | 'copied' | 'failed'>('idle');
+  useEffect(() => {
+    if (state === 'idle') return;
+    const timer = window.setTimeout(() => setState('idle'), COPY_NOTICE_MS);
+    return () => window.clearTimeout(timer);
+  }, [state]);
+  return (
+    <>
+      <button
+        type="button"
+        className="link-btn"
+        onClick={() => {
+          // Vuelve a «idle» antes de copiar: el mismo resultado dos veces se anuncia dos veces.
+          setState('idle');
+          void copyText(path).then((ok) => setState(ok ? 'copied' : 'failed'));
+        }}
+      >
+        {t('explorer.copyPath')}
+      </button>
+      {/* La región vive siempre: los lectores de pantalla no anuncian una que aparece ya llena.
+          Sin role=status para no competir con los avisos del panel. */}
+      <span className="explorer-copy-note" aria-live="polite">
+        {state === 'idle'
+          ? ''
+          : ` ${t(state === 'copied' ? 'cleanup.copied' : 'cleanup.copyFailed')}`}
+      </span>
+    </>
   );
 }
 
@@ -147,7 +183,7 @@ export function DetailPanel(props: Props) {
           // En la raíz la ruta es el propio nombre.
           path !== d.name && (
             <p className="explorer-detail-note explorer-detail-path">
-              <UntrustedText value={path} />
+              <UntrustedText value={path} selectable /> <CopyPath key={path} path={path} />
             </p>
           )
         )}

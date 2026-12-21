@@ -273,7 +273,7 @@ export function ReviewScreen({ plan }: { plan: CleanupPlan }) {
               <ul>
                 {row.items.map((i) => (
                   <li key={i.id}>
-                    <UntrustedText value={i.path} />{' '}
+                    <UntrustedText value={i.path} selectable />{' '}
                     <span className="num">{bytes(i.size_on_disk)}</span>
                   </li>
                 ))}
@@ -344,7 +344,7 @@ export function ReviewScreen({ plan }: { plan: CleanupPlan }) {
             {shown.map((item, index) => (
               <span key={item.id}>
                 {index > 0 && ', '}
-                <UntrustedText value={item.path} />
+                <UntrustedText value={item.path} selectable />
               </span>
             ))}
             {rest > 0 && ` ${t('cleanup.confirm.andMore', { count: number(rest) })}`}
@@ -691,7 +691,7 @@ export function ReviewScreen({ plan }: { plan: CleanupPlan }) {
             {gone.flatMap((row) =>
               row.items.map((item) => (
                 <li key={item.id}>
-                  <UntrustedText value={`${nameOf(row)}: ${item.path}`} />
+                  <UntrustedText value={`${nameOf(row)}: ${item.path}`} selectable />
                   <span className="num">{bytes(item.size_on_disk)}</span>
                 </li>
               )),

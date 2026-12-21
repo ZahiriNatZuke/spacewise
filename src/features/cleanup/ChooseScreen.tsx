@@ -233,7 +233,7 @@ function Row({ row, sizes, selected, onSelect, initialOpen, tools, children }: R
                   <UntrustedText value={c.path} />
                 </label>
               ) : (
-                <UntrustedText value={c.path} />
+                <UntrustedText value={c.path} selectable />
               )}
               <span className="num">{amount(sizes.of(c), c.method === 'command')}</span>
             </li>

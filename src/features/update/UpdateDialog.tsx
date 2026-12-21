@@ -128,7 +128,7 @@ export function UpdateDialog({ info, onClose }: { info: UpdateInfoDto; onClose: 
       {info.portable && !staged && (
         <>
           <p>{canStage ? t('update.portableStage') : t('update.portable')}</p>
-          {info.releases_url !== null && <UntrustedText value={info.releases_url} />}
+          {info.releases_url !== null && <UntrustedText value={info.releases_url} selectable />}
         </>
       )}
       {info.notes !== null && info.notes !== '' && (

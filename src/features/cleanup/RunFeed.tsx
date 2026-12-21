@@ -58,7 +58,7 @@ export function RunFeed({
                 <span className="run-feed-name">
                   <UntrustedText value={nameOf(item)} />
                   <span className="run-feed-path">
-                    <UntrustedText value={item.path} />
+                    <UntrustedText value={item.path} selectable />
                   </span>
                 </span>
                 <span className="run-feed-what">

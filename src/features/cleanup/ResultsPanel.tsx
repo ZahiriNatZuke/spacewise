@@ -243,7 +243,7 @@ function PlanResult({ run }: { run: PlanRun }) {
                   <ul className="clean-paths confirm-what">
                     {bad.map((item) => (
                       <li key={item.id}>
-                        <UntrustedText value={item.path} />
+                        <UntrustedText value={item.path} selectable />
                         <span className="num">{bytes(item.size_on_disk)}</span>
                       </li>
                     ))}

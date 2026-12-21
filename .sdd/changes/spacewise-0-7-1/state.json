@@ -4,9 +4,9 @@
   "title": "Spacewise 0.7.1: texto de la interfaz sin selección, salvo lo que se copia",
   "mode": "lite",
   "traceability": "strict",
-  "status": "verifying",
+  "status": "closed",
   "createdAt": "2026-12-21T12:23:51.750Z",
-  "updatedAt": "2026-12-21T13:39:27.133Z",
+  "updatedAt": "2026-12-21T14:19:33.413Z",
   "gates": {
     "spec": {
       "status": "approved",
@@ -33,10 +33,10 @@
       "actor": "agent"
     },
     "memory": {
-      "status": "pending",
-      "updatedAt": null,
-      "evidence": null,
-      "actor": null
+      "status": "approved",
+      "updatedAt": "2026-12-21T14:19:25.966Z",
+      "evidence": "Vault projects/spacewise/overview.md: decisiones 0.7.1 (lista cerrada de seleccionables, marca selectable, aviso aria-live)",
+      "actor": "agent"
     }
   },
   "history": [
@@ -106,6 +106,35 @@
       "at": "2026-12-21T13:39:27.133Z",
       "evidence": "review.md: jueces A y B, conforms-with-notes; 7 hallazgos resueltos o aceptados",
       "actor": "agent"
+    },
+    {
+      "type": "gate",
+      "gate": "memory",
+      "status": "approved",
+      "at": "2026-12-21T14:19:25.966Z",
+      "evidence": "Vault projects/spacewise/overview.md: decisiones 0.7.1 (lista cerrada de seleccionables, marca selectable, aviso aria-live)",
+      "actor": "agent"
+    },
+    {
+      "type": "transition",
+      "from": "verifying",
+      "to": "result-review",
+      "at": "2026-12-21T14:19:32.965Z",
+      "reason": "Publicada como v0.7.1 y comprobada"
+    },
+    {
+      "type": "transition",
+      "from": "result-review",
+      "to": "closing",
+      "at": "2026-12-21T14:19:33.184Z",
+      "reason": "Publicada como v0.7.1 y comprobada"
+    },
+    {
+      "type": "transition",
+      "from": "closing",
+      "to": "closed",
+      "at": "2026-12-21T14:19:33.413Z",
+      "reason": "Publicada como v0.7.1 y comprobada"
     }
   ]
 }

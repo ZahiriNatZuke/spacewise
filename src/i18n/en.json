@@ -910,6 +910,7 @@
     "resultError": "The scan results could not be read.",
     "barTitle": "What the drive is used for",
     "viewAsTable": "View as table",
+    "hideTable": "Hide the table",
     "colCategory": "Category",
     "colSize": "Size",
     "colShare": "Share of the drive",

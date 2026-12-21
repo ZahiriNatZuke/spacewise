@@ -910,6 +910,7 @@
     "resultError": "Não foi possível ler os resultados da análise.",
     "barTitle": "Para que o disco é usado",
     "viewAsTable": "Ver como tabela",
+    "hideTable": "Ocultar a tabela",
     "colCategory": "Categoria",
     "colSize": "Tamanho",
     "colShare": "Parte do disco",

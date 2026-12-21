@@ -910,6 +910,7 @@
     "resultError": "Impossible de lire les résultats de l’analyse.",
     "barTitle": "À quoi sert le disque",
     "viewAsTable": "Voir sous forme de tableau",
+    "hideTable": "Masquer le tableau",
     "colCategory": "Catégorie",
     "colSize": "Taille",
     "colShare": "Part du disque",

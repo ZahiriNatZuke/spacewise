@@ -140,11 +140,17 @@ export function FileListDialog({
       <div className="clean-files">
         {folders.map(({ folder, files }, index) => (
           <section key={`${index}:${folder}`}>
-            <h3>{folder === '' ? t('cleanup.files.root') : <UntrustedText value={folder} />}</h3>
+            <h3>
+              {folder === '' ? (
+                t('cleanup.files.root')
+              ) : (
+                <UntrustedText value={folder} selectable />
+              )}
+            </h3>
             <ul>
               {files.map((file, at) => (
                 <li key={`${at}:${file.name}`}>
-                  <UntrustedText value={file.dir ? `${file.name}\\` : file.name} />
+                  <UntrustedText value={file.dir ? `${file.name}\\` : file.name} selectable />
                   {file.why !== undefined && <small>{t(WHY[file.why])}</small>}
                   <span className="num">{bytes(file.bytes)}</span>
                 </li>

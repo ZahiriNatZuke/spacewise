@@ -1,0 +1,111 @@
+{
+  "schemaVersion": 1,
+  "slug": "spacewise-0-7-1",
+  "title": "Spacewise 0.7.1: texto de la interfaz sin selección, salvo lo que se copia",
+  "mode": "lite",
+  "traceability": "strict",
+  "status": "verifying",
+  "createdAt": "2026-12-21T12:23:51.750Z",
+  "updatedAt": "2026-12-21T13:39:27.133Z",
+  "gates": {
+    "spec": {
+      "status": "approved",
+      "updatedAt": "2026-12-21T12:25:55.175Z",
+      "evidence": "El dueño aprobó la spec en sesión el 2026-12-21",
+      "actor": "user"
+    },
+    "plan": {
+      "status": "approved",
+      "updatedAt": "2026-12-21T12:25:55.373Z",
+      "evidence": "El dueño aprobó el plan en sesión el 2026-12-21",
+      "actor": "user"
+    },
+    "quality": {
+      "status": "approved",
+      "updatedAt": "2026-12-21T13:39:26.876Z",
+      "evidence": "cargo test/clippy/fmt/deny, vitest 831/831, eslint, prettier, tsc, check:scripts, e2e 86/86, tauri build y v071.mjs en la app compilada: todo en verde",
+      "actor": "agent"
+    },
+    "conformance": {
+      "status": "approved",
+      "updatedAt": "2026-12-21T13:39:27.133Z",
+      "evidence": "review.md: jueces A y B, conforms-with-notes; 7 hallazgos resueltos o aceptados",
+      "actor": "agent"
+    },
+    "memory": {
+      "status": "pending",
+      "updatedAt": null,
+      "evidence": null,
+      "actor": null
+    }
+  },
+  "history": [
+    {
+      "type": "transition",
+      "from": null,
+      "to": "understanding",
+      "at": "2026-12-21T12:23:51.750Z",
+      "reason": "SDD change created"
+    },
+    {
+      "type": "gate",
+      "gate": "spec",
+      "status": "approved",
+      "at": "2026-12-21T12:25:55.175Z",
+      "evidence": "El dueño aprobó la spec en sesión el 2026-12-21",
+      "actor": "user"
+    },
+    {
+      "type": "gate",
+      "gate": "plan",
+      "status": "approved",
+      "at": "2026-12-21T12:25:55.373Z",
+      "evidence": "El dueño aprobó el plan en sesión el 2026-12-21",
+      "actor": "user"
+    },
+    {
+      "type": "transition",
+      "from": "understanding",
+      "to": "specifying",
+      "at": "2026-12-21T13:06:13.590Z",
+      "reason": "avance del cambio"
+    },
+    {
+      "type": "transition",
+      "from": "specifying",
+      "to": "planning",
+      "at": "2026-12-21T13:06:13.802Z",
+      "reason": "avance del cambio"
+    },
+    {
+      "type": "transition",
+      "from": "planning",
+      "to": "implementing",
+      "at": "2026-12-21T13:06:14.017Z",
+      "reason": "avance del cambio"
+    },
+    {
+      "type": "transition",
+      "from": "implementing",
+      "to": "verifying",
+      "at": "2026-12-21T13:06:14.235Z",
+      "reason": "avance del cambio"
+    },
+    {
+      "type": "gate",
+      "gate": "quality",
+      "status": "approved",
+      "at": "2026-12-21T13:39:26.876Z",
+      "evidence": "cargo test/clippy/fmt/deny, vitest 831/831, eslint, prettier, tsc, check:scripts, e2e 86/86, tauri build y v071.mjs en la app compilada: todo en verde",
+      "actor": "agent"
+    },
+    {
+      "type": "gate",
+      "gate": "conformance",
+      "status": "approved",
+      "at": "2026-12-21T13:39:27.133Z",
+      "evidence": "review.md: jueces A y B, conforms-with-notes; 7 hallazgos resueltos o aceptados",
+      "actor": "agent"
+    }
+  ]
+}

@@ -44,11 +44,11 @@ export function RunTerminal({ entry }: { entry: TerminalEntry }) {
       >
         <p className="run-term-command">
           <span aria-hidden="true">{'> '}</span>
-          <UntrustedText value={entry.command} />
+          <UntrustedText value={entry.command} selectable />
         </p>
         {entry.lines.map((line, at) => (
           <p key={at}>
-            <UntrustedText value={line} />
+            <UntrustedText value={line} selectable />
           </p>
         ))}
         {entry.lines.length === 0 && (

@@ -63,7 +63,7 @@ export function CloudPanel({ letter, scanId }: Props) {
               <span className="tag">{t(PROVIDER_LABEL[root.provider])}</span>
             </p>
             <p className="cloud-root-path">
-              <UntrustedText value={root.path} />
+              <UntrustedText value={root.path} selectable />
             </p>
             {root.measured ? (
               <>

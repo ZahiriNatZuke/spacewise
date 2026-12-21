@@ -37,6 +37,54 @@ body {
   font-family: var(--font-family);
   font-size: var(--font-size-md);
   --leading: var(--line-height-normal);
+  /* App de escritorio, no página web (0.7.1): el texto de la interfaz no se selecciona y el cursor
+     es la flecha. Solo lo que sirve para copiar se marca abajo. */
+  user-select: none;
+  cursor: default;
+}
+
+/* Lo único seleccionable: campos donde se escribe, código, lo marcado con `.selectable` (rutas,
+   versión, salida de una herramienta) y los errores y avisos (`role="alert"` y las clases de error),
+   que se copian para buscarlos o avisar de un fallo. La lista es cerrada; e2e/selection.spec.ts
+   falla si aparece otro. */
+:where(
+  textarea,
+  input:is(:not([type]), [type='text'], [type='search'], [type='number'], [type='time']),
+  code,
+  pre,
+  .selectable,
+  [role='alert'],
+  .settings-error,
+  .duplicates-error,
+  .crash-error
+) {
+  user-select: text;
+}
+
+/* Los campos ponen su propio cursor; aquí solo el texto fijo. */
+:where(code, pre, .selectable, [role='alert'], .settings-error, .duplicates-error, .crash-error) {
+  cursor: text;
+}
+
+:where(textarea, input) {
+  cursor: auto;
+}
+
+/* Chromium deja las opciones de una lista desplegable seleccionables por su cuenta. */
+:where(select, option) {
+  user-select: none;
+}
+
+/* Lo que se pulsa nunca se selecciona, ni lo que lleva dentro aunque sea una ruta o esté en un
+   aviso: pulsar hace la acción. Los campos de texto dentro de una etiqueta siguen igual. */
+:is(button, label, summary, a),
+:is(button, label, summary, a) :not(input, textarea) {
+  user-select: none;
+}
+
+:is(button, label, summary, a)
+  :is(code, pre, .selectable, [role='alert'], .settings-error, .duplicates-error, .crash-error) {
+  cursor: inherit;
 }
 
 :focus-visible {
@@ -757,7 +805,6 @@ input[type='checkbox']:disabled {
   justify-content: space-between;
   min-width: 0;
   color: var(--color-rail-ink);
-  user-select: none;
 }
 
 .titlebar-drag {

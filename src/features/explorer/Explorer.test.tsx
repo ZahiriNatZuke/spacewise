@@ -188,7 +188,7 @@ describe('Explorer', () => {
     await ready();
     await user.dblClick(piece(/^Steam/));
     await atLevel('Steam');
-    expect(document.querySelector('.explorer-detail-path')!.textContent).toBe(
+    expect(document.querySelector('.explorer-detail-path .untrusted')!.textContent).toBe(
       ['Disco', 'Games', 'Steam'].join(SEP),
     );
     await user.click(screen.getByRole('button', { name: 'Subir un nivel' }));
@@ -365,13 +365,35 @@ describe('Explorer', () => {
       expect.stringMatching(/^87 elementos pequeños5 GB$/),
     ]);
     await user.click(piece(/^Windows/));
-    expect(detail().querySelector('.explorer-detail-path')!.textContent).toBe(
+    expect(detail().querySelector('.explorer-detail-path .untrusted')!.textContent).toBe(
       'Disco' + SEP + 'Windows',
     );
     expect(detail().textContent).toContain('30 % de Disco');
     // Un clic en el fondo la suelta.
     await user.click(document.querySelector('.explorer-svg')!);
     expect(detailName()).toBe('Disco');
+  });
+
+  it('la ruta del detalle se copia entera y avisa si no se pudo (0.7.1, REQ-005)', async () => {
+    const writeText = vi
+      .fn()
+      .mockResolvedValueOnce(undefined)
+      .mockRejectedValueOnce(new Error('x'));
+    const { user } = setup();
+    // Después de setup(): user-event pone su propio portapapeles al arrancar.
+    Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true });
+    await ready();
+    await user.click(piece(/^Windows/));
+    const path = detail().querySelector('.explorer-detail-path .untrusted')!;
+    // La ruta se puede seleccionar; el resto del panel no lleva la marca.
+    expect(path.classList.contains('selectable')).toBe(true);
+    await user.click(within(detail()).getByRole('button', { name: 'Copiar ruta' }));
+    expect(writeText).toHaveBeenCalledWith('Disco' + SEP + 'Windows');
+    expect(detail().querySelector('.explorer-copy-note')!.textContent).toContain('Copiado');
+    await user.click(within(detail()).getByRole('button', { name: 'Copiar ruta' }));
+    expect(detail().querySelector('.explorer-copy-note')!.textContent).toContain(
+      'No se pudo copiar',
+    );
   });
 
   it('dice cuánto falta entre el mapa y lo que usa el disco (REQ-021)', async () => {

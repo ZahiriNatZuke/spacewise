@@ -26,7 +26,6 @@
   background: var(--color-surface-2);
   border: var(--stroke-rule) solid var(--color-rule);
   border-radius: var(--radius-control);
-  user-select: text;
 }
 .crash-screen {
   display: grid;

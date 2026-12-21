@@ -128,6 +128,7 @@ Escolher **Google Drive** à esquerda mostra o que ele usa neste PC. O mapa dist
 - Escolha entre **Blocos** e **Anéis**.
 - **Um clique seleciona e dois cliques abrem.** Pelo teclado, as setas movem, Espaço seleciona, Enter abre e Backspace sobe um nível. O caminho no alto leva você a qualquer nível anterior.
 - O painel da direita trata do que está selecionado: tamanho, caminho, quais categorias há dentro e suas pastas, da maior para a menor. Se a pasta tiver algo para limpar, **Adicionar à limpeza** está lá.
+- **Copiar caminho**, ao lado do caminho, copia-o para colar no Explorador de Arquivos ou num console.
 - O que é pequeno demais para desenhar fica junto como “N itens pequenos”.
 - O cadeado marca o que é protegido: o Spacewise não mexe nisso.
 

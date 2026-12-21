@@ -44,11 +44,14 @@ export function AboutScreen({ api }: { api: IpcApi }) {
           id="about-version"
           title={t('about.version')}
           hint={
-            about === null
-              ? undefined
-              : t(about.install === 'portable' ? 'about.portable' : 'about.installed', {
+            about === null ? undefined : (
+              // Versión y compilación se copian al avisar de un fallo (0.7.1).
+              <span className="selectable">
+                {t(about.install === 'portable' ? 'about.portable' : 'about.installed', {
                   version: about.version,
-                })
+                })}
+              </span>
+            )
           }
           control={update.button}
         >
@@ -59,12 +62,14 @@ export function AboutScreen({ api }: { api: IpcApi }) {
           id="about-windows"
           title={t('about.windows')}
           hint={
-            about === null
-              ? undefined
-              : t('about.build', {
+            about === null ? undefined : (
+              <span className="selectable">
+                {t('about.build', {
                   build: about.windows_build,
                   arch: about.arch.replace('x86_64', 'x64'),
-                })
+                })}
+              </span>
+            )
           }
         />
         <SettingRow

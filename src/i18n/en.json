@@ -83,6 +83,7 @@
       "one": "See the item",
       "other": "See the {count} items"
     },
+    "copyPath": "Copy path",
     "smallTitle": "Small items in {name}",
     "smallBack": "Back to the map",
     "smallMore": {

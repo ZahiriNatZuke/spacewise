@@ -83,6 +83,7 @@
       "one": "Vedi l’elemento",
       "other": "Vedi i {count} elementi"
     },
+    "copyPath": "Copia percorso",
     "smallTitle": "Elementi piccoli in {name}",
     "smallBack": "Torna alla mappa",
     "smallMore": {

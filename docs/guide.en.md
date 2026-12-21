@@ -184,6 +184,7 @@ saved one, click **Open the saved map**.
   Backspace goes up one level. The path at the top takes you to any earlier level.
 - The panel on the right is about what is selected: size, path, which categories are inside and its folders from largest
   to smallest. If the folder has something to clean, **Add to cleanup** is there.
+- **Copy path**, next to the path, copies it to paste in File Explorer or in a console.
 - What is too small to draw goes together as "N small items".
 - The padlock marks what is protected: Spacewise does not touch it.
 

@@ -1,8 +1,16 @@
 name: ci
 
+# Una vuelta por cambio: en una rama con PR corre la del PR, no también la del push. Fuera de un PR
+# se lanza a mano (workflow_dispatch). Lo que solo toca el registro SDD no compila ni prueba nada.
 on:
   push:
+    branches:
+      - main
+    paths-ignore:
+      - '.sdd/**'
   pull_request:
+    paths-ignore:
+      - '.sdd/**'
   workflow_dispatch:
 
 permissions:

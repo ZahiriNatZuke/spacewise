@@ -82,3 +82,14 @@ for (const scale of [1, 1.25, 1.5]) {
     await context.close();
   });
 }
+
+// 0.7.2: al pasar por «Cerrar», la X va blanca sobre el rojo en los dos temas, como en Windows.
+for (const scheme of ['light', 'dark'] as const) {
+  test(`la X de cerrar va blanca sobre el rojo en tema ${scheme}`, async ({ page }) => {
+    await openApp(page, { lang: 'es', scheme });
+    const close = page.locator('.titlebar-close');
+    await close.hover();
+    await expect(close).toHaveCSS('color', 'rgb(255, 255, 255)');
+    await expect(close).toHaveCSS('background-color', 'rgb(196, 43, 28)');
+  });
+}

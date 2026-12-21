@@ -413,6 +413,11 @@ describe('resumen de una unidad', () => {
     const table = await screen.findByRole('table', { name: 'En qué se usa el disco' });
     expect(within(table).getAllByRole('row')).toHaveLength(SEGMENT_ORDER.length + 1);
     await waitFor(() => expect(within(table).getByText('Libre')).toBeTruthy());
+    // Con la tabla abierta, el botón dice lo que hace ahora y vuelve a la leyenda.
+    expect(screen.queryByRole('button', { name: 'Ver como tabla' })).toBeNull();
+    await userEvent.click(screen.getByRole('button', { name: 'Ocultar la tabla' }));
+    expect(screen.queryByRole('table', { name: 'En qué se usa el disco' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Ver como tabla' })).toBeTruthy();
   });
 });
 

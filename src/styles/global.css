@@ -891,8 +891,10 @@ input[type='checkbox']:disabled {
   stroke-linecap: round;
 }
 
+/* Blanca sobre el rojo en todos los temas, como en Windows: el texto de peligro es oscuro en el
+   tema oscuro y dejaba la X casi negra. */
 .titlebar-close:hover {
-  color: var(--color-danger-ink);
+  color: var(--color-win-close-ink);
   background: var(--color-win-close-hover);
 }
 

@@ -187,7 +187,7 @@ export function StowBar({
           aria-pressed={asTable}
           onClick={() => setAsTable((v) => !v)}
         >
-          {t('summary.viewAsTable')}
+          {asTable ? t('summary.hideTable') : t('summary.viewAsTable')}
         </button>
         <span>
           <b className="num">{bytes(free)}</b>{' '}

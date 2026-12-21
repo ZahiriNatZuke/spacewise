@@ -143,6 +143,12 @@
     },
     {
       "source": "pnpm",
+      "version": "10.34.10",
+      "url": "https://registry.npmjs.org/pnpm/-/pnpm-10.34.10.tgz",
+      "integrity": "sha512-0/VP2B0ZRYbSINWus5ieYnqjzQrYomFiuuKkpuCkF41emQVtjTP2MDSwYz2pQsf1n4Q7q6Nxapg3qCbJqqAeSg=="
+    },
+    {
+      "source": "pnpm",
       "version": "11.28.13",
       "url": "https://registry.npmjs.org/pnpm/-/pnpm-11.28.13.tgz",
       "integrity": "sha512-1cqpzc1gZ6wpAvn0TaoAsSiKc7q/Hpj083Wzp1g7GJS01J91J9qPXhUwGYuxDgOtujIaHwFUKdwpRs6KepqMZQ=="
@@ -152,6 +158,12 @@
       "version": "11.29.0",
       "url": "https://registry.npmjs.org/pnpm/-/pnpm-11.29.0.tgz",
       "integrity": "sha512-2RP5s3zV/meABS6Al3Ttq7e9z2mm5tm4/Ts4vAUvqKfYkbbCAaOPtQSgf/zi5ejCYu9U+49X22LyLTU6MLyKlg=="
+    },
+    {
+      "source": "pnpm",
+      "version": "11.29.1",
+      "url": "https://registry.npmjs.org/pnpm/-/pnpm-11.29.1.tgz",
+      "integrity": "sha512-wTrf2/a6mt25cUyk3JU4gZ1JwW7T8UL/HVCcJZ34JTePaISqbGc7DGfe1dCOfKXgUjk6TWOPcu85gUcpiYNscw=="
     },
     {
       "source": "pnpm",
@@ -176,6 +188,12 @@
       "version": "12.28.0",
       "url": "https://registry.npmjs.org/pnpm/-/pnpm-12.28.0.tgz",
       "integrity": "sha512-Hb5zvDuXWpKAPLWLXmXnYawi5gmQ5rxbXYm3PfYW7sdKruX4MpDd1ij+wpiP6Gn7+4gRf2iiyGxdElvatzITaQ=="
+    },
+    {
+      "source": "pnpm",
+      "version": "12.29.0",
+      "url": "https://registry.npmjs.org/pnpm/-/pnpm-12.29.0.tgz",
+      "integrity": "sha512-3q6a4pKKUXx0tiL0aCmoYSZcAk2KJvCQDVUaiU8CaVG4w6i/oJzM2hUtNUra4p/eozZn9nrWsZwHlFClI5oocQ=="
     },
     {
       "source": "yarn-classic",
@@ -214,6 +232,12 @@
       "integrity": "sha256:f3b60b20ffaadd4415ed7957212a38ac63fa4c5fa375bd0f4a797777940fad13"
     },
     {
+      "source": "pip",
+      "version": "26.3.1",
+      "url": "https://files.pythonhosted.org/packages/81/58/267b69da183283de67d6f1567dca30b7725f556a5a96451a096e426097e4/pip-26.3.1-py3-none-any.whl",
+      "integrity": "sha256:5a08f47025d7d2502ca1434017098ba9ad26ab253cbfde8065aa4accc0d22afb"
+    },
+    {
       "source": "uv",
       "version": "0.13.9",
       "url": "https://github.com/astral-sh/uv/releases/download/0.13.9/uv-x86_64-pc-windows-msvc.zip",
@@ -238,10 +262,28 @@
       "integrity": "sha256:b656d0fee47bfac6d2656743c74131b248aaadcfa7359fa0b0c05b07d8ed576a"
     },
     {
+      "source": "uv",
+      "version": "0.13.14",
+      "url": "https://github.com/astral-sh/uv/releases/download/0.13.14/uv-x86_64-pc-windows-msvc.zip",
+      "integrity": "sha256:6590eab7ee7abf178b34ac8213e3b9ecff61c79c04a4f84cc381481cd0269113"
+    },
+    {
+      "source": "uv",
+      "version": "0.13.15",
+      "url": "https://github.com/astral-sh/uv/releases/download/0.13.15/uv-x86_64-pc-windows-msvc.zip",
+      "integrity": "sha256:acd56d3aa1f34368c52f7f5d3230abdf3e17f43247c396c0096821f5219b5c6c"
+    },
+    {
       "source": "pnpm-standalone",
       "version": "11.29.0",
       "url": "https://github.com/pnpm/pnpm/releases/download/v11.29.0/pnpm-win32-x64.zip",
       "integrity": "sha256:28abb473cc61e792fc1491c3211d42cba077e066ece41cb1ce49dff2022aecdf"
+    },
+    {
+      "source": "pnpm-standalone",
+      "version": "11.29.1",
+      "url": "https://github.com/pnpm/pnpm/releases/download/v11.29.1/pnpm-win32-x64.zip",
+      "integrity": "sha256:64f013632b5805e400c7d016e5ee816f9842ede9507bc62b2fd62577cd32abc2"
     },
     {
       "source": "pnpm-standalone",
@@ -254,6 +296,12 @@
       "version": "12.28.0",
       "url": "https://github.com/pnpm/pnpm/releases/download/v12.28.0/pnpm-win32-x64.zip",
       "integrity": "sha256:5082ff8539cf12b5a47e860c70e474659c9947c0ef73a57dcc8f4dd1ea85c61a"
+    },
+    {
+      "source": "pnpm-standalone",
+      "version": "12.29.0",
+      "url": "https://github.com/pnpm/pnpm/releases/download/v12.29.0/pnpm-win32-x64.zip",
+      "integrity": "sha256:0b8b9573e705d006127853a4cc4f8214d549e112600ad07d0ac2041e2a197adb"
     },
     {
       "source": "node-npm",

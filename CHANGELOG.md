@@ -14,6 +14,11 @@ All notable changes to Spacewise are recorded here. The format follows
   three of their branch. A version that leaves shows as an unknown version: cleaning by hand asks before using it, and
   scheduled cleanups skip it. None leaves yet.
 
+### Fixed
+
+- **npm 10.9.9, 11.19.1 and 11.20.0 are no longer shown as untrusted when they were installed from the npm registry.** Only the
+  copies that come with Node were known.
+
 ## [0.8.0] - 2026-12-21
 
 ### Changed

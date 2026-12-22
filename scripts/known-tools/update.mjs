@@ -21,6 +21,7 @@ import {
   fail,
   isDay,
   shasumOf,
+  unpairedNpm,
   stats,
   readTgz,
   readZip,
@@ -80,6 +81,12 @@ export function loadVersions(path) {
     }
   }
   return { sources, entries: data.entries };
+}
+
+/** The proposal completes the pairs; a list that reaches the generator must have them all. */
+function checkPairs(sources, entries) {
+  const [version] = unpairedNpm([...sources.values()], entries);
+  if (version) fail(`npm ${version} viene con un Node de la lista y falta el del registro`);
 }
 
 function checkPrimaryUrl(source, entry, testOrigin) {
@@ -168,6 +175,7 @@ async function fetchPackage(source, entry, testOrigin, nodeKeys) {
 
 export async function generate({ versionsPath, testOrigin, nodeKeys = DEFAULT_KEYS }) {
   const { sources, entries } = loadVersions(versionsPath);
+  checkPairs(sources, entries);
   const packages = [];
   let bytes = 0;
   for (const entry of entries) {

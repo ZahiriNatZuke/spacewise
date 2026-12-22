@@ -99,10 +99,11 @@ describe('Programar (REQ-026)', () => {
     await heading(/^Clean /);
     await user.click(screen.getByRole('button', { name: 'Schedule…' }));
     const title = await heading('Scheduled cleanup');
-    expect(document.activeElement).toBe(title);
+    await waitFor(() => expect(document.activeElement).toBe(title));
     expect(await screen.findByRole('button', { name: 'New task' })).toBeTruthy();
     await user.click(screen.getByRole('button', { name: 'Back to the list' }));
-    expect(document.activeElement).toBe(await heading(/^Clean /));
+    const list = await heading(/^Clean /);
+    await waitFor(() => expect(document.activeElement).toBe(list));
   });
 });
 

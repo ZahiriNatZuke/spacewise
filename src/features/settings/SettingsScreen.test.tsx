@@ -430,7 +430,7 @@ describe('Ajustes: herramientas permitidas (REQ-013)', () => {
     await openGroup(user, 'Qué se limpia');
     await user.click(await screen.findByRole('button', { name: 'Retirar permiso pnpm.exe' }));
     const notice = await screen.findByText('Permiso retirado. Spacewise volverá a pedírtelo.');
-    expect(document.activeElement).toBe(notice);
+    await waitFor(() => expect(document.activeElement).toBe(notice));
     await waitFor(() =>
       expect(screen.queryByRole('button', { name: 'Retirar permiso pnpm.exe' })).toBeNull(),
     );

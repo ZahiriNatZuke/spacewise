@@ -97,7 +97,7 @@ jobs:
           cat > "$RUNNER_TEMP/pr-body.md" <<'BODY'
           Actualización automática de `scripts/known-tools/versions.json` y de la tabla `crates/cleaner/data/known-tools.json` (REQ-075).
 
-          - Solo entran versiones publicadas hace 7 días o más, de las ramas mantenidas.
+          - Solo entran versiones publicadas hace 7 días o más, de las ramas mantenidas, o el npm que trae un Node de la lista.
           - Cada paquete se verificó contra su `sha512` del registro o su checksum publicado.
           - Solo salen versiones con más de 12 meses que no están entre las 3 últimas de su rama.
           - **No se fusiona solo.** Revisa el diff de la lista; la tabla son índices y no se revisa a ojo: la regenera y compara la CI.

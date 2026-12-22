@@ -209,7 +209,7 @@ export async function propose({ versionsPath, now, testOrigin }) {
   const future = data.entries.find((e) => e.published > today);
   if (future) fail(`${future.source} ${future.version}: \`published\` está en el futuro`);
   const known = new Set(data.entries.map((e) => `${e.source}@${e.version}`));
-  const fresh = [];
+  let fresh = [];
   const add = (source, c) => {
     const published = new Date(c.publishedAt).toISOString().slice(0, 10);
     const entry = { source: source.id, version: c.version, published };
@@ -229,9 +229,16 @@ export async function propose({ versionsPath, now, testOrigin }) {
   for (const version of unpairedNpm(data.sources, [...data.entries, ...fresh])) {
     const { source, candidates } = listed.get('npm');
     const c = candidates.find((x) => x.version === version);
-    if (!c?.publishedAt)
-      fail(`npm ${version} viene con un Node de la lista y no está en el registro`);
-    add(source, c);
+    const published = Date.parse(c?.publishedAt ?? '');
+    if (published <= now.getTime() - data.minAgeDays * DAY_MS) {
+      add(source, c);
+      continue;
+    }
+    // A pinned Node cannot stay without its pair; a new one waits, and the other tools go on.
+    const why = `npm ${version} viene con un Node de la lista y no está en el registro desde hace ${data.minAgeDays} días`;
+    if (data.entries.some((e) => e.npm === version)) fail(why);
+    console.error(`AVISO: ${why}; ese Node no entra todavía`);
+    fresh = fresh.filter((e) => e.npm !== version);
   }
   // The rule runs on the final list: what it would retire does not enter, and it is stable.
   const all = [...data.entries, ...fresh];

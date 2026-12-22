@@ -349,7 +349,14 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 const LAST_SCAN_MS = Date.UTC(2026, 11, 1, 10, 0, 0);
 
 /** Scan history of the mock: eight weekly scans of C: and three of D: (REQ-086). */
-export function mockHistory(): ScanHistoryDto {
+export function mockHistory(example = false): ScanHistoryDto {
+  // Folders of the simulated tree, so the ones that are still there open on the map.
+  const [games, user] = example
+    ? ['Games\\Galaxy', EXAMPLE_USER]
+    : ['Juegos\\carpeta-00', 'usuario'];
+  const [first, second, third] = example
+    ? ['Downloads', 'AppData', 'Videos']
+    : ['carpeta-00', 'carpeta-01', 'carpeta-02'];
   const points = (capacity: number, used: readonly number[], every: number) =>
     used.map((gib, i) => ({
       taken_at_ms: LAST_SCAN_MS - (used.length - 1 - i) * every * DAY_MS,
@@ -368,13 +375,13 @@ export function mockHistory(): ScanHistoryDto {
           from_ms: LAST_SCAN_MS - 7 * DAY_MS,
           to_ms: LAST_SCAN_MS,
           grew: [
-            { path: 'Juegos\\carpeta-00', before: 61 * GIB, after: 72 * GIB },
-            { path: 'Users\\usuario\\Downloads', before: 8 * GIB, after: 12 * GIB },
-            { path: 'Users\\usuario\\AppData', before: 21 * GIB, after: 23 * GIB },
+            { path: games, before: 61 * GIB, after: 72 * GIB },
+            { path: `Users\\${user}\\${first}`, before: 8 * GIB, after: 12 * GIB },
+            { path: `Users\\${user}\\${second}`, before: 21 * GIB, after: 23 * GIB },
           ],
           shrank: [
-            { path: 'Users\\usuario\\Videos', before: 15 * GIB, after: 11 * GIB },
-            { path: 'Windows\\Temp', before: 3 * GIB, after: 1 * GIB },
+            { path: `Users\\${user}\\${third}`, before: 15 * GIB, after: 11 * GIB },
+            { path: 'ProgramData\\Old', before: 2 * GIB, after: 0 },
           ],
         },
       },
@@ -808,7 +815,7 @@ export function createMockIpc(options: MockOptions = {}): MockIpc {
     exclusions: [],
     welcome_seen: !(options.firstRun ?? false),
   };
-  let history: ScanHistoryDto = mockHistory();
+  let history: ScanHistoryDto = mockHistory(options.example);
   let nextPickedFolder: string | null = null;
   // eslint-disable-next-line no-restricted-syntax -- dato simulado de Windows, no un estilo
   let windowsAccent: string | null = '#8764b8';
@@ -1865,6 +1872,18 @@ export function createMockIpc(options: MockOptions = {}): MockIpc {
     getScanHistory() {
       enter('get_scan_history');
       const answer = structuredClone(history);
+      // Como el backend, el último extracto es el del último análisis guardado de cada disco.
+      for (const volume of answer.volumes) {
+        const saved = savedScans.get(volume.letter);
+        const last = volume.points.at(-1);
+        if (saved === undefined || last === undefined) continue;
+        const shift = saved.finished_at_ms - last.taken_at_ms;
+        for (const point of volume.points) point.taken_at_ms += shift;
+        if (volume.growth !== undefined) {
+          volume.growth.from_ms += shift;
+          volume.growth.to_ms += shift;
+        }
+      }
       // Con un análisis en memoria (siempre de C), cada carpeta que cambió dice dónde está.
       const here = readableScan === 0 ? undefined : answer.volumes.find((v) => v.letter === 'C');
       if (here !== undefined) {

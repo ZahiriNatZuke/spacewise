@@ -1,75 +1,24 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 
 import { StateMessage } from '../../components/StateMessage';
 import { useI18n } from '../../i18n';
-import type { FolderDeltaDto, IpcApi, ScanHistoryDto, VolumeHistoryDto } from '../../ipc/types';
-import { UntrustedText } from '../../lib/UntrustedText';
-import { CHART, dailyPoints, plotUsage, signedDelta } from './usage-model';
-
-/** Separador de rutas de Windows. */
-const SEP = String.fromCharCode(92);
-
-/** Una carpeta del análisis en memoria, con las que la contienen desde la raíz del disco. */
-export interface FolderGoal {
-  scanId: number;
-  letter: string;
-  folders: readonly { id: number; name: string }[];
-}
+import type { IpcApi, VolumeHistoryDto } from '../../ipc/types';
+import { CHART, dailyPoints, plotUsage } from './usage-model';
+import { useScanHistory } from './useScanHistory';
 
 interface UsageHistoryProps {
   api: IpcApi;
   /** Solo este disco; `null`, todos. */
   letter: string | null;
-  /** Análisis que Explorar puede enseñar ahora; los enlaces son solo de él. */
-  mapId: number | null;
-  onOpenFolder?: (goal: FolderGoal) => void;
 }
 
 /**
- * Cuánto se ha llenado cada disco (REQ-086), con un punto por día, y las carpetas que más cambiaron
- * desde el análisis anterior, que llevan al mapa si siguen en él (REQ-025).
+ * Cuánto se ha llenado cada disco (REQ-086), con un punto por día. Qué carpetas cambiaron se dice en
+ * Resumen (`DiskChanges`).
  */
-export function UsageHistory({ api, letter, mapId, onOpenFolder }: UsageHistoryProps) {
+export function UsageHistory({ api, letter }: UsageHistoryProps) {
   const { t } = useI18n();
-  const [history, setHistory] = useState<ScanHistoryDto | null>(null);
-  const [failed, setFailed] = useState(false);
-
-  useEffect(() => {
-    let alive = true;
-    const unlisten: (() => void)[] = [];
-    const read = () => {
-      api.getScanHistory().then(
-        (value) => {
-          if (!alive) return;
-          setHistory(value);
-          setFailed(false);
-        },
-        () => {
-          if (alive) setFailed(true);
-        },
-      );
-    };
-    read();
-    // El extracto de un escaneo se escribe en segundo plano, después de avisar del fin: se relee
-    // cuando `scan://saved` dice que ya está.
-    try {
-      void api
-        .onScanSaved(() => {
-          if (alive) read();
-        })
-        .then(
-          (fn) => (alive ? unlisten.push(fn) : fn()),
-          () => undefined,
-        );
-    } catch {
-      // Sin el evento, el historial se relee al volver a la vista.
-    }
-    return () => {
-      alive = false;
-      unlisten.forEach((fn) => fn());
-    };
-  }, [api]);
-
+  const { history, failed } = useScanHistory(api);
   const volumes = history?.volumes.filter((v) => letter === null || v.letter === letter) ?? [];
   return (
     <>
@@ -84,14 +33,7 @@ export function UsageHistory({ api, letter, mapId, onOpenFolder }: UsageHistoryP
         </section>
       )}
       {volumes.map((volume) => (
-        <VolumeUsage
-          key={volume.letter}
-          volume={volume}
-          named={letter === null}
-          onOpenFolder={
-            volume.scan_id !== undefined && volume.scan_id === mapId ? onOpenFolder : undefined
-          }
-        />
+        <VolumeUsage key={volume.letter} volume={volume} named={letter === null} />
       ))}
     </>
   );
@@ -100,12 +42,10 @@ export function UsageHistory({ api, letter, mapId, onOpenFolder }: UsageHistoryP
 function VolumeUsage({
   volume,
   named,
-  onOpenFolder,
 }: {
   volume: VolumeHistoryDto;
   /** Hay más de un disco a la vista: cada título dice el suyo. */
   named: boolean;
-  onOpenFolder?: (goal: FolderGoal) => void;
 }) {
   const { t, bytes, date } = useI18n();
   const [asTable, setAsTable] = useState(false);
@@ -113,7 +53,6 @@ function VolumeUsage({
   const latest = daily.points.at(-1);
   const id = `usage-${volume.letter}`;
   const of = named ? ` (${volume.letter}:)` : '';
-  const changes = [...(volume.growth?.grew ?? []), ...(volume.growth?.shrank ?? [])];
   return (
     <>
       <section className="history-block" aria-labelledby={id}>
@@ -147,87 +86,8 @@ function VolumeUsage({
             {asTable ? <UsageTable volume={daily} /> : <UsageChart volume={daily} />}
           </>
         )}
-        {volume.points.length === 1 && <p className="history-note">{t('history.usage.onlyOne')}</p>}
       </section>
-      {volume.growth !== undefined && (
-        <section className="history-block" aria-labelledby={`${id}-changes`}>
-          <h2 id={`${id}-changes`}>{`${t('history.usage.changes')}${of}`}</h2>
-          <p className="history-note">
-            {[
-              t('history.usage.since', { date: date(volume.growth.from_ms) }),
-              changes.length === 0 ? t('history.usage.noChange') : null,
-              onOpenFolder !== undefined && changes.some((c) => c.nodes !== undefined)
-                ? t('history.usage.hint')
-                : null,
-            ]
-              .filter((part) => part !== null)
-              .join(' ')}
-          </p>
-          {changes.length > 0 && (
-            <ul className="usage-deltas">
-              {changes.map((change) => (
-                <Delta
-                  key={change.path}
-                  change={change}
-                  volume={volume}
-                  onOpenFolder={onOpenFolder}
-                />
-              ))}
-            </ul>
-          )}
-        </section>
-      )}
     </>
-  );
-}
-
-function Delta({
-  change,
-  volume,
-  onOpenFolder,
-}: {
-  change: FolderDeltaDto;
-  volume: VolumeHistoryDto;
-  onOpenFolder?: (goal: FolderGoal) => void;
-}) {
-  const { t, bytes } = useI18n();
-  const delta = signedDelta(change.before, change.after);
-  const path = `${volume.letter}:${SEP}${change.path}`;
-  const names = change.path.split(SEP);
-  const { nodes } = change;
-  const scanId = volume.scan_id;
-  const goal =
-    onOpenFolder !== undefined && scanId !== undefined && nodes?.length === names.length
-      ? {
-          scanId,
-          letter: volume.letter,
-          folders: nodes.map((id, i) => ({ id, name: names[i] ?? '' })),
-        }
-      : null;
-  return (
-    <li>
-      {goal !== null ? (
-        <button type="button" className="link-btn usage-path" onClick={() => onOpenFolder?.(goal)}>
-          <UntrustedText value={path} />
-        </button>
-      ) : (
-        <span className="usage-path">
-          <UntrustedText value={path} selectable />
-          {onOpenFolder !== undefined && (
-            <span className="usage-gone">{` · ${t('history.usage.gone')}`}</span>
-          )}
-        </span>
-      )}
-      <span className="num usage-sub">
-        {t('history.usage.fromTo', {
-          before: bytes(change.before),
-          after: bytes(change.after),
-        })}
-      </span>
-      <span className="num usage-delta" data-dir={delta.sign === '+' ? 'up' : 'down'}>
-        {`${delta.sign}${bytes(delta.size)}`}
-      </span>
-    </li>
   );
 }
 

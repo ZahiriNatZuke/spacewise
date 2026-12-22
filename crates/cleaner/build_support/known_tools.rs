@@ -7,8 +7,9 @@ use std::collections::HashSet;
 use std::fmt::Write as _;
 
 /// Upper bound for `data/known-tools.json` (T41, ronda 3, hallazgo 7). Raised only by the PR
-/// that needs it.
-pub const MAX_TABLE_BYTES: usize = 2 * 1024 * 1024;
+/// that needs it. From 2 to 4 MiB on 2026-12-22: the table grows about 0.2 MB per update and
+/// reached 2.2 MB. The cap only bounds its size; each tool is still checked by its hashes.
+pub const MAX_TABLE_BYTES: usize = 4 * 1024 * 1024;
 
 /// Tool keys the executor knows how to use.
 ///

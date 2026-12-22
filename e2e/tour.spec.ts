@@ -250,7 +250,8 @@ test('after the tour the figures of another day are still there', async ({ page 
   await arrive(page, 0);
   await page.keyboard.press('Escape');
   await expect(page.locator('.titlebar-example')).toHaveCount(0);
-  expect(await main.innerText()).toBe(before);
+  // Behind the tour the app has no width: the labels of the bar come back once it is measured.
+  await expect.poll(() => main.innerText()).toBe(before);
 });
 
 for (const scheme of ['light', 'dark'] as const) {

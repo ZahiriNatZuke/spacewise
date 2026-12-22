@@ -119,6 +119,8 @@ quello principale.
    - **Quanto si potrebbe liberare:** una frase con ciò che si ricrea da sé e un’altra con ciò che conviene controllare
      prima. **Scegli cosa pulire** ti porta a [Pulizia](#5-pulizia).
    - **Nel Cestino:** quanto occupa il Cestino di quel disco, con **Svuota Cestino…**.
+   - **Cosa è cambiato:** le cartelle cresciute di più (in rosso, con un più) o che si sono ridotte di più (in verde, con
+     un meno) rispetto all’analisi precedente. Clicca su una per vederla sulla mappa. Compare dalla seconda analisi del disco.
 
 L’analisi legge solo nomi e dimensioni: non apre i tuoi file. I file nel cloud (OneDrive, per esempio) che non sono
 scaricati contano come 0 byte sul tuo disco e non vengono scaricati.
@@ -317,11 +319,10 @@ Tre casi che vale la pena capire:
 
 ### Cronologia
 
-**Cronologia** mostra come si è riempito il disco, quali cartelle sono cresciute o si sono ridotte rispetto
-all’analisi precedente, e ogni pulizia. Un grafico in alto, con una colonna per pulizia, distingue ciò che è già libero
-(verde) da ciò che è andato nel Cestino (blu): scegline una per aprirla. Ciò che è cresciuto compare in rosso con un
-più e ciò che si è ridotto in verde con un meno. Dentro, ogni cosa ha la sua barra, la più grande per prima, con ciò che
-è stato pulito, ciò che no e perché. Ogni barra si apre per mostrare i suoi percorsi.
+**Cronologia** mostra come si è riempito il disco e ogni pulizia. Un grafico in alto, con una colonna per pulizia, distingue ciò che è già libero
+(verde) da ciò che è andato nel Cestino (blu): scegline una per aprirla. Dentro, ogni cosa ha la sua barra, la più grande per prima, con ciò che
+è stato pulito, ciò che no e perché. Ogni barra si apre per mostrare i suoi percorsi. Le cartelle cresciute o ridotte
+sono nel [Riepilogo](#3-prima-analisi-e-schermata-riepilogo).
 
 **Esporta il registro…** salva tutto il registro in un file.
 

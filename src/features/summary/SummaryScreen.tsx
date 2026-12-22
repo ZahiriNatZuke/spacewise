@@ -20,6 +20,7 @@ import { StowBar, StowEmpty } from './StowBar';
 import { useProfile } from '../../lib/profile-storage';
 import { loadLastScan, saveLastScan, type SavedScan } from './last-scan';
 import { isScanActive, scanStateFor } from './useScan';
+import { DiskChanges, type FolderGoal } from '../history/DiskChanges';
 import { GAP_TOPIC } from '../help/guide';
 import { useHelp } from '../help/help-context';
 import { useTour } from '../tour/tour-context';
@@ -77,7 +78,12 @@ function ScanElsewhere({ letter, onGo }: { letter: string; onGo: (letter: string
 const closedWelcomes = new WeakSet<object>();
 
 /** Resumen de la unidad elegida: lista de discos, escaneo, barra por categorías y recomendaciones. */
-export function SummaryScreen() {
+export function SummaryScreen({
+  onOpenFolder,
+}: {
+  /** Abre en el mapa una carpeta que cambió. */
+  onOpenFolder?: (goal: FolderGoal) => void;
+}) {
   const { api, state, selectDrive, setScanId, setView, scan, scanLive } = useApp();
   const { t, bytes, lang, date } = useI18n();
   const help = useHelp();
@@ -306,6 +312,8 @@ export function SummaryScreen() {
       onScan={startScan}
     />
   );
+  /** Cuándo acabó el análisis que está a la vista, vivo o guardado. */
+  const shownAt = old?.at ?? (segments !== null ? stats?.finishedAtMs : undefined);
   const saveError = scanState.status === 'done' ? scanState.saveError : undefined;
 
   if (welcome === null) return <div className="summary" />;
@@ -532,6 +540,16 @@ export function SummaryScreen() {
             </>
           )}
           <BinLine drive={drive} />
+          {shownAt !== undefined && (
+            <DiskChanges
+              key={drive.letter}
+              api={api}
+              letter={drive.letter}
+              analyzedAt={shownAt}
+              mapId={state.scanId}
+              onOpenFolder={onOpenFolder}
+            />
+          )}
           {/* «Liberar espacio» solo con el análisis vivo: un escaneo guardado no actúa (REQ-084). */}
           <CloudPanel
             letter={drive.letter}

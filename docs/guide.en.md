@@ -112,6 +112,8 @@ The window remembers its size and its place. If that display is no longer connec
    - **How much could be freed:** one sentence with what comes back by itself and another with what is worth checking
      first. **Choose what to clean** takes you to [Cleanup](#5-cleanup).
    - **In the Recycle Bin:** what the Recycle Bin of that drive takes, with **Empty the Recycle Bin…**.
+   - **What has changed:** the folders that grew most (in red, with a plus) or shrank most (in green, with a minus) since
+     the scan before. Click one to see it on the map. It appears from the second scan of the drive on.
 
 The scan only reads names and sizes: it does not open your files. Cloud files (OneDrive, for example) that are not
 downloaded count as 0 bytes on your drive and are not downloaded.
@@ -304,10 +306,9 @@ Three cases worth understanding:
 
 ### History
 
-**History** shows how the drive has filled up, which folders grew or shrank since the scan before, and every
-cleanup. A chart on top, with a column per cleanup, tells what is already free (green) from what went to the Recycle Bin
-(blue): pick one to open it. What grew shows in red with a plus and what shrank, in green with a minus. Inside, each thing has its bar, largest first, with what was cleaned, what was not and why. Each bar
-opens to show its paths.
+**History** shows how the drive has filled up and every cleanup. A chart on top, with a column per cleanup, tells what is already free (green) from what went to the Recycle Bin
+(blue): pick one to open it. Inside, each thing has its bar, largest first, with what was cleaned, what was not and why. Each bar
+opens to show its paths. Which folders grew or shrank is in the [Summary](#3-first-scan-and-the-summary-screen).
 
 **Export log…** saves the whole log to a file.
 

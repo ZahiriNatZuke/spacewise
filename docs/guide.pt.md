@@ -81,6 +81,7 @@ A janela lembra o tamanho e o lugar dela. Se aquele monitor não estiver mais co
    - **Para que o disco é usado:** uma barra por categoria (Jogos, Aplicativos, Sistema, Desenvolvimento, Outros, Arquivos temporários e caches, Arquivos pessoais, Nuvem, “Sistema e não contabilizado” e Livre). **Ver como tabela** mostra o mesmo em uma tabela com o tamanho e a parte do disco.
    - **Quanto poderia ser liberado:** uma frase com o que volta sozinho e outra com o que vale a pena conferir antes. **Escolher o que limpar** leva você a [Limpeza](#5-limpeza).
    - **Na Lixeira:** o que a Lixeira desse disco ocupa, com **Esvaziar a Lixeira…**.
+   - **O que mudou:** as pastas que mais cresceram (em vermelho, com um sinal de mais) ou diminuíram (em verde, com um sinal de menos) desde a análise anterior. Clique em uma para vê-la no mapa. Aparece a partir da segunda análise do disco.
 
 A análise só lê nomes e tamanhos: ela não abre seus arquivos. Arquivos da nuvem (o OneDrive, por exemplo) que não estão baixados contam como 0 byte no seu disco e não são baixados.
 
@@ -210,7 +211,7 @@ Três casos que vale a pena entender:
 
 ### Histórico
 
-O **Histórico** mostra como o disco foi enchendo, quais pastas cresceram ou diminuíram desde a análise anterior e cada limpeza. Um gráfico no alto, com uma coluna por limpeza, distingue o que já está livre (verde) do que foi para a Lixeira (azul): escolha uma para abri-la. O que cresceu aparece em vermelho com um sinal de mais e o que diminuiu, em verde com um sinal de menos. Dentro, cada coisa tem a sua barra, a maior primeiro, com o que foi limpo, o que não foi e por quê. Cada barra se abre para mostrar seus caminhos.
+O **Histórico** mostra como o disco foi enchendo e cada limpeza. Um gráfico no alto, com uma coluna por limpeza, distingue o que já está livre (verde) do que foi para a Lixeira (azul): escolha uma para abri-la. Dentro, cada coisa tem a sua barra, a maior primeiro, com o que foi limpo, o que não foi e por quê. Cada barra se abre para mostrar seus caminhos. As pastas que cresceram ou diminuíram estão no [Resumo](#3-primeira-análise-e-a-tela-resumo).
 
 **Exportar registro…** salva o registro inteiro em um arquivo.
 

@@ -20,7 +20,7 @@
 | REQ-007 | dates read from npm, PyPI, GitHub and nodejs.org by a one-off script; list compared with `main` | pass | 41 of 41 dated; the list equals `main` except `published` and `npm`; today the rule retires none |
 | REQ-008 | test in both directions and leaving together | pass | `update.test.mjs` |
 | REQ-009 | test of unreal days, missing or wrong npm, future date | pass | `update.test.mjs` |
-| REQ-010 | workflow check and review | pass | `check-workflows.mjs` ok; the new job has not run yet on GitHub (needs the branch pushed) |
+| REQ-010 | workflow check and review | pass | `check-workflows.mjs` ok; the new job passed on GitHub (run 51056773178) |
 
 ## Commands
 
@@ -42,12 +42,12 @@ Without a declaration, list what was run. Never invent a command. -->
 
 - [x] Project-native tests pass.
 - [x] Lint and formatting pass; type checking and build are left to CI.
-- [ ] Secret scanning passes (gitleaks runs in CI).
+- [x] Secret scanning passes (gitleaks, in CI).
 - [x] No unrelated changes are present.
 
 ## Deviations and residual risk
 
-- The `known-tools-table` job and the weekly PR text have only been checked by reading; they run on GitHub.
+- The weekly PR text has only been checked by reading; it is written on GitHub each week.
 - A duplicated JSON key is not seen by the reader; the byte-for-byte regeneration rules it out.
 - Before this change and still so: an npm version known in only one variant (10.9.9, 11.19.1 and 11.20.0 only from the Node
-  zip) shows as "untrusted" when installed from the registry.
+  zip) shows as "untrusted" when installed from the registry. Fixed in its own PR.

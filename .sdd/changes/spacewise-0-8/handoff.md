@@ -2,24 +2,23 @@
 
 ## Current state
 
-- SDD status:
-- Last completed gate:
-- Current revision:
+- SDD status: closed
+- Last completed gate: memory
+- Current revision: v0.8.0 (1edfa9d)
 
 ## What changed
 
-- Summarize completed work without reproducing the full Git history.
+- «Qué ha cambiado» pasa de Historial a Resumen, solo con la comparación del análisis a la vista y con la hora del anterior.
 
 ## Decisions
 
-- Record decisions that a future session cannot reliably derive from code alone.
+- Ver `projects/spacewise/overview.md` del vault, decisiones del 2026-12-22.
 
 ## Next action
 
-- State the single best next step and any prerequisite context.
+- Ninguna para este cambio.
 
 ## Memory
 
-- Canonical note:
-- Indexes updated:
-
+- Canonical note: projects/spacewise/overview.md
+- Indexes updated: memoria del proyecto (aviso sobre transcribir audio en local)

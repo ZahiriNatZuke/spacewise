@@ -4,9 +4,9 @@
   "title": "Compact known-tools table and one-year retention",
   "mode": "standard",
   "traceability": "strict",
-  "status": "result-review",
+  "status": "closed",
   "createdAt": "2026-12-22T12:06:55.249Z",
-  "updatedAt": "2026-12-22T12:21:56.855Z",
+  "updatedAt": "2026-12-22T12:52:36.397Z",
   "gates": {
     "spec": {
       "status": "approved",
@@ -33,10 +33,10 @@
       "actor": "user"
     },
     "memory": {
-      "status": "pending",
-      "updatedAt": null,
-      "evidence": null,
-      "actor": null
+      "status": "approved",
+      "updatedAt": "2026-12-22T12:52:36.140Z",
+      "evidence": "Handoff written and vault note updated with the decisions",
+      "actor": "user"
     }
   },
   "history": [
@@ -127,6 +127,28 @@
       "at": "2026-12-22T12:21:56.855Z",
       "evidence": "Two independent result judges and a security review, none blocking; every finding fixed (review.md)",
       "actor": "user"
+    },
+    {
+      "type": "transition",
+      "from": "result-review",
+      "to": "closing",
+      "at": "2026-12-22T12:52:35.903Z",
+      "reason": "PR #47 merged"
+    },
+    {
+      "type": "gate",
+      "gate": "memory",
+      "status": "approved",
+      "at": "2026-12-22T12:52:36.140Z",
+      "evidence": "Handoff written and vault note updated with the decisions",
+      "actor": "user"
+    },
+    {
+      "type": "transition",
+      "from": "closing",
+      "to": "closed",
+      "at": "2026-12-22T12:52:36.397Z",
+      "reason": "Merged with CI green"
     }
   ]
 }

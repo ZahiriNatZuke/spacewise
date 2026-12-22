@@ -95,6 +95,13 @@
   "entries": [
     {
       "source": "npm",
+      "version": "10.9.9",
+      "published": "2026-07-29",
+      "url": "https://registry.npmjs.org/npm/-/npm-10.9.9.tgz",
+      "integrity": "sha512-1g+6jLQvaIuB4zwvHL7yrXuXcWZwDsCtBX8bbWDqbvJSSr9nPiDDWTHNgwXR27iIcTTW7v3A57hDW9RYv2W4Yg=="
+    },
+    {
+      "source": "npm",
       "version": "10.9.10",
       "published": "2026-11-04",
       "url": "https://registry.npmjs.org/npm/-/npm-10.9.10.tgz",
@@ -106,6 +113,20 @@
       "published": "2026-11-18",
       "url": "https://registry.npmjs.org/npm/-/npm-10.9.11.tgz",
       "integrity": "sha512-PakPh1DVnNuaxWehZ9dDQcvBAmpJq7knHiDWKGSxT58V11cDVCZzLh2N+pjMUaT2aKbjzfpbgtc8MXMegN7IjA=="
+    },
+    {
+      "source": "npm",
+      "version": "11.19.1",
+      "published": "2026-08-26",
+      "url": "https://registry.npmjs.org/npm/-/npm-11.19.1.tgz",
+      "integrity": "sha512-ztsxKxt/kkIaAs+2i0GU6I+DRmUdrNasxTZKJe9TCdSjKxlhah/4r/hl5ygMD6XAg1qZ9c2TNomR4qgOydp10g=="
+    },
+    {
+      "source": "npm",
+      "version": "11.20.0",
+      "published": "2026-09-22",
+      "url": "https://registry.npmjs.org/npm/-/npm-11.20.0.tgz",
+      "integrity": "sha512-dF3EDFwbYN+N5RUip+ZYDe0NeURK5BgqKOcvT1iNtUYhTMTl0FwWhBuXrS7KtXyduqyTMS5aaQaregnHDAxNgw=="
     },
     {
       "source": "npm",

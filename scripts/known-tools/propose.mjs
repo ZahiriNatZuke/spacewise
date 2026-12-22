@@ -4,7 +4,8 @@
 //  - se publicaron hace al menos `minAgeDays` días (campo `time` de npm, fecha de subida de PyPI,
 //    `published_at` de la release);
 //  - pertenecen a una rama mantenida de la fuente (`branches`) y, dentro de cada rama, a las
-//    `max` últimas.
+//    `max` últimas;
+//  - o son el npm que trae un Node de la lista, sea de la rama que sea: van las dos variantes.
 // Una versión ya fijada no se cambia. Solo se quita (`expired`) si tiene más de 12 meses y no está
 // entre las 3 últimas de su rama. Sin `--write` solo imprime el resultado.
 // Uso: node scripts/known-tools/propose.mjs [--write] [--versions <fichero>] [--now <ISO>]
@@ -15,7 +16,7 @@
 import { readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { compareVersions, download, downloadJson, fail, shasumOf } from './lib.mjs';
+import { compareVersions, download, downloadJson, fail, shasumOf, unpairedNpm } from './lib.mjs';
 import { loadVersions } from './update.mjs';
 
 const HERE = import.meta.dirname;
@@ -208,18 +209,36 @@ export async function propose({ versionsPath, now, testOrigin }) {
   const future = data.entries.find((e) => e.published > today);
   if (future) fail(`${future.source} ${future.version}: \`published\` está en el futuro`);
   const known = new Set(data.entries.map((e) => `${e.source}@${e.version}`));
-  const fresh = [];
+  let fresh = [];
+  const add = (source, c) => {
+    const published = new Date(c.publishedAt).toISOString().slice(0, 10);
+    const entry = { source: source.id, version: c.version, published };
+    if (source.kind === 'node-zip') entry.npm = c.npm;
+    fresh.push({ ...entry, url: c.url, integrity: c.integrity });
+  };
+  const listed = new Map();
   for (const source of data.sources) {
     const lister = LISTERS[source.kind];
     if (!lister) fail(`tipo de fuente desconocido: ${source.kind}`);
     const candidates = await lister(source, testOrigin);
+    listed.set(source.tool, { source, candidates });
     for (const c of select(source, candidates, now, data.minAgeDays)) {
-      if (known.has(`${source.id}@${c.version}`)) continue;
-      const published = new Date(c.publishedAt).toISOString().slice(0, 10);
-      const entry = { source: source.id, version: c.version, published };
-      if (source.kind === 'node-zip') entry.npm = c.npm;
-      fresh.push({ ...entry, url: c.url, integrity: c.integrity });
+      if (!known.has(`${source.id}@${c.version}`)) add(source, c);
     }
+  }
+  for (const version of unpairedNpm(data.sources, [...data.entries, ...fresh])) {
+    const { source, candidates } = listed.get('npm');
+    const c = candidates.find((x) => x.version === version);
+    const published = Date.parse(c?.publishedAt ?? '');
+    if (published <= now.getTime() - data.minAgeDays * DAY_MS) {
+      add(source, c);
+      continue;
+    }
+    // A pinned Node cannot stay without its pair; a new one waits, and the other tools go on.
+    const why = `npm ${version} viene con un Node de la lista y no está en el registro desde hace ${data.minAgeDays} días`;
+    if (data.entries.some((e) => e.npm === version)) fail(why);
+    console.error(`AVISO: ${why}; ese Node no entra todavía`);
+    fresh = fresh.filter((e) => e.npm !== version);
   }
   // The rule runs on the final list: what it would retire does not enter, and it is stable.
   const all = [...data.entries, ...fresh];

@@ -20,7 +20,7 @@
 | REQ-007 | yes | yes |  |
 | REQ-008 | yes | yes |  |
 | REQ-009 | yes | yes |  |
-| REQ-010 | yes | yes | by reading; first real run on GitHub |
+| REQ-010 | yes | yes | job run on GitHub |
 
 ## Findings
 

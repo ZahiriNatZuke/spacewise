@@ -598,3 +598,73 @@ test('propose: pins the day of a new version and refuses a future one', async ()
   ]);
   await assert.rejects(propose({ versionsPath, now: NOW, testOrigin: origin }), /futuro/);
 });
+
+test('an npm that comes with a pinned Node is also pinned from the registry', async () => {
+  const path = join(dir, 'versions-pair.json');
+  const node = {
+    source: 'node-npm',
+    version: '24.1.0',
+    published: '2026-11-10',
+    npm: '9.9.9',
+    url: `${origin}/dist/v24.1.0/node-v24.1.0-win-x64.zip`,
+    integrity: 'sha256:x',
+  };
+  const write = (entries) =>
+    writeFileSync(
+      path,
+      JSON.stringify({
+        schema: 1,
+        minAgeDays: 7,
+        sources: [
+          { id: 'npm', tool: 'npm', kind: 'npm', package: 'npm', branches: ['11'], max: 1 },
+          { id: 'node-npm', tool: 'npm-node', kind: 'node-zip', branches: ['24'], max: 1 },
+        ],
+        entries,
+      }),
+    );
+  // 9.9.9 is out of the listed branches and over a year old: it enters because Node carries it.
+  serveRegistry({ '9.9.8': '2024-01-01', '9.9.9': '2024-02-01', '11.1.0': '2026-11-01' });
+  routes.set('/dist/index.json', '[]');
+  write([node]);
+  const run1 = await propose({ versionsPath: path, now: NOW, testOrigin: origin });
+  assert.deepEqual(
+    run1.data.entries.map((e) => `${e.source}@${e.version}`),
+    ['npm@9.9.9', 'npm@11.1.0', 'node-npm@24.1.0'],
+  );
+  write(run1.data.entries);
+  const run2 = await propose({ versionsPath: path, now: NOW, testOrigin: origin });
+  assert.equal(run2.added.length + run2.removed.length, 0);
+
+  // A Node and its npm, new in the same run; and one whose npm is missing or too recent waits.
+  const serveNode = (npm) => {
+    routes.set(
+      '/dist/index.json',
+      JSON.stringify([{ version: 'v24.2.0', date: '2026-12-01', npm, files: ['win-x64-zip'] }]),
+    );
+    const zip = 'node-v24.2.0-win-x64.zip';
+    routes.set('/dist/v24.2.0/SHASUMS256.txt', `${'a'.repeat(64)}  ${zip}\n`);
+  };
+  const ids = async (npm) => {
+    serveNode(npm);
+    write([]);
+    const { data } = await propose({ versionsPath: path, now: NOW, testOrigin: origin });
+    return data.entries.map((e) => `${e.source}@${e.version}`);
+  };
+  serveRegistry({ '9.9.9': '2026-10-01', '9.9.10': '2026-12-20', '11.1.0': '2026-11-01' });
+  assert.deepEqual(await ids('9.9.9'), ['npm@9.9.9', 'npm@11.1.0', 'node-npm@24.2.0']);
+  assert.deepEqual(await ids('9.9.10'), ['npm@11.1.0']);
+  assert.deepEqual(await ids('9.9.11'), ['npm@11.1.0']);
+  routes.set('/dist/index.json', '[]');
+
+  // Gone from the registry: it stops instead of leaving the pair incomplete.
+  serveRegistry({ '11.1.0': '2026-11-01' });
+  write([node]);
+  await assert.rejects(
+    propose({ versionsPath: path, now: NOW, testOrigin: origin }),
+    /npm 9\.9\.9.*registro/,
+  );
+  // And the generator refuses a list written by hand without the pair.
+  const r = await run(['--versions', path, '--out', join(dir, 'pair.json')]);
+  assert.equal(r.code, 1);
+  assert.match(r.stderr, /npm 9\.9\.9.*registro/);
+});

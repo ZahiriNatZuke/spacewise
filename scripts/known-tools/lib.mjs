@@ -258,6 +258,20 @@ export function compareBytes(a, b) {
   return a < b ? -1 : a > b ? 1 : 0;
 }
 
+/**
+ * Npm versions that a pinned Node zip carries and the list does not pin from the registry. The
+ * verifier compares an npm with both variants of its version: with only the one of Node in the
+ * table, the official npm of the registry shows as untrusted.
+ */
+export function unpairedNpm(sources, entries) {
+  const of = (tool) => new Set(sources.filter((s) => s.tool === tool).map((s) => s.id));
+  const [registry, node] = [of('npm'), of('npm-node')];
+  if (registry.size === 0) return [];
+  const pinned = new Set(entries.filter((e) => registry.has(e.source)).map((e) => e.version));
+  const carried = new Set(entries.filter((e) => node.has(e.source)).map((e) => e.npm));
+  return [...carried].filter((v) => !pinned.has(v));
+}
+
 /** True for a real calendar day written as `YYYY-MM-DD`. */
 export function isDay(value) {
   if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;

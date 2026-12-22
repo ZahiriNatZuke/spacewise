@@ -123,6 +123,15 @@ mod tests {
         }
     }
 
+    /// With only the variant of Node in the table, the npm of the registry shows as untrusted.
+    #[test]
+    fn every_npm_of_a_node_zip_is_also_known_from_the_registry() {
+        let t = KnownTools::embedded();
+        for (version, _) in t.versions("npm-node") {
+            assert!(t.get("npm", version).is_some(), "npm {version} missing");
+        }
+    }
+
     #[test]
     fn a_valid_table_generates_code() {
         let g = generator::generate(table(PATHS, FILES, "[0,1]").as_bytes());

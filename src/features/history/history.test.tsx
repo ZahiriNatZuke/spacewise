@@ -220,11 +220,10 @@ describe('HistoryScreen (REQ-025)', () => {
     expect(
       await screen.findByRole('heading', { level: 1, name: /Historial de .*\(C:\)/ }),
     ).toBeTruthy();
-    await screen.findByRole('heading', { name: 'Qué ha cambiado' });
+    await screen.findByRole('heading', { name: 'Cuánto se ha llenado' });
     expect(screen.getAllByRole('heading', { level: 2 }).map((h) => h.textContent)).toEqual([
       'Limpiezas',
       'Cuánto se ha llenado',
-      'Qué ha cambiado',
     ]);
     expect(letters).toEqual(['C']);
   });

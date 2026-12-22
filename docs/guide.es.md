@@ -111,6 +111,8 @@ La ventana recuerda su tamaño y su sitio. Si esa pantalla ya no está conectada
    - **Cuánto se podría liberar:** una frase con lo que se vuelve a crear solo y otra con lo que conviene mirar antes.
      **Elegir qué limpiar** te lleva a [Limpieza](#5-limpieza).
    - **En la Papelera:** lo que ocupa la Papelera de ese disco, con **Vaciar la Papelera…**.
+   - **Qué ha cambiado:** las carpetas que más crecieron (en rojo, con un más) o menguaron (en verde, con un menos) desde
+     el análisis anterior. Pulsa una para verla en el mapa. Aparece a partir del segundo análisis del disco.
 
 El análisis solo lee nombres y tamaños: no abre tus archivos. Los archivos de la nube (por ejemplo, de OneDrive) que no
 están descargados cuentan como 0 bytes en tu disco y no se descargan.
@@ -306,10 +308,10 @@ Tres casos que conviene entender:
 
 ### Historial
 
-**Historial** enseña cómo se ha ido llenando el disco, qué carpetas crecieron o menguaron desde el análisis anterior y
-cada limpieza. Arriba, un gráfico con una columna por limpieza separa lo ya liberado (verde) de lo que fue a la Papelera
-(azul): pulsa una para abrirla. Lo que creció sale en rojo con un más y lo que bajó, en verde con un menos. Dentro, cada cosa tiene su barra, de mayor a menor, con lo que se limpió y lo que no, y por qué.
-Cada barra se abre para ver sus rutas.
+**Historial** enseña cómo se ha ido llenando el disco y cada limpieza. Arriba, un gráfico con una columna por limpieza separa lo ya liberado (verde) de lo que fue a la Papelera
+(azul): pulsa una para abrirla. Dentro, cada cosa tiene su barra, de mayor a menor, con lo que se limpió y lo que no, y por qué.
+Cada barra se abre para ver sus rutas. Qué carpetas crecieron o menguaron está en el
+[Resumen](#3-primer-análisis-y-pantalla-resumen).
 
 **Exportar registro…** guarda el registro completo en un archivo.
 

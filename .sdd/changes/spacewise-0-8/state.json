@@ -1,0 +1,88 @@
+{
+  "schemaVersion": 1,
+  "slug": "spacewise-0-8",
+  "title": "Spacewise 0.8.0: qué ha cambiado el disco, en Resumen",
+  "mode": "lite",
+  "traceability": "strict",
+  "status": "implementing",
+  "createdAt": "2026-12-22T02:30:38.406Z",
+  "updatedAt": "2026-12-22T02:40:32.218Z",
+  "gates": {
+    "spec": {
+      "status": "approved",
+      "updatedAt": "2026-12-22T02:40:31.781Z",
+      "evidence": "spec.md y plan.md completos; riesgo de comparación atrasada cubierto por REQ-003",
+      "actor": "user"
+    },
+    "plan": {
+      "status": "approved",
+      "updatedAt": "2026-12-22T02:40:31.782Z",
+      "evidence": "spec.md y plan.md completos; riesgo de comparación atrasada cubierto por REQ-003",
+      "actor": "user"
+    },
+    "quality": {
+      "status": "pending",
+      "updatedAt": null,
+      "evidence": null,
+      "actor": null
+    },
+    "conformance": {
+      "status": "pending",
+      "updatedAt": null,
+      "evidence": null,
+      "actor": null
+    },
+    "memory": {
+      "status": "pending",
+      "updatedAt": null,
+      "evidence": null,
+      "actor": null
+    }
+  },
+  "history": [
+    {
+      "type": "transition",
+      "from": null,
+      "to": "understanding",
+      "at": "2026-12-22T02:30:38.406Z",
+      "reason": "SDD change created"
+    },
+    {
+      "type": "transition",
+      "from": "understanding",
+      "to": "specifying",
+      "at": "2026-12-22T02:40:31.555Z",
+      "reason": "Petición y código revisados"
+    },
+    {
+      "type": "gate",
+      "gate": "spec",
+      "status": "approved",
+      "at": "2026-12-22T02:40:31.781Z",
+      "evidence": "spec.md y plan.md completos; riesgo de comparación atrasada cubierto por REQ-003",
+      "actor": "user"
+    },
+    {
+      "type": "gate",
+      "gate": "plan",
+      "status": "approved",
+      "at": "2026-12-22T02:40:31.782Z",
+      "evidence": "spec.md y plan.md completos; riesgo de comparación atrasada cubierto por REQ-003",
+      "actor": "user"
+    },
+    {
+      "type": "transition",
+      "from": "specifying",
+      "to": "planning",
+      "at": "2026-12-22T02:40:32.003Z",
+      "reason": "Especificación aprobada"
+    },
+    {
+      "type": "transition",
+      "from": "planning",
+      "to": "implementing",
+      "at": "2026-12-22T02:40:32.218Z",
+      "reason": "Plan aprobado"
+    }
+  ]
+}

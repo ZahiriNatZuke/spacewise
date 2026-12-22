@@ -12,7 +12,7 @@ import { pickLocalized } from '../../i18n/format';
 import { ruleText } from '../rule-texts';
 import { CleanupsChart } from './CleanupsChart';
 import { RunDetail } from './RunDetail';
-import { UsageHistory, type FolderGoal } from './UsageHistory';
+import { UsageHistory } from './UsageHistory';
 import './history.css';
 
 /** Limpiezas que se piden cada vez. */
@@ -28,11 +28,8 @@ interface HistoryScreenProps {
   bin?: RecycleBinDto | null;
   /** Análisis vivo: pone nombre a reglas que la app no trae de serie. */
   scanId: number | null;
-  /** Análisis que Explorar puede enseñar ahora, vivo o guardado. */
-  mapId?: number | null;
   /** Hay una limpieza en marcha: el registro se lee cuando acabe. */
   cleaning?: boolean;
-  onOpenFolder?: (goal: FolderGoal) => void;
 }
 
 /** Historial del disco elegido (REQ-025). Al cambiar de disco empieza de cero. */
@@ -42,15 +39,7 @@ export function HistoryScreen(props: HistoryScreenProps) {
   return <HistoryView key={key} {...props} />;
 }
 
-function HistoryView({
-  api,
-  drive = null,
-  bin,
-  scanId,
-  mapId = null,
-  cleaning = false,
-  onOpenFolder,
-}: HistoryScreenProps) {
+function HistoryView({ api, drive = null, bin, scanId, cleaning = false }: HistoryScreenProps) {
   const { t, lang, number } = useI18n();
   const letter = drive?.letter ?? null;
   const [runs, setRuns] = useState<readonly OplogRun[]>([]);
@@ -220,7 +209,7 @@ function HistoryView({
           )}
         </section>
         <div className="history-col">
-          <UsageHistory api={api} letter={letter} mapId={mapId} onOpenFolder={onOpenFolder} />
+          <UsageHistory api={api} letter={letter} />
         </div>
       </div>
     </div>

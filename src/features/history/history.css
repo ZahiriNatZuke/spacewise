@@ -31,6 +31,10 @@
   font-weight: var(--font-weight-semibold);
   font-stretch: var(--font-width-heading);
 }
+/* «Qué ha cambiado» se pinta en Resumen, fuera de `.history`. */
+.disk-changes :is(h2, p) {
+  margin: 0;
+}
 .history-note {
   color: var(--color-ink-2);
   font-size: var(--font-size-sm);

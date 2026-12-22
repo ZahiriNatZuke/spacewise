@@ -112,6 +112,8 @@ La fenêtre se souvient de sa taille et de sa place. Si le moniteur où elle se 
    - **Combien on pourrait libérer** : une phrase avec ce qui se recrée tout seul et une autre avec ce qui mérite d’être vérifié
      d’abord. **Choisir ce qu’il faut nettoyer** vous mène à [Nettoyage](#5-nettoyage).
    - **Dans la Corbeille** : ce que prend la Corbeille de ce disque, avec **Vider la Corbeille…**.
+   - **Ce qui a changé** : les dossiers qui ont le plus grossi (en rouge, avec un plus) ou rétréci (en vert, avec un moins)
+     depuis l’analyse précédente. Cliquez sur l’un d’eux pour le voir sur la carte. Apparaît à partir de la deuxième analyse du disque.
 
 L’analyse ne lit que les noms et les tailles : elle n’ouvre pas vos fichiers. Les fichiers du cloud (OneDrive, par exemple) qui ne sont pas
 téléchargés comptent pour 0 octet sur votre disque et ne sont pas téléchargés.
@@ -304,10 +306,10 @@ Trois cas qui méritent d’être compris :
 
 ### Historique
 
-**Historique** montre comment le disque s’est rempli, quels dossiers ont grossi ou rétréci depuis l’analyse précédente, et chaque
-nettoyage. Un graphique en haut, avec une colonne par nettoyage, distingue ce qui est déjà libre (vert) de ce qui est allé dans la Corbeille
-(bleu) : choisissez-en une pour l’ouvrir. Ce qui a grossi apparaît en rouge avec un plus et ce qui a rétréci, en vert avec un moins. À l’intérieur, chaque chose a sa barre, la plus grande en premier, avec ce qui a été nettoyé, ce qui ne l’a pas été et pourquoi. Chaque barre
-s’ouvre pour montrer ses chemins.
+**Historique** montre comment le disque s’est rempli et chaque nettoyage. Un graphique en haut, avec une colonne par nettoyage, distingue ce qui est déjà libre (vert) de ce qui est allé dans la Corbeille
+(bleu) : choisissez-en une pour l’ouvrir. À l’intérieur, chaque chose a sa barre, la plus grande en premier, avec ce qui a été nettoyé, ce qui ne l’a pas été et pourquoi. Chaque barre
+s’ouvre pour montrer ses chemins. Les dossiers qui ont grossi ou rétréci sont dans le
+[Résumé](#3-première-analyse-et-écran-résumé).
 
 **Exporter le journal…** enregistre tout le journal dans un fichier.
 

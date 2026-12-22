@@ -1,6 +1,6 @@
 import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it } from 'vitest';
 
 import { I18nProvider, type Language } from '../../i18n';
 import { createMockIpc, mockHistory } from '../../ipc/mock';
@@ -20,12 +20,7 @@ function point(day: number, usedGib: number, capacityGib = 100): HistoryPointDto
   };
 }
 
-function setup(
-  history: ScanHistoryDto | 'fail',
-  language: Language = 'es',
-  mapId: number | null = null,
-) {
-  const onOpenFolder = vi.fn();
+function setup(history: ScanHistoryDto | 'fail', language: Language = 'es') {
   const mock = createMockIpc();
   const api: IpcApi = {
     ...mock.api,
@@ -36,10 +31,10 @@ function setup(
   const user = userEvent.setup();
   render(
     <I18nProvider initial={language}>
-      <HistoryScreen api={api} scanId={null} mapId={mapId} onOpenFolder={onOpenFolder} />
+      <HistoryScreen api={api} scanId={null} />
     </I18nProvider>,
   );
-  return { user, onOpenFolder };
+  return { user };
 }
 
 describe('plotUsage', () => {
@@ -84,55 +79,17 @@ describe('plotUsage', () => {
 const filled = (letter: string) =>
   screen.findByRole('region', { name: `Cuánto se ha llenado (${letter}:)` });
 
-describe('Historial: cuánto se ha llenado y qué ha cambiado (REQ-086, REQ-025)', () => {
-  it('pinta un gráfico por disco con el valor de ahora y lo que creció y menguó', async () => {
+describe('Historial: cuánto se ha llenado (REQ-086)', () => {
+  it('pinta un gráfico por disco con el valor de ahora, sin repetir lo que cambió', async () => {
     setup(mockHistory());
     const c = await filled('C');
     expect(
       within(c).getByRole('group', { name: 'Espacio usado en C: análisis a análisis' }),
     ).toBeTruthy();
     expect(c.textContent).toMatch(/El .+\d{4}, 356 GB de 476 GB\./);
-    const changes = screen.getByRole('region', { name: 'Qué ha cambiado (C:)' });
-    const rows = within(changes).getAllByRole('listitem');
-    expect(rows).toHaveLength(5);
-    expect(rows[0]?.textContent).toContain('C:\\Juegos\\carpeta-00');
-    expect(rows[0]?.textContent).toContain('+11 GB');
-    expect(rows[3]?.textContent).toContain('−4 GB');
-    // Sin ese análisis en memoria no hay a dónde ir, ni se sabe qué sigue existiendo.
-    expect(within(changes).queryAllByRole('button')).toHaveLength(0);
-    expect(changes.textContent).not.toContain('ya no existe');
     expect(await filled('D')).toBeTruthy();
-  });
-
-  it('una carpeta que sigue en el análisis cargado lleva al mapa; la que no, lo dice', async () => {
-    const history = mockHistory();
-    const c = history.volumes[0]!;
-    c.scan_id = 7;
-    c.growth!.grew[1]!.nodes = [2, 30, 31];
-    const { user, onOpenFolder } = setup(history, 'es', 7);
-    const changes = await screen.findByRole('region', { name: 'Qué ha cambiado (C:)' });
-    const links = within(changes).getAllByRole('button');
-    expect(links.map((b) => b.textContent)).toEqual(['C:\\Users\\usuario\\Downloads']);
-    expect(within(changes).getAllByText(/ya no existe/)).toHaveLength(4);
-    await user.click(links[0]!);
-    expect(onOpenFolder).toHaveBeenCalledWith({
-      scanId: 7,
-      letter: 'C',
-      folders: [
-        { id: 2, name: 'Users' },
-        { id: 30, name: 'usuario' },
-        { id: 31, name: 'Downloads' },
-      ],
-    });
-  });
-
-  it('los enlaces de otro análisis no se ofrecen', async () => {
-    const history = mockHistory();
-    history.volumes[0]!.scan_id = 7;
-    history.volumes[0]!.growth!.grew[0]!.nodes = [2, 3];
-    setup(history, 'es', 8);
-    const changes = await screen.findByRole('region', { name: 'Qué ha cambiado (C:)' });
-    expect(within(changes).queryAllByRole('button')).toHaveLength(0);
+    // Lo que cambió se dice en Resumen, no aquí.
+    expect(screen.queryByRole('region', { name: /Qué ha cambiado/ })).toBeNull();
   });
 
   it('enseña el valor de un punto al enfocarlo y ofrece la vista de tabla', async () => {
@@ -154,12 +111,6 @@ describe('Historial: cuánto se ha llenado y qué ha cambiado (REQ-086, REQ-025)
       expect.stringContaining('40 GB'),
     ]);
     expect(within(card).queryByRole('group')).toBeNull();
-  });
-
-  it('con un solo análisis avisa de que falta el segundo para comparar', async () => {
-    setup({ volumes: [{ letter: 'C', points: [point(0, 40)] }] });
-    expect(within(await filled('C')).getByText(/segundo análisis/)).toBeTruthy();
-    expect(screen.queryByText(/Qué ha cambiado/)).toBeNull();
   });
 
   it('marca el disco cuyo archivo no era válido sin pintar datos', async () => {

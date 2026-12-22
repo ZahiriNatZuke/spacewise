@@ -163,14 +163,13 @@ describe('Explorar después de cerrar la app', () => {
   });
 });
 
-describe('del Historial al mapa (REQ-025)', () => {
+describe('de «Qué ha cambiado» al mapa (REQ-025)', () => {
   it('una carpeta que creció se abre en Explorar, con su ruta entera; después se olvida', async () => {
     const user = userEvent.setup();
     render(<App api={createMockIpc().api} language="en" />);
     await heading('Summary');
     await user.click(await screen.findByRole('button', { name: /Scan now/ }));
     await screen.findByRole('group', { name: 'What the drive is used for' });
-    await user.keyboard('{Alt>}5{/Alt}');
     await user.click(await screen.findByRole('button', { name: 'C:\\Juegos\\carpeta-00' }));
     await heading('Explore');
     const crumbs = () =>

@@ -6,6 +6,14 @@ All notable changes to Spacewise are recorded here. The format follows
 
 ## [Unreleased]
 
+## [0.8.0] - 2026-12-21
+
+### Changed
+
+- **What has changed on the drive is now in Summary**, right after a scan, instead of at the end of History: the folders
+  that grew or shrank most since the scan before. Click one that is still there to see it on the map. The date of that scan now has its
+  time, for whoever scans several times a day. History keeps the chart of used space and the cleanups.
+
 ### Fixed
 
 - **The "View as table" button in Summary says "Hide the table" while the table is open**, instead of always saying the
@@ -495,6 +503,7 @@ First public release.
 - Only NTFS drives can be scanned; FAT32 and exFAT drives are listed as not supported.
 - To stay under 1 GB of memory, one drive's analysis is kept at a time; analysing another drive discards it.
 
+[0.8.0]: https://github.com/ZahiriNatZuke/spacewise/releases/tag/v0.8.0
 [0.7.1]: https://github.com/ZahiriNatZuke/spacewise/releases/tag/v0.7.1
 [0.7.0]: https://github.com/ZahiriNatZuke/spacewise/releases/tag/v0.7.0
 [0.6.0]: https://github.com/ZahiriNatZuke/spacewise/releases/tag/v0.6.0

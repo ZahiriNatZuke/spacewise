@@ -26,7 +26,7 @@ import { CloudPanel } from '../features/cloud/CloudPanel';
 import { CloudScreen } from '../features/cloud/CloudScreen';
 import { StaleTasksNotice } from '../features/schedule/StaleTasksNotice';
 import { HistoryScreen } from '../features/history/HistoryScreen';
-import type { FolderGoal } from '../features/history/UsageHistory';
+import type { FolderGoal } from '../features/history/DiskChanges';
 import { SummaryScreen } from '../features/summary/SummaryScreen';
 import { formatElapsed } from '../features/summary/scan-model';
 import { UntrustedText } from '../lib/UntrustedText';
@@ -208,7 +208,7 @@ export function Shell() {
   const showHead = cloud === null && state.view !== 'cleanup' && state.view !== 'history';
   const expert = useExpertMode();
   const expertOn = expert?.on ?? false;
-  // Carpeta del Historial que se pidió ver en el mapa; al salir de Explorar se olvida.
+  // Carpeta del Resumen que se pidió ver en el mapa; al salir de Explorar se olvida.
   const [goal, setGoal] = useState<FolderGoal | null>(null);
   if (goal !== null && (state.view !== 'explorer' || state.cloud !== null)) setGoal(null);
   const start =
@@ -459,15 +459,15 @@ export function Shell() {
               drive={drive}
               bin={state.drive === null ? undefined : state.bins[state.drive]}
               scanId={readOnly === null ? state.scanId : null}
-              mapId={state.scanId}
               cleaning={state.run !== null && state.run.report === null}
+            />
+          ) : state.view === 'summary' ? (
+            <SummaryScreen
               onOpenFolder={(folder) => {
                 setGoal(folder);
                 setView('explorer');
               }}
             />
-          ) : state.view === 'summary' ? (
-            <SummaryScreen />
           ) : state.view === 'cleanup' ? (
             <CleanupView drive={drive} onScanNow={scanNow} />
           ) : state.drive === null ? (

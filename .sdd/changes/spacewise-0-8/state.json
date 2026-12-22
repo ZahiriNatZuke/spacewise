@@ -4,9 +4,9 @@
   "title": "Spacewise 0.8.0: qué ha cambiado el disco, en Resumen",
   "mode": "lite",
   "traceability": "strict",
-  "status": "implementing",
+  "status": "closed",
   "createdAt": "2026-12-22T02:30:38.406Z",
-  "updatedAt": "2026-12-22T02:40:32.218Z",
+  "updatedAt": "2026-12-22T03:56:27.528Z",
   "gates": {
     "spec": {
       "status": "approved",
@@ -21,22 +21,22 @@
       "actor": "user"
     },
     "quality": {
-      "status": "pending",
-      "updatedAt": null,
-      "evidence": null,
-      "actor": null
+      "status": "approved",
+      "updatedAt": "2026-12-22T03:56:26.239Z",
+      "evidence": "verification.md: cargo 1196, vitest 839, e2e, lint, formato y tipos en verde; CI de PR #43 y main en verde",
+      "actor": "user"
     },
     "conformance": {
-      "status": "pending",
-      "updatedAt": null,
-      "evidence": null,
-      "actor": null
+      "status": "approved",
+      "updatedAt": "2026-12-22T03:56:26.515Z",
+      "evidence": "review.md: jueces A y B; 6 hallazgos resueltos",
+      "actor": "user"
     },
     "memory": {
-      "status": "pending",
-      "updatedAt": null,
-      "evidence": null,
-      "actor": null
+      "status": "approved",
+      "updatedAt": "2026-12-22T03:56:26.766Z",
+      "evidence": "Vault projects/spacewise/overview.md: decisiones 0.8.0",
+      "actor": "user"
     }
   },
   "history": [
@@ -83,6 +83,58 @@
       "to": "implementing",
       "at": "2026-12-22T02:40:32.218Z",
       "reason": "Plan aprobado"
+    },
+    {
+      "type": "transition",
+      "from": "implementing",
+      "to": "verifying",
+      "at": "2026-12-22T03:56:25.620Z",
+      "reason": "Implementado y probado"
+    },
+    {
+      "type": "gate",
+      "gate": "quality",
+      "status": "approved",
+      "at": "2026-12-22T03:56:26.239Z",
+      "evidence": "verification.md: cargo 1196, vitest 839, e2e, lint, formato y tipos en verde; CI de PR #43 y main en verde",
+      "actor": "user"
+    },
+    {
+      "type": "gate",
+      "gate": "conformance",
+      "status": "approved",
+      "at": "2026-12-22T03:56:26.515Z",
+      "evidence": "review.md: jueces A y B; 6 hallazgos resueltos",
+      "actor": "user"
+    },
+    {
+      "type": "gate",
+      "gate": "memory",
+      "status": "approved",
+      "at": "2026-12-22T03:56:26.766Z",
+      "evidence": "Vault projects/spacewise/overview.md: decisiones 0.8.0",
+      "actor": "user"
+    },
+    {
+      "type": "transition",
+      "from": "verifying",
+      "to": "result-review",
+      "at": "2026-12-22T03:56:27.011Z",
+      "reason": "Publicada como v0.8.0 y comprobada"
+    },
+    {
+      "type": "transition",
+      "from": "result-review",
+      "to": "closing",
+      "at": "2026-12-22T03:56:27.256Z",
+      "reason": "Publicada como v0.8.0 y comprobada"
+    },
+    {
+      "type": "transition",
+      "from": "closing",
+      "to": "closed",
+      "at": "2026-12-22T03:56:27.528Z",
+      "reason": "Publicada como v0.8.0 y comprobada"
     }
   ]
 }

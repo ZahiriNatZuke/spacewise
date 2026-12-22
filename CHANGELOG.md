@@ -6,6 +6,8 @@ All notable changes to Spacewise are recorded here. The format follows
 
 ## [Unreleased]
 
+## [0.8.1] - 2026-12-22
+
 ### Changed
 
 - **Newer versions of pnpm, pip and uv are recognized as verified**: pnpm 10.34.10, 11.29.1 and 12.29.0, pip 26.3.1, and uv
@@ -516,6 +518,7 @@ First public release.
 - Only NTFS drives can be scanned; FAT32 and exFAT drives are listed as not supported.
 - To stay under 1 GB of memory, one drive's analysis is kept at a time; analysing another drive discards it.
 
+[0.8.1]: https://github.com/ZahiriNatZuke/spacewise/releases/tag/v0.8.1
 [0.8.0]: https://github.com/ZahiriNatZuke/spacewise/releases/tag/v0.8.0
 [0.7.1]: https://github.com/ZahiriNatZuke/spacewise/releases/tag/v0.7.1
 [0.7.0]: https://github.com/ZahiriNatZuke/spacewise/releases/tag/v0.7.0

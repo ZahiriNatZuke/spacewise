@@ -100,9 +100,12 @@ mod generator;
 mod tests {
     use super::*;
 
-    fn table(files: &str) -> String {
+    const PATHS: &str = r#"["bin/a.js","package.json"]"#;
+    const FILES: &str = "[[0,0],[1,1]]";
+
+    fn table(paths: &str, files: &str, version: &str) -> String {
         format!(
-            r#"{{"schema":1,"hashes":["{}","{}"],"tools":{{"npm":{{"1.0.0":{{"source":"npm","integrity":"sha512-x","files":{files}}}}}}}}}"#,
+            r#"{{"schema":2,"hashes":["{}","{}"],"paths":{paths},"files":{files},"tools":{{"npm":{{"1.0.0":{{"source":"npm","integrity":"sha512-x","files":{version}}}}}}}}}"#,
             "0".repeat(64),
             "1".repeat(64)
         )
@@ -122,22 +125,51 @@ mod tests {
 
     #[test]
     fn a_valid_table_generates_code() {
-        let g = generator::generate(table(r#"[["package.json",1],["bin/a.js",0]]"#).as_bytes());
-        assert!(g.is_ok_and(|g| g.hashes_bin.len() == 64 && g.rust_src.contains("bin/a.js")));
+        let g = generator::generate(table(PATHS, FILES, "[0,1]").as_bytes());
+        assert!(g.is_ok_and(|g| {
+            g.hashes_bin.len() == 64
+                && g.rust_src.contains(r#"("bin/a.js", 0)"#)
+                && g.rust_src.contains(r#"("package.json", 1)"#)
+        }));
+    }
+
+    #[test]
+    fn paths_that_differ_only_in_case_are_fine_in_different_versions() {
+        let ok = table(r#"["README.md","readme.md"]"#, FILES, "[0]");
+        assert!(generator::generate(ok.as_bytes()).is_ok());
     }
 
     #[test]
     fn broken_tables_are_rejected_by_the_build() {
         let bad = [
             "{not json".to_owned(),
-            table(r#"[["package.json",7]]"#),
-            table(r#"[["../escape.js",0]]"#),
-            table(r#"[["C:\\abs.js",0]]"#),
-            table(r#"[["a.js",0],["A.JS",1]]"#),
-            table("[]"),
+            // Hash, path and file indexes: out of range, negative, not an integer.
+            table(PATHS, "[[0,0],[1,7]]", "[0]"),
+            table(PATHS, "[[0,0],[7,1]]", "[0]"),
+            table(PATHS, "[[0,0],[-1,1]]", "[0]"),
+            table(PATHS, "[[0,0],[0.5,1]]", "[0]"),
+            table(PATHS, "[[0,0],[1,-1]]", "[0]"),
+            table(PATHS, "[[0,0],[1,0.5]]", "[0]"),
+            table(PATHS, "[[0,0],[1]]", "[0]"),
+            table(PATHS, FILES, "[2]"),
+            table(PATHS, FILES, "[-1]"),
+            table(PATHS, FILES, "[0.5]"),
+            table(PATHS, FILES, r#"["bin/a.js"]"#),
+            // Paths.
+            table(r#"["../escape.js","b.js"]"#, FILES, "[1]"),
+            table(r#"["C:\\abs.js","b.js"]"#, FILES, "[1]"),
+            table(r#"["a.js","a.js"]"#, FILES, "[0]"),
+            // The same path twice in one version: by case, by index and with two hashes.
+            table(r#"["a.js","A.JS"]"#, FILES, "[0,1]"),
+            table(PATHS, FILES, "[0,0]"),
+            table(PATHS, "[[0,0],[0,1]]", "[0,1]"),
+            // A repeated pair, an empty version and the former schema.
+            table(PATHS, "[[0,0],[0,0]]", "[0]"),
+            table(PATHS, FILES, "[]"),
+            table(PATHS, FILES, "[0]").replace(r#""schema":2"#, r#""schema":1"#),
             r#"{"schema":2,"hashes":[],"tools":{}}"#.to_owned(),
-            r#"{"schema":1,"hashes":["XYZ"],"tools":{}}"#.to_owned(),
-            r#"{"schema":1,"hashes":[],"tools":{"evil":{}}}"#.to_owned(),
+            r#"{"schema":2,"hashes":["XYZ"],"paths":[],"files":[],"tools":{}}"#.to_owned(),
+            r#"{"schema":2,"hashes":[],"paths":[],"files":[],"tools":{"evil":{}}}"#.to_owned(),
         ];
         for b in bad {
             assert!(generator::generate(b.as_bytes()).is_err(), "accepted: {b}");
@@ -145,7 +177,7 @@ mod tests {
     }
 
     #[test]
-    fn a_table_over_two_mib_fails_with_a_clear_message() {
+    fn a_table_over_the_cap_fails_with_a_clear_message() {
         let big = vec![b' '; generator::MAX_TABLE_BYTES + 1];
         let err = generator::generate(&big).err().unwrap_or_default();
         assert!(err.contains("cap"), "{err}");

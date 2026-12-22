@@ -4,7 +4,7 @@ name: known-tools
 # - `check` (pull_request que toca la lista o la tabla): regenera la tabla desde versions.json y
 #   falla si no es idéntica a la versionada. Solo lectura.
 # - `open-pr` (semanal o a mano): propone versiones nuevas (solo con >= 7 días de publicadas),
-#   regenera la tabla y abre un PR. NUNCA activa auto-merge: lo revisa y fusiona una persona.
+#   retira las de más de 12 meses que no son de las 3 últimas de su rama, regenera la tabla y abre un PR. NUNCA activa auto-merge: lo revisa y fusiona una persona.
 #   Si el repositorio no deja que Actions cree PR (ajuste «Allow GitHub Actions to create and
 #   approve pull requests»), la rama queda subida y se avisa con un issue que enlaza la comparación,
 #   en vez de fallar cada semana.
@@ -67,10 +67,10 @@ jobs:
         with:
           node-version: 24
 
-      - name: Proponer versiones nuevas (solo las publicadas hace 7 días o más)
+      - name: Proponer versiones nuevas (7 días o más) y retirar las caducadas (más de 12 meses)
         env:
           GITHUB_TOKEN: ${{ github.token }}
-        run: node scripts/known-tools/propose.mjs --write
+        run: node scripts/known-tools/propose.mjs --write --summary "$RUNNER_TEMP/changes.md"
 
       - name: Regenerar la tabla desde la lista fijada
         run: node scripts/known-tools/update.mjs
@@ -83,7 +83,7 @@ jobs:
           BASE: ${{ github.event.repository.default_branch }}
         run: |
           if [ -z "$(git status --porcelain -- scripts/known-tools/versions.json crates/cleaner/data/known-tools.json)" ]; then
-            echo "Sin cambios: no hay versiones nuevas que cumplan la antigüedad."
+            echo "Sin altas ni bajas esta semana."
             exit 0
           fi
           branch="known-tools/update-${RUN_ID}"
@@ -99,9 +99,11 @@ jobs:
 
           - Solo entran versiones publicadas hace 7 días o más, de las ramas mantenidas.
           - Cada paquete se verificó contra su `sha512` del registro o su checksum publicado.
-          - **No se fusiona solo.** Revisa el diff de la lista y de la tabla.
-          - Un PR abierto con `GITHUB_TOKEN` no dispara CI: antes de fusionar, lanza `ci.yml` a mano con `workflow_dispatch` sobre esta rama.
+          - Solo salen versiones con más de 12 meses que no están entre las 3 últimas de su rama.
+          - **No se fusiona solo.** Revisa el diff de la lista; la tabla son índices y no se revisa a ojo: la regenera y compara la CI.
+          - Un PR abierto con `GITHUB_TOKEN` no dispara CI: antes de fusionar, lanza `ci.yml` a mano con `workflow_dispatch` sobre esta rama (incluye la comparación de la tabla).
           BODY
+          printf '\n' | cat - "$RUNNER_TEMP/changes.md" >> "$RUNNER_TEMP/pr-body.md"
           title="chore(known-tools): actualizar la lista fijada y la tabla de hashes"
           if gh pr create --repo "$REPO" --base "$BASE" --head "$branch" \
             --title "$title" --body-file "$RUNNER_TEMP/pr-body.md"; then
@@ -117,7 +119,7 @@ jobs:
             echo
             cat "$RUNNER_TEMP/pr-body.md"
           } > "$RUNNER_TEMP/issue-body.md"
-          issue_title="known-tools: hay versiones nuevas para revisar"
+          issue_title="known-tools: hay altas o bajas para revisar"
           existing="$(gh issue list --repo "$REPO" --state open --search "in:title \"${issue_title}\"" --json number --jq '.[0].number // empty')"
           if [ -n "$existing" ]; then
             gh issue comment "$existing" --repo "$REPO" --body-file "$RUNNER_TEMP/issue-body.md"

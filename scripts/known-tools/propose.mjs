@@ -1,12 +1,14 @@
 #!/usr/bin/env node
-// Propone versiones nuevas para `versions.json` (REQ-075, T41). No descarga paquetes: solo consulta
+// Propone altas y bajas para `versions.json` (REQ-075, T41). No descarga paquetes: solo consulta
 // los registros (npm, PyPI, releases de GitHub, índice de nodejs.org) y añade las versiones que:
 //  - se publicaron hace al menos `minAgeDays` días (campo `time` de npm, fecha de subida de PyPI,
 //    `published_at` de la release);
 //  - pertenecen a una rama mantenida de la fuente (`branches`) y, dentro de cada rama, a las
 //    `max` últimas.
-// Una versión ya fijada nunca se quita ni se cambia. Sin `--write` solo imprime el resultado.
+// Una versión ya fijada no se cambia. Solo se quita (`expired`) si tiene más de 12 meses y no está
+// entre las 3 últimas de su rama. Sin `--write` solo imprime el resultado.
 // Uso: node scripts/known-tools/propose.mjs [--write] [--versions <fichero>] [--now <ISO>]
+//      [--summary <fichero .md con las altas y bajas>]
 //      [--test-origin <origen http de un registro simulado>]
 // En CI, `GITHUB_TOKEN` (si existe) solo se envía a api.github.com.
 
@@ -14,18 +16,12 @@ import { readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { compareVersions, download, downloadJson, fail, shasumOf } from './lib.mjs';
+import { loadVersions } from './update.mjs';
 
 const HERE = import.meta.dirname;
 const DAY_MS = 86_400_000;
-
-/** JSON con sangría de 2 y arrays de cadenas en una línea: ya sale con el formato de prettier. */
-export function formatVersions(data) {
-  const json = JSON.stringify(data, null, 2);
-  const inline = json.replace(/\[\s+((?:"[^"\n]*",?\s*)+)\]/g, (_, items) => {
-    return `[${items.trim().replace(/,\s+/g, ', ')}]`;
-  });
-  return `${inline}\n`;
-}
+const KEEP_MONTHS = 12;
+const KEEP_LAST = 3;
 
 function branchOf(version, branches) {
   return branches.find((b) => version.startsWith(`${b}.`));
@@ -129,6 +125,7 @@ async function listNodeZip(source, testOrigin) {
       out.push({
         version: r.version.slice(1),
         publishedAt: r.date,
+        npm: r.npm,
         url: `${base}${zip}`,
         integrity: `sha256:${shasumOf(sums, zip, `${source.id} ${r.version}`)}`,
       });
@@ -156,26 +153,85 @@ export function select(source, candidates, now, minAgeDays) {
   return picked;
 }
 
+/** First segments of a version, as many as the branches listed for its source (`0.13` in uv). */
+function branchKey(source, version) {
+  return version.split('.').slice(0, source.branches[0].split('.').length).join('.');
+}
+
+/** The npm version of an entry of either npm variant (registry or Node zip); otherwise undefined. */
+function npmVersionOf(source, entry) {
+  if (source.tool === 'npm') return entry.version;
+  return source.tool === 'npm-node' ? entry.npm : undefined;
+}
+
+/**
+ * Entries to retire: published over KEEP_MONTHS ago and not among the last KEEP_LAST (or `max`, if
+ * greater, so `select` does not bring them back) of their branch.
+ *
+ * The verifier compares an npm with both variants of its version. With only one left, the official
+ * npm of the other would show as untrusted, so a version leaves both variants or none.
+ */
+export function expired(sources, entries, now) {
+  const cutoff = new Date(
+    Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - KEEP_MONTHS, now.getUTCDate()),
+  )
+    .toISOString()
+    .slice(0, 10);
+  const byId = new Map(sources.map((s) => [s.id, s]));
+  const groups = new Map();
+  for (const e of entries) {
+    const key = `${e.source} ${branchKey(byId.get(e.source), e.version)}`;
+    groups.set(key, [...(groups.get(key) ?? []), e]);
+  }
+  const old = new Set();
+  for (const group of groups.values()) {
+    const keep = Math.max(KEEP_LAST, byId.get(group[0].source).max);
+    group
+      .sort((a, b) => compareVersions(b.version, a.version))
+      .slice(keep)
+      .filter((e) => e.published < cutoff)
+      .forEach((e) => old.add(e));
+  }
+  const npmKept = new Set(
+    entries.filter((e) => !old.has(e)).map((e) => npmVersionOf(byId.get(e.source), e)),
+  );
+  return entries.filter((e) => {
+    const npm = npmVersionOf(byId.get(e.source), e);
+    return old.has(e) && !(npm !== undefined && npmKept.has(npm));
+  });
+}
+
 export async function propose({ versionsPath, now, testOrigin }) {
+  loadVersions(versionsPath);
   const data = JSON.parse(readFileSync(versionsPath, 'utf8'));
+  const today = now.toISOString().slice(0, 10);
+  const future = data.entries.find((e) => e.published > today);
+  if (future) fail(`${future.source} ${future.version}: \`published\` está en el futuro`);
   const known = new Set(data.entries.map((e) => `${e.source}@${e.version}`));
-  const added = [];
+  const fresh = [];
   for (const source of data.sources) {
     const lister = LISTERS[source.kind];
     if (!lister) fail(`tipo de fuente desconocido: ${source.kind}`);
     const candidates = await lister(source, testOrigin);
     for (const c of select(source, candidates, now, data.minAgeDays)) {
       if (known.has(`${source.id}@${c.version}`)) continue;
-      const entry = { source: source.id, version: c.version, url: c.url, integrity: c.integrity };
-      data.entries.push(entry);
-      added.push({ ...entry, publishedAt: c.publishedAt });
+      const published = new Date(c.publishedAt).toISOString().slice(0, 10);
+      const entry = { source: source.id, version: c.version, published };
+      if (source.kind === 'node-zip') entry.npm = c.npm;
+      fresh.push({ ...entry, url: c.url, integrity: c.integrity });
     }
   }
+  // The rule runs on the final list: what it would retire does not enter, and it is stable.
+  const all = [...data.entries, ...fresh];
+  const out = new Set(expired(data.sources, all, now));
+  const added = fresh.filter((e) => !out.has(e));
+  const removed = data.entries.filter((e) => out.has(e));
+  data.entries = all.filter((e) => !out.has(e));
   const order = new Map(data.sources.map((s, i) => [s.id, i]));
   data.entries.sort(
     (a, b) => order.get(a.source) - order.get(b.source) || compareVersions(a.version, b.version),
   );
-  return { data, added };
+  return { data, added, removed };
 }
 
 async function main() {
@@ -184,23 +240,32 @@ async function main() {
   let versionsPath = join(HERE, 'versions.json');
   let now = new Date();
   let testOrigin;
+  let summary;
   for (let i = 0; i < argv.length; i++) {
     if (argv[i] === '--write') write = true;
     else if (argv[i] === '--versions') versionsPath = resolve(argv[++i] ?? '');
     else if (argv[i] === '--now') now = new Date(argv[++i]);
     else if (argv[i] === '--test-origin') testOrigin = argv[++i];
+    else if (argv[i] === '--summary') summary = resolve(argv[++i] ?? '');
     else {
       console.error(
-        'Uso: node propose.mjs [--write] [--versions fichero] [--now ISO] [--test-origin origen]',
+        'Uso: node propose.mjs [--write] [--versions fichero] [--now ISO] [--summary fichero] [--test-origin origen]',
       );
       process.exit(2);
     }
   }
   if (Number.isNaN(now.getTime())) fail('--now no es una fecha válida');
-  const { data, added } = await propose({ versionsPath, now, testOrigin });
-  for (const a of added) console.log(`+ ${a.source} ${a.version} (publicada ${a.publishedAt})`);
-  console.log(`${added.length} versiones nuevas propuestas`);
-  if (write && added.length > 0) {
+  const { data, added, removed } = await propose({ versionsPath, now, testOrigin });
+  const line = (e) => `${e.source} ${e.version} (publicada el ${e.published})`;
+  for (const a of added) console.log(`+ ${line(a)}`);
+  for (const r of removed) console.log(`- ${line(r)}`);
+  console.log(`${added.length} versiones nuevas propuestas, ${removed.length} retiradas`);
+  if (summary) {
+    const list = (title, es) =>
+      `${title}: ${es.length}\n${es.map((e) => `- ${line(e)}\n`).join('')}`;
+    writeFileSync(summary, `${list('Entran', added)}\n${list('Salen', removed)}`);
+  }
+  if (write && added.length + removed.length > 0) {
     const tmp = `${versionsPath}.tmp`;
     writeFileSync(tmp, `${JSON.stringify(data, null, 2)}\n`);
     renameSync(tmp, versionsPath);

@@ -9,7 +9,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, before, test } from 'node:test';
 import { crc32, gzipSync } from 'node:zlib';
-import { propose } from './propose.mjs';
+import { isDay } from './lib.mjs';
+import { expired, propose } from './propose.mjs';
 import { gpg, posix } from './verify-shasums.mjs';
 
 const UPDATE = join(import.meta.dirname, 'update.mjs');
@@ -132,6 +133,11 @@ after(() => {
   rmSync(dir, { recursive: true, force: true });
 });
 
+/** Paths of one version, resolved through `files` and `paths`. */
+function pathsOf(table, tool, version) {
+  return table.tools[tool][version].files.map((i) => table.paths[table.files[i][0]]);
+}
+
 function writeVersions(entries) {
   const path = join(dir, 'versions.json');
   writeFileSync(
@@ -140,7 +146,8 @@ function writeVersions(entries) {
       schema: 1,
       minAgeDays: 7,
       sources: [{ id: 'npm', tool: 'npm', kind: 'npm', package: 'npm', branches: ['1'], max: 5 }],
-      entries,
+      // A default date, so each test writes only the one it is about.
+      entries: entries.map((e) => ({ published: '2026-01-01', ...e })),
     }),
   );
   return path;
@@ -175,11 +182,13 @@ test('dos versiones que comparten ficheros: cada hash una vez y salida determini
   assert.equal(t1, readFileSync(out2, 'utf8'));
   const table = JSON.parse(t1);
   assert.equal(table.hashes.length, 3);
-  assert.deepEqual(
-    table.tools.npm['1.0.0'].files.map((f) => f[0]),
-    ['a.js', 'b.js'],
-  );
-  assert.equal(table.tools.npm['1.0.0'].files[0][1], table.tools.npm['1.0.1'].files[0][1]);
+  assert.deepEqual(pathsOf(table, 'npm', '1.0.0'), ['a.js', 'b.js']);
+  // The shared file is one entry; `b.js` has one per content; its path is stored once.
+  assert.equal(table.schema, 2);
+  assert.deepEqual(table.paths, ['a.js', 'b.js']);
+  assert.equal(table.files.length, 3);
+  assert.equal(table.tools.npm['1.0.0'].files[0], table.tools.npm['1.0.1'].files[0]);
+  assert.notEqual(table.tools.npm['1.0.0'].files[1], table.tools.npm['1.0.1'].files[1]);
   assert.equal((await run(['--check', '--versions', versions, '--out', out1])).code, 0);
 });
 
@@ -292,7 +301,7 @@ function makeZip(files) {
 
 const sha256 = (buf) => `sha256:${createHash('sha256').update(buf).digest('hex')}`;
 
-function nodeVersions(version, integrity) {
+function nodeVersions(version, integrity, extra = {}) {
   const path = join(dir, 'versions-node.json');
   writeFileSync(
     path,
@@ -304,8 +313,11 @@ function nodeVersions(version, integrity) {
         {
           source: 'node-npm',
           version,
+          published: '2026-01-01',
+          npm: '9.9.9',
           url: `${origin}/dist/v${version}/node-v${version}-win-x64.zip`,
           integrity,
+          ...extra,
         },
       ],
     }),
@@ -341,10 +353,7 @@ test('zip de Node: solo node_modules/npm entra, como npm-node y con la versión 
   }
   const table = JSON.parse(readFileSync(out, 'utf8'));
   assert.deepEqual(Object.keys(table.tools), ['npm-node']);
-  assert.deepEqual(
-    table.tools['npm-node']['9.9.9'].files.map((f) => f[0]),
-    ['lib/a.js', 'package.json'],
-  );
+  assert.deepEqual(pathsOf(table, 'npm-node', '9.9.9'), ['lib/a.js', 'package.json']);
 });
 
 test('zip de Node: integridad fijada o SHASUMS256.txt que no cuadran: falla sin escribir', async () => {
@@ -408,4 +417,184 @@ test('zip de Node: firma GPG buena pasa; alterado o firmado por una clave ajena 
   assert.notEqual(r.code, 0);
   assert.match(r.stderr, /HTTP 404/);
   assert.throws(() => readFileSync(rogue));
+});
+
+test('list without a real day, or a Node entry without its npm: stops without writing', async () => {
+  for (const day of ['2026-02-29', '2028-02-29', '2026-12-10'])
+    assert.equal(isDay(day), day !== '2026-02-29', day);
+  const out = join(dir, 'bad-day.json');
+  for (const published of [undefined, '', '2026-13-01', '10/12/2026']) {
+    const versions = writeVersions([
+      { source: 'npm', version: '1.0.0', published, url: `${origin}/x.tgz`, integrity: 'sha512-x' },
+    ]);
+    const r = await run(['--versions', versions, '--out', out]);
+    assert.equal(r.code, 1);
+    assert.match(r.stderr, /published/);
+  }
+  const root = 'node-v9.4.0-win-x64';
+  const zip = serveNodeZip('9.4.0', {
+    [`${root}/node_modules/npm/package.json`]: '{"version":"9.9.9"}',
+  });
+  for (const [npm, message] of [
+    [undefined, /falta `npm`/],
+    ['9.9.8', /el zip trae npm 9\.9\.9 y la lista dice 9\.9\.8/],
+  ]) {
+    const r = await run(['--versions', nodeVersions('9.4.0', sha256(zip), { npm }), '--out', out]);
+    assert.equal(r.code, 1);
+    assert.match(r.stderr, message);
+  }
+  assert.throws(() => readFileSync(out));
+});
+
+test('list with a source without max, uneven branches or a repeated entry: is refused', async () => {
+  const entry = { source: 'npm', version: '1.0.0', url: 'x', integrity: 'x' };
+  const cases = [
+    [(d) => delete d.sources[0].max, /max/],
+    [(d) => (d.sources[0].branches = []), /branches/],
+    [(d) => (d.sources[0].branches = ['1', '0.13']), /branches/],
+    [(d) => d.entries.push(d.entries[0]), /repetida/],
+  ];
+  for (const [spoil, message] of cases) {
+    const versionsPath = writeVersions([entry]);
+    const data = JSON.parse(readFileSync(versionsPath, 'utf8'));
+    spoil(data);
+    writeFileSync(versionsPath, JSON.stringify(data));
+    await assert.rejects(propose({ versionsPath, now: NOW, testOrigin: origin }), message);
+  }
+});
+
+const NOW = new Date('2026-12-22T12:00:00Z');
+const source = (id, branches, extra = {}) => ({ id, tool: id, branches, max: 2, ...extra });
+const pinned = (id, published, ...versions) =>
+  versions.map((version) => ({ source: id, version, published }));
+const gone = (sources, entries, now = NOW) =>
+  expired(sources, entries, now).map((e) => `${e.source}@${e.version}`);
+
+test('retire: over 12 months old and not among the last 3 of its branch', () => {
+  const pip = [source('pip', ['26'])];
+  const recent = pinned('pip', '2026-12-01', '26.2', '26.3', '26.10');
+  // Exactly 12 months stays; one more day leaves.
+  assert.deepEqual(gone(pip, [...pinned('pip', '2025-12-22', '26.1'), ...recent]), []);
+  assert.deepEqual(gone(pip, [...pinned('pip', '2025-12-21', '26.1'), ...recent]), ['pip@26.1']);
+  // The last 3 stay however old they are, in version order and not text order.
+  const old = pinned('pip', '2020-01-01', '26.2', '26.9', '26.10', '26.11');
+  assert.deepEqual(gone(pip, old), ['pip@26.2']);
+  // A source that proposes more than 3 keeps as many, or they would come back every week.
+  assert.deepEqual(gone([source('pip', ['26'], { max: 4 })], old), []);
+  // From 29 February, a year back is 1 March.
+  const leap = new Date('2028-02-29T00:00:00Z');
+  const three = pinned('pip', '2028-01-01', '26.2', '26.3', '26.4');
+  assert.deepEqual(gone(pip, [...pinned('pip', '2027-03-01', '26.1'), ...three], leap), []);
+  assert.deepEqual(gone(pip, [...pinned('pip', '2027-02-28', '26.1'), ...three], leap), [
+    'pip@26.1',
+  ]);
+});
+
+test('retire: branches no longer listed keep their last 3 apart (0.13 and 0.14 of uv)', () => {
+  const old = pinned(
+    'uv',
+    '2020-01-01',
+    '0.13.1',
+    '0.13.2',
+    '0.13.3',
+    '0.14.1',
+    '0.14.2',
+    '0.14.3',
+  );
+  assert.deepEqual(gone([source('uv', ['0.15'])], old), []);
+});
+
+test('retire: an npm version leaves both variants or none', () => {
+  const sources = [source('npm', ['11']), source('node', ['24'], { tool: 'npm-node' })];
+  const node = (published, ...pairs) =>
+    pairs.map(([version, npm]) => ({ source: 'node', version, npm, published }));
+  const lastNpm = pinned('npm', '2020-01-01', '11.7.0', '11.8.0', '11.9.0');
+  const lastNode = node(
+    '2020-01-01',
+    ['24.7.0', '11.7.0'],
+    ['24.8.0', '11.8.0'],
+    ['24.9.0', '11.9.0'],
+  );
+  // The registry keeps 11.7.0, so the older Node that carries it stays too.
+  const oldNode = node('2020-01-01', ['24.1.0', '11.7.0']);
+  assert.deepEqual(gone(sources, [...lastNpm, ...oldNode, ...lastNode]), []);
+  // The other way round: Node keeps 11.1.0, so the registry one stays.
+  const oldNpm = pinned('npm', '2020-01-01', '11.1.0');
+  const keeps = node(
+    '2020-01-01',
+    ['24.7.0', '11.1.0'],
+    ['24.8.0', '11.8.0'],
+    ['24.9.0', '11.9.0'],
+  );
+  assert.deepEqual(gone(sources, [...oldNpm, ...lastNpm, ...keeps]), []);
+  // Neither variant holds it: both leave together.
+  const both = node('2020-01-01', ['24.1.0', '11.1.0']);
+  assert.deepEqual(gone(sources, [...oldNpm, ...lastNpm, ...both, ...lastNode]), [
+    'npm@11.1.0',
+    'node@24.1.0',
+  ]);
+});
+
+/** Serves a registry with these versions of npm: `{version: day}`. */
+function serveRegistry(days) {
+  const versions = {};
+  const time = {};
+  for (const [v, day] of Object.entries(days)) {
+    versions[v] = {
+      dist: { tarball: `${origin}/npm-${v}.tgz`, integrity: sri(Buffer.from(v)) },
+    };
+    time[v] = `${day}T00:00:00Z`;
+  }
+  routes.set('/npm', JSON.stringify({ versions, time }));
+}
+
+test('propose: stable when a pinned version is gone from the registry, and removals alone are written', async () => {
+  // 1.0.7 to 1.0.9 are pinned and no longer in the registry, which still offers an old 1.0.1.
+  serveRegistry({ '1.0.1': '2024-01-01' });
+  const entry = (version, published) => ({
+    source: 'npm',
+    version,
+    published,
+    url: `${origin}/npm-${version}.tgz`,
+    integrity: 'sha512-x',
+  });
+  const path = writeVersions([
+    entry('1.0.2', '2024-02-01'),
+    ...['1.0.5', '1.0.6', '1.0.7', '1.0.8', '1.0.9'].map((v) => entry(v, '2026-06-01')),
+  ]);
+  const summary = join(dir, 'summary.md');
+  const args = ['--write', '--versions', path, '--summary', summary, '--now', NOW.toISOString()];
+  const go = () =>
+    new Promise((resolve) => {
+      execFile(
+        process.execPath,
+        [join(import.meta.dirname, 'propose.mjs'), ...args, '--test-origin', origin],
+        { encoding: 'utf8', timeout: 30_000 },
+        (err, stdout, stderr) => resolve({ code: err ? (err.code ?? 1) : 0, stdout, stderr }),
+      );
+    });
+  const first = await go();
+  assert.equal(first.code, 0, first.stderr);
+  const list = readFileSync(path, 'utf8');
+  assert.deepEqual(
+    JSON.parse(list).entries.map((e) => e.version),
+    ['1.0.5', '1.0.6', '1.0.7', '1.0.8', '1.0.9'],
+  );
+  assert.match(readFileSync(summary, 'utf8'), /Entran: 0\n\nSalen: 1\n- npm 1\.0\.2 /);
+  assert.equal((await go()).code, 0);
+  assert.equal(readFileSync(path, 'utf8'), list);
+});
+
+test('propose: pins the day of a new version and refuses a future one', async () => {
+  serveRegistry({ '1.0.1': '2026-11-01' });
+  const { data } = await propose({
+    versionsPath: writeVersions([]),
+    now: NOW,
+    testOrigin: origin,
+  });
+  assert.equal(data.entries[0].published, '2026-11-01');
+  const versionsPath = writeVersions([
+    { source: 'npm', version: '1.0.0', published: '2027-01-01', url: 'x', integrity: 'x' },
+  ]);
+  await assert.rejects(propose({ versionsPath, now: NOW, testOrigin: origin }), /futuro/);
 });

@@ -1,0 +1,132 @@
+{
+  "schemaVersion": 1,
+  "slug": "known-tools-compact",
+  "title": "Compact known-tools table and one-year retention",
+  "mode": "standard",
+  "traceability": "strict",
+  "status": "result-review",
+  "createdAt": "2026-12-22T12:06:55.249Z",
+  "updatedAt": "2026-12-22T12:21:56.855Z",
+  "gates": {
+    "spec": {
+      "status": "approved",
+      "updatedAt": "2026-12-22T12:10:25.854Z",
+      "evidence": "spec.md with 10 verifiable requirements, backed by research.md and the plan review",
+      "actor": "user"
+    },
+    "plan": {
+      "status": "approved",
+      "updatedAt": "2026-12-22T12:10:26.369Z",
+      "evidence": "Independent plan review: 1 blocking and 6 important findings, all resolved in spec and plan",
+      "actor": "user"
+    },
+    "quality": {
+      "status": "approved",
+      "updatedAt": "2026-12-22T12:19:40.203Z",
+      "evidence": "cargo test 1197 ok, clippy, eslint, formats, check:scripts and cargo deny pass; build, e2e and vitest left to CI, stated in verification.md",
+      "actor": "user"
+    },
+    "conformance": {
+      "status": "approved",
+      "updatedAt": "2026-12-22T12:21:56.855Z",
+      "evidence": "Two independent result judges and a security review, none blocking; every finding fixed (review.md)",
+      "actor": "user"
+    },
+    "memory": {
+      "status": "pending",
+      "updatedAt": null,
+      "evidence": null,
+      "actor": null
+    }
+  },
+  "history": [
+    {
+      "type": "transition",
+      "from": null,
+      "to": "understanding",
+      "at": "2026-12-22T12:06:55.249Z",
+      "reason": "SDD change created"
+    },
+    {
+      "type": "transition",
+      "from": "understanding",
+      "to": "researching",
+      "at": "2026-12-22T12:07:46.710Z",
+      "reason": "Code and table measured"
+    },
+    {
+      "type": "transition",
+      "from": "researching",
+      "to": "specifying",
+      "at": "2026-12-22T12:07:46.979Z",
+      "reason": "Impact map written"
+    },
+    {
+      "type": "gate",
+      "gate": "spec",
+      "status": "approved",
+      "at": "2026-12-22T12:10:25.854Z",
+      "evidence": "spec.md with 10 verifiable requirements, backed by research.md and the plan review",
+      "actor": "user"
+    },
+    {
+      "type": "transition",
+      "from": "specifying",
+      "to": "planning",
+      "at": "2026-12-22T12:10:26.107Z",
+      "reason": "Spec approved"
+    },
+    {
+      "type": "gate",
+      "gate": "plan",
+      "status": "approved",
+      "at": "2026-12-22T12:10:26.369Z",
+      "evidence": "Independent plan review: 1 blocking and 6 important findings, all resolved in spec and plan",
+      "actor": "user"
+    },
+    {
+      "type": "transition",
+      "from": "planning",
+      "to": "plan-review",
+      "at": "2026-12-22T12:10:57.733Z",
+      "reason": "Reviewed by an independent agent"
+    },
+    {
+      "type": "transition",
+      "from": "plan-review",
+      "to": "implementing",
+      "at": "2026-12-22T12:10:57.987Z",
+      "reason": "Findings resolved"
+    },
+    {
+      "type": "transition",
+      "from": "implementing",
+      "to": "verifying",
+      "at": "2026-12-22T12:19:39.685Z",
+      "reason": "Implementation complete"
+    },
+    {
+      "type": "gate",
+      "gate": "quality",
+      "status": "approved",
+      "at": "2026-12-22T12:19:40.203Z",
+      "evidence": "cargo test 1197 ok, clippy, eslint, formats, check:scripts and cargo deny pass; build, e2e and vitest left to CI, stated in verification.md",
+      "actor": "user"
+    },
+    {
+      "type": "transition",
+      "from": "verifying",
+      "to": "result-review",
+      "at": "2026-12-22T12:21:56.543Z",
+      "reason": "Quality approved"
+    },
+    {
+      "type": "gate",
+      "gate": "conformance",
+      "status": "approved",
+      "at": "2026-12-22T12:21:56.855Z",
+      "evidence": "Two independent result judges and a security review, none blocking; every finding fixed (review.md)",
+      "actor": "user"
+    }
+  ]
+}

@@ -7,8 +7,8 @@ use std::collections::HashSet;
 use std::fmt::Write as _;
 
 /// Upper bound for `data/known-tools.json` (T41, ronda 3, hallazgo 7). Raised only by the PR
-/// that needs it. From 2 to 4 MiB on 2026-12-22: the table grows about 0.2 MB per update and
-/// reached 2.2 MB. The cap only bounds its size; each tool is still checked by its hashes.
+/// that needs it. From 2 to 4 MiB on 2026-12-22, before schema 2 halved the table. The cap only bounds
+/// its size; each tool is still checked by its hashes.
 pub const MAX_TABLE_BYTES: usize = 4 * 1024 * 1024;
 
 /// Tool keys the executor knows how to use.
@@ -67,6 +67,52 @@ pub fn valid_rel_path(p: &str) -> bool {
             .all(|seg| !seg.is_empty() && seg != "." && seg != "..")
 }
 
+/// `value` as an index into a list of `len` items.
+fn index_into(value: &serde_json::Value, len: usize) -> Option<usize> {
+    usize::try_from(value.as_u64()?).ok().filter(|n| *n < len)
+}
+
+/// The distinct `(path, hash index)` pairs of the table, with their paths resolved.
+fn shared_files(
+    obj: &serde_json::Map<String, serde_json::Value>,
+    hashes: usize,
+) -> Result<Vec<(&str, usize)>, String> {
+    let list = |key: &str| {
+        obj.get(key)
+            .and_then(serde_json::Value::as_array)
+            .ok_or_else(|| format!("known-tools.json: `{key}` must be an array"))
+    };
+    let mut seen = HashSet::new();
+    let mut paths = Vec::new();
+    for (i, p) in list("paths")?.iter().enumerate() {
+        let path = p
+            .as_str()
+            .filter(|p| valid_rel_path(p))
+            .ok_or_else(|| format!("known-tools.json: paths[{i}]: invalid path"))?;
+        if !seen.insert(path) {
+            return Err(format!("known-tools.json: paths[{i}] is duplicated"));
+        }
+        paths.push(path);
+    }
+    let mut seen = HashSet::new();
+    let mut files = Vec::new();
+    for (i, f) in list("files")?.iter().enumerate() {
+        let pair = f
+            .as_array()
+            .filter(|p| p.len() == 2)
+            .ok_or_else(|| format!("known-tools.json: files[{i}] must be [path, hash]"))?;
+        let path = index_into(&pair[0], paths.len())
+            .ok_or_else(|| format!("known-tools.json: files[{i}]: path index out of range"))?;
+        let hash = index_into(&pair[1], hashes)
+            .ok_or_else(|| format!("known-tools.json: files[{i}]: hash index out of range"))?;
+        if !seen.insert((path, hash)) {
+            return Err(format!("known-tools.json: files[{i}] is duplicated"));
+        }
+        files.push((paths[path], hash));
+    }
+    Ok(files)
+}
+
 /// Validates the JSON table and produces the embedded form.
 ///
 /// # Errors
@@ -84,14 +130,17 @@ pub fn generate(json: &[u8]) -> Result<Generated, String> {
         .as_object()
         .ok_or("known-tools.json: the root must be an object")?;
     for key in obj.keys() {
-        if !matches!(key.as_str(), "schema" | "hashes" | "tools") {
+        if !matches!(
+            key.as_str(),
+            "schema" | "hashes" | "paths" | "files" | "tools"
+        ) {
             return Err(format!(
                 "known-tools.json: unexpected top-level key `{key}`"
             ));
         }
     }
-    if obj.get("schema").and_then(serde_json::Value::as_u64) != Some(1) {
-        return Err("known-tools.json: `schema` must be 1".into());
+    if obj.get("schema").and_then(serde_json::Value::as_u64) != Some(2) {
+        return Err("known-tools.json: `schema` must be 2".into());
     }
     let hashes = obj
         .get("hashes")
@@ -110,6 +159,7 @@ pub fn generate(json: &[u8]) -> Result<Generated, String> {
             hashes_bin.push((hex_val(pair[0]) << 4) | hex_val(pair[1]));
         }
     }
+    let table_files = shared_files(obj, hashes.len())?;
     let tools = obj
         .get("tools")
         .and_then(serde_json::Value::as_object)
@@ -153,19 +203,13 @@ pub fn generate(json: &[u8]) -> Result<Generated, String> {
                 "    EmbeddedEntry {{ tool: {tool:?}, version: {version:?}, source: {source:?}, files: &["
             );
             for (i, f) in files.iter().enumerate() {
-                let pair = f.as_array().filter(|p| p.len() == 2).ok_or_else(|| {
-                    format!("known-tools.json: {at}.files[{i}] must be [path, hash index]")
-                })?;
-                let path = pair[0]
-                    .as_str()
-                    .filter(|p| valid_rel_path(p))
-                    .ok_or_else(|| format!("known-tools.json: {at}.files[{i}]: invalid path"))?;
-                let idx = pair[1]
-                    .as_u64()
-                    .filter(|n| usize::try_from(*n).is_ok_and(|n| n < hashes.len()))
+                let (path, idx) = index_into(f, table_files.len())
+                    .map(|n| table_files[n])
                     .ok_or_else(|| {
-                        format!("known-tools.json: {at}.files[{i}]: hash index out of range")
+                        format!("known-tools.json: {at}.files[{i}]: file index out of range")
                     })?;
+                // By the resolved path, not the index: two indexes may hold the same path with
+                // different hashes, and only one of them would survive in the verifier.
                 if !paths.insert(path.to_ascii_lowercase()) {
                     return Err(format!("known-tools.json: {at}: duplicated path `{path}`"));
                 }

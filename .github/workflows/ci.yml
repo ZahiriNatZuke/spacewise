@@ -96,6 +96,29 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ github.token }}
 
+  # The weekly known-tools PR is opened with GITHUB_TOKEN and triggers nothing: its CI is launched by
+  # hand, and this is what checks its table there. On other PRs known-tools.yml does it.
+  known-tools-table:
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Clonar el repositorio
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Instalar Node (requerido por package.json)
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+
+      - name: Pruebas del script contra un registro simulado
+        run: node --test scripts/known-tools/update.test.mjs
+
+      - name: Regenerar la tabla y comparar byte a byte
+        run: node scripts/known-tools/update.mjs --check
+
   # T40: el verificador de paquetes debe aceptar el `npm` real del zip oficial de Node
   # (sin falsos «no confiable»). Descarga el zip de nodejs.org, comprueba su SHA-256 contra
   # SHASUMS256.txt, lo descomprime en una carpeta nueva y corre el test de integración.

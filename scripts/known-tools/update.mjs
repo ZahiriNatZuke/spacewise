@@ -19,6 +19,7 @@ import {
   compareBytes,
   download,
   fail,
+  isDay,
   shasumOf,
   stats,
   readTgz,
@@ -58,10 +59,25 @@ export function loadVersions(path) {
   if (data.schema !== 1 || !Array.isArray(data.sources) || !Array.isArray(data.entries)) {
     fail(`${path}: formato de versions.json no válido`);
   }
+  for (const s of data.sources) {
+    if (!Number.isInteger(s.max) || s.max < 1) fail(`${s.id}: \`max\` debe ser un entero desde 1`);
+    // The retirement rule groups by branch: all of a source must have the same number of segments.
+    const lengths = new Set((s.branches ?? []).map((b) => b.split('.').length));
+    if (lengths.size !== 1) fail(`${s.id}: \`branches\` vacía o con ramas de distinta longitud`);
+  }
   const sources = new Map(data.sources.map((s) => [s.id, s]));
+  const seen = new Set();
   for (const e of data.entries) {
     if (!sources.has(e.source)) fail(`entrada con fuente desconocida: ${e.source}`);
     if (!/^\d+(\.\d+)*$/.test(e.version)) fail(`versión no válida: ${e.version}`);
+    const id = `${e.source} ${e.version}`;
+    if (seen.has(id)) fail(`entrada repetida: ${id}`);
+    seen.add(id);
+    if (!isDay(e.published))
+      fail(`${e.source} ${e.version}: falta \`published\` o no es un día real`);
+    if (sources.get(e.source).kind === 'node-zip' && !/^\d+\.\d+\.\d+$/.test(e.npm ?? '')) {
+      fail(`${e.source} ${e.version}: falta \`npm\`, la versión de npm que trae el zip`);
+    }
   }
   return { sources, entries: data.entries };
 }
@@ -110,6 +126,9 @@ async function fetchNodeZipNpm(source, entry, testOrigin, nodeKeys) {
   const npmVersion = JSON.parse(pkg.data.toString('utf8')).version;
   if (typeof npmVersion !== 'string' || !/^\d+\.\d+\.\d+$/.test(npmVersion)) {
     fail(`${what}: versión de npm no válida en el zip`);
+  }
+  if (npmVersion !== entry.npm) {
+    fail(`${what}: el zip trae npm ${npmVersion} y la lista dice ${entry.npm}`);
   }
   return {
     tool: source.tool,

@@ -6,6 +6,14 @@ All notable changes to Spacewise are recorded here. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- **Newer versions of pnpm, pip and uv are recognized as verified**: pnpm 10.34.10, 11.29.1 and 12.29.0, pip 26.3.1, and uv
+  0.13.14 and 0.13.15.
+- **Old versions of tools now leave the list of known ones**: those published over 12 months ago that are not among the last
+  three of their branch. A version that leaves shows as an unknown version: cleaning by hand asks before using it, and
+  scheduled cleanups skip it. None leaves yet.
+
 ## [0.8.0] - 2026-12-21
 
 ### Changed

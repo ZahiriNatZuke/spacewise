@@ -258,22 +258,32 @@ export function compareBytes(a, b) {
   return a < b ? -1 : a > b ? 1 : 0;
 }
 
+/** True for a real calendar day written as `YYYY-MM-DD`. */
+export function isDay(value) {
+  if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+  const t = Date.parse(`${value}T00:00:00Z`);
+  return Number.isFinite(t) && new Date(t).toISOString().slice(0, 10) === value;
+}
+
 /**
- * Serialización canónica de la tabla: una línea por hash y por versión, claves ordenadas, `\n` al
- * final. Mismo contenido, mismos bytes.
+ * Canonical form of the table: one line per hash, path and version, sorted keys, `\n` at the end.
+ * Same content, same bytes.
  */
 export function serializeTable(table) {
   const lines = ['{', `  "schema": ${table.schema},`, '  "hashes": ['];
   table.hashes.forEach((h, i) => lines.push(`    "${h}"${i < table.hashes.length - 1 ? ',' : ''}`));
-  lines.push('  ],', '  "tools": {');
+  lines.push('  ],', '  "paths": [');
+  table.paths.forEach((p, i) =>
+    lines.push(`    ${JSON.stringify(p)}${i < table.paths.length - 1 ? ',' : ''}`),
+  );
+  lines.push('  ],', `  "files": ${JSON.stringify(table.files)},`, '  "tools": {');
   const tools = Object.keys(table.tools).sort(compareBytes);
   tools.forEach((tool, ti) => {
     lines.push(`    ${JSON.stringify(tool)}: {`);
     const versions = Object.keys(table.tools[tool]).sort(compareVersions);
     versions.forEach((v, vi) => {
       const e = table.tools[tool][v];
-      const files = e.files.map(([p, i]) => `[${JSON.stringify(p)},${i}]`).join(',');
-      const body = `{"source":${JSON.stringify(e.source)},"integrity":${JSON.stringify(e.integrity)},"files":[${files}]}`;
+      const body = `{"source":${JSON.stringify(e.source)},"integrity":${JSON.stringify(e.integrity)},"files":${JSON.stringify(e.files)}}`;
       lines.push(`      ${JSON.stringify(v)}: ${body}${vi < versions.length - 1 ? ',' : ''}`);
     });
     lines.push(`    }${ti < tools.length - 1 ? ',' : ''}`);
@@ -282,7 +292,11 @@ export function serializeTable(table) {
   return `${lines.join('\n')}\n`;
 }
 
-/** Construye la tabla internada a partir de `{tool, version, source, integrity, files}`. */
+/**
+ * Builds the table (schema 2) from `{tool, version, source, integrity, files}`. `hashes` and `paths`
+ * hold each value once, `files` each distinct `[path, hash]` pair, and a version lists indexes of
+ * `files`: most files of a version are the same as in the one before.
+ */
 export function buildTable(packages) {
   const hashSet = new Set();
   const perPackage = packages.map((p) => {
@@ -293,7 +307,16 @@ export function buildTable(packages) {
     return { ...p, files };
   });
   const hashes = [...hashSet].sort(compareBytes);
-  const index = new Map(hashes.map((h, i) => [h, i]));
+  const hashIndex = new Map(hashes.map((h, i) => [h, i]));
+  const paths = [...new Set(perPackage.flatMap((p) => p.files.map((f) => f.path)))].sort(
+    compareBytes,
+  );
+  const pathIndex = new Map(paths.map((p, i) => [p, i]));
+  const pairKey = (f) => `${pathIndex.get(f.path)},${hashIndex.get(f.hash)}`;
+  const files = [...new Set(perPackage.flatMap((p) => p.files.map(pairKey)))]
+    .map((k) => k.split(',').map(Number))
+    .sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+  const fileIndex = new Map(files.map((f, i) => [f.join(','), i]));
   const tools = {};
   for (const p of perPackage) {
     tools[p.tool] ??= {};
@@ -301,8 +324,8 @@ export function buildTable(packages) {
     tools[p.tool][p.version] = {
       source: p.source,
       integrity: p.integrity,
-      files: p.files.map((f) => [f.path, index.get(f.hash)]),
+      files: p.files.map((f) => fileIndex.get(pairKey(f))),
     };
   }
-  return { schema: 1, hashes, tools };
+  return { schema: 2, hashes, paths, files, tools };
 }

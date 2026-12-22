@@ -41,7 +41,8 @@ describe('aviso de error fatal (REQ-013)', () => {
     ]);
     expect(new Set(buttons.map((b) => b.className)).size).toBe(1);
     // Ni el foco elige: un Enter sin querer no responde nada.
-    expect(document.activeElement?.tagName).toBe('SUMMARY');
+    // The dialog sets its focus in an effect, so it can arrive after the dialog is found.
+    await waitFor(() => expect(document.activeElement?.tagName).toBe('SUMMARY'));
   });
 
   it.each([

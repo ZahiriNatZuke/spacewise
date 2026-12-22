@@ -142,7 +142,7 @@ describe('confirmar', () => {
     const env = await open();
     await env.user.click(box(/Descargas antiguas/));
     await confirm(env);
-    expect(document.activeElement?.tagName).toBe('H1');
+    await waitFor(() => expect(document.activeElement?.tagName).toBe('H1'));
     const figures = document.querySelector('.confirm-figures')!.textContent;
     expect(figures).toContain('3,9 GB');
     expect(figures).toContain('hasta 2 GB');

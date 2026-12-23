@@ -215,6 +215,68 @@ fn req003_a_file_being_written_inside_an_old_folder_stays() {
     }
 }
 
+/// Denies listing a folder to Everyone, so the dates of what is inside cannot be read. The deny is
+/// removed on drop, so the sandbox can be deleted.
+struct Unlistable(PathBuf);
+
+impl Unlistable {
+    fn new(folder: PathBuf) -> Self {
+        assert!(icacls(&folder, "/deny", "*S-1-1-0:(RD)"), "icacls failed");
+        Self(folder)
+    }
+}
+
+impl Drop for Unlistable {
+    fn drop(&mut self) {
+        // No assert: after a failed test the folder may be gone, and a panic here would abort.
+        icacls(&self.0, "/remove:d", "*S-1-1-0");
+    }
+}
+
+fn icacls(folder: &Path, action: &str, who: &str) -> bool {
+    let system = std::env::var_os("SystemRoot").unwrap();
+    std::process::Command::new(Path::new(&system).join(r"System32\icacls.exe"))
+        .arg(folder)
+        .args([action, who])
+        .output()
+        .is_ok_and(|out| out.status.success())
+}
+
+/// An old entry whose dates cannot all be read when the cleanup runs stays, and the rest goes.
+#[test]
+fn req003_an_entry_whose_dates_cannot_be_read_stays() {
+    for requested in [Requested::PermanentDelete, Requested::Recycle] {
+        let sandbox = SandboxRoot::new();
+        file(&sandbox, r"temp\old.tmp");
+        file(&sandbox, r"temp\app\sub\data.tmp");
+        let temp = sandbox.guard(&sandbox.path().join("temp"));
+        age(&temp);
+        let locked = Unlistable::new(temp.join(r"app\sub"));
+        assert!(
+            fs::read_dir(&locked.0).is_err(),
+            "the folder must be unreadable"
+        );
+
+        let outcome = clean("user-temp", &temp, &temp, requested);
+        let kept = match &outcome {
+            CleanOutcome::Deleted(DeleteOutcome::Partial(report)) => {
+                assert_eq!(report.failed, 0, "{report:?}");
+                report.kept_recent
+            }
+            CleanOutcome::Recycled(RecycleOutcome::Contents(report)) => {
+                report.recycled.iter().for_each(|p| remove_from_bin(p));
+                assert!(report.all_sent(), "{report:?}");
+                report.kept_recent
+            }
+            _ => panic!("{requested:?}: expected the contents one by one, got {outcome:?}"),
+        };
+        assert_eq!(kept, 1, "{requested:?}: {outcome:?}");
+        assert_eq!(names(&temp), ["app"], "{requested:?}");
+        drop(locked);
+        assert!(temp.join(r"app\sub\data.tmp").exists(), "{requested:?}");
+    }
+}
+
 /// The simulation looks again: an entry that became recent after the preview does not count.
 #[test]
 fn req003_the_simulation_counts_only_what_would_go_now() {

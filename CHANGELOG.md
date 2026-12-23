@@ -11,7 +11,8 @@ A full review of 0.8.1 (interface, behaviour, performance, security and accessib
 ### Changed
 
 - **"User temp files" keeps what was used in the last 24 hours.** A file or folder created or written in the last day stays,
-  and the list of files says so. An installer waiting for a restart no longer loses its files.
+  and the list of files says so. An installer waiting for a restart no longer loses its files, and neither does a program
+  that is still writing a file inside an old folder.
 - **Steam downloads are only offered when their game is no longer in the library.** A download in progress or paused is left
   alone, and it is checked again right before cleaning.
 - **Three cache cleanups reach less.** JetBrains: only caches, indexes, logs and temporary files, never the local history or
@@ -19,7 +20,8 @@ A full review of 0.8.1 (interface, behaviour, performance, security and accessib
   cleanup of its own that asks to be reviewed and only goes to the Recycle Bin.
 - **The pnpm metadata cache is a cleanup of its own**, sent to the Recycle Bin as a folder. Choosing it no longer runs
   `pnpm store prune` on a store you did not choose.
-- **Closing the window during a cleanup asks first**: keep cleaning, or stop and close.
+- **Closing the window during a cleanup asks first**: keep cleaning, or stop and close. The same while it frees up space
+  of a cloud folder; while it empties the Recycle Bin, it closes when that is done.
 - **An update shows that it is downloading**, with its progress, and gives up if the connection stalls. An update does not
   start during a cleanup, and a cleanup does not start during an update.
 - **Uninstalling with "delete the application data" ticked also removes the scans, the history and the settings.** It left
@@ -36,7 +38,9 @@ A full review of 0.8.1 (interface, behaviour, performance, security and accessib
 ### Fixed
 
 - **A tool no longer cleans what you excluded.** A cache cleaned by npm, pnpm, yarn, uv, pip or dotnet that holds an
-  excluded or protected folder is left out, with its reason, in the app, in `spacewise-cli` and in scheduled cleanups.
+  excluded or protected folder is left out, with its reason, in the app, in `spacewise-cli` and in scheduled cleanups. The
+  folder is read again from the drive right before the tool starts, and before an administrator cleanup, so what you
+  created or excluded after the scan counts too.
 - **Duplicates no longer sends away the last good copy.** The copy that stays is checked again: if it changed since the
   search, nothing is sent.
 - **A disconnected drive no longer costs you all the settings.** A marker whose folder is missing only switches its own
@@ -46,7 +50,9 @@ A full review of 0.8.1 (interface, behaviour, performance, security and accessib
 - **Scheduling sees every cleanup of the scan**, not only the 200 largest.
 - **Cleanup no longer loses its progress screen or starts on its own** when a preparation finished late.
 - **One item that is gone no longer blocks the whole preview**, and a path of more than 260 characters opens.
-- **Documents, Desktop, Pictures, Videos, Music and Downloads are protected where they really are** when they were moved.
+- **Documents, Desktop, Pictures, Videos, Music and Downloads are protected where they really are** when they were moved,
+  also behind a junction.
+- **Cancelling the uninstaller no longer removes the scheduled tasks.** They were removed before it asked to close the app.
 - **The installed version leaves the scheduled tasks of a portable copy alone.**
 - **Approving a braked task again releases it.**
 - **"Free up space" on a cloud folder with thousands of files is fast.**

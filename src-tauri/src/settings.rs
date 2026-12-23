@@ -573,6 +573,89 @@ mod tests {
         }
     }
 
+    // Audit 0.8.1, REQ-023 with REQ-009: a marker inside a Documents folder moved to another disk
+    // keeps the exclusions and the updates switch, and disables only the rules of that marker.
+    #[test]
+    fn a_marker_inside_a_moved_documents_folder_only_disables_its_own_rules() {
+        use spacewise_rules::normalize::{NoShortNames, UnicodeUpCase};
+        use spacewise_rules::protected::FixedPersonalFolders;
+        use spacewise_rules::resolve::{DisabledReason, RootProblem};
+
+        const MOVED: &str = r"D:\Datos\Mis documentos";
+        const INSIDE: &str = r"D:\Datos\Mis documentos\Projects";
+        let env = MapEnv::new(&[
+            ("USERPROFILE", r"C:\Users\usuario"),
+            ("SystemRoot", r"C:\Windows"),
+            ("LOCALAPPDATA", r"C:\Users\usuario\AppData\Local"),
+        ]);
+        let protected = ProtectedSet::build_with_folders(
+            &env,
+            &FixedSyncRoots::default(),
+            &FixedPersonalFolders(vec![MOVED.to_owned()]),
+            Box::new(UnicodeUpCase),
+            Box::new(NoShortNames),
+        );
+        let moved =
+            ValidationContext::new(Box::new(env), protected, Box::new(FakeProbe(vec![INSIDE])));
+
+        let dir = tempfile::tempdir().unwrap();
+        let path = write(
+            dir.path(),
+            br#"{"version":7,"markers":{"Projects":"D:\\Datos\\Mis documentos\\Projects"},"updates_enabled":false,"exclusions":["D:\\keep"]}"#,
+        );
+        let out = load(&path);
+        assert_eq!(out.rejected, None);
+        assert!(!out.settings.updates_enabled);
+        assert_eq!(out.settings.exclusions, [r"D:\keep"]);
+        assert!(matches!(
+            validate(&out.settings, &moved),
+            Err(SettingsError::MarkerRejected { .. })
+        ));
+
+        let resolver = |markers: &MarkerSettings| {
+            Resolver::new(
+                moved.env.as_ref(),
+                &moved.protected,
+                moved.probe.as_ref(),
+                markers,
+            )
+        };
+        let configured = MarkerSettings::from_names(
+            out.settings
+                .markers
+                .iter()
+                .map(|(name, value)| (name.as_str(), value.as_str())),
+        );
+        let (with, without) = (resolver(&configured), resolver(&MarkerSettings::new()));
+        let rules = spacewise_rules::load::load_embedded().unwrap();
+        let mut disabled = 0;
+        for pattern in rules.active().flat_map(|rule| &rule.path_patterns) {
+            let result = with.resolve(pattern).map(drop);
+            if pattern.starts_with("{Projects}") {
+                assert_eq!(
+                    result,
+                    Err(DisabledReason::UnsafeMarker {
+                        marker: Marker::Projects,
+                        problem: RootProblem::InsideProtected,
+                    }),
+                    "{pattern}"
+                );
+                disabled += 1;
+            } else {
+                assert_eq!(result, without.resolve(pattern).map(drop), "{pattern}");
+            }
+        }
+        assert!(disabled > 0, "the seed has rules built on the marker");
+
+        // The rest can still be changed and saved with that marker in place.
+        let changed = Settings {
+            theme: Theme::Dark,
+            ..out.settings.clone()
+        };
+        save(&path, &changed, &moved, false).unwrap();
+        assert_eq!(load(&path).settings, changed);
+    }
+
     // REQ-079: a newer format version opens read-only and is not rewritten.
     #[test]
     fn newer_version_is_read_only_and_not_rewritten() {

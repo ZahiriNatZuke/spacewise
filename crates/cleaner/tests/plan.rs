@@ -39,7 +39,7 @@ use spacewise_rules::candidates::Candidate;
 use spacewise_rules::estimate::Estimate;
 use spacewise_rules::ffi::system::{SystemShortNames, SystemUpCase};
 use spacewise_rules::model::{Method, Risk};
-use spacewise_rules::policy::Actionability;
+use spacewise_rules::policy::{self, Actionability};
 use spacewise_rules::protected::{FixedSyncRoots, MapEnv, ProtectedSet};
 use spacewise_scanner::volumes::{Volume, VolumeClass, VolumeMedia};
 use spacewise_testkit::tree::SyntheticTree;
@@ -415,6 +415,56 @@ fn only_the_chosen_items_run_and_permanent_needs_the_backend_confirmation() {
     assert!(!calls[1].2);
     assert_eq!(report.items[0].action, PlannedAction::PermanentDelete);
     assert_eq!(fake.commands.get(), 0);
+}
+
+// --- audit 0.8.1, REQ-012: the pnpm metadata cache is a folder, not a tool command ---
+
+#[test]
+fn req012_the_pnpm_metadata_cache_plans_as_a_folder_for_the_recycle_bin() {
+    let e = env();
+    e.tree.file("pnpm-cache/metadata/a.json", b"{}").unwrap();
+    let folder = e.tree.path("pnpm-cache");
+    let permanent = policy::permanent_delete_allowed("pnpm-metadata-cache", VolumeClass::Fixed);
+    let mut cache = candidate(
+        "pnpm-metadata-cache",
+        &folder,
+        4096,
+        Method::Delete,
+        permanent,
+    );
+    cache.risk = Risk::Review;
+
+    let mut b = PlanBuilder::new();
+    b.add_file_probing(&cache, &e.tree.root().to_string_lossy())
+        .unwrap();
+    let items = b.build();
+    assert_eq!(items.len(), 1);
+    assert_eq!(items[0].method, Method::Delete);
+    assert!(items[0].command.is_none(), "no tool runs for it");
+    assert_eq!(items[0].path, folder.to_string_lossy());
+    assert_eq!(items[0].default_action(), PlannedAction::Recycle);
+    assert!(!items[0].permanent_allowed);
+
+    let fake = Fake::new();
+    let cleaner = Cleaner::new(&e.lock, &e.log, &fake);
+    let id = cleaner.plans.insert(items);
+    let refused = cleaner.confirm(&request(&id, &[0], &[0]), &CancelToken::new());
+    assert!(
+        matches!(
+            refused,
+            Err(ConfirmError::Rejected(
+                RejectedRequest::PermanentNotOffered(0)
+            ))
+        ),
+        "{refused:?}"
+    );
+    assert_eq!(fake.calls(), 0);
+
+    cleaner
+        .confirm(&request(&id, &[0], &[]), &CancelToken::new())
+        .unwrap();
+    assert_eq!(fake.files.borrow()[0].1, Requested::Recycle);
+    assert_eq!((fake.calls(), fake.commands.get()), (1, 0));
 }
 
 // --- REQ-027: dry-run ---

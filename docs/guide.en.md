@@ -233,6 +233,8 @@ The **This is what will be cleaned** screen shows the exact list. Nothing has be
 - **See files** opens the list of files of a cleanup, by folder and with a search box. If a file frees nothing, it says
   why: protected, only in the cloud or shared with another folder. When a tool does the cleaning there is no list, because
   the tool decides what is not needed.
+- A cleanup done by a tool is left out, with its reason, when its folder holds something you excluded or a protected
+  place (a personal or a cloud folder): the tool empties the whole folder and could not spare it.
 - **Details** shows how it is cleaned, the folders and, if it uses a tool, the **exact command**.
 - **Remove** leaves a cleanup out, and **Back to choosing** keeps what you had ticked.
 - **Simulate without deleting** checks everything without changing anything.

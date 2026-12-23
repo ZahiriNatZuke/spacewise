@@ -162,6 +162,7 @@ A tela **Isto é o que será limpo** mostra a lista exata. Ainda não foi apagad
 
 - No alto, dois números separados: o que **Vai para a Lixeira** e o que ficará **Liberado quando você confirmar**.
 - **Ver arquivos** abre a lista de arquivos de uma limpeza, por pasta e com uma caixa de busca. Se um arquivo não libera nada, ela diz por quê: protegido, só na nuvem ou compartilhado com outra pasta. Quando uma ferramenta faz a limpeza, não há lista, porque a ferramenta decide o que não é necessário.
+- Uma limpeza feita por uma ferramenta fica de fora, com o motivo, se dentro da pasta dela houver algo que você excluiu ou um lugar protegido (uma pasta pessoal ou da nuvem): a ferramenta esvazia a pasta inteira e não saberia poupá-lo.
 - **Detalhes** mostra como é limpo, as pastas e, se usa uma ferramenta, o **comando exato**.
 - **Remover** deixa uma limpeza de fora, e **Voltar à escolha** mantém o que você tinha marcado.
 - **Simular sem apagar** confere tudo sem mudar nada.

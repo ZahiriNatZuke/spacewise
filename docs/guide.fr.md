@@ -235,6 +235,8 @@ L’écran **Voici ce qui sera nettoyé** montre la liste exacte. Rien n’a enc
 - **Voir les fichiers** ouvre la liste des fichiers d’un nettoyage, par dossier et avec une zone de recherche. Si un fichier ne libère rien, elle dit
   pourquoi : protégé, uniquement dans le cloud ou partagé avec un autre dossier. Quand c’est un outil qui nettoie, il n’y a pas de liste, parce que
   l’outil décide de ce qui est inutile.
+- Un nettoyage fait par un outil est laissé de côté, avec son motif, si son dossier contient un élément que vous avez exclu
+  ou un emplacement protégé (un dossier personnel ou du cloud) : l’outil vide tout le dossier et ne saurait pas l’épargner.
 - **Détails** montre comment c’est nettoyé, les dossiers et, s’il utilise un outil, la **commande exacte**.
 - **Retirer** laisse un nettoyage de côté, et **Retour au choix** conserve ce que vous aviez coché.
 - **Simuler sans supprimer** vérifie tout sans rien changer.

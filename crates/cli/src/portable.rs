@@ -17,6 +17,11 @@ use crate::{Command, tasks};
 pub const REFUSAL: &str =
     "this is the portable version: scheduled tasks need the installed version; nothing was touched";
 
+/// Usage error of `data` in a portable copy (REQ-030): only the uninstaller of the installed
+/// version calls it.
+pub const DATA_REFUSAL: &str =
+    "this is the portable version: delete its data from the app; nothing was touched";
+
 /// Usage error of a scheduled run of a portable CLI that is not on a fixed drive (REQ-100).
 pub const NOT_ON_FIXED_DRIVE: &str = "this portable copy is not on a fixed drive: scheduled tasks only run from a fixed drive; nothing was touched";
 
@@ -29,6 +34,7 @@ pub fn refusal(command: &Command, installed: bool, on_fixed_drive: bool) -> Opti
     }
     match command {
         Command::Tasks { .. } => Some(REFUSAL),
+        Command::Data { .. } => Some(DATA_REFUSAL),
         Command::Clean(args) if args.task.is_some() && !on_fixed_drive => Some(NOT_ON_FIXED_DRIVE),
         _ => None,
     }
@@ -107,6 +113,21 @@ mod tests {
         assert_eq!(
             refusal(&parse(&["clean", "--task", "t1"]), false, false),
             Some(NOT_ON_FIXED_DRIVE)
+        );
+    }
+
+    /// REQ-030: a portable copy never clears a data folder.
+    #[test]
+    fn portable_refuses_data_clear() {
+        for fixed in [false, true] {
+            assert_eq!(
+                refusal(&parse(&["data", "clear", "--yes"]), false, fixed),
+                Some(DATA_REFUSAL)
+            );
+        }
+        assert_eq!(
+            refusal(&parse(&["data", "clear", "--yes"]), true, false),
+            None
         );
     }
 

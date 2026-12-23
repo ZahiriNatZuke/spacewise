@@ -9,6 +9,7 @@
 
 mod bench;
 mod clean;
+mod data;
 mod diag;
 mod ffi;
 mod idle;
@@ -51,6 +52,11 @@ enum Command {
         #[command(subcommand)]
         command: tasks::TasksCommand,
     },
+    /// The data this copy keeps.
+    Data {
+        #[command(subcommand)]
+        command: data::DataCommand,
+    },
 }
 
 fn main() -> ExitCode {
@@ -87,8 +93,13 @@ fn main() -> ExitCode {
     if let Some(message) = portable::refusal(&cli.command, installed, services::on_fixed_drive()) {
         return usage(message);
     }
-    // Best effort: a log that cannot open never stops a command.
-    let _log = diag::init();
+    // Best effort: a log that cannot open never stops a command. `data` opens none: its file
+    // is inside the folder to empty.
+    let _log = if matches!(cli.command, Command::Data { .. }) {
+        None
+    } else {
+        diag::init()
+    };
     // REQ-072: every run but `wait-idle` keeps `cli-running` for its whole life, but only the
     // installed CLI: the installer waits for that one alone (REQ-079).
     let _running = if portable::holds_cli_running(installed) {
@@ -105,6 +116,7 @@ fn main() -> ExitCode {
         Command::Plan(args) => plan_command(&args),
         Command::Clean(args) => clean_command(&args),
         Command::WaitIdle(_) => ExitCode::FAILURE,
+        Command::Data { command } => data_command(&command),
         Command::Tasks { command } => {
             let scheduler = spacewise_scheduler::ComTaskScheduler::new();
             match portable::run_tasks(installed, &command, &scheduler, &mut std::io::stdout()) {
@@ -158,6 +170,31 @@ fn wait_idle(args: &idle::WaitIdleArgs) -> ExitCode {
     ExitCode::from(code)
 }
 
+fn data_command(command: &data::DataCommand) -> ExitCode {
+    let env = match services::system_data_env() {
+        Ok(d) => d,
+        Err(e) => return fail(&e),
+    };
+    match data::run(command, env.data_root()) {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(data::DataFail::Usage(m)) => usage(&m),
+        Err(data::DataFail::Failed(e)) => fail(&e),
+    }
+}
+
+/// A scheduled run that could not be set up: its result file and toast, the only way to see it.
+fn record_setup_failure(task_id: &str, error: &str) {
+    let Ok(data) = services::system_data_env() else {
+        return;
+    };
+    let language = spacewise_cleaner::language::Language::from_settings_or_system(
+        &data.data_root().join("settings.json"),
+    );
+    let store = spacewise_cleaner::scheduled_store::ScheduledStore::new(&data);
+    let _ =
+        scheduled::record_setup_failure(&store, task_id, error, language, &notify::ToastNotifier);
+}
+
 fn plan_command(args: &plan::PlanArgs) -> ExitCode {
     let data = match services::system_data_env() {
         Ok(d) => d,
@@ -181,7 +218,10 @@ fn clean_command(args: &clean::CleanArgs) -> ExitCode {
                 | spacewise_cleaner::scheduled_store::Outcome::Failed => ExitCode::FAILURE,
                 _ => ExitCode::SUCCESS,
             },
-            Err(e) => fail(&e),
+            Err(e) => {
+                record_setup_failure(id, &e);
+                fail(&e)
+            }
         };
     }
     let Some(plan_id) = args.plan_id.as_deref() else {

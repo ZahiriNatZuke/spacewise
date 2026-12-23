@@ -4,9 +4,12 @@
 //! "saltada: otra limpieza en curso", save the result, notify, touch nothing else), and only
 //! then read `history.json`, scan, apply the unattended policy and confirm. Nothing is written
 //! to stdout: the result goes to `scheduled\results\` and the summary to the notifier.
+//!
+//! A `started` result is saved as soon as the definition is read and the final one replaces it, so
+//! a run that Windows cuts short leaves a trace (REQ-022).
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use spacewise_cleaner::dry_run::ItemResult;
 use spacewise_cleaner::engine::{CancelToken, Cleaner, ConfirmError, ConfirmRequest};
@@ -29,7 +32,7 @@ use spacewise_rules::normalize::{ShortNames, UpCase};
 
 use crate::bench::normalize_target;
 use crate::clean::done_bytes;
-use crate::notify::summary;
+use crate::notify::{Notifier, summary};
 use crate::plan::{build_items, scan_target};
 use crate::services::Services;
 
@@ -97,22 +100,27 @@ pub fn run_task(task_id: &str, svc: &Services<'_>) -> TaskResult {
             };
             let mut r = TaskResult::new(task_id, &started, TaskMode::ScanOnly, outcome);
             r.reason = Some(store_reason(svc.language, &e));
-            return finish(&store, svc, r);
+            return finish(&store, svc.language, svc.notifier, None, r);
         }
     };
-    let mut result = TaskResult::new(&task.id, &started, task.mode, Outcome::Failed);
+    let mut result = TaskResult::new(&task.id, &started, task.mode, Outcome::Started);
     result.log_ref = Some(svc.log.dir().to_string_lossy().into_owned());
+    // Best effort: if it cannot be written, the final result says so when it cannot either.
+    let file = store.write_result(&result).ok();
+    result.outcome = Outcome::Failed;
+    let done =
+        |result: TaskResult| finish(&store, svc.language, svc.notifier, file.as_deref(), result);
 
     let guard = match svc.lock.try_acquire() {
         Ok(TryAcquire::Acquired(g)) => g,
         Ok(TryAcquire::Busy) => {
             result.outcome = Outcome::Skipped;
             result.reason = Some(busy_reason(svc.language));
-            return finish(&store, svc, result);
+            return done(result);
         }
         Err(e) => {
             result.reason = Some(technical(svc.language, &e.to_string()));
-            return finish(&store, svc, result);
+            return done(result);
         }
     };
     if guard.was_abandoned() {
@@ -130,7 +138,22 @@ pub fn run_task(task_id: &str, svc: &Services<'_>) -> TaskResult {
         result.reason = Some(reason);
     }
     drop(guard);
-    finish(&store, svc, result)
+    done(result)
+}
+
+/// A run whose services could not be set up (settings that cannot be read, say): saves a
+/// `Failed` result with the reason and notifies, since stderr goes nowhere (REQ-021).
+pub fn record_setup_failure(
+    store: &ScheduledStore,
+    task_id: &str,
+    error: &str,
+    lang: Language,
+    notifier: &dyn Notifier,
+) -> TaskResult {
+    let mode = store.load_task(task_id).map(|t| t.mode).unwrap_or_default();
+    let mut result = TaskResult::new(task_id, &utc_now(), mode, Outcome::Failed);
+    result.reason = Some(technical(lang, error));
+    finish(store, lang, notifier, None, result)
 }
 
 /// The task id of a `--task <id>` / `--task=<id>` argument, when it is a valid id. Used only when
@@ -164,16 +187,27 @@ pub fn record_usage_failure(
     store.write_result(&result).map(|_| ())
 }
 
-fn finish(store: &ScheduledStore, svc: &Services<'_>, mut result: TaskResult) -> TaskResult {
-    if let Err(e) = store.write_result(&result) {
+/// Saves the final result (over `file`, the `started` one of this run) and notifies.
+fn finish(
+    store: &ScheduledStore,
+    lang: Language,
+    notifier: &dyn Notifier,
+    file: Option<&Path>,
+    mut result: TaskResult,
+) -> TaskResult {
+    let saved = match file {
+        Some(path) => store.rewrite_result(path, &result),
+        None => store.write_result(&result).map(|_| ()),
+    };
+    if let Err(e) = saved {
         result.warnings.push(text(
-            svc.language,
+            lang,
             "task.result_not_saved",
             &[("error", &e.to_string())],
         ));
     }
-    let (title, body) = summary(&result, svc.language);
-    svc.notifier.notify(&title, &body);
+    let (title, body) = summary(&result, lang);
+    notifier.notify(&title, &body);
     result
 }
 
@@ -374,8 +408,20 @@ fn execute(
                 | ItemResult::ContentsMovedToRecycleBin { .. }
                 | ItemResult::Freed { .. }
                 | ItemResult::PartiallyFreed { .. }
-                | ItemResult::CommandRan { .. }
+                | ItemResult::CommandRan {
+                    exit_code: Some(0),
+                    timed_out: false,
+                    ..
+                }
         );
+        // A tool that ended with an error or was stopped did not clean (REQ-020).
+        if !done && matches!(item.result, ItemResult::CommandRan { .. }) {
+            result.warnings.push(text(
+                svc.language,
+                "task.tool_failed",
+                &[("rule_id", &item.rule_id)],
+            ));
+        }
         if done {
             result.items_done += 1;
         } else {

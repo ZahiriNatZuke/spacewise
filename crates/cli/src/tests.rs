@@ -43,7 +43,7 @@ use crate::notify::RecordingNotifier;
 use crate::plan::{
     Built, LoadError, PlanArgs, RuleEnv, build_items, is_plan_id, load_plan, plans_dir, scan_target,
 };
-use crate::scheduled::{busy_reason, run_task};
+use crate::scheduled::{busy_reason, record_setup_failure, run_task};
 use crate::services::Services;
 
 // --- doubles ---------------------------------------------------------------------------------
@@ -57,11 +57,20 @@ struct FakeExecutor {
     refuse: Vec<String>,
     /// Entries of a folder that go when another one, in use, stays.
     only: Vec<PathBuf>,
+    /// Exit code and «timed out» of a command; `None`: it ends well.
+    command_end: Option<(Option<u32>, bool)>,
+    /// Results folder to look into while an item is being cleaned.
+    watch: Option<PathBuf>,
+    /// What that folder held then: file name and text.
+    during: RefCell<Vec<(String, String)>>,
 }
 
 impl Executor for FakeExecutor {
     fn clean_file(&self, item: &PlannedItem, _order: &Order<'_>) -> CleanOutcome {
         self.cleaned.borrow_mut().push(item.path.clone());
+        if let Some(dir) = &self.watch {
+            *self.during.borrow_mut() = result_files(dir);
+        }
         if self.refuse.iter().any(|r| item.path.contains(r.as_str())) {
             return CleanOutcome::Rejected(RejectReason::Protected);
         }
@@ -90,9 +99,10 @@ impl Executor for FakeExecutor {
         self.commands
             .borrow_mut()
             .push(command.command_line.clone());
+        let (exit_code, timed_out) = self.command_end.unwrap_or((Some(0), false));
         Ok(RunOutcome {
-            exit_code: Some(0),
-            timed_out: false,
+            exit_code,
+            timed_out,
             stdout: String::new(),
             stderr: String::new(),
             truncated: false,
@@ -278,6 +288,21 @@ impl Fx {
     fn history_path(&self) -> PathBuf {
         self.store().history_path()
     }
+}
+
+/// Name and text of every file of a results folder.
+fn result_files(dir: &Path) -> Vec<(String, String)> {
+    let Ok(read) = fs::read_dir(dir) else {
+        return Vec::new();
+    };
+    read.map(|e| {
+        let e = e.unwrap();
+        (
+            e.file_name().to_string_lossy().into_owned(),
+            fs::read_to_string(e.path()).unwrap(),
+        )
+    })
+    .collect()
 }
 
 fn exists(p: &Path) -> bool {
@@ -1193,4 +1218,242 @@ fn the_unattended_run_keeps_protected_entries_inside_a_candidate() {
     assert_eq!(fs::read(&head).unwrap().len(), 20);
     assert!(exists(&env), "`.env` stays");
     assert!(exists(a.parent().unwrap()), "the rule root stays");
+}
+
+// --- tools with something left out inside (audit 0.8.1) -------------------------------------------
+
+/// Runs `f` with a runner that finds a fake, verified `dotnet.exe` on a private PATH.
+fn with_dotnet<R>(fx: &Fx, f: impl FnOnce(&Runner<'_>) -> R) -> R {
+    let bin = fx.tree.dir("bin").unwrap();
+    fs::write(bin.join("dotnet.exe"), b"MZ placeholder").unwrap();
+    let host = HostEnv::from_vars([("PATH", bin.as_os_str())]);
+    let verifier = Fixed(VerificationStatus::Verified);
+    let runner = Runner::new(
+        &host,
+        Resolver::new(host.search_path(), &[]),
+        &verifier,
+        RunConfig::default(),
+    );
+    f(&runner)
+}
+
+fn exclude(fx: &Fx, rel: &str) -> spacewise_rules::exclusions::ExclusionSet {
+    let path = fx.tree.root().join(rel).to_string_lossy().into_owned();
+    spacewise_rules::exclusions::ExclusionSet::compile(
+        &[path],
+        &MapEnv::new(&[]),
+        &UnicodeUpCase,
+        &NoShortNames,
+    )
+    .unwrap()
+}
+
+/// What `plan`, `clean <plan_id>` and a scheduled task do with `nuget-cache` once `change` puts
+/// something that must stay inside the folder, after the plan and the approval were saved.
+fn assert_tool_left_out(change: impl FnOnce(&mut Fx), reason: &str) {
+    let mut fx = Fx::new();
+    fx.tree
+        .file(r"usuario\.nuget\packages\otro\a.bin", &vec![7u8; 30 * KB])
+        .unwrap();
+    fx.tree
+        .file(r"usuario\.nuget\packages\mipaquete\b.bin", &vec![7u8; KB])
+        .unwrap();
+    let plan_id = with_dotnet(&fx, |runner| {
+        let mut task = fx.task("nuget", TaskMode::Clean, &["nuget-cache"]);
+        fx.approve(&mut task, Some(runner));
+        fx.write_tasks(&[task]);
+        let out = crate::plan::run(
+            &PlanArgs {
+                target: fx.target(),
+            },
+            &fx.rules,
+            Some(runner),
+            fx.data.data_root(),
+        )
+        .unwrap();
+        assert!(
+            out.items.iter().any(|i| i.rule_id == "nuget-cache"),
+            "{:?}",
+            out.warnings
+        );
+        out.plan_id
+    });
+    change(&mut fx);
+    let left_out =
+        |w: &String| w.contains("nuget-cache") && w.contains(&format!("left out ({reason})"));
+    with_dotnet(&fx, |runner| {
+        let scanned = scan_target(&fx.target()).unwrap();
+        let built = build_items(&scanned, &fx.rules, Some(runner), None).unwrap();
+        assert!(
+            built.items.iter().all(|i| i.rule_id != "nuget-cache"),
+            "{:?}",
+            built.items
+        );
+        assert!(built.warnings.iter().any(left_out), "{:?}", built.warnings);
+
+        let saved = load_plan(fx.data.data_root(), &plan_id, Some(runner), &fx.rules).unwrap();
+        assert!(saved.items.is_empty(), "{:?}", saved.items);
+        assert!(saved.warnings.iter().any(left_out), "{:?}", saved.warnings);
+        let done = run_plan(&plan_id, false, &fx.services(Some(runner)));
+        assert!(matches!(done, Err(CleanFail::Other(_))), "{done:?}");
+
+        let result = run_task("nuget", &fx.services(Some(runner)));
+        assert!(
+            result.warnings.iter().any(left_out),
+            "{:?}",
+            result.warnings
+        );
+        assert_eq!(result.items_done, 0, "{result:?}");
+    });
+    assert!(
+        fx.exec.commands.borrow().is_empty(),
+        "the tool must not run: {:?}",
+        fx.exec.commands.borrow()
+    );
+}
+
+/// REQ-001: a tool cannot spare what the user excluded inside its folder, so it does not run.
+#[test]
+fn a_tool_with_an_exclusion_inside_is_left_out() {
+    assert_tool_left_out(
+        |fx| fx.rules.exclusions = exclude(fx, r"usuario\.nuget\packages\mipaquete"),
+        "excluded_inside",
+    );
+}
+
+/// REQ-001: the same with a protected entry inside.
+#[test]
+fn a_tool_with_a_protected_entry_inside_is_left_out() {
+    assert_tool_left_out(
+        |fx| {
+            fx.tree
+                .file(r"usuario\.nuget\packages\mipaquete\.env", b"x")
+                .unwrap();
+        },
+        "protected_inside",
+    );
+}
+
+/// REQ-020: a tool that ends with an error or is stopped is skipped, with a warning that names
+/// the rule.
+#[test]
+fn a_tool_that_fails_in_a_task_counts_as_skipped() {
+    for end in [(Some(1), false), (Some(0), true), (None, false)] {
+        let fx = Fx::with_executor(FakeExecutor {
+            command_end: Some(end),
+            ..FakeExecutor::default()
+        });
+        fx.tree
+            .file(r"usuario\.nuget\packages\otro\a.bin", &vec![7u8; 30 * KB])
+            .unwrap();
+        let result = with_dotnet(&fx, |runner| {
+            let mut task = fx.task("fails", TaskMode::Clean, &["nuget-cache"]);
+            fx.approve(&mut task, Some(runner));
+            fx.write_tasks(&[task]);
+            run_task("fails", &fx.services(Some(runner)))
+        });
+        assert_eq!(fx.exec.commands.borrow().len(), 1, "{result:?}");
+        assert_eq!(result.items_done, 0, "{end:?}: {result:?}");
+        assert_eq!(result.items_skipped, 1, "{end:?}: {result:?}");
+        assert!(
+            result
+                .warnings
+                .iter()
+                .any(|w| w.contains("nuget-cache") && w.contains("error")),
+            "{end:?}: {:?}",
+            result.warnings
+        );
+    }
+}
+
+/// REQ-022: the run leaves a `started` result from the beginning and the final one replaces it
+/// in the same file.
+#[test]
+fn a_run_writes_started_first_and_overwrites_that_file_at_the_end() {
+    let mut fx = Fx::new();
+    fx.local_file(r"CrashDumps\a.dmp", 8 * KB);
+    fx.write_tasks(&[fx.approved_task("daily", &["crashdumps"])]);
+    let dir = fx.store().results_dir();
+    fx.exec.watch = Some(dir.clone());
+
+    let r = run_task("daily", &fx.services(None));
+    assert_eq!(r.outcome, Outcome::Cleaned, "{r:?}");
+
+    let during = fx.exec.during.borrow();
+    assert_eq!(during.len(), 1, "{during:?}");
+    let started: TaskResult = serde_json::from_str(&during[0].1).unwrap();
+    assert_eq!(started.outcome, Outcome::Started);
+    assert_eq!(started.started_utc, r.started_utc);
+    assert_eq!(started.mode, TaskMode::Clean);
+
+    let after = result_files(&dir);
+    assert_eq!(after.len(), 1, "{after:?}");
+    assert_eq!(after[0].0, during[0].0, "the same file");
+    assert_eq!(serde_json::from_str::<TaskResult>(&after[0].1).unwrap(), r);
+}
+
+/// REQ-054: tasks are edited in Cleanup, so no notice of a task sends to Settings.
+#[test]
+fn no_task_text_sends_to_settings() {
+    for (catalog, settings, cleanup) in [
+        (
+            include_str!("../../cleaner/src/texts/es.json"),
+            "Ajustes",
+            "Limpieza → Programar…",
+        ),
+        (
+            include_str!("../../cleaner/src/texts/en.json"),
+            "Settings",
+            "Cleanup → Schedule…",
+        ),
+        (
+            include_str!("../../cleaner/src/texts/pt.json"),
+            "Configurações",
+            "Limpeza → Agendar…",
+        ),
+        (
+            include_str!("../../cleaner/src/texts/fr.json"),
+            "Paramètres",
+            "Nettoyage → Planifier…",
+        ),
+        (
+            include_str!("../../cleaner/src/texts/it.json"),
+            "Impostazioni",
+            "Pulizia → Pianifica…",
+        ),
+    ] {
+        let texts: std::collections::BTreeMap<String, String> =
+            serde_json::from_str(catalog).unwrap();
+        for (key, text) in texts.iter().filter(|(k, _)| k.starts_with("task.")) {
+            assert!(!text.contains(settings), "{key}: {text}");
+        }
+        for key in ["task.needs_approval", "task.brake", "task.unreadable"] {
+            assert!(texts[key].contains(cleanup), "{key}: {}", texts[key]);
+        }
+    }
+}
+
+/// REQ-021: settings that cannot be read stop the run before the engine, and still leave a
+/// `Failed` result with the reason and a notice.
+#[test]
+fn a_run_that_cannot_be_set_up_leaves_a_failed_result() {
+    let fx = Fx::new();
+    fx.write_tasks(&[fx.task("daily", TaskMode::Clean, &["crashdumps"])]);
+    let settings = fx.data.data_root().join("settings.json");
+    fs::write(&settings, b"{ not json").unwrap();
+    let error = RuleEnv::system(&settings).err().expect("unreadable");
+
+    let r = record_setup_failure(
+        &fx.store(),
+        "daily",
+        &error,
+        spacewise_cleaner::language::Language::Es,
+        &fx.notifier,
+    );
+
+    assert_eq!(r.outcome, Outcome::Failed);
+    assert_eq!(r.mode, TaskMode::Clean);
+    assert!(r.reason.as_deref().unwrap().contains(&error), "{r:?}");
+    assert_eq!(fx.store().latest_result("daily").unwrap(), Some(r));
+    assert_eq!(fx.notifier.received.borrow().len(), 1);
 }

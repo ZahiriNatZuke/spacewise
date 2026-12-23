@@ -1059,7 +1059,7 @@
       "windowsError": "Windows devolvió un error",
       "diskFull": "el disco está lleno",
       "driveGone": "el disco ya no está conectado",
-      "keptCopy": "la copia que se iba a quedar ya no está",
+      "keptCopy": "la copia que se iba a quedar ya no está o cambió",
       "toolError": "la herramienta terminó con un error"
     },
     "export": "Exportar registro…",

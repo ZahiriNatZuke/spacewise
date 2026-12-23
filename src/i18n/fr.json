@@ -1059,7 +1059,7 @@
       "windowsError": "Windows a renvoyé une erreur",
       "diskFull": "le disque est plein",
       "driveGone": "le disque n’est plus connecté",
-      "keptCopy": "la copie qui devait rester n’est plus là",
+      "keptCopy": "la copie qui devait rester n’est plus là ou a changé",
       "toolError": "l’outil s’est terminé avec une erreur"
     },
     "export": "Exporter le journal…",

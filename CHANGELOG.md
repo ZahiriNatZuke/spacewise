@@ -19,7 +19,8 @@ A full review of 0.8.1 (interface, behaviour, performance, security and accessib
   alone, and it is checked again right before cleaning.
 - **Three cache cleanups reach less.** JetBrains: only caches, indexes, logs and temporary files, never the local history or
   the plugins. Microsoft Teams: only its browser caches. VS Code: its workspace state (with the chat histories) is now a
-  cleanup of its own that asks to be reviewed and only goes to the Recycle Bin.
+  cleanup of its own that asks to be reviewed and only goes to the Recycle Bin. A scheduled task that cleaned one of the
+  three skips the folders it no longer knows, and says so, until you save it again.
 - **The pnpm metadata cache is a cleanup of its own**, sent to the Recycle Bin as a folder. Choosing it no longer runs
   `pnpm store prune` on a store you did not choose.
 - **Closing the window during a cleanup asks first**: keep cleaning, or stop and close. The same while it frees up space
@@ -40,8 +41,8 @@ A full review of 0.8.1 (interface, behaviour, performance, security and accessib
 ### Fixed
 
 - **A tool no longer cleans what you excluded.** A cache cleaned by npm, pnpm, yarn, uv, pip or dotnet that holds a
-  folder you excluded, or a protected place such as a personal or a cloud folder, is left out, with its reason, in the
-  app, in `spacewise-cli` and in scheduled cleanups. The
+  folder you excluded is left out, with its reason, in the app, in `spacewise-cli` and in scheduled cleanups. One that
+  holds a protected place, such as a personal or a cloud folder, is not offered. The
   folder is read again from the drive right before the tool starts, and before an administrator cleanup, so what you
   created or excluded after the scan counts too.
 - **Duplicates no longer sends away the last good copy.** The copy that stays is checked again: if it changed since the

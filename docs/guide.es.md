@@ -236,8 +236,9 @@ La pantalla **Esto es lo que se va a limpiar** enseña la lista exacta. Todavía
 - **Ver archivos** abre la lista de archivos de una limpieza, por carpetas y con buscador. Si uno no aporta espacio, dice
   por qué: protegido, solo en la nube o compartido con otra carpeta. Cuando limpia una herramienta no hay lista, porque
   es ella quien decide qué sobra.
-- Una limpieza que hace una herramienta se queda fuera, con su motivo, si dentro de su carpeta hay algo que excluiste o un
-  lugar protegido (una carpeta personal o de la nube): la herramienta vacía la carpeta entera y no sabría respetarlo.
+- Una limpieza que hace una herramienta se queda fuera, con su motivo, si dentro de su carpeta hay algo que excluiste: la
+  herramienta vacía la carpeta entera y no sabría respetarlo. Si dentro hay un lugar protegido (una carpeta personal o de
+  la nube), esa limpieza no se ofrece.
 - **Detalles** enseña cómo se limpia, las carpetas y, si usa una herramienta, el **comando exacto**.
 - **Quitar** deja fuera una limpieza, y **Volver a elegir** conserva lo que tenías marcado.
 - **Simular sin borrar** comprueba todo sin cambiar nada.

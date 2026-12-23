@@ -1059,7 +1059,7 @@
       "windowsError": "Windows returned an error",
       "diskFull": "the drive is full",
       "driveGone": "the drive is no longer connected",
-      "keptCopy": "the copy that was to stay is no longer there",
+      "keptCopy": "the copy that was to stay is no longer there, or it changed",
       "toolError": "the tool ended with an error"
     },
     "export": "Export log…",

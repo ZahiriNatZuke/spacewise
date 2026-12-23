@@ -245,8 +245,9 @@ La schermata **Ecco cosa verrà pulito** mostra l’elenco esatto. Non è ancora
 - **Vedi i file** apre l’elenco dei file di una pulizia, per cartella e con una casella di ricerca. Se un file non libera
   nulla, dice perché: protetto, solo nel cloud o condiviso con un’altra cartella. Quando a pulire è uno strumento non c’è
   elenco, perché lo strumento decide ciò che non serve.
-- Una pulizia fatta da uno strumento resta fuori, con il motivo, se nella sua cartella c’è qualcosa che hai escluso o un
-  luogo protetto (una cartella personale o del cloud): lo strumento svuota l’intera cartella e non saprebbe risparmiarlo.
+- Una pulizia fatta da uno strumento resta fuori, con il motivo, se nella sua cartella c’è qualcosa che hai escluso: lo
+  strumento svuota l’intera cartella e non saprebbe risparmiarlo. Se contiene un luogo protetto (una cartella personale
+  o del cloud), quella pulizia non viene proposta.
 - **Dettagli** mostra come si pulisce, le cartelle e, se usa uno strumento, il **comando esatto**.
 - **Rimuovi** lascia fuori una pulizia, e **Torna alla scelta** conserva ciò che avevi selezionato.
 - **Simula senza eliminare** controlla tutto senza cambiare nulla.

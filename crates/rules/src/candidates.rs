@@ -7,9 +7,11 @@
 //! data that comes from outside the rule.
 
 use std::collections::{HashMap, HashSet};
+use std::path::Path;
+use std::time::SystemTime;
 
 use rayon::prelude::*;
-use spacewise_scanner::tree::{NodeId, Tree};
+use spacewise_scanner::tree::{NodeFlags, NodeId, Tree};
 use spacewise_scanner::volumes::VolumeClass;
 
 use crate::elevated::{self, ElevatedAction};
@@ -22,6 +24,7 @@ use crate::normalize::NormalizedPath;
 use crate::normalize::UpCase;
 use crate::policy::{self, Actionability};
 use crate::protected::ProtectedSet;
+use crate::recent::{Age, DateSource, KeepRecent, SystemDates};
 use crate::resolve::Resolver;
 
 /// One thing a rule proposes to clean.
@@ -106,14 +109,22 @@ impl PlanLayout {
     #[must_use]
     pub fn estimate_inputs(&self, candidates: &[Candidate]) -> (Vec<PlanRoot>, HashSet<NodeId>) {
         let run = || self.run.iter().filter_map(|&i| candidates.get(i));
-        let roots = run()
+        let roots: Vec<PlanRoot> = run()
             .map(|c| PlanRoot {
                 node: c.node,
                 tool: c.method == Method::Command,
             })
             .collect();
+        let own: HashSet<NodeId> = roots.iter().map(|r| r.node).collect();
         let left_out = run()
-            .flat_map(|c| c.protected_entries.iter().chain(&c.excluded_entries))
+            .flat_map(|c| {
+                // What one rule keeps for being recent is cleaned by another that designates it.
+                let recent = c.recent_entries.iter().filter(|n| !own.contains(n));
+                c.protected_entries
+                    .iter()
+                    .chain(&c.excluded_entries)
+                    .chain(recent)
+            })
             .copied()
             .collect();
         (roots, left_out)
@@ -269,8 +280,20 @@ pub fn build_candidates_with_stage(
     inputs: &CandidateInputs<'_, '_>,
     stage: &dyn Fn(CandidateStage),
 ) -> CandidateReport {
+    build_candidates_with_dates(inputs, stage, &SystemDates, SystemTime::now())
+}
+
+/// [`build_candidates_with_stage`] with another source of dates and another clock.
+#[must_use]
+pub fn build_candidates_with_dates(
+    inputs: &CandidateInputs<'_, '_>,
+    stage: &dyn Fn(CandidateStage),
+    dates: &dyn DateSource,
+    now: SystemTime,
+) -> CandidateReport {
     let mut report = CandidateReport::default();
     let mut seen: HashSet<(String, NodeId)> = HashSet::new();
+    let mut keep_recent: HashMap<String, KeepRecent> = HashMap::new();
     // Candidates in discovery order, with whether they are only shown over a protected path.
     let mut pending: Vec<(Candidate, bool)> = Vec::new();
 
@@ -296,6 +319,9 @@ pub fn build_candidates_with_stage(
         };
         // REQ-022/REQ-030: a rule the app can never run (informative or guide-only) is shown even
         // over a protected path; an executable rule never is.
+        if let Some(keep) = KeepRecent::of(rule, now) {
+            keep_recent.insert(rule.id.clone(), keep);
+        }
         let actionability = policy::classify(rule, inputs.volume);
         let view_only = actionability != Actionability::Executable;
         let patterns = rule
@@ -361,6 +387,11 @@ pub fn build_candidates_with_stage(
                         }
                     }
                 }
+                if rule.id == manifest::STEAM_DOWNLOADING
+                    && !manifest::is_steam_leftover(inputs.tree, node, inputs.upcase)
+                {
+                    continue;
+                }
                 if inputs.tree.logical(node) == 0 && inputs.tree.on_disk(node) == 0 {
                     continue;
                 }
@@ -414,6 +445,10 @@ pub fn build_candidates_with_stage(
             candidate.protected_inside = true;
             candidate.contents_only = true;
         }
+        if let Some(keep) = keep_recent.get(&candidate.rule_id) {
+            candidate.recent_entries =
+                recent_below(inputs, candidate.node, &excluded, dates, *keep);
+        }
     }
 
     // Closest candidate that holds each one (by discovery index).
@@ -421,6 +456,8 @@ pub fn build_candidates_with_stage(
     for (index, (candidate, _)) in pending.iter().enumerate() {
         by_node.entry(candidate.node).or_default().push(index);
     }
+    // Kept by the candidate around it for being recent: this one frees it on its own.
+    let mut kept_outside = vec![false; pending.len()];
     let container: Vec<Option<usize>> = pending
         .iter()
         .enumerate()
@@ -432,12 +469,16 @@ pub fn build_candidates_with_stage(
             if same.is_some() {
                 return same;
             }
-            let mut up = inputs.tree.parent(candidate.node);
-            while let Some(node) = up {
-                if let Some(first) = by_node.get(&node).and_then(|v| v.first()) {
-                    return Some(*first);
+            let mut below = candidate.node;
+            while let Some(node) = inputs.tree.parent(below) {
+                for &outer in by_node.get(&node).into_iter().flatten() {
+                    if pending[outer].0.recent_entries.contains(&below) {
+                        kept_outside[index] = true;
+                    } else {
+                        return Some(outer);
+                    }
                 }
-                up = inputs.tree.parent(node);
+                below = node;
             }
             None
         })
@@ -447,15 +488,19 @@ pub fn build_candidates_with_stage(
     // Outermost candidates are estimated together (a hardlink between them counts when all its
     // links are selected); nested ones on their own, so every candidate shows its own size.
     let joint: Vec<usize> = (0..pending.len())
-        .filter(|&i| container[i].is_none() && !pending[i].1)
+        .filter(|&i| container[i].is_none() && !pending[i].1 && !kept_outside[i])
         .collect();
+    let mut left_out = excluded.clone();
+    for &i in &joint {
+        left_out.extend(&pending[i].0.recent_entries);
+    }
     let roots: Vec<NodeId> = joint.iter().map(|&i| pending[i].0.node).collect();
     let mut estimates = vec![Estimate::default(); pending.len()];
     for (&i, estimate) in joint.iter().zip(estimate::estimate_selection_cancellable(
         inputs.tree,
         &roots,
         inputs.links,
-        &excluded,
+        &left_out,
         inputs.cancelled,
     )) {
         estimates[i] = estimate;
@@ -467,12 +512,23 @@ pub fn build_candidates_with_stage(
         if *on_protected {
             // Over a protected path nothing of the system is opened: size from the tree only.
             estimates[i] = estimate::estimate_from_tree(inputs.tree, candidate.node);
-        } else if container[i].is_some() {
+        } else if container[i].is_some() || kept_outside[i] {
+            let own: HashSet<NodeId>;
+            let left_out = if candidate.recent_entries.is_empty() {
+                &excluded
+            } else {
+                own = excluded
+                    .iter()
+                    .chain(&candidate.recent_entries)
+                    .copied()
+                    .collect();
+                &own
+            };
             estimates[i] = estimate::estimate_one_excluding(
                 inputs.tree,
                 candidate.node,
                 inputs.links,
-                &excluded,
+                left_out,
             );
         }
     }
@@ -506,6 +562,31 @@ pub fn build_candidates_with_stage(
         })
         .collect();
     report
+}
+
+/// The entries right below `node` that `keep` keeps. A protected or cloud entry stays anyway, so
+/// it is not looked at.
+fn recent_below(
+    inputs: &CandidateInputs<'_, '_>,
+    node: NodeId,
+    excluded: &HashSet<NodeId>,
+    dates: &dyn DateSource,
+    keep: KeepRecent,
+) -> Vec<NodeId> {
+    let entries: Vec<NodeId> = inputs
+        .tree
+        .children(node)
+        .filter(|id| {
+            !excluded.contains(id) && !inputs.tree.flags(*id).contains(NodeFlags::CLOUD_ONLY)
+        })
+        .collect();
+    entries
+        .into_par_iter()
+        .filter(|&id| {
+            let path = inputs.tree.path(id);
+            keep.age(dates, Path::new(&path), inputs.cancelled) == Age::Recent
+        })
+        .collect()
 }
 
 /// Adds to `excluded` the topmost protected entries below `node` (not `node` itself), lists

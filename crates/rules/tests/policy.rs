@@ -31,9 +31,9 @@ fn rule(id: &str) -> Rule {
 }
 
 #[test]
-fn req022_seed_has_31_actionable_30_executable_1_guide_13_elevated_4_informative() {
+fn req022_seed_has_33_actionable_32_executable_1_guide_13_elevated_4_informative() {
     let all = rules();
-    assert_eq!(all.len(), 48);
+    assert_eq!(all.len(), 50);
     let class = |r: &Rule| classify(r, VolumeClass::Fixed);
     let executable: Vec<&Rule> = all
         .iter()
@@ -48,7 +48,7 @@ fn req022_seed_has_31_actionable_30_executable_1_guide_13_elevated_4_informative
         .filter(|r| matches!(class(r), Actionability::Informative(_)))
         .count();
 
-    assert_eq!(executable.len(), 30);
+    assert_eq!(executable.len(), 32);
     assert_eq!(
         ids(executable
             .iter()
@@ -69,10 +69,10 @@ fn req022_seed_has_31_actionable_30_executable_1_guide_13_elevated_4_informative
             .iter()
             .filter(|r| matches!(r.method, Method::Delete | Method::Recycle))
             .count(),
-        23
+        25
     );
     assert_eq!(ids(guide.iter().copied()), set(&["recycle-bin"]));
-    assert_eq!(executable.len() + guide.len(), 31);
+    assert_eq!(executable.len() + guide.len(), 33);
     // With admin, only through the helper (REQ-093).
     let elevated = all
         .iter()

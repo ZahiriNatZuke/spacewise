@@ -29,7 +29,7 @@ pub enum ItemResult {
     ContentsMovedToRecycleBin {
         /// Entries sent (a subfolder sent whole counts once).
         recycled: u64,
-        /// Protected entries and cloud files left in place on purpose.
+        /// Protected or recent entries and cloud files left in place on purpose.
         kept: u64,
         /// Entries the Recycle Bin did not take, or not verifiably.
         failed: u64,
@@ -142,7 +142,7 @@ impl ItemResult {
             CleanOutcome::Recycled(RecycleOutcome::Contents(r)) => {
                 Self::ContentsMovedToRecycleBin {
                     recycled: r.recycled.len() as u64,
-                    kept: r.kept_protected + r.kept_cloud,
+                    kept: r.kept_protected + r.kept_cloud + r.kept_recent,
                     failed: r.not_recycled + r.unverified,
                     sent_paths: r.sent_paths,
                     kept_paths: r.kept_paths,
@@ -272,7 +272,7 @@ pub struct ItemReport {
     pub rule_id: String,
     /// Original path.
     pub path: String,
-    /// Bytes on disk the preview showed.
+    /// Bytes on disk the preview showed; in a dry-run, never more than what would go now.
     pub size_on_disk: u64,
     /// What the plan asked for.
     pub action: PlannedAction,

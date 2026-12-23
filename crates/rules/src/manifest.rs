@@ -4,9 +4,49 @@
 //! really there: `package.json` next to `node_modules`, `angular.json` next to `.angular`.
 //! A project rule whose matched folder is not in the table fails closed (no candidate).
 
-use spacewise_scanner::tree::{NodeId, Tree};
+use spacewise_scanner::tree::{NodeFlags, NodeId, Tree};
 
 use crate::normalize::UpCase;
+
+/// The rule of the unfinished Steam downloads.
+pub const STEAM_DOWNLOADING: &str = "steam-downloading";
+
+/// Name of the manifest that says the game of `steamapps\downloading\<folder>` is in the
+/// library; `None` when the folder is not named after an app id.
+#[must_use]
+pub fn steam_manifest(folder: &str) -> Option<String> {
+    let is_app_id = !folder.is_empty() && folder.bytes().all(|b| b.is_ascii_digit());
+    is_app_id.then(|| format!("appmanifest_{folder}.acf"))
+}
+
+/// Is `node` a `steamapps\downloading\<appid>` whose game is not in the library? Without a whole
+/// listing of `steamapps` nobody can tell, so it is not.
+#[must_use]
+pub fn is_steam_leftover(tree: &Tree, node: NodeId, upcase: &dyn UpCase) -> bool {
+    let Some(manifest) = steam_manifest(&tree.name_lossy(node)) else {
+        return false;
+    };
+    let Some(library) = tree
+        .parent(node)
+        .and_then(|downloading| tree.parent(downloading))
+    else {
+        return false;
+    };
+    let flags = tree.flags(library);
+    let listed = ![
+        NodeFlags::UNREADABLE,
+        NodeFlags::NOT_ENTERED,
+        NodeFlags::TRUNCATED,
+    ]
+    .into_iter()
+    .any(|mark| flags.contains(mark));
+    let manifest = upcase.upper(&manifest);
+    tree.is_dir(node)
+        && listed
+        && !tree
+            .children(library)
+            .any(|child| upcase.upper(&tree.name_lossy(child)) == manifest)
+}
 
 /// What a matched folder needs to be a generated folder of a real project.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

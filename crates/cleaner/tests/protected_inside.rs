@@ -104,7 +104,8 @@ fn assert_protected_intact(sandbox: &SandboxRoot) {
 
 fn order(requested: Requested) -> Order<'static> {
     Order {
-        rule_id: "user-temp",
+        // A rule that does not look at dates: the files of these tests are new.
+        rule_id: "crashdumps",
         requested,
         permanent_confirmed: requested == Requested::PermanentDelete,
     }

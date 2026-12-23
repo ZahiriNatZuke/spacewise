@@ -33,11 +33,11 @@ fn only_reason(set: &RuleSet) -> (&str, &str) {
 }
 
 #[test]
-fn real_seed_has_48_valid_rules_with_expected_command_split() {
+fn real_seed_has_50_valid_rules_with_expected_command_split() {
     let set = embedded();
     assert_eq!(set.disabled().count(), 0);
     let rules: Vec<_> = set.active().collect();
-    assert_eq!(rules.len(), 48);
+    assert_eq!(rules.len(), 50);
     assert_eq!(rules.iter().filter(|r| r.program.is_some()).count(), 7);
     assert_eq!(rules.iter().filter(|r| r.argv.is_some()).count(), 7);
     assert_eq!(rules.iter().filter(|r| r.guide_only).count(), 10);
@@ -125,7 +125,7 @@ fn one_broken_rule_is_disabled_and_the_rest_stay_active() {
     text.push_str(&broken);
     text.push(']');
     let set = load_seed_str(&text).expect("seed loads");
-    assert_eq!(set.active().count(), 48);
+    assert_eq!(set.active().count(), 50);
     let (id, reason) = only_reason(&set);
     assert_eq!(id, "broken");
     assert!(reason.contains("program"), "{reason}");
@@ -453,4 +453,99 @@ fn a_guide_needs_something_to_show_and_steps_go_in_pairs() {
         r#","steps_es":"pasos","steps_en":"steps""#
     )));
     assert!(!rejected(guide(r#","command":"wsl --shutdown""#)));
+}
+
+fn rule(id: &str) -> spacewise_rules::model::Rule {
+    embedded()
+        .active()
+        .find(|r| r.id == id)
+        .cloned()
+        .unwrap_or_else(|| panic!("{id} must be active"))
+}
+
+/// REQ-007: a cache rule reaches caches only, and what is not a cache has its own rule to review.
+#[test]
+fn cache_rules_leave_out_what_does_not_come_back() {
+    let vscode = rule("vscode-cache");
+    assert_eq!((vscode.risk, vscode.method), (Risk::Safe, Method::Delete));
+    assert!(vscode.regenerates);
+    assert_eq!(
+        vscode.path_patterns,
+        [r"%APPDATA%\Code\Cache", r"%APPDATA%\Code\CachedData"]
+    );
+    let state = rule("vscode-workspace-storage");
+    assert_eq!(state.risk, Risk::Review);
+    assert!(!state.regenerates);
+    assert_eq!(
+        state.path_patterns,
+        [r"%APPDATA%\Code\User\workspaceStorage"]
+    );
+
+    let chat = rule("chat-app-caches");
+    assert_eq!((chat.risk, chat.method), (Risk::Safe, Method::Delete));
+    let teams: Vec<&String> = chat
+        .path_patterns
+        .iter()
+        .filter(|p| p.contains("MSTeams"))
+        .collect();
+    assert_eq!(teams.len(), 3);
+    for p in teams {
+        let last = p.rsplit('\\').next().unwrap();
+        assert!(p.contains(r"\EBWebView\WV2Profile_*\"), "{p}");
+        assert!(["Cache", "Code Cache", "GPUCache"].contains(&last), "{p}");
+    }
+
+    let jetbrains = rule("jetbrains-caches");
+    assert_eq!(
+        (jetbrains.risk, jetbrains.method),
+        (Risk::Review, Method::Recycle)
+    );
+    let folders: Vec<&str> = jetbrains
+        .path_patterns
+        .iter()
+        .map(|p| p.strip_prefix(r"%LOCALAPPDATA%\JetBrains\*20*\").unwrap())
+        .collect();
+    assert_eq!(folders, ["caches", "index", "log", "tmp", "jcef_cache"]);
+}
+
+/// REQ-012: the metadata cache of pnpm is a folder of its own; the store rule only has stores.
+#[test]
+fn the_pnpm_metadata_cache_is_not_part_of_the_store_rule() {
+    let store = rule("pnpm-store-prune");
+    assert_eq!((store.risk, store.method), (Risk::Review, Method::Command));
+    assert_eq!(store.program, Some(ToolId::Pnpm));
+    assert_eq!(
+        store.path_patterns,
+        [r"%LOCALAPPDATA%\pnpm\store\v*", r"{Drive}\.pnpm-store\v*"]
+    );
+    let cache = rule("pnpm-metadata-cache");
+    assert_eq!((cache.risk, cache.method), (Risk::Review, Method::Delete));
+    assert!(cache.program.is_none() && cache.argv.is_none());
+    assert_eq!(cache.path_patterns, [r"%LOCALAPPDATA%\pnpm-cache"]);
+}
+
+/// REQ-003: only the user's temporary files are kept by age.
+#[test]
+fn only_user_temp_keeps_recent_entries() {
+    let kept: Vec<(String, u32)> = embedded()
+        .active()
+        .filter_map(|r| Some((r.id.clone(), r.keep_newer_than_hours?)))
+        .collect();
+    assert_eq!(kept, [("user-temp".to_owned(), 24)]);
+}
+
+#[test]
+fn keep_newer_than_hours_has_limits() {
+    let with = |hours: &str, pattern: &str| {
+        let text = delete_rule("r").replace("%TEMP%", pattern).replacen(
+            '{',
+            &format!(r#"{{"keep_newer_than_hours":{hours},"#),
+            1,
+        );
+        load_seed_str(&seed_with(&[text])).unwrap().active().count()
+    };
+    assert_eq!(with("24", "%TEMP%"), 1);
+    assert_eq!(with("0", "%TEMP%"), 0);
+    assert_eq!(with("8761", "%TEMP%"), 0);
+    assert_eq!(with("24", r"%TEMP%\\*"), 0);
 }

@@ -869,10 +869,11 @@ pub fn apply_to_report(
                 candidate.protected_inside = true;
                 candidate.contents_only = true;
                 candidate.excluded_entries = below.iter().copied().collect();
-                // The protected entries were already left out of the estimate: they stay out
+                // The protected and recent entries were already left out of the estimate: they stay out
                 // of this one too. The walk skips a whole subtree at its first left-out node,
                 // so an excluded folder inside a protected one (or the reverse) counts once.
                 below.extend(candidate.protected_entries.iter().copied());
+                below.extend(candidate.recent_entries.iter().copied());
                 candidate.estimate =
                     estimate::estimate_one_excluding(tree, candidate.node, links, &below);
             }

@@ -54,11 +54,11 @@ pub fn format_of(path: &str) -> Option<u32> {
 
 /// The arguments of `rule` for the candidate at `path`: the fixed ones and, for a pnpm store,
 /// which one. A store that pnpm would not read as such is named too, so that it is refused
-/// instead of cleaning another one. Only the metadata cache (`pnpm-cache`) has no store.
+/// instead of cleaning another one.
 #[must_use]
 pub fn argv_for(rule: &Rule, path: &str) -> Vec<String> {
     let mut argv = rule.argv.clone().unwrap_or_default();
-    if rule.program == Some(ToolId::Pnpm) && !path.to_ascii_lowercase().ends_with(r"\pnpm-cache") {
+    if rule.program == Some(ToolId::Pnpm) {
         argv.push(STORE_FLAG.to_owned());
         argv.push(path.to_owned());
     }
@@ -259,8 +259,9 @@ mod tests {
             ["store", "prune", "--store-dir", r"D:\.pnpm-store\v10"]
         );
         assert_eq!(
-            argv_for(rule("pnpm-store-prune"), r"C:\x\pnpm-cache"),
-            ["store", "prune"]
+            argv_for(rule("pnpm-store-prune"), r"C:\x\pnpm-cache").len(),
+            4,
+            "never a prune of the store pnpm would pick"
         );
         // Named, and not a store that any pnpm reads: it is refused, never swapped for another.
         let odd = argv_for(rule("pnpm-store-prune"), r"D:\.pnpm-store\v12");

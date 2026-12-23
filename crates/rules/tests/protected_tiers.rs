@@ -208,3 +208,46 @@ fn the_restricted_view_never_lifts_system() {
     }
     assert!(!s.is_protected(r"C:\Users\usuario\Downloads\installers"));
 }
+
+/// REQ-009: a personal folder moved from its properties is still personal, and its usual place
+/// too.
+#[test]
+fn personal_folders_moved_elsewhere_are_user_data() {
+    use spacewise_rules::normalize::{NoShortNames, UnicodeUpCase};
+    use spacewise_rules::protected::FixedPersonalFolders;
+
+    let moved = r"D:\Datos\Mis documentos\contrato.pdf";
+    let env = MapEnv::new(&[("USERPROFILE", r"C:\Users\usuario")]);
+    let build = |folders: &[&str]| {
+        ProtectedSet::build_with_folders(
+            &env,
+            &FixedSyncRoots::default(),
+            &FixedPersonalFolders(folders.iter().map(|f| (*f).to_owned()).collect()),
+            Box::new(UnicodeUpCase),
+            Box::new(NoShortNames),
+        )
+    };
+    assert_eq!(build(&[]).tier_of(moved), None);
+    let s = build(&[r"D:\Datos\Mis documentos", r"E:\"]);
+    assert_eq!(s.tier_of(moved), Some(UserData));
+    assert!(s.is_protected(moved));
+    assert_eq!(
+        s.tier_of(r"C:\Users\usuario\Documents\a.txt"),
+        Some(UserData)
+    );
+    assert_eq!(s.tier_of(r"D:\Datos\otra"), None);
+    assert_eq!(s.tier_of(r"E:\otra"), None, "a whole drive is never added");
+}
+
+/// The real source locates the six folders of this user.
+#[cfg(windows)]
+#[test]
+fn windows_says_where_the_personal_folders_are() {
+    use spacewise_rules::ffi::personal_folders::SystemPersonalFolders;
+    use spacewise_rules::protected::PersonalFolderSource;
+
+    let (paths, warnings) = SystemPersonalFolders.read_personal_folders();
+    assert_eq!(paths.len() + warnings.len(), 6);
+    let s = ProtectedSet::build_system();
+    assert!(paths.iter().all(|p| p.len() <= 3 || s.is_protected(p)));
+}

@@ -27,6 +27,7 @@ el test y la especificación a la vez.
 | `requires_admin` | booleano | `true` si la limpieza necesita permisos de administrador. |
 | `regenerates` | booleano | `true` si la herramienta o la app vuelven a crear lo borrado sin pérdida. |
 | `notes` | texto | Explicación para el usuario y advertencias (por ejemplo el tamaño engañoso de los hardlinks). |
+| `keep_newer_than_hours` | número | Solo en reglas de archivos sin comodines: lo que está justo dentro de la carpeta y es más nuevo que esas horas se queda (`crates/rules/src/recent.rs`). Hoy solo `user-temp`, con 24. |
 | `guide_only` | booleano | Si es `true`, la app muestra el `command` para copiarlo y no lo ejecuta. Ausente equivale a `false`. |
 
 ## Métodos

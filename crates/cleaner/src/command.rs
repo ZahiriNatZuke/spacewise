@@ -1036,6 +1036,10 @@ impl<'a> Runner<'a> {
         let args = build_args(&resolved, argv, &pycache);
         let line = command_line(&resolved.exe, &args);
         let cancel = expect.and_then(|e| e.cancel.as_ref());
+        // Checking the tool can take a while: «Stop» meanwhile means it never starts.
+        if cancel.is_some_and(crate::engine::CancelToken::is_cancelled) {
+            return Err(CommandError::Cancelled);
+        }
         let mut outcome = launch(
             &resolved.exe,
             &line,

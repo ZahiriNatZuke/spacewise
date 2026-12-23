@@ -17,11 +17,14 @@
 use std::fs::File;
 use std::io;
 use std::path::{Path, PathBuf};
+use std::time::SystemTime;
 
+use spacewise_rules::manifest;
+use spacewise_rules::recent::KeepRecent;
 use spacewise_scanner::cloud::is_cloud_only;
 use spacewise_scanner::reparse::{ATTR_DIRECTORY, ATTR_REPARSE_POINT, is_cloud};
 
-use crate::decide::{Decision, Order, RejectReason, SkipReason};
+use crate::decide::{self, Decision, Order, RejectReason, SkipReason};
 use crate::ffi::{dispose, file_info, final_path};
 use crate::recycle::{self, RecycleOutcome, Recycler};
 use crate::revalidate::{self, Context, Expected, OpenMode, Revalidated};
@@ -102,7 +105,8 @@ pub enum DeleteOutcome {
     /// Gone for good; `entries` counts the item and everything that was inside it. For the
     /// root of a rule, only its contents went: the folder stays and is not counted.
     Deleted { entries: u64 },
-    /// A folder of which some entries stay (in use, denied, cloud files, protected entries);
+    /// A folder of which some entries stay (in use, denied, cloud files, protected or
+    /// recent entries);
     /// the folder stays.
     Partial(WalkReport),
     /// The item could not be deleted; Win32 error.
@@ -143,6 +147,17 @@ pub fn delete_permanently(
     target: Target,
     contents_only: bool,
 ) -> DeleteOutcome {
+    delete_keeping(ctx, decision, target, contents_only, None)
+}
+
+/// [`delete_permanently`] that also leaves the entries right below the folder that `keep` keeps.
+fn delete_keeping(
+    ctx: &Context<'_>,
+    decision: Decision,
+    target: Target,
+    contents_only: bool,
+    keep: Option<KeepRecent>,
+) -> DeleteOutcome {
     if decision != Decision::PermanentDelete {
         return DeleteOutcome::Rejected;
     }
@@ -155,7 +170,7 @@ pub fn delete_permanently(
             Err(e) => DeleteOutcome::Failed(code(&e)),
         };
     }
-    let report = walk_delete::delete_contents(target.file(), ctx);
+    let report = walk_delete::delete_contents_keeping(target.file(), ctx, keep);
     if !report.is_complete() {
         return DeleteOutcome::Partial(report);
     }
@@ -192,6 +207,26 @@ pub enum CleanOutcome {
     HandleUnreadable(i32),
 }
 
+/// Why the unfinished Steam download at `path` is no longer without a game, if so: its manifest
+/// is there now, it cannot be read, or the folder is not a download.
+fn steam_download_in_use(path: &Path) -> Option<SkipReason> {
+    let changed = Some(SkipReason::ContentChanged);
+    let Some(name) = path
+        .file_name()
+        .and_then(|n| manifest::steam_manifest(&n.to_string_lossy()))
+    else {
+        return changed;
+    };
+    let Some(library) = path.parent().and_then(Path::parent) else {
+        return changed;
+    };
+    match library.join(name).symlink_metadata() {
+        Err(e) if e.kind() == io::ErrorKind::NotFound => None,
+        Err(e) => Some(SkipReason::OpenFailed(code(&e))),
+        Ok(_) => changed,
+    }
+}
+
 /// Cleans one item: revalidates and decides right before acting ([`revalidate::prepare`], with
 /// `DELETE` access), then acts only on [`Decision::Recycle`] or [`Decision::PermanentDelete`],
 /// on the handle that was checked (REQ-028, REQ-031, REQ-050).
@@ -216,17 +251,25 @@ pub fn clean_item(
         Ok(t) => t,
         Err(e) => return CleanOutcome::HandleUnreadable(code(&e)),
     };
+    if order.rule_id == manifest::STEAM_DOWNLOADING
+        && let Some(reason) = steam_download_in_use(target.final_path())
+    {
+        return CleanOutcome::Skipped(reason);
+    }
+    let keep = decide::embedded_rule(order.rule_id)
+        .and_then(|rule| KeepRecent::of(rule, SystemTime::now()));
     // REQ-030: the root of a rule is never removed, only emptied.
     let contents_only = target.is_dir() && ctx.is_rule_root(expected);
     if decision == Decision::PermanentDelete {
-        CleanOutcome::Deleted(delete_permanently(ctx, decision, target, contents_only))
+        CleanOutcome::Deleted(delete_keeping(ctx, decision, target, contents_only, keep))
     } else {
-        CleanOutcome::Recycled(recycle::recycle_item(
+        CleanOutcome::Recycled(recycle::recycle_item_keeping(
             ctx,
             recycler,
             decision,
             target,
             contents_only,
+            keep,
         ))
     }
 }

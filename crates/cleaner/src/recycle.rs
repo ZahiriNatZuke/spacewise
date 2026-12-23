@@ -28,6 +28,8 @@ use std::path::{Path, PathBuf};
 use std::sync::mpsc;
 use std::thread::{self, JoinHandle};
 
+use spacewise_rules::recent::KeepRecent;
+
 use crate::decide::Decision;
 use crate::delete::Target;
 use crate::ffi::shell_recycle::{self, ComApartment, ShellReport};
@@ -87,6 +89,8 @@ pub struct ContentsReport {
     pub kept_protected: u64,
     /// Cloud files left in place (REQ-033).
     pub kept_cloud: u64,
+    /// Entries left in place for being too recent, with everything inside them.
+    pub kept_recent: u64,
     /// Entries that stayed because the Recycle Bin could not take them, or that could not be
     /// opened or listed.
     pub not_recycled: u64,
@@ -94,7 +98,8 @@ pub struct ContentsReport {
     pub unverified: u64,
     /// Win32 error or `HRESULT` of the first failure.
     pub first_error: Option<i32>,
-    /// Paths of the entries left in place on purpose (protected, excluded or cloud), as the
+    /// Paths of the entries left in place on purpose (protected, excluded, cloud or
+    /// recent), as the
     /// walk saw them: what the report can size from the scan to tell what stayed.
     pub kept_paths: Vec<PathBuf>,
     /// Paths of the entries that stayed or are not verifiably in the Recycle Bin: never counted
@@ -128,6 +133,11 @@ impl ContentsReport {
         self.kept_paths.push(path);
     }
 
+    fn keep_recent(&mut self, path: PathBuf) {
+        self.kept_recent += 1;
+        self.kept_paths.push(path);
+    }
+
     /// Counts what happened to the entry at `path`.
     fn tally(&mut self, path: PathBuf, outcome: RecycleOutcome) {
         match outcome {
@@ -149,6 +159,7 @@ impl ContentsReport {
                 self.sent_paths.extend(inner.sent_paths);
                 self.kept_protected += inner.kept_protected;
                 self.kept_cloud += inner.kept_cloud;
+                self.kept_recent += inner.kept_recent;
                 self.not_recycled += inner.not_recycled;
                 self.unverified += inner.unverified;
                 self.kept_paths.extend(inner.kept_paths);
@@ -283,6 +294,19 @@ pub fn recycle_item(
     target: Target,
     contents_only: bool,
 ) -> RecycleOutcome {
+    recycle_item_keeping(ctx, recycler, decision, target, contents_only, None)
+}
+
+/// [`recycle_item`] that also leaves the entries right below the folder that `keep` keeps; the
+/// folder then never goes whole.
+pub(crate) fn recycle_item_keeping(
+    ctx: &Context<'_>,
+    recycler: &Recycler,
+    decision: Decision,
+    target: Target,
+    contents_only: bool,
+    keep: Option<KeepRecent>,
+) -> RecycleOutcome {
     if decision != Decision::Recycle {
         return RecycleOutcome::Rejected;
     }
@@ -293,11 +317,12 @@ pub fn recycle_item(
         return recycler.recycle(decision, target);
     }
     if !contents_only
+        && keep.is_none()
         && !walk_delete::has_protected_or_cloud(ctx, target.file(), target.final_path())
     {
         return recycler.recycle(decision, target);
     }
-    RecycleOutcome::Contents(recycle_contents(ctx, recycler, &target))
+    RecycleOutcome::Contents(recycle_contents(ctx, recycler, &target, keep))
 }
 
 struct Frame {
@@ -310,7 +335,12 @@ struct Frame {
 /// Sends the entries of the open folder `dir` to the Recycle Bin one by one, by handle. A
 /// subfolder with nothing protected or cloud below it goes whole; one with something goes
 /// entry by entry, and stays. Protected entries and cloud files are never opened for delete.
-fn recycle_contents(ctx: &Context<'_>, recycler: &Recycler, dir: &Target) -> ContentsReport {
+fn recycle_contents(
+    ctx: &Context<'_>,
+    recycler: &Recycler,
+    dir: &Target,
+    keep: Option<KeepRecent>,
+) -> ContentsReport {
     let mut report = ContentsReport::default();
     let root = match dispose::reopen_for_walk(dir.file()) {
         Ok(f) => f,
@@ -331,7 +361,11 @@ fn recycle_contents(ctx: &Context<'_>, recycler: &Recycler, dir: &Target) -> Con
         path: dir.final_path().to_path_buf(),
         entries: entries.into_iter(),
     }];
-    while let Some(top) = stack.last_mut() {
+    loop {
+        let keep = keep.filter(|_| stack.len() == 1);
+        let Some(top) = stack.last_mut() else {
+            break;
+        };
         let Some(entry) = top.entries.next() else {
             stack.pop();
             continue;
@@ -347,6 +381,10 @@ fn recycle_contents(ctx: &Context<'_>, recycler: &Recycler, dir: &Target) -> Con
         // REQ-030: a protected entry is not even opened.
         if ctx.protects(&listed_path) {
             report.keep_protected(listed_path);
+            continue;
+        }
+        if walk_delete::is_recent(keep, &listed_path) {
+            report.keep_recent(listed_path);
             continue;
         }
         let listed_dir = is_plain_dir(entry.attributes);
@@ -371,6 +409,11 @@ fn recycle_contents(ctx: &Context<'_>, recycler: &Recycler, dir: &Target) -> Con
         // REQ-030, REQ-031: the final path of the handle, checked again before acting on it.
         if ctx.protects(target.final_path()) {
             report.keep_protected(listed_path);
+            continue;
+        }
+        // Another entry may have taken the name since it was looked at.
+        if keep.is_some_and(|keep| keep.keeps_open(target.file())) {
+            report.keep_recent(listed_path);
             continue;
         }
         if !target.is_dir()

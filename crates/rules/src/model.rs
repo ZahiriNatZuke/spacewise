@@ -40,6 +40,9 @@ pub const MAX_ARGV_ITEMS: usize = 16;
 /// Maximum length of one `argv` item.
 pub const MAX_ARGV_ITEM_LEN: usize = 128;
 
+/// Maximum value of `keep_newer_than_hours` (one year).
+pub const MAX_KEEP_HOURS: u32 = 8760;
+
 /// Risk level of a rule (`seguro` / `revisar` / `peligroso` in the seed).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Risk {
@@ -132,6 +135,10 @@ pub struct Rule {
     /// rule. Closed list: `ms-settings:` followed only by `[a-z0-9-]` (checked on load).
     #[serde(default)]
     pub settings_uri: Option<String>,
+    /// The entries of the folder that are newer than this many hours stay (`recent.rs`).
+    /// Only for rules that delete files, over folders without wildcards.
+    #[serde(default)]
+    pub keep_newer_than_hours: Option<u32>,
 }
 
 /// True for `ms-settings:` followed by 1 or more of `a-z`, `0-9` or `-`, and nothing else.
@@ -219,6 +226,18 @@ pub fn validate_rule(rule: &Rule) -> Result<(), String> {
         return Err(format!(
             "`settings_uri` must be `{SETTINGS_URI_PREFIX}` followed by a-z, 0-9 and `-` only"
         ));
+    }
+    if let Some(hours) = rule.keep_newer_than_hours {
+        if hours == 0 || hours > MAX_KEEP_HOURS {
+            return Err(format!(
+                "`keep_newer_than_hours` must be 1-{MAX_KEEP_HOURS}"
+            ));
+        }
+        if rule.method == Method::Command || rule.path_patterns.iter().any(|p| p.contains('*')) {
+            return Err(
+                "`keep_newer_than_hours` needs a file method and patterns without `*`".to_owned(),
+            );
+        }
     }
     validate_method(rule)
 }

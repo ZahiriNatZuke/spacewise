@@ -14,4 +14,5 @@ pub mod normalize;
 pub mod pattern;
 pub mod policy;
 pub mod protected;
+pub mod recent;
 pub mod resolve;

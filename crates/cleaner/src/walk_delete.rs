@@ -16,13 +16,20 @@
 #![cfg(windows)]
 
 use std::ffi::OsString;
-use std::fs::File;
+use std::fs::{File, OpenOptions};
 use std::io;
 use std::os::windows::ffi::OsStringExt;
+use std::os::windows::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
 
+use spacewise_rules::recent::{Age, KeepRecent, SystemDates};
 use spacewise_scanner::cloud::is_cloud_only;
 use spacewise_scanner::reparse::{ATTR_DIRECTORY, ATTR_REPARSE_POINT, is_cloud};
+
+use windows::Win32::Storage::FileSystem::{
+    FILE_FLAG_BACKUP_SEMANTICS, FILE_FLAG_OPEN_REPARSE_POINT, FILE_LIST_DIRECTORY,
+    FILE_READ_ATTRIBUTES, FILE_SHARE_DELETE, FILE_SHARE_READ, FILE_SHARE_WRITE, SYNCHRONIZE,
+};
 
 use crate::ffi::dispose::{self, DirEntry};
 use crate::ffi::{file_info, final_path};
@@ -37,6 +44,8 @@ pub struct WalkReport {
     pub kept_cloud: u64,
     /// Protected entries left in place, with everything inside them (REQ-030).
     pub kept_protected: u64,
+    /// Entries of the folder left in place for being too recent, with everything inside them.
+    pub kept_recent: u64,
     /// Entries that could not be opened, listed or deleted.
     pub failed: u64,
     /// Win32 error of the first failure.
@@ -47,7 +56,10 @@ impl WalkReport {
     /// Nothing was left inside the folder.
     #[must_use]
     pub const fn is_complete(&self) -> bool {
-        self.kept_cloud == 0 && self.kept_protected == 0 && self.failed == 0
+        self.kept_cloud == 0
+            && self.kept_protected == 0
+            && self.kept_recent == 0
+            && self.failed == 0
     }
 
     fn fail(&mut self, e: &io::Error) {
@@ -71,6 +83,11 @@ pub(crate) const fn is_plain_dir(attributes: u32) -> bool {
 /// Path of an entry of the listing of the folder whose final path is `dir`.
 pub(crate) fn entry_path(dir: &Path, entry: &DirEntry) -> PathBuf {
     dir.join(OsString::from_wide(&entry.name))
+}
+
+/// The rule keeps the entry at `path` for being recent. Asked right before acting on it.
+pub(crate) fn is_recent(keep: Option<KeepRecent>, path: &Path) -> bool {
+    keep.is_some_and(|keep| keep.age(&SystemDates, path, &|| false) == Age::Recent)
 }
 
 /// One folder of the scan of [`has_protected_or_cloud`]: its open handle and what is left to see.
@@ -143,6 +160,58 @@ pub(crate) fn has_protected_or_cloud(ctx: &Context<'_>, dir: &File, dir_path: &P
     false
 }
 
+/// Bytes on disk that emptying the folder at `dir` would take now, for the simulation: protected
+/// entries, cloud files and what `keep` keeps are left out. Folders are opened only to be listed
+/// and links are never entered; what cannot be opened adds nothing.
+///
+/// # Errors
+/// The folder cannot be opened or listed.
+pub(crate) fn simulated_bytes(
+    ctx: &Context<'_>,
+    dir: &Path,
+    keep: Option<KeepRecent>,
+) -> io::Result<u64> {
+    let root = OpenOptions::new()
+        .access_mode(FILE_LIST_DIRECTORY.0 | FILE_READ_ATTRIBUTES.0 | SYNCHRONIZE.0)
+        .share_mode(FILE_SHARE_READ.0 | FILE_SHARE_WRITE.0 | FILE_SHARE_DELETE.0)
+        .custom_flags(FILE_FLAG_BACKUP_SEMANTICS.0 | FILE_FLAG_OPEN_REPARSE_POINT.0)
+        .open(dir)?;
+    let mut bytes = 0u64;
+    let mut stack = vec![ScanFrame {
+        path: final_path::final_path(&root)?,
+        entries: dispose::list_dir(&root)?.into_iter(),
+        folder: root,
+    }];
+    loop {
+        let first_level = stack.len() == 1;
+        let Some(top) = stack.last_mut() else {
+            return Ok(bytes);
+        };
+        let Some(entry) = top.entries.next() else {
+            stack.pop();
+            continue;
+        };
+        if entry.is_dot() || is_cloud_entry(entry.attributes, entry.reparse_tag) {
+            continue;
+        }
+        let path = entry_path(&top.path, &entry);
+        if ctx.protects(&path) || (first_level && is_recent(keep, &path)) {
+            continue;
+        }
+        if !is_plain_dir(entry.attributes) {
+            bytes = bytes.saturating_add(entry.allocation_size);
+        } else if let Ok(folder) = dispose::open_child_for_listing(&top.folder, &entry.name)
+            && let Ok(entries) = dispose::list_dir(&folder)
+        {
+            stack.push(ScanFrame {
+                folder,
+                path,
+                entries: entries.into_iter(),
+            });
+        }
+    }
+}
+
 struct Frame {
     dir: File,
     /// Final path of `dir`, read from its handle.
@@ -158,6 +227,15 @@ struct Frame {
 /// it.
 #[must_use]
 pub fn delete_contents(dir: &File, ctx: &Context<'_>) -> WalkReport {
+    delete_contents_keeping(dir, ctx, None)
+}
+
+/// [`delete_contents`] that also leaves the entries right below `dir` that `keep` keeps.
+pub(crate) fn delete_contents_keeping(
+    dir: &File,
+    ctx: &Context<'_>,
+    keep: Option<KeepRecent>,
+) -> WalkReport {
     let mut report = WalkReport::default();
     let root = match dispose::reopen_for_walk(dir) {
         Ok(f) => f,
@@ -187,7 +265,11 @@ pub fn delete_contents(dir: &File, ctx: &Context<'_>) -> WalkReport {
         kept: false,
     }];
 
-    while let Some(top) = stack.last_mut() {
+    loop {
+        let keep = keep.filter(|_| stack.len() == 1);
+        let Some(top) = stack.last_mut() else {
+            break;
+        };
         let Some(entry) = top.entries.next() else {
             // Folder exhausted: delete it, unless it is the root (the caller does that on the
             // revalidated handle) or something inside stayed.
@@ -221,6 +303,11 @@ pub fn delete_contents(dir: &File, ctx: &Context<'_>) -> WalkReport {
         // REQ-030: a protected entry is not even opened.
         if ctx.protects(&entry_path(&top.path, &entry)) {
             report.kept_protected += 1;
+            top.kept = true;
+            continue;
+        }
+        if is_recent(keep, &entry_path(&top.path, &entry)) {
+            report.kept_recent += 1;
             top.kept = true;
             continue;
         }
@@ -258,6 +345,12 @@ pub fn delete_contents(dir: &File, ctx: &Context<'_>) -> WalkReport {
         };
         if ctx.protects(&child_path) {
             report.kept_protected += 1;
+            top.kept = true;
+            continue;
+        }
+        // Another entry may have taken the name since it was looked at.
+        if keep.is_some_and(|keep| keep.keeps_open(&child)) {
+            report.kept_recent += 1;
             top.kept = true;
             continue;
         }

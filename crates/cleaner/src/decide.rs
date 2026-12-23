@@ -171,7 +171,7 @@ fn embedded() -> Option<&'static RuleSet> {
     SET.get_or_init(|| load::load_embedded().ok()).as_ref()
 }
 
-fn embedded_rule(id: &str) -> Option<&'static Rule> {
+pub(crate) fn embedded_rule(id: &str) -> Option<&'static Rule> {
     embedded().and_then(|set| set.active().find(|r| r.id == id))
 }
 

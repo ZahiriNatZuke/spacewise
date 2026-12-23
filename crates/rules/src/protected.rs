@@ -88,6 +88,23 @@ impl SyncRootSource for FixedSyncRoots {
     }
 }
 
+/// Where the personal folders (Documents, Desktop, Pictures, Videos, Music, Downloads) are now.
+pub trait PersonalFolderSource {
+    /// Their absolute paths, plus warnings about the ones that could not be located. Warnings
+    /// never carry paths or account names.
+    fn read_personal_folders(&self) -> (Vec<String>, Vec<String>);
+}
+
+/// A fixed list of personal folders; empty, only the usual places are protected.
+#[derive(Debug, Clone, Default)]
+pub struct FixedPersonalFolders(pub Vec<String>);
+
+impl PersonalFolderSource for FixedPersonalFolders {
+    fn read_personal_folders(&self) -> (Vec<String>, Vec<String>) {
+        (self.0.clone(), Vec::new())
+    }
+}
+
 /// Level of a protected entry (REQ-089). Ordered so that `System < UserData`: the stronger tier
 /// sorts first.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -360,14 +377,16 @@ impl ProtectedSet {
     }
 
     /// Builds the production set: process environment, registered sync roots read from the
-    /// registry, the operating system's case table and real 8.3 expansion.
+    /// registry, the personal folders where Windows says they are, the operating system's case table and real 8.3 expansion.
     #[cfg(windows)]
     #[must_use]
     pub fn build_system() -> Self {
+        use crate::ffi::personal_folders::SystemPersonalFolders;
         use crate::ffi::system::{RegistrySyncRoots, SystemShortNames, SystemUpCase};
-        Self::build(
+        Self::build_with_folders(
             &ProcessEnv,
             &RegistrySyncRoots,
+            &SystemPersonalFolders,
             Box::new(SystemUpCase),
             Box::new(SystemShortNames),
         )
@@ -421,6 +440,19 @@ impl ProtectedSet {
         upcase: Box<dyn UpCase + Send + Sync>,
         short: Box<dyn ShortNames + Send + Sync>,
     ) -> Self {
+        Self::build_with_folders(env, sync, &FixedPersonalFolders::default(), upcase, short)
+    }
+
+    /// [`Self::build`] that also protects the personal folders where `folders` says they are
+    /// (tier [`Tier::UserData`]), besides their usual places.
+    #[must_use]
+    pub fn build_with_folders(
+        env: &dyn EnvSource,
+        sync: &dyn SyncRootSource,
+        folders: &dyn PersonalFolderSource,
+        upcase: Box<dyn UpCase + Send + Sync>,
+        short: Box<dyn ShortNames + Send + Sync>,
+    ) -> Self {
         let mut set = Self {
             roots: Vec::new(),
             root_tiers: Vec::new(),
@@ -471,6 +503,11 @@ impl ProtectedSet {
             set.add_root(&mut roots, &root, Tier::System);
         }
         set.warnings = warnings;
+        let (personal, warnings) = folders.read_personal_folders();
+        for folder in personal {
+            set.add_root(&mut roots, &folder, Tier::UserData);
+        }
+        set.warnings.extend(warnings);
         // Sorted by path, then by tier (`System` first), so the dedup keeps the strongest tier.
         roots.sort();
         roots.dedup_by(|later, kept| later.0 == kept.0);

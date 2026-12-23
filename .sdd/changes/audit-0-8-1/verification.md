@@ -2,7 +2,7 @@
 
 ## Environment
 
-- Revision: rama `audit/0-8-1-review`, commit `b0ae9e3` más el commit de este registro
+- Revision: rama `audit/0-8-1-review`, commit `9831e57` más el commit de este registro; versión 0.9.0 en los manifiestos
 - Relevant runtime and tool versions: rustc 1.100.1, Node 24.18.0, pnpm 11.17.0, Playwright 1.65.1, Windows 11 LTSC 26200
 
 ## Evidence
@@ -79,12 +79,12 @@ Without a declaration, list what was run. Never invent a command. -->
 | --- | --- | --- | --- |
 | build | `cargo build --release --locked -p spacewise-cli -p spacewise-helper` y `pnpm tauri build --ci --no-bundle -- --locked` (como el flujo `journey` de CI) | pass | Los tres ejecutables de `target/release` compilan; sobre ellos corrieron el recorrido, la prueba de cierre y la medición. |
 | package | no ejecutado | skip | El instalador y la portable firmados los construye el flujo `release` en CI con la clave del updater; se comprueban al publicar (REQ-058). |
-| test | `cargo test --workspace --no-fail-fast`, `pnpm vitest run --maxWorkers=2`, `pnpm test:reports` | pass | Rust: 1304 pasan, 0 fallan, 3 ignoradas. Vitest: 919 de 919 en 56 ficheros. Servicio de informes: 83 de 83. |
-| e2e | `pnpm playwright test --workers=1` | pass | 105 de 105 en 8,9 min, con el árbol quieto. |
+| test | `cargo test --workspace --no-fail-fast`, `pnpm vitest run --maxWorkers=2`, `pnpm test:reports` | pass | Rust: 1317 pasan, 0 fallan, 3 ignoradas. Vitest: 920 de 920 en 56 ficheros. Servicio de informes: 83 de 83. |
+| e2e | `pnpm playwright test --workers=1` | pass | 105 de 105 en 9,9 min, con el árbol quieto. |
 | lint | `cargo clippy --workspace --all-targets -- -D warnings`, `pnpm eslint . --max-warnings 0` | pass | Los dos sin avisos. |
 | format | `cargo fmt --all -- --check`, `pnpm prettier --check .` | pass | Los dos limpios. |
 | typecheck | `pnpm tsc -b --noEmit` | pass | Sin errores. |
-| supply-chain | `pnpm check:scripts` (incluye versiones exactas, catálogos, rutas personales, flujos, clave de firma, `unsafe` y NSIS) y `cargo deny check` | pass | 46 fixtures como se espera; 1164 claves en 5 idiomas; `advisories ok, bans ok, licenses ok, sources ok`. |
+| supply-chain | `pnpm check:scripts` (incluye versiones exactas, catálogos, rutas personales, flujos, clave de firma, `unsafe` y NSIS) y `cargo deny check` | pass | 47 fixtures como se espera; 1165 claves en 5 idiomas; `advisories ok, bans ok, licenses ok, sources ok`. |
 
 ## Quality checks
 
@@ -95,8 +95,13 @@ Without a declaration, list what was run. Never invent a command. -->
 
 ## Deviations and residual risk
 
-- **Revisiones de seguridad independientes**: tres, sobre comandos y cierre, actualización, CLI e instalador, y reglas y motor de limpieza. Ocho hallazgos (dos medios, seis bajos), ninguno crítico ni alto; todos corregidos con su prueba. Detalle en `review.md`.
+- **Revisiones de seguridad independientes**: tres, sobre comandos y cierre, actualización, CLI e instalador, y reglas y motor de limpieza. Ocho hallazgos (dos medios, seis bajos), ninguno crítico ni alto; todos corregidos con su prueba. Una cuarta pasada sobre esos arreglos dio seis más (tres medios, tres bajos), también corregidos. Detalle en `review.md`.
 - **«Protegido dentro» en cachés de herramienta cuenta solo protecciones por ubicación** (carpetas personales, de nube, zonas del sistema), no por nombre (`.git`, `.ssh`, `secrets`, `.env*`). Con el criterio por nombre, en esta PC quedaban fuera 2 de 4 cachés por ficheros de los propios paquetes. Un `.env` que alguien guardara a mano dentro de una caché de herramienta solo lo protege una exclusión. Decisión tomada por defecto y comunicada al dueño.
+- **Antes de lanzar una herramienta se comprueba en disco todo lo que vacía**: su carpeta y las adicionales declaradas en el catálogo (`also_cleans`: tres de NuGet y una de cargo, confirmadas con `dotnet nuget locals all --list`). Una carpeta de caché que es un enlace, o que tiene dentro una unión que sale de ella, no se limpia con la herramienta: quien haya movido una caché con una unión lo notará. Excepción: los enlaces directos de `projects` del almacén de pnpm (8 en esta PC), que apuntan a los proyectos que lo usan; que `pnpm store prune` solo quita esos enlaces no se probó aquí.
+- **Una caché de herramienta con un lugar protegido dentro ya al analizar no se ofrece**, sin motivo en pantalla; con una exclusión dentro queda fuera con su motivo. Guías y notas lo dicen así.
+- **Un borrado definitivo en el que nada falló cuenta como éxito** y dice cuánto se conservó a propósito (reciente, protegido o de nube); antes se enseñaba como fallo.
+- **Una prueba intermitente con la PC cargada**: `scheduled_store::tests::approved_sets_round_trip_must_match_the_task_and_are_pruned` falló una vez en una pasada con otras sesiones compilando (el antivirus retiene un fichero recién creado más de lo que la prueba espera); pasó 6 de 6 sola y en las dos pasadas completas siguientes. No la tocó este cambio.
+- **El CLI se niega a limpiar con un `settings.json` cuyo marcador no es texto** (la app lo tolera y lo normaliza al guardar): falla hacia no borrar y solo ocurre con un fichero editado a mano.
 - **Sin probar en esta PC**: la limpieza de administrador con UAC real, el desinstalador (orden revisado por lectura y por `check-nsis-exec`), una actualización real desde la 0.8.1, una unidad de red caída, Narrador.
 - **Servicio de informes**: el cambio de REQ-031 está en el repo con sus pruebas; el despliegue del Worker lo hace el dueño con su sesión de Cloudflare.
 - **Tras «Parar y cerrar»**, el Historial muestra lo que sí se limpió y no dice que la limpieza se paró; consta en el registro de operaciones.

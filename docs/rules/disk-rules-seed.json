@@ -119,7 +119,6 @@
     "category": "dev-cache",
     "path_patterns": [
       "%LOCALAPPDATA%\\pnpm\\store\\v*",
-      "%LOCALAPPDATA%\\pnpm-cache",
       "{Drive}\\.pnpm-store\\v*"
     ],
     "risk": "revisar",
@@ -132,7 +131,26 @@
     ],
     "requires_admin": false,
     "regenerates": true,
-    "notes": "NO borrar a mano: los node_modules enlazan por hardlink al almacén. Cada formato (v3, v10, v11) lo limpia el pnpm que lo lee, con --store-dir. pnpm-cache (metadatos) sí es seguro de vaciar."
+    "notes": "NO borrar a mano: los node_modules enlazan por hardlink al almacén. Cada formato (v3, v10, v11) lo limpia el pnpm que lo lee, con --store-dir. pnpm-cache (metadatos) va aparte, en pnpm-metadata-cache."
+  },
+  {
+    "id": "pnpm-metadata-cache",
+    "name_es": "Caché de metadatos de pnpm",
+    "name_en": "pnpm metadata cache",
+    "loss_es": "pnpm vuelve a descargar los datos de los paquetes (versiones y dependencias) la próxima vez que instale. El almacén de paquetes no se toca.",
+    "loss_en": "pnpm downloads the package data (versions and dependencies) again the next time it installs. The package store is not touched.",
+    "desc_es": "Datos de paquetes que pnpm guarda para ir más rápido",
+    "desc_en": "Package data pnpm keeps to work faster",
+    "category": "dev-cache",
+    "path_patterns": [
+      "%LOCALAPPDATA%\\pnpm-cache"
+    ],
+    "risk": "revisar",
+    "method": "delete",
+    "command": null,
+    "requires_admin": false,
+    "regenerates": true,
+    "notes": "Solo metadatos: se quita como una carpeta, sin lanzar pnpm ni tocar ningún almacén."
   },
   {
     "id": "yarn-cache",
@@ -302,8 +320,8 @@
     "id": "user-temp",
     "name_es": "Archivos temporales del usuario",
     "name_en": "User temp folder",
-    "loss_es": "Se pierden archivos temporales sin usar; los programas los vuelven a crear cuando los necesitan.",
-    "loss_en": "Unused temporary files are lost; programs recreate them when they need them.",
+    "loss_es": "Se pierden archivos temporales sin usar; los programas los vuelven a crear cuando los necesitan. Lo de las últimas 24 horas se queda.",
+    "loss_en": "Unused temporary files are lost; programs recreate them when they need them. Anything from the last 24 hours stays.",
     "desc_es": "Archivos temporales de tus programas",
     "desc_en": "Temporary files of your programs",
     "category": "temp",
@@ -315,7 +333,8 @@
     "command": null,
     "requires_admin": false,
     "regenerates": true,
-    "notes": "4,5 GB, 72 mil ficheros. Borrar solo lo no usado por procesos abiertos y con más de 1 día. Incluye hyperframes-extract-cache (2,0 GB), pytest-of-* (0,9 GB) y la carpeta claude (1,3 GB)."
+    "keep_newer_than_hours": 24,
+    "notes": "4,5 GB, 72 mil ficheros. Se queda lo que está en uso y lo de las últimas 24 horas (keep_newer_than_hours). Incluye hyperframes-extract-cache (2,0 GB), pytest-of-* (0,9 GB) y la carpeta claude (1,3 GB)."
   },
   {
     "id": "windows-temp",
@@ -642,33 +661,36 @@
     "id": "jetbrains-caches",
     "name_es": "Cachés de IDE JetBrains",
     "name_en": "JetBrains IDE caches",
-    "loss_es": "El IDE vuelve a indexar los proyectos al abrirse y tarda más la primera vez. Las carpetas de versiones que ya no tienes instaladas no hacen falta.",
-    "loss_en": "The IDE re-indexes projects when it opens and takes longer the first time. Folders of versions you no longer have installed are not needed.",
-    "desc_es": "Una carpeta por IDE y versión (por ejemplo, WebStorm2025.3)",
-    "desc_en": "One folder per IDE and version (for example, WebStorm2025.3)",
+    "loss_es": "El IDE vuelve a indexar los proyectos al abrirse y tarda más la primera vez. El historial local y los complementos no se tocan.",
+    "loss_en": "The IDE re-indexes projects when it opens and takes longer the first time. Local history and plugins are not touched.",
+    "desc_es": "Cachés, índices y registros de cada IDE y versión",
+    "desc_en": "Caches, indexes and logs of each IDE and version",
     "category": "ide",
     "path_patterns": [
-      "%LOCALAPPDATA%\\JetBrains\\*20*"
+      "%LOCALAPPDATA%\\JetBrains\\*20*\\caches",
+      "%LOCALAPPDATA%\\JetBrains\\*20*\\index",
+      "%LOCALAPPDATA%\\JetBrains\\*20*\\log",
+      "%LOCALAPPDATA%\\JetBrains\\*20*\\tmp",
+      "%LOCALAPPDATA%\\JetBrains\\*20*\\jcef_cache"
     ],
     "risk": "revisar",
     "method": "recycle",
     "requires_admin": false,
     "regenerates": true,
-    "notes": "Con el IDE abierto, los archivos de su versión están en uso y no se mueven."
+    "notes": "Con el IDE abierto, los archivos de su versión están en uso y no se mueven. LocalHistory, plugins, fileHistory, vcs-log y projects no entran: no se regeneran."
   },
   {
     "id": "vscode-cache",
     "name_es": "Cachés de VS Code",
     "name_en": "VS Code caches",
-    "loss_es": "VS Code reconstruye sus cachés y olvida el estado guardado de cada carpeta (pestañas abiertas y datos de extensiones, como historiales de chat).",
-    "loss_en": "VS Code rebuilds its caches and forgets the saved state of each folder (open tabs and extension data, such as chat histories).",
+    "loss_es": "VS Code reconstruye sus cachés y puede abrir más lento la primera vez.",
+    "loss_en": "VS Code rebuilds its caches and may open more slowly the first time.",
     "desc_es": "Cachés y datos temporales de VS Code",
     "desc_en": "VS Code caches and temporary data",
     "category": "ide",
     "path_patterns": [
       "%APPDATA%\\Code\\Cache",
-      "%APPDATA%\\Code\\CachedData",
-      "%APPDATA%\\Code\\User\\workspaceStorage"
+      "%APPDATA%\\Code\\CachedData"
     ],
     "risk": "seguro",
     "method": "delete",
@@ -676,6 +698,25 @@
     "requires_admin": false,
     "regenerates": true,
     "notes": "VS Code no está instalado en este equipo; regla para otros equipos."
+  },
+  {
+    "id": "vscode-workspace-storage",
+    "name_es": "Estado guardado de VS Code por carpeta",
+    "name_en": "VS Code saved state per folder",
+    "loss_es": "VS Code olvida el estado de cada carpeta (pestañas abiertas y datos de extensiones, como historiales de chat). No se vuelve a crear.",
+    "loss_en": "VS Code forgets the state of each folder (open tabs and extension data, such as chat histories). It is not created again.",
+    "desc_es": "Pestañas y datos de extensiones de cada carpeta abierta",
+    "desc_en": "Tabs and extension data of each folder you opened",
+    "category": "ide",
+    "path_patterns": [
+      "%APPDATA%\\Code\\User\\workspaceStorage"
+    ],
+    "risk": "revisar",
+    "method": "recycle",
+    "command": null,
+    "requires_admin": false,
+    "regenerates": false,
+    "notes": "Estado e historiales por carpeta de trabajo: no es una caché."
   },
   {
     "id": "chat-app-caches",
@@ -690,14 +731,16 @@
       "%APPDATA%\\discord\\Cache",
       "%APPDATA%\\discord\\Code Cache",
       "%APPDATA%\\Slack\\Cache",
-      "%LOCALAPPDATA%\\Packages\\MSTeams_8wekyb3d8bbwe\\LocalCache"
+      "%LOCALAPPDATA%\\Packages\\MSTeams_8wekyb3d8bbwe\\LocalCache\\Microsoft\\MSTeams\\EBWebView\\WV2Profile_*\\Cache",
+      "%LOCALAPPDATA%\\Packages\\MSTeams_8wekyb3d8bbwe\\LocalCache\\Microsoft\\MSTeams\\EBWebView\\WV2Profile_*\\Code Cache",
+      "%LOCALAPPDATA%\\Packages\\MSTeams_8wekyb3d8bbwe\\LocalCache\\Microsoft\\MSTeams\\EBWebView\\WV2Profile_*\\GPUCache"
     ],
     "risk": "seguro",
     "method": "delete",
     "command": null,
     "requires_admin": false,
     "regenerates": true,
-    "notes": "Discord 0,4 GB. Slack y Teams no instalados aquí."
+    "notes": "Discord 0,4 GB. Slack y Teams no instalados aquí. Del Teams nuevo, solo las cachés del navegador incrustado: el resto de LocalCache es su perfil (fondos propios incluidos)."
   },
   {
     "id": "spotify-cache",
@@ -809,15 +852,15 @@
     "desc_en": "Half-finished Steam downloads left behind",
     "category": "game-launcher",
     "path_patterns": [
-      "{SteamLibrary}\\steamapps\\downloading",
-      "C:\\Program Files (x86)\\Steam\\steamapps\\downloading"
+      "{SteamLibrary}\\steamapps\\downloading\\*",
+      "C:\\Program Files (x86)\\Steam\\steamapps\\downloading\\*"
     ],
     "risk": "revisar",
     "method": "delete",
     "command": null,
     "requires_admin": false,
     "regenerates": true,
-    "notes": "Hoy 0 GB. Borrar solo carpetas <appid> sin appmanifest correspondiente y con Steam cerrado (causa de los 165 GB de la vez anterior)."
+    "notes": "Hoy 0 GB. Solo carpetas <appid> sin appmanifest_<appid>.acf en steamapps; se vuelve a mirar al limpiar."
   },
   {
     "id": "steam-shadercache",

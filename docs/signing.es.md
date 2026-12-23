@@ -13,8 +13,8 @@ haya firma de pago.
 - **Firma Authenticode (el certificado que Windows comprueba): no, de momento.** El proyecto arranca con la opción
   gratuita. Las versiones publicadas así no llevan firma Authenticode de producción, y sus notas de versión lo dicen.
   Windows SmartScreen puede mostrar un aviso al ejecutar el instalador. Es normal con una firma sin pagar.
-- La solicitud de firma gratuita para proyectos de código abierto (SignPath Foundation) es una opción a valorar
-  cuando el repositorio sea público.
+- La solicitud de firma gratuita para proyectos de código abierto (SignPath Foundation) es una opción que sigue
+  pendiente de valorar.
 
 Esta decisión se puede cambiar. Si se decide pagar un certificado (Azure Artifact Signing), la configuración ya está
 preparada, como se describe abajo.
@@ -41,14 +41,16 @@ confianza para nadie más: solo sirve para comprobar que la firma funciona.
 
 Cada release publica:
 
-- el instalador (`Spacewise-<versión>-setup.exe`);
+- el instalador (`Spacewise_<versión>_x64-setup.exe`);
 - el zip portable (`Spacewise-<versión>-portable-x64.zip`);
-- un fichero `SHA256SUMS` con el hash de cada paquete, y su firma `.sig`.
+- un fichero `SHA256SUMS` con el hash de cada fichero publicado.
+
+El instalador y el zip portable van cada uno con su firma minisign (`.sig`). El `SHA256SUMS` no va firmado.
 
 Para comprobar el hash de tu descarga, en PowerShell:
 
 ```powershell
-Get-FileHash -Algorithm SHA256 "C:\Users\user\Downloads\Spacewise-<versión>-setup.exe"
+Get-FileHash -Algorithm SHA256 "C:\Users\user\Downloads\Spacewise_<versión>_x64-setup.exe"
 ```
 
 Compara el resultado con la línea correspondiente de `SHA256SUMS`. Si no coincide, no ejecutes el fichero y repórtalo
@@ -59,8 +61,7 @@ Mientras la firma esté en `none`, esa pestaña no existirá.
 
 Si Windows muestra un aviso de SmartScreen al abrir el instalador (con un texto como «Windows protegió tu PC»), pulsa
 «Más información» y después «Ejecutar de todas formas». Las notas de cada versión están en la página de releases del
-repositorio de GitHub, y el fichero `RELEASE_NOTES.md` de cada release indica que el instalador no lleva firma
-Authenticode de producción.
+repositorio de GitHub, e indican que el instalador no lleva firma Authenticode de producción.
 
 ## Para quien mantiene el proyecto
 

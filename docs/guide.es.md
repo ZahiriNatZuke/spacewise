@@ -32,15 +32,21 @@ Lo que **sí** hace:
 Lo que **no** hace:
 
 - **No borra nada fuera de sus reglas.** Solo limpia lugares conocidos, que vienen en una lista cerrada dentro del
-  programa. Tus documentos, fotos y demás archivos personales no están en esa lista. Las zonas del sistema salen como
-  protegidas, con un candado: solo se miden. Solo si lo pides tú (duplicados o modo experto) va algo más a la Papelera.
-- **Por defecto, todo va a la Papelera.** Puedes recuperarlo desde ahí. El borrado definitivo existe solo para unas
-  pocas reglas seguras y pide una confirmación extra (ver [Limpieza](#5-limpieza)).
-- **No usa la red,** salvo para comprobar si hay una versión nueva (y eso se puede apagar en Ajustes).
+  programa. Tus documentos y fotos no están en esa lista (de Descargas solo puede proponer instaladores, para que los
+  revises). Las zonas del sistema salen como protegidas, con un candado: solo se miden. Solo si lo pides tú (duplicados
+  o modo experto) va algo más a la Papelera.
+- **Lo que Spacewise limpia él mismo va a la Papelera,** y puedes recuperarlo desde ahí. Lo que limpian las
+  herramientas externas (npm, pnpm…) y las limpiezas de administrador no pasa por ella y **no se puede recuperar**; la
+  app lo dice antes de que confirmes. El borrado definitivo de lo demás es opcional, solo para unas pocas reglas
+  seguras, y pide una confirmación extra (ver [Limpieza](#5-limpieza)).
+- **No usa la red,** salvo para comprobar si hay una versión nueva (y eso se puede apagar en Ajustes) y, solo si lo
+  permites, para enviar informes de error.
 - La app funciona siempre sin permisos de administrador. Solo si tú pides algo que los necesita, Windows te pregunta
   antes (ver [Limpiar como administrador](#limpiar-como-administrador)).
-- **No limpia unidades extraíbles** (memorias USB, por ejemplo): se analizan y se muestran, para que veas qué
-  ocupan, pero sin botón de limpiar. Las unidades de red, de CD y de RAM no entran en el análisis.
+- **No limpia las unidades de red,** aunque sí las analiza. **En las unidades extraíbles** (memorias USB, por ejemplo)
+  solo limpia si son NTFS y tienen la Papelera activa: solo archivos, siempre a la Papelera y tras una confirmación
+  aparte que nombra la unidad; nada viene marcado, y ahí no actúan las limpiezas de herramientas ni las de
+  administrador. Las demás extraíbles se analizan, pero no se limpian. Las de CD y de RAM no entran en el análisis.
 
 ## 2. Instalar
 
@@ -208,7 +214,7 @@ Para limpiar hace falta un análisis hecho desde que abriste la app. Si no lo ha
 Cada fila es una limpieza, con lo que pasa si la haces y su tamaño. Si abarca varias carpetas, al desplegarla puedes
 quitar algunas. Están en grupos:
 
-- **Se vuelve a crear solo:** los programas lo crean otra vez cuando lo necesitan. Viene marcado.
+- **Se vuelve a crear solo:** los programas lo crean otra vez cuando lo necesitan. Viene marcado. En **Archivos temporales del usuario** se conserva lo creado o cambiado en las últimas 24 horas.
 - **Míralo antes:** puede que todavía te haga falta. Lo marcas tú.
 - **Papelera:** lo que ya borraste y sigue ocupando espacio.
 - **Necesita administrador:** se limpia aparte (ver [más abajo](#limpiar-como-administrador)).
@@ -239,7 +245,7 @@ El botón que limpia dice lo que va a pasar, por ejemplo «Mover 5,5 GB a la Pap
 Mientras limpia ves el avance y una lista de lo que ya terminó, con lo que liberó cada paso. **Detener** corta al
 momento la herramienta que esté en marcha; si está moviendo una carpeta, termina esa carpeta, y no empieza lo demás. Si
 una herramienta se queda esperando porque otro programa usa su caché (por ejemplo uv con otros programas de uv
-abiertos), Spacewise la corta a los pocos segundos y te dice que estaba en uso.
+abiertos), Spacewise la corta a los pocos segundos y te dice que estaba en uso. Si cierras la ventana mientras limpia, Spacewise pregunta antes: **Seguir limpiando** o **Parar y cerrar**. Una limpieza de administrador que ya empezó termina sola.
 
 El título, los tiempos, la barra de avance y **Detener** se quedan siempre arriba; solo se desplaza la lista.
 
@@ -257,7 +263,7 @@ falló**. Si una carpeta se limpió solo en parte, por ejemplo porque un program
 
 ### Papelera y borrado definitivo
 
-- Lo normal es que todo vaya a la Papelera, y desde ahí se puede restaurar.
+- Lo normal es que lo que limpia Spacewise vaya a la Papelera, y desde ahí se puede restaurar. Lo que limpian las herramientas y las limpiezas de administrador, no.
 - **Vaciar la Papelera…** borra **todo** lo que haya en la Papelera de **ese disco**, no solo lo que movió Spacewise. Las
   de los demás discos no se tocan. Primero te dice cuánto hay y después Windows pide la confirmación final. Si entretanto
   llegó algo más a la Papelera, no borra nada y te avisa.
@@ -329,7 +335,7 @@ que explica [Versión portable](#versión-portable).
 Una tarea es para el disco elegido. Pulsa **Nueva tarea** y elige:
 
 - la **Frecuencia** (**Cada día** o **Días elegidos**) y la **Hora**;
-- el **Modo**: **Solo analizar y avisar** (no mueve nada) o **Limpiar** (envía a la Papelera lo que elijas). Al guardar
+- el **Modo**: **Solo analizar y avisar** (no mueve nada) o **Limpiar** (envía los archivos a la Papelera; lo que limpia una herramienta no pasa por ella). Al guardar
   una tarea que limpia, Windows te pide confirmarlo en una ventana aparte, cada vez que la guardas;
 - **Qué puede limpiar**, entre lo seguro. Antes hay que analizar el disco. Lo que usa una herramienta externa solo se
   ejecuta si queda verificada en ese momento.

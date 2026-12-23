@@ -6,7 +6,7 @@ nueva. El uso normal de la app se explica en la guía de usuario (`docs/guide.es
 
 ## Qué es el seed
 
-Es un array JSON con una entrada por regla (47 en la versión actual). Cada regla describe una carpeta o un tipo
+Es un array JSON con una entrada por regla. Cada regla describe una carpeta o un tipo
 de archivo que suele ocupar espacio y que se puede recuperar sin perder nada importante. El seed es la fuente de
 verdad: el código lo valida con `build.rs` y los tests fijan los recuentos. Cambiar una regla obliga a actualizar
 el test y la especificación a la vez.
@@ -33,14 +33,16 @@ el test y la especificación a la vez.
 
 - **`delete`** y **`recycle`**: el motor de limpieza quita directamente los archivos de las rutas que cumplen
   los patrones. Por defecto van a la Papelera de Windows; el borrado definitivo solo existe en el caso descrito
-  en «Borrado definitivo».
+  en «Borrado definitivo». Excepción: en `user-temp`, lo creado o cambiado en las últimas 24 horas se conserva.
 - **`command`**: la app ejecuta `program` con `argv` fijo, sin pasar por `.cmd` ni por una shell. Si
   `guide_only` es `true`, no ejecuta nada: solo muestra `command` para copiar.
 
 ## Riesgo y accionabilidad
 
 - Una regla es **accionable** sin elevar si no requiere administrador y su riesgo es `seguro` o `revisar`, y solo actúa
-  sobre candidatos de unidades fijas. En una unidad extraíble o USB todos los candidatos son informativos.
+  sobre candidatos de unidades fijas y, solo las reglas `delete` y `recycle`, de unidades extraíbles NTFS con la Papelera
+  activa (siempre a la Papelera, tras una confirmación que nombra la unidad y sin nada marcado). En las demás extraíbles y
+  en las unidades de red todos los candidatos son informativos.
 - Las reglas `requires_admin` se ejecutan con el ayudante elevado, tras una confirmación nativa y la UAC. Qué hace cada
   una está compilado en `crates/rules/src/elevated.rs`: una regla que no esté en esa tabla es informativa. Hoy son 13;
   `prefetch`, `package-cache` y `pagefile` quedan fuera porque son peligrosas y no hay una herramienta oficial que las
@@ -57,7 +59,7 @@ El borrado definitivo (sin Papelera) se ofrece solo si se cumplen **todas** esta
 3. No requiere administrador (es decir, la regla es accionable).
 
 Las reglas de método `command` nunca lo ofrecen, porque ejecutan la herramienta y es ella la que borra. En la
-versión actual del seed son 14 las reglas que cumplen las tres condiciones. Cualquier otra regla va siempre a la
+versión actual del seed son 13 las reglas que cumplen las tres condiciones. Cualquier otra regla va siempre a la
 Papelera. El paso de confirmación está en la guía de usuario.
 
 ## Patrones de ruta

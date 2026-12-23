@@ -12,13 +12,18 @@ Hecho con Tauri 2, Rust y React.
 
 ## Qué hace
 
-- **Analiza los discos fijos** y muestra en qué se va el espacio, con una barra por categorías y un mapa de carpetas.
-- **Muestra las unidades extraíbles y las USB** para que veas qué contienen. Spacewise nunca limpia en ellas.
+- **Analiza discos fijos, extraíbles y de red** y muestra en qué se va el espacio, con una barra por categorías y un
+  mapa de carpetas. Un disco fijo tiene que ser NTFS para analizarlo.
+- **Es cuidadoso fuera de los discos fijos.** Las unidades de red se analizan y nunca se limpian. En una unidad
+  extraíble o USB solo limpia si es NTFS y tiene la Papelera activa: solo archivos, siempre a la Papelera y tras una
+  confirmación aparte.
 - **Busca espacio recuperable** con una lista de reglas, y separa lo que se vuelve a crear solo de lo que conviene mirar
   antes. Puedes ver los archivos de cada limpieza antes de confirmar.
 - **Dice el espacio que de verdad se ganó**, medido en el disco, y lo que sigue ocupando la Papelera.
-- **Envía lo que borra a la Papelera de reciclaje por defecto**, para que lo puedas restaurar.
-- **Borra de forma definitiva solo en unos pocos casos**, y solo tras dos confirmaciones (ver la guía).
+- **Envía lo que borra él mismo a la Papelera de reciclaje por defecto**, para que lo puedas restaurar. Lo que limpian
+  las herramientas externas (npm, pnpm…) y las limpiezas de administrador no pasa por ella y no se puede recuperar; la
+  app lo dice antes de que confirmes.
+- **Ofrece el borrado definitivo solo en unas pocas limpiezas seguras**, tras dos confirmaciones (ver la guía).
 - **Protege las carpetas sensibles**: las zonas protegidas se miden y se muestran con un candado, pero nunca
   ofrecen acciones.
 - **No envía telemetría.** Solo se conecta para buscar actualizaciones, que puedes apagar, y para enviar un informe de
@@ -54,18 +59,18 @@ Las capturas usan datos de ejemplo.
 
 Descarga la última versión desde la [página de Releases](https://github.com/ZahiriNatZuke/spacewise/releases/latest).
 
-- **Instalador** (`Spacewise-<versión>-setup-x64.exe`): instala la app por usuario, en la carpeta fija
+- **Instalador** (`Spacewise_<versión>_x64-setup.exe`): instala la app por usuario, en la carpeta fija
   `%LOCALAPPDATA%\Programs\Spacewise`, sin permisos de administrador. No hay página para elegir otra carpeta. Se
   mantiene al día (tú confirmas cada actualización) y puede programar limpiezas.
 - **Portable** (`Spacewise-<versión>-portable-x64.zip`): descomprímelo en una carpeta propia y vacía y abre
   `Spacewise.exe`. Para guardar todos sus datos junto al programa, crea un fichero vacío llamado `portable` (sin
-  extensión) junto a `Spacewise.exe` antes de abrirlo. Con el fichero `portable` y en una unidad fija puede programar tareas con su propio CLI, y puede descargar y aplicar una actualización firmada cuando lo confirmas. La portable funciona desde cualquier carpeta; solo se escanean unidades NTFS.
+  extensión) junto a `Spacewise.exe` antes de abrirlo. Con el fichero `portable` y en una unidad fija puede programar tareas con su propio CLI, y puede descargar y aplicar una actualización firmada cuando lo confirmas. La portable funciona desde cualquier carpeta.
 
 **Comprueba la descarga.** Cada release trae un fichero `SHA256SUMS`. En PowerShell, calcula el hash y compáralo con
 la línea que corresponde:
 
 ```powershell
-Get-FileHash -Algorithm SHA256 .\Spacewise-<versión>-setup-x64.exe
+Get-FileHash -Algorithm SHA256 .\Spacewise_<versión>_x64-setup.exe
 ```
 
 Si no coinciden, no ejecutes el fichero. Hay más detalles en [la guía de firma](docs/signing.es.md).

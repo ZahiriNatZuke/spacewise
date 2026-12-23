@@ -23,6 +23,10 @@
     "name": "Magasin pnpm (paquets non référencés)",
     "loss": "Les paquets du magasin qu’aucun projet n’utilise sont retirés ; si on en a besoin plus tard, pnpm les télécharge de nouveau. La taille affichée est celle de tout le magasin : seule la partie inutilisée est libérée."
   },
+  "pnpm-metadata-cache": {
+    "name": "Cache des métadonnées de pnpm",
+    "loss": "pnpm télécharge de nouveau les données des paquets (versions et dépendances) à la prochaine installation. Le magasin de paquets n’est pas touché."
+  },
   "yarn-cache": {
     "name": "Cache Yarn",
     "loss": "Les paquets Yarn devront être téléchargés de nouveau la prochaine fois qu’ils serviront."
@@ -56,7 +60,7 @@
   },
   "user-temp": {
     "name": "Dossier temporaire de l’utilisateur",
-    "loss": "Les fichiers temporaires inutilisés sont perdus ; les programmes les recréent quand ils en ont besoin."
+    "loss": "Les fichiers temporaires inutilisés sont perdus ; les programmes les recréent quand ils en ont besoin. Ce qui date des dernières 24 heures reste."
   },
   "windows-temp": {
     "name": "Dossier temporaire de Windows",
@@ -126,11 +130,15 @@
   },
   "jetbrains-caches": {
     "name": "Caches des IDE JetBrains",
-    "loss": "L’IDE réindexe les projets à l’ouverture et met plus de temps la première fois. Les dossiers des versions que vous n’avez plus installées ne servent à rien."
+    "loss": "L’IDE réindexe les projets à l’ouverture et met plus de temps la première fois. L’historique local et les plugins ne sont pas touchés."
   },
   "vscode-cache": {
     "name": "Caches de VS Code",
-    "loss": "VS Code reconstruit ses caches et oublie l’état enregistré de chaque dossier (onglets ouverts et données des extensions, comme les historiques de discussion)."
+    "loss": "VS Code reconstruit ses caches et peut s’ouvrir plus lentement la première fois."
+  },
+  "vscode-workspace-storage": {
+    "name": "État enregistré de VS Code par dossier",
+    "loss": "VS Code oublie l’état de chaque dossier (onglets ouverts et données des extensions, comme les historiques de discussion). Il n’est pas recréé."
   },
   "chat-app-caches": {
     "name": "Caches de Discord / Slack / Teams",

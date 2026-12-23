@@ -29,11 +29,11 @@ O que ele **faz**:
 
 O que ele **não faz**:
 
-- **Ele nunca apaga nada fora das suas regras.** Só limpa lugares conhecidos, guardados em uma lista fechada dentro do programa. Seus documentos, fotos e outros arquivos pessoais não estão nessa lista. As áreas do sistema aparecem como protegidas, com um cadeado: só são medidas. Só se você pedir (duplicados ou modo avançado) é que qualquer outra coisa vai para a Lixeira.
-- **Por padrão, tudo vai para a Lixeira.** Você pode recuperar de lá. A exclusão permanente existe só para algumas regras seguras e pede uma confirmação extra (veja [Limpeza](#5-limpeza)).
-- **Ele não usa a rede,** a não ser para procurar uma versão nova (e isso pode ser desativado em Configurações).
+- **Ele nunca apaga nada fora das suas regras.** Só limpa lugares conhecidos, guardados em uma lista fechada dentro do programa. Seus documentos e fotos não estão nessa lista (em Downloads ele só pode sugerir instaladores, para você conferir). As áreas do sistema aparecem como protegidas, com um cadeado: só são medidas. Só se você pedir (duplicados ou modo avançado) é que qualquer outra coisa vai para a Lixeira.
+- **O que o Spacewise mesmo limpa vai para a Lixeira,** e você pode recuperar de lá. O que as ferramentas externas (npm, pnpm…) e as limpezas de administrador removem não vai para lá e **não pode ser recuperado**; o aplicativo avisa antes de você confirmar. A exclusão permanente do resto é opcional, só para algumas regras seguras, e pede uma confirmação extra (veja [Limpeza](#5-limpeza)).
+- **Ele não usa a rede,** a não ser para procurar uma versão nova (e isso pode ser desativado em Configurações) e, só se você permitir, para enviar relatórios de erro.
 - O aplicativo sempre roda sem direitos de administrador. Só quando você pede algo que os exige é que o Windows pergunta antes (veja [Limpar como administrador](#limpar-como-administrador)).
-- **Ele não limpa discos removíveis** (um pen drive, por exemplo): eles são analisados e mostrados, para você ver o que guardam, mas sem botão de limpar. Discos de rede, unidades de CD e discos RAM não são analisados.
+- **Ele não limpa discos de rede,** embora os analise. **Nos discos removíveis** (um pen drive, por exemplo) só limpa se forem NTFS com a Lixeira ativada: só arquivos, sempre para a Lixeira e depois de uma confirmação separada que diz o nome do disco; nada vem marcado, e ali não agem as limpezas de ferramentas nem as de administrador. Os outros discos removíveis são analisados, mas não são limpos. Unidades de CD e discos RAM não são analisados.
 
 ## 2. Instalação
 
@@ -145,7 +145,7 @@ Limpar exige uma análise feita desde que você abriu o aplicativo. Se não houv
 
 Cada linha é uma limpeza, com o que acontece se você a fizer e o tamanho dela. Se ela abrange várias pastas, você pode abri-la e deixar algumas de fora. Elas vêm em grupos:
 
-- **Volta sozinho:** os programas o criam de novo quando precisam. Vem marcado.
+- **Volta sozinho:** os programas o criam de novo quando precisam. Vem marcado. Em **Pasta temporária do usuário**, o que foi criado ou alterado nas últimas 24 horas é mantido.
 - **Confira antes:** você ainda pode precisar disso. Você mesmo o marca.
 - **Lixeira:** o que você já apagou e ainda ocupa espaço.
 - **Precisa de administrador:** é limpo à parte (veja [abaixo](#limpar-como-administrador)).
@@ -168,7 +168,7 @@ A tela **Isto é o que será limpo** mostra a lista exata. Ainda não foi apagad
 
 O botão que limpa diz o que está para acontecer, por exemplo “Mover 5,5 GB para a Lixeira”.
 
-Enquanto limpa, você vê o andamento e uma lista do que já foi feito, com o que cada etapa liberou. **Parar** encerra na hora a ferramenta que está rodando; se uma pasta estiver sendo movida, ele termina essa pasta, e nada mais começa. Se uma ferramenta fica esperando porque outro programa está usando o cache dela (por exemplo o uv com outros programas uv abertos), o Spacewise a interrompe depois de alguns segundos e avisa que ela estava em uso.
+Enquanto limpa, você vê o andamento e uma lista do que já foi feito, com o que cada etapa liberou. **Parar** encerra na hora a ferramenta que está rodando; se uma pasta estiver sendo movida, ele termina essa pasta, e nada mais começa. Se uma ferramenta fica esperando porque outro programa está usando o cache dela (por exemplo o uv com outros programas uv abertos), o Spacewise a interrompe depois de alguns segundos e avisa que ela estava em uso. Se você fechar a janela durante a limpeza, o Spacewise pergunta antes: **Continuar limpando** ou **Parar e fechar**. Uma limpeza de administrador que já começou termina sozinha.
 
 O título, os tempos, a barra de andamento e **Parar** ficam sempre no alto; só a lista rola.
 
@@ -180,7 +180,7 @@ Quando termina, você vê o espaço que realmente ganhou, medido no disco, e o q
 
 ### Lixeira e exclusão permanente
 
-- Normalmente tudo vai para a Lixeira, e pode ser restaurado de lá.
+- Normalmente o que o Spacewise limpa vai para a Lixeira, e pode ser restaurado de lá. O que as ferramentas e as limpezas de administrador removem, não.
 - **Esvaziar a Lixeira…** apaga **tudo** o que há na Lixeira **desse disco**, não só o que o Spacewise moveu. As de outros discos não são tocadas. Primeiro ele diz quanto há e depois o Windows pede a confirmação final. Se outra coisa chegou à Lixeira nesse meio-tempo, ele não apaga nada e avisa.
 - A Lixeira de cada disco tem um limite. Se um item sozinho não couber, ele não é apagado em silêncio: fica onde está. Se o que você envia, somado, passar do limite, o Windows apaga de vez o que não couber, sem perguntar; por isso a tela de revisão avisa antes e oferece apagar de vez, ciente disso, ou enviar menos. Se acontecer mesmo assim, o resultado diz que foi apagado de vez, não “na Lixeira”.
 - Só para algumas limpezas seguras, **Apagar para sempre, sem passar pela Lixeira** aparece dentro de **Detalhes**. Ele pede que você confirme no aplicativo e depois em uma janela do Windows em que o aplicativo não pode clicar por você.
@@ -224,7 +224,7 @@ Fica em **Limpeza**, no botão **Agendar…**. **O Spacewise não fica aberto:**
 Uma tarefa é para o disco escolhido. Clique em **Nova tarefa** e escolha:
 
 - a **Frequência** (**Todos os dias** ou **Dias escolhidos**) e a **Hora**;
-- o **Modo**: **Só analisar e avisar** (não move nada) ou **Limpar** (envia o que você escolher para a Lixeira). Ao salvar uma tarefa que limpa, o Windows pede que você a confirme em uma janela separada, toda vez que você a salvar;
+- o **Modo**: **Só analisar e avisar** (não move nada) ou **Limpar** (envia os arquivos para a Lixeira; o que uma ferramenta limpa não vai para lá). Ao salvar uma tarefa que limpa, o Windows pede que você a confirme em uma janela separada, toda vez que você a salvar;
 - **O que ela pode limpar**, entre os itens seguros. Você precisa ter analisado o disco antes. Os itens que usam uma ferramenta externa só rodam se ela estiver verificada naquele momento.
 
 Ao salvar, a tarefa **aprova o que a prévia mostra naquele momento**. Quando for executada, limpa só isso: qualquer coisa nova ou em outra pasta é ignorada e informada. Você pode **Editar** ou **Apagar** uma tarefa.

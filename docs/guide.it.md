@@ -32,15 +32,20 @@ Cosa **fa**:
 Cosa **non** fa:
 
 - **Non elimina mai nulla al di fuori delle sue regole.** Pulisce solo posti conosciuti, contenuti in un elenco chiuso
-  dentro il programma. I tuoi documenti, le foto e gli altri file personali non sono in quell’elenco. Le aree di sistema
-  compaiono come protette, con un lucchetto: vengono solo misurate. Solo se lo chiedi tu (duplicati o modalità esperto)
-  qualcos’altro va nel Cestino.
-- **Per impostazione predefinita, tutto va nel Cestino.** Da lì lo puoi recuperare. L’eliminazione definitiva esiste
-  solo per poche regole sicure e chiede una conferma in più (vedi [Pulizia](#5-pulizia)).
-- **Non usa la rete,** tranne per cercare una nuova versione (e si può disattivare in Impostazioni).
+  dentro il programma. I tuoi documenti e le foto non sono in quell’elenco (in Download può solo proporre programmi di
+  installazione, da controllare). Le aree di sistema compaiono come protette, con un lucchetto: vengono solo misurate.
+  Solo se lo chiedi tu (duplicati o modalità esperto) qualcos’altro va nel Cestino.
+- **Ciò che Spacewise pulisce da sé va nel Cestino,** e da lì lo puoi recuperare. Ciò che eliminano gli strumenti
+  esterni (npm, pnpm…) e le pulizie da amministratore non ci passa e **non si può recuperare**; l’app lo dice prima che
+  tu confermi. L’eliminazione definitiva del resto è facoltativa, solo per poche regole sicure, e chiede una conferma in
+  più (vedi [Pulizia](#5-pulizia)).
+- **Non usa la rete,** tranne per cercare una nuova versione (e si può disattivare in Impostazioni) e, solo se lo
+  permetti, per inviare segnalazioni di errore.
 - L’app funziona sempre senza permessi di amministratore. Solo quando chiedi qualcosa che li richiede, Windows ti chiede prima conferma (vedi [Pulizia come amministratore](#pulizia-come-amministratore)).
-- **Non pulisce i dischi rimovibili** (per esempio una chiavetta USB): vengono analizzati e mostrati, così puoi vedere
-  cosa contengono, ma senza pulsante di pulizia. I dischi di rete, le unità CD e i RAM disk non vengono analizzati.
+- **Non pulisce i dischi di rete,** anche se li analizza. **Sui dischi rimovibili** (per esempio una chiavetta USB) pulisce
+  solo se sono NTFS e hanno il Cestino attivo: solo file, sempre nel Cestino e dopo una conferma a parte che nomina il
+  disco; nulla arriva selezionato, e lì non agiscono le pulizie con strumenti né quelle da amministratore. Gli altri
+  dischi rimovibili vengono analizzati, ma non puliti. Le unità CD e i RAM disk non vengono analizzati.
 
 ## 2. Installazione
 
@@ -218,7 +223,7 @@ ora**.
 Ogni riga è una pulizia, con ciò che succede se la fai e la sua dimensione. Se riguarda più cartelle, puoi aprirla e
 lasciarne fuori alcune. Sono divise in gruppi:
 
-- **Si ricrea da sé:** i programmi lo creano di nuovo quando serve. Arriva già selezionato.
+- **Si ricrea da sé:** i programmi lo creano di nuovo quando serve. Arriva già selezionato. In **Cartella temporanea dell’utente** resta ciò che è stato creato o modificato nelle ultime 24 ore.
 - **Controllalo prima:** potrebbe servirti ancora. Lo selezioni tu.
 - **Cestino:** ciò che hai già eliminato e occupa ancora spazio.
 - **Richiede amministratore:** si pulisce a parte (vedi [più avanti](#pulizia-come-amministratore)).
@@ -249,7 +254,7 @@ Il pulsante che pulisce dice cosa sta per succedere, per esempio «Sposta 5,5 GB
 Mentre pulisce vedi l’avanzamento e un elenco di ciò che è fatto, con quanto ha liberato ogni passaggio. **Ferma**
 termina subito lo strumento in esecuzione; se si sta spostando una cartella, finisce quella cartella, e il resto non viene avviato.
 Se uno strumento resta in attesa perché un altro programma sta usando la sua cache (per esempio uv con altri programmi
-uv aperti), Spacewise lo ferma dopo qualche secondo e ti dice che era in uso.
+uv aperti), Spacewise lo ferma dopo qualche secondo e ti dice che era in uso. Se chiudi la finestra mentre pulisce, Spacewise chiede prima: **Continua la pulizia** o **Interrompi e chiudi**. Una pulizia da amministratore già avviata termina da sola.
 
 Il titolo, i tempi, la barra di avanzamento e **Ferma** restano sempre in alto; scorre solo l’elenco.
 
@@ -267,7 +272,7 @@ stava usando, lo dice e conta solo ciò che è stato davvero tolto.
 
 ### Cestino ed eliminazione definitiva
 
-- Normalmente tutto va nel Cestino, e da lì si può ripristinare.
+- Normalmente ciò che pulisce Spacewise va nel Cestino, e da lì si può ripristinare. Ciò che eliminano gli strumenti e le pulizie da amministratore, no.
 - **Svuota Cestino…** elimina **tutto** ciò che c’è nel Cestino di **quel disco**, non solo ciò che Spacewise ha
   spostato. Quelli degli altri dischi non vengono toccati. Prima ti dice quanto c’è e poi Windows chiede la conferma
   finale. Se nel frattempo qualcos’altro è arrivato nel Cestino, non elimina nulla e te lo dice.
@@ -340,7 +345,7 @@ portatile alle condizioni spiegate in [Versione portatile](#versione-portatile).
 Un’attività riguarda il disco scelto. Clicca su **Nuova attività** e scegli:
 
 - la **Frequenza** (**Ogni giorno** o **Giorni scelti**) e l’**Ora**;
-- la **Modalità**: **Analizza e avvisa soltanto** (non sposta nulla) o **Pulisci** (manda nel Cestino ciò che scegli).
+- la **Modalità**: **Analizza e avvisa soltanto** (non sposta nulla) o **Pulisci** (manda i file nel Cestino; ciò che pulisce uno strumento non ci passa).
   Quando salvi un’attività che pulisce, Windows ti chiede di confermarla in una finestra separata, ogni volta che la
   salvi;
 - **Cosa può pulire**, tra gli elementi sicuri. Devi aver analizzato prima il disco. Gli elementi che usano uno

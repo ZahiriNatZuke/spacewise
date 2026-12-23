@@ -19,7 +19,7 @@
     "typecheck": "tsc -b --noEmit",
     "clean:target": "node scripts/clean-target.mjs",
     "test:reports": "node --test \"services/reports/test/*.test.mjs\"",
-    "check:scripts": "node scripts/fixtures/run.mjs && node --test scripts/clean-target.test.mjs scripts/check-signing-key.test.mjs scripts/release/verify-signature.test.mjs && node scripts/check-exact-versions.mjs && node scripts/check-i18n-keys.mjs && node scripts/check-personal-paths.mjs && node scripts/check-workflows.mjs && node scripts/check-signing-key.mjs && node scripts/check-unsafe.mjs && node scripts/check-nsis-exec.mjs",
+    "check:scripts": "node scripts/fixtures/run.mjs && node --test scripts/clean-target.test.mjs scripts/check-signing-key.test.mjs scripts/release/verify-signature.test.mjs scripts/release/installer-name.test.mjs && node scripts/check-exact-versions.mjs && node scripts/check-i18n-keys.mjs && node scripts/check-personal-paths.mjs && node scripts/check-workflows.mjs && node scripts/check-signing-key.mjs && node scripts/check-unsafe.mjs && node scripts/check-nsis-exec.mjs",
     "e2e:installed": "node e2e/installed/journey.mjs",
     "screenshot": "playwright test -c playwright.screenshot.config.ts"
   },

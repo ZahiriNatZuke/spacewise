@@ -109,3 +109,18 @@ ${SIGN_STEP}
   const findings = findingsOf('w.yml', text);
   assert.ok(findings.length >= 3, findings.join('\n'));
 });
+
+// A job that does not name the key still gets every secret through these forms.
+for (const [what, line] of [
+  ['toJSON(secrets)', '    env:\n      ALL: ${{ toJSON(secrets) }}'],
+  ['tojson( secrets ) in another case', '    env:\n      ALL: ${{ tojson( secrets ) }}'],
+  ['toJSON(secrets.*)', '    env:\n      ALL: ${{ toJSON(secrets.*) }}'],
+  ['secrets: inherit', '    uses: ./.github/workflows/other.yml\n    secrets: inherit'],
+  ['a quoted secrets: inherit', "    uses: ./.github/workflows/other.yml\n    secrets: 'inherit'"],
+]) {
+  test(`${what} is refused in a job that does not name the key`, () => {
+    const findings = findingsOf('w.yml', `name: ci\njobs:\n  other:\n${line}\n`);
+    assert.equal(findings.length, 1, findings.join('\n'));
+    assert.match(findings[0], /every secret/);
+  });
+}

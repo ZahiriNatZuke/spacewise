@@ -19,7 +19,10 @@ const FIELDS = [
 
 const ID = /^[0-9a-f]{32}$/;
 const VERSION = /^[0-9]{1,5}\.[0-9]{1,5}\.[0-9]{1,5}(-[0-9A-Za-z.]{1,20})?$/;
-const FILE_PLACE = /^(crates|src-tauri)\/[A-Za-z0-9_./-]+\.rs:[0-9]{1,6}$/;
+// Only real folders of the project (a test compares the crates with `crates/`): anyone can send a
+// report, so the folder name cannot be free text.
+const FILE_PLACE =
+  /^(crates\/(cleaner|cli|diaglog|helper|rules|scanner|scheduler|testkit)|src-tauri)\/[A-Za-z0-9_./-]+\.rs:[0-9]{1,6}$/;
 const DEP_PLACE = /^dep:[A-Za-z0-9_-]{1,64}$/;
 const UI_PLACES = ['ui:render', 'ui:error', 'ui:rejection'];
 const MESSAGE = /^[\x20-\x7e]{1,300}$/;

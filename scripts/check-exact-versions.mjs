@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 // Comprueba versiones exactas (REQ-047):
 //  - package.json: ninguna dependencia con rango (^, ~, *, >=, latest, git, file, ...).
-//  - Cargo.toml: cada entrada de [workspace.dependencies] con versión debe empezar por "=".
+//  - Cargo.toml (todos, no solo el raíz): cada dependencia con versión debe empezar por "=", en
+//    cualquier tabla de dependencias, también las de `target` y las escritas como `[dependencies.x]`.
 // Uso: node scripts/check-exact-versions.mjs [directorioRaiz]
 // Salida: 0 si todo cumple, 1 si hay incumplimientos, 2 si el uso es incorrecto.
 
@@ -72,46 +73,84 @@ for (const file of listFiles(root).filter(
   }
 }
 
-const cargoFile = 'Cargo.toml';
-let cargoText = null;
-try {
-  cargoText = readFileSync(join(root, cargoFile), 'utf8');
-} catch {
-  // Sin Cargo.toml en la raíz no hay nada que comprobar en Cargo.
+// `[dependencies]`, `[dev-dependencies]`, `[build-dependencies]`, `[workspace.dependencies]`, their
+// `[target.<cfg>.…]` forms and the one-dependency tables `[dependencies.<name>]`.
+const CARGO_TABLE =
+  /^\[(?:workspace\.|target\.(?:'[^']*'|"[^"]*"|[\w-]+)\.)?(?:dev-|build-)?dependencies(?:\.([A-Za-z0-9_-]+))?\]$/;
+
+// The lines of a manifest, with a value that spans several lines (open `{` or `[`) joined.
+function cargoLines(text) {
+  const out = [];
+  let pending = null;
+  let depth = 0;
+  text.split(/\r?\n/).forEach((raw, idx) => {
+    const line = raw.trim();
+    if (line === '' || line.startsWith('#')) return;
+    const bare = line.replace(/"[^"]*"|'[^']*'/g, '""').replace(/#.*$/, '');
+    if (pending === null) pending = { line, n: idx + 1 };
+    else pending.line += ` ${line}`;
+    depth += (bare.match(/[{[]/g)?.length ?? 0) - (bare.match(/[}\]]/g)?.length ?? 0);
+    if (depth <= 0) {
+      out.push(pending);
+      pending = null;
+      depth = 0;
+    }
+  });
+  if (pending !== null) out.push(pending);
+  return out;
 }
 
-if (cargoText !== null) {
-  let inSection = false;
-  cargoText.split(/\r?\n/).forEach((raw, idx) => {
-    const line = raw.trim();
-    if (line.startsWith('[')) {
-      inSection = line === '[workspace.dependencies]';
-      return;
-    }
-    if (!inSection || line === '' || line.startsWith('#')) return;
-    const m = /^([A-Za-z0-9_-]+)\s*=\s*(.+)$/.exec(line);
-    if (!m) return;
-    const [, name, value] = m;
-    const where = `${cargoFile}:${idx + 1}: ${name}`;
-    if (value.startsWith('"')) {
-      const version = /^"([^"]*)"/.exec(value)?.[1] ?? '';
-      if (!EXACT_CARGO.test(version)) failures.push(`${where} = "${version}" no es "=x.y.z"`);
-      return;
-    }
-    if (value.startsWith('{')) {
-      if (/\bpath\s*=/.test(value)) return; // dependencia de ruta del propio workspace
-      if (/\bgit\s*=/.test(value)) {
-        failures.push(`${where} usa git, solo se admite crates.io`);
-        return;
-      }
-      const version = /\bversion\s*=\s*"([^"]*)"/.exec(value)?.[1];
-      if (version === undefined || !EXACT_CARGO.test(version)) {
-        failures.push(`${where} sin versión exacta "=x.y.z" (${version ?? 'falta version'})`);
-      }
-      return;
-    }
+// One dependency, written inline (`value`) or key by key (`keys`, from a table or dotted keys).
+function checkCargoDependency(where, { value, keys }) {
+  if (value?.startsWith('"')) {
+    const version = /^"([^"]*)"/.exec(value)?.[1] ?? '';
+    if (!EXACT_CARGO.test(version)) failures.push(`${where} = "${version}" no es "=x.y.z"`);
+    return;
+  }
+  if (value !== undefined && !value.startsWith('{')) {
     failures.push(`${where} formato no reconocido: ${value}`);
-  });
+    return;
+  }
+  const has = (key) =>
+    value === undefined ? keys.has(key) : new RegExp(`\\b${key}\\s*=`).test(value);
+  if (has('git')) {
+    failures.push(`${where} usa git, solo se admite crates.io`);
+    return;
+  }
+  // A path of the workspace, or the entry of [workspace.dependencies], which is checked itself.
+  if (has('path') || has('workspace')) return;
+  const version =
+    value === undefined
+      ? /^"([^"]*)"/.exec(keys.get('version') ?? '')?.[1]
+      : /\bversion\s*=\s*"([^"]*)"/.exec(value)?.[1];
+  if (version === undefined || !EXACT_CARGO.test(version)) {
+    failures.push(`${where} sin versión exacta "=x.y.z" (${version ?? 'falta version'})`);
+  }
+}
+
+for (const file of listFiles(root).filter((p) => p === 'Cargo.toml' || p.endsWith('/Cargo.toml'))) {
+  const dependencies = new Map(); // «table name» -> { where, value?, keys }
+  let table = null; // { header, name? } while inside a dependency table
+  for (const { line, n } of cargoLines(readFileSync(join(root, file), 'utf8'))) {
+    if (line.startsWith('[')) {
+      const header = line.replace(/\s*#.*$/, '');
+      const m = CARGO_TABLE.exec(header);
+      table = m ? { header, name: m[1] } : null;
+      continue;
+    }
+    if (table === null) continue;
+    const m = /^([A-Za-z0-9_-]+)(?:\.([A-Za-z0-9_-]+))?\s*=\s*(.+)$/.exec(line);
+    if (!m) continue;
+    const [, first, second, value] = m;
+    const name = table.name ?? first;
+    const id = `${table.header} ${name}`;
+    const entry = dependencies.get(id) ?? { where: `${file}:${n}: ${name}`, keys: new Map() };
+    dependencies.set(id, entry);
+    if (table.name) entry.keys.set(first, value);
+    else if (second) entry.keys.set(second, value);
+    else entry.value = value;
+  }
+  for (const entry of dependencies.values()) checkCargoDependency(entry.where, entry);
 }
 
 // The version of the app is the same everywhere it is written (REQ-011 of 0.7).

@@ -2,7 +2,10 @@
 // Reglas de los workflows de GitHub Actions (REQ-063):
 //  - cada `uses:` remoto fijado por SHA de 40 caracteres (docker:// por digest sha256);
 //  - cada workflow declara `permissions:` a nivel raíz;
-//  - ningún permiso de escritura fuera del job `release`.
+//  - ningún permiso de escritura fuera del job `release`;
+//  - sin `pull_request_target` (corre código ajeno con los permisos y secretos del repositorio);
+//  - sin claves entre comillas ni YAML en línea (`- { ... }`, `steps: [...]`): este análisis no las
+//    lee, así que se saltarían las reglas de arriba.
 // Análisis por líneas, sin dependencias: el YAML de los workflows se mantiene en el estilo simple
 // que este script entiende (claves con sangría de 2 espacios).
 // Uso: node scripts/check-workflows.mjs [directorioRaiz]
@@ -61,6 +64,36 @@ if (workflows.length === 0) {
   process.exit(0);
 }
 
+const BLOCK_SCALAR = /:\s*[|>][+-]?[1-9]?[+-]?\s*$/;
+const QUOTED_KEY = /^\s*(?:-\s+)?(["'])(?:(?!\1).)*\1\s*:(?:\s|$)/;
+// `{}` vacío (`permissions: {}`) se admite; `${{ ... }}` no empieza por `{`.
+const INLINE_MAP = /^\s*(?:-\s+)?(?:[\w.-]+:\s+)?\{(?!\}\s*$)/;
+const INLINE_STEPS = /^\s*steps:\s*\S/;
+
+/** Formas que las reglas por líneas no sabrían leer; el texto de un `run: |` no es YAML. */
+function shapeFindings(file, lines) {
+  const out = [];
+  let blockIndent = null;
+  lines.forEach((raw, idx) => {
+    if (raw.trim() === '') return;
+    const indent = /^ */.exec(raw)[0].length;
+    if (blockIndent !== null) {
+      if (indent > blockIndent) return;
+      blockIndent = null;
+    }
+    if (/^\s*#/.test(raw)) return;
+    const line = raw.replace(/\s+#.*$/, '');
+    const where = `${file}:${idx + 1}`;
+    if (/\bpull_request_target\b/.test(line)) out.push(`${where}: pull_request_target`);
+    if (QUOTED_KEY.test(line)) out.push(`${where}: clave entre comillas no revisable`);
+    if (INLINE_MAP.test(line) || INLINE_STEPS.test(line)) {
+      out.push(`${where}: YAML en línea no revisable, usar bloque`);
+    }
+    if (BLOCK_SCALAR.test(line)) blockIndent = /^ *(?:- +)?/.exec(line)[0].length;
+  });
+  return out;
+}
+
 const findings = [];
 
 for (const file of workflows) {
@@ -71,6 +104,8 @@ for (const file of workflows) {
   let inPermissionsBlock = false; // dentro de un bloque `permissions:` (raíz o de job)
   let permScope = null; // 'raíz' o nombre del job del bloque actual
   let permIndent = 0; // sangría de la clave `permissions:` que abrió el bloque
+
+  findings.push(...shapeFindings(file, lines));
 
   lines.forEach((raw, idx) => {
     const where = `${file}:${idx + 1}`;

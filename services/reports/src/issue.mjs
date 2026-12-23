@@ -7,8 +7,9 @@ export function markerFor(signature) {
   return `<!-- spacewise-report:${signature} -->`;
 }
 
-export function titleFor(report) {
-  return `[${report.kind}] ${report.place} (v${report.version})`;
+// Only the kind and the start of the signature: a title carries no text of the report.
+export function titleFor(report, signature) {
+  return `[${report.kind}] crash report ${signature.slice(0, 8)}`;
 }
 
 function fenceFor(text) {

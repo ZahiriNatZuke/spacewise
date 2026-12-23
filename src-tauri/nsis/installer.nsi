@@ -546,6 +546,22 @@ Section Uninstall
 
   !insertmacro CheckIfAppIsRunning "$INSTDIR\${MAINBINARYNAME}.exe" "${PRODUCTNAME}"
 
+  ; REQ-030: with "delete app data" checked, the installed CLI also empties %LOCALAPPDATA%\Spacewise
+  ; (settings, history, log, scans). It must run here: the app is closed, the tasks are already gone
+  ; (NSIS_HOOK_PREUNINSTALL) and the CLI still exists. The CLI refuses a linked data folder, so the
+  ; folder goes only on success and only if empty (no /r: it could follow links).
+  ${If} $DeleteAppDataCheckboxState = 1
+  ${AndIf} $UpdateMode <> 1
+  ${AndIf} ${FileExists} "$INSTDIR\spacewise-cli.exe"
+    ; -1 stays if the program could not be started.
+    StrCpy $0 -1
+    ExecWait '"$INSTDIR\spacewise-cli.exe" data clear --yes' $0
+    DetailPrint "spacewise-cli data clear exit code: $0"
+    ${If} $0 = 0
+      RMDir "$LOCALAPPDATA\Spacewise"
+    ${EndIf}
+  ${EndIf}
+
   ; Delete the app directory and its content from disk
   ; Copy main executable
   Delete "$INSTDIR\${MAINBINARYNAME}.exe"

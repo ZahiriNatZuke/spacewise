@@ -273,21 +273,47 @@ impl State {
         Ok(())
     }
 
+    /// Rotates if the current file can be moved; if not, goes on appending to it, and the next
+    /// line tries again.
     fn rotate(&mut self) -> io::Result<()> {
         self.file = None;
+        // A failure leaves every file where it was, or with a free place among the backups.
+        let _ = self.shift();
+        self.open_current()
+    }
+
+    /// The current file is moved aside first: no backup is touched while it cannot be moved.
+    fn shift(&self) -> io::Result<()> {
+        let current = self.path(0);
         let last = self.max_files - 1;
         if last == 0 {
-            fs::remove_file(self.path(0))?;
-        } else {
-            let _ = fs::remove_file(self.path(last));
-            for index in (0..last).rev() {
-                let from = self.path(index);
-                if from.exists() {
-                    fs::rename(&from, self.path(index + 1))?;
-                }
-            }
+            return fs::remove_file(current);
         }
-        self.open_current()
+        let aside = self.dir.join(format!("{}.rotating.log", self.name));
+        fs::rename(&current, &aside)?;
+        let moved = self
+            .make_room(last)
+            .and_then(|()| fs::rename(&aside, self.path(1)));
+        if moved.is_err() {
+            fs::rename(&aside, &current)?;
+        }
+        moved
+    }
+
+    /// Frees the place of the first backup. Only the backups below the first free place move, and
+    /// the oldest is removed only when there is none, so a retry never loses one more.
+    fn make_room(&self, last: usize) -> io::Result<()> {
+        let free = match (1..=last).find(|&i| !self.path(i).exists()) {
+            Some(free) => free,
+            None => {
+                fs::remove_file(self.path(last))?;
+                last
+            }
+        };
+        for index in (1..free).rev() {
+            fs::rename(self.path(index), self.path(index + 1))?;
+        }
+        Ok(())
     }
 }
 
@@ -418,6 +444,51 @@ mod tests {
         }
         let newest = fs::read_to_string(tmp.path().join("spacewise.log")).unwrap();
         assert!(newest.contains("linea 39"));
+    }
+
+    // REQ-016: a log that cannot be renamed keeps its backups and goes on being written.
+    #[test]
+    fn a_failed_rotation_keeps_the_backups_and_goes_on_writing() {
+        use std::os::windows::fs::OpenOptionsExt;
+        const SHARE_READ_AND_WRITE: u32 = 1 | 2;
+
+        let tmp = tempfile::tempdir().unwrap();
+        let backup = |i| tmp.path().join(format!("spacewise.{i}.log"));
+        for i in 1..MAX_LOG_FILES {
+            fs::write(backup(i), format!("backup {i}\n")).unwrap();
+        }
+        let current = tmp.path().join("spacewise.log");
+        let log = RotatingLog::open(tmp.path(), 10, MAX_LOG_FILES, Sanitizer::default()).unwrap();
+        log.write_bytes(b"first line\n").unwrap();
+        // Another program holds the file without letting it be renamed.
+        let holder = OpenOptions::new()
+            .read(true)
+            .share_mode(SHARE_READ_AND_WRITE)
+            .open(&current)
+            .unwrap();
+
+        for i in 0..6 {
+            log.write_bytes(format!("held {i}\n").as_bytes()).unwrap();
+        }
+
+        for i in 1..MAX_LOG_FILES {
+            assert_eq!(
+                fs::read_to_string(backup(i)).unwrap(),
+                format!("backup {i}\n")
+            );
+        }
+        let text = fs::read_to_string(&current).unwrap();
+        assert!(
+            text.starts_with("first line\n") && text.ends_with("held 5\n"),
+            "{text}"
+        );
+
+        // Once released, the next line rotates as usual.
+        drop(holder);
+        log.write_bytes(b"after\n").unwrap();
+        assert_eq!(fs::read_to_string(&current).unwrap(), "after\n");
+        assert_eq!(fs::read_to_string(backup(1)).unwrap(), text);
+        assert_eq!(fs::read_to_string(backup(2)).unwrap(), "backup 1\n");
     }
 
     #[test]

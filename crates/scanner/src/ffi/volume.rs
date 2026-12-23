@@ -81,6 +81,17 @@ pub struct NtfsData {
 }
 
 const PAGE: usize = 4096;
+/// Largest cluster NTFS can be formatted with (Windows 10, 1709 and later).
+pub const MAX_CLUSTER_BYTES: usize = 2 << 20;
+
+impl NtfsData {
+    /// Sizes the MFT reading can handle.
+    fn is_known(&self) -> bool {
+        let fits = |v: u64, max: u64| v.is_power_of_two() && (512..=max).contains(&v);
+        fits(self.cluster_bytes, MAX_CLUSTER_BYTES as u64)
+            && fits(self.record_bytes as u64, PAGE as u64)
+    }
+}
 
 #[derive(Clone, Copy)]
 #[repr(C, align(4096))]
@@ -167,11 +178,7 @@ impl VolumeHandle {
             record_bytes: (out[6] & 0xFFFF_FFFF) as usize,
             mft_bytes: out[7],
         };
-        let fits = |v: u64, max: u64| v.is_power_of_two() && (512..=max).contains(&v);
-        if n < 64
-            || !fits(data.cluster_bytes, 1 << 20)
-            || !fits(data.record_bytes as u64, PAGE as u64)
-        {
+        if n < 64 || !data.is_known() {
             return Err(io::Error::other("unknown NTFS volume"));
         }
         Ok(data)
@@ -439,5 +446,25 @@ fn checked(letter: char) -> io::Result<char> {
             io::ErrorKind::InvalidInput,
             "not a drive letter",
         ))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::NtfsData;
+
+    // REQ-017: Windows formats NTFS with clusters of up to 2 MiB.
+    #[test]
+    fn clusters_of_up_to_2_mib_are_known() {
+        let known = |cluster_bytes| {
+            NtfsData {
+                cluster_bytes,
+                record_bytes: 1024,
+                mft_bytes: 0,
+            }
+            .is_known()
+        };
+        assert!([512, 4096, 1 << 20, 2 << 20].into_iter().all(known));
+        assert!(![256, 3 << 20, 4 << 20].into_iter().any(known));
     }
 }

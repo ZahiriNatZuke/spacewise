@@ -11,6 +11,8 @@
 
 use std::collections::{HashMap, HashSet};
 use std::io;
+use std::os::windows::ffi::OsStrExt;
+use std::path::PathBuf;
 
 use rayon::prelude::*;
 
@@ -19,6 +21,7 @@ use crate::ffi::dir;
 use crate::ffi::volume::{JournalInfo, VolumeHandle};
 use crate::mft::{self, DirListing};
 use crate::reparse::{self, Decision};
+use crate::walk;
 
 /// A position in the journal of a volume.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -148,16 +151,19 @@ pub fn changes(
         Err(Stop::Cancelled) => return Ok(Changes::Stopped),
         Err(Stop::Io(e)) => return Err(e),
     };
-    let (_, root) = mft::root_identity(letter)?;
-    Ok(match send(&volume, root, touched, cancel, emit) {
-        Ok(()) => Changes::Done(JournalCursor {
-            journal_id: now.journal_id,
-            next_usn: now.next_usn,
-        }),
-        Err(Stop::Gap(gap)) => Changes::Gap(gap),
-        Err(Stop::Cancelled) => Changes::Stopped,
-        Err(Stop::Io(e)) => return Err(e),
-    })
+    let root = mft::root_identity(letter)?;
+    let never_enter = walk::container_layers();
+    Ok(
+        match send(&volume, root, touched, &never_enter, cancel, emit) {
+            Ok(()) => Changes::Done(JournalCursor {
+                journal_id: now.journal_id,
+                next_usn: now.next_usn,
+            }),
+            Err(Stop::Gap(gap)) => Changes::Gap(gap),
+            Err(Stop::Cancelled) => Changes::Stopped,
+            Err(Stop::Io(e)) => return Err(e),
+        },
+    )
 }
 
 enum Stop {
@@ -209,11 +215,13 @@ fn read(
 }
 
 /// Lists the folders. Order: what each changed file needs, the renamed subtrees, the rest with
-/// the folders above.
+/// the folders above. A folder of `never_enter`, or below one, is never opened to be listed: the
+/// answer is a [`Gap`], and the whole scan that follows reads the MFT, which opens no folder.
 fn send(
     volume: &VolumeHandle,
-    root: u64,
+    root: (u64, u64),
     touched: Touched,
+    never_enter: &[PathBuf],
     cancel: &CancelToken,
     emit: &mut dyn FnMut(DirListing) -> bool,
 ) -> Result<(), Stop> {
@@ -239,6 +247,15 @@ fn send(
         folders.extend(parents.into_iter().flatten());
     }
 
+    // With every folder above them, so one inside a never-entered folder brings that folder.
+    let mut all = with_ancestors(folders, root.1, |id| {
+        volume.parents_of(id).ok()?.first().copied()
+    });
+    let banned = never_entered(volume, root.0, never_enter)?;
+    if !all.is_disjoint(&banned) {
+        return Err(Stop::Gap(Gap::TooManyChanges));
+    }
+
     let mut sent: HashSet<u64> = HashSet::new();
     let mut entries = 0usize;
     let mut out = |listing: DirListing, sent: &mut HashSet<u64>| {
@@ -258,7 +275,9 @@ fn send(
         let mut below = Vec::new();
         level.sort_unstable();
         level.dedup();
-        level.retain(|id| !sent.contains(id));
+        // One whose folders above cannot be asked is not known to be outside the never-entered
+        // ones.
+        level.retain(|id| !sent.contains(id) && all.contains(id));
         for chunk in level.chunks(1024) {
             let listed: Vec<DirListing> = chunk
                 .par_iter()
@@ -279,15 +298,14 @@ fn send(
                 out(listing, &mut sent)?;
             }
         }
+        if below.iter().any(|id| banned.contains(id)) {
+            return Err(Stop::Gap(Gap::TooManyChanges));
+        }
+        all.extend(below.iter().copied());
         level = below;
     }
 
-    let mut ids: Vec<u64> = with_ancestors(folders, root, |id| {
-        volume.parents_of(id).ok()?.first().copied()
-    })
-    .into_iter()
-    .filter(|id| !sent.contains(id))
-    .collect();
+    let mut ids: Vec<u64> = all.into_iter().filter(|id| !sent.contains(id)).collect();
     ids.sort_unstable();
     for chunk in ids.chunks(1024) {
         let listed: Vec<DirListing> = chunk
@@ -300,6 +318,51 @@ fn send(
         }
     }
     Ok(())
+}
+
+/// Ids of the folders of `never_enter` on the volume of serial `serial`. They are read from the
+/// listing of the folder above, because they are not to be opened.
+fn never_entered(
+    volume: &VolumeHandle,
+    serial: u64,
+    never_enter: &[PathBuf],
+) -> Result<HashSet<u64>, Stop> {
+    let mut banned = HashSet::new();
+    for folder in never_enter {
+        let (Some(parent), Some(name)) = (folder.parent(), folder.file_name()) else {
+            continue;
+        };
+        // No folder above it: there is nothing to leave out. Ids repeat from one volume to
+        // another, so a folder of another one says nothing here.
+        let Ok((at, parent_id)) = mft::folder_identity(parent) else {
+            continue;
+        };
+        if at != serial {
+            continue;
+        }
+        let listing = mft::list_folder(volume, parent_id);
+        if listing.error != 0 {
+            return Err(Stop::Gap(Gap::TooManyChanges));
+        }
+        let name: Vec<u16> = name.encode_wide().collect();
+        banned.extend(
+            listing
+                .entries
+                .iter()
+                .filter(|e| same_name(listing.name(e), &name))
+                .map(|e| e.file_id() as u64),
+        );
+    }
+    Ok(banned)
+}
+
+/// Equal names; ASCII case is ignored.
+fn same_name(a: &[u16], b: &[u16]) -> bool {
+    let lower = |c: &u16| match u8::try_from(*c) {
+        Ok(byte) => u16::from(byte.to_ascii_lowercase()),
+        Err(_) => *c,
+    };
+    a.iter().map(lower).eq(b.iter().map(lower))
 }
 
 /// `folders` that still exist, with every folder above them up to `root`.
@@ -338,6 +401,8 @@ fn with_ancestors(
 #[cfg(test)]
 #[allow(clippy::unwrap_used, clippy::expect_used)]
 mod tests {
+    use std::path::Path;
+
     use super::*;
 
     const NOW: JournalInfo = JournalInfo {
@@ -378,6 +443,68 @@ mod tests {
         let got = with_ancestors([12, 20, 30].into_iter().collect(), 5, parent);
         let want: HashSet<u64> = [5, 10, 11, 12].into_iter().collect();
         assert_eq!(got, want);
+    }
+
+    /// Runs [`send`] on a temporary folder; needs no admin, since folders open by id from the
+    /// root of the drive. Gives the gap, if any, and the ids of the listed folders.
+    fn send_in(folder: &Path, never: &Path, touched: Touched) -> (Option<Gap>, HashSet<u64>) {
+        let letter = folder.to_string_lossy().chars().next().unwrap();
+        let volume = VolumeHandle::open_root(letter).unwrap();
+        let root = mft::root_identity(letter).unwrap();
+        let mut listed = HashSet::new();
+        let never = [never.to_path_buf()];
+        let end = send(
+            &volume,
+            root,
+            touched,
+            &never,
+            &CancelToken::new(),
+            &mut |l| {
+                listed.insert(l.dir);
+                true
+            },
+        );
+        match end {
+            Ok(()) => (None, listed),
+            Err(Stop::Gap(gap)) => (Some(gap), listed),
+            Err(_) => panic!("stopped"),
+        }
+    }
+
+    // REQ-015: the rescan never opens a folder of the never-enter list, nor one below it.
+    #[test]
+    fn a_change_in_a_never_entered_folder_is_a_gap_and_is_not_listed() {
+        let tmp = tempfile::tempdir().unwrap();
+        let top = tmp.path().join("Containers");
+        let layers = top.join("Layers");
+        let layer = layers.join("layer-1");
+        let other = tmp.path().join("other");
+        for folder in [&layer, &other] {
+            std::fs::create_dir_all(folder).unwrap();
+        }
+        let id = |p: &Path| mft::folder_identity(p).unwrap().1;
+        let banned = [id(&layers), id(&layer)];
+        let folders = |ids: &[u64]| Touched {
+            folders: ids.iter().copied().collect(),
+            ..Touched::default()
+        };
+
+        let (gap, listed) = send_in(tmp.path(), &layers, folders(&[id(&other)]));
+        assert_eq!(gap, None);
+        assert!(listed.contains(&id(&other)));
+
+        for changed in banned {
+            let (gap, listed) = send_in(tmp.path(), &layers, folders(&[id(&other), changed]));
+            assert_eq!(gap, Some(Gap::TooManyChanges));
+            assert!(banned.iter().all(|b| !listed.contains(b)));
+        }
+
+        // A renamed folder above them: everything below it would be listed.
+        let mut renamed = folders(&[id(&top)]);
+        renamed.renamed = vec![id(&top)];
+        let (gap, listed) = send_in(tmp.path(), &layers, renamed);
+        assert_eq!(gap, Some(Gap::TooManyChanges));
+        assert!(banned.iter().all(|b| !listed.contains(b)));
     }
 
     #[test]

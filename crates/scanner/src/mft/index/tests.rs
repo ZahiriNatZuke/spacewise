@@ -295,6 +295,27 @@ fn a_block_can_be_in_several_places_of_the_disk() {
     assert_eq!(pieces(9, 8192), None, "past the end");
 }
 
+// REQ-017: every block starts in a cluster, also with the largest ones.
+#[test]
+fn a_block_holds_a_cluster_of_2_mib() {
+    const CLUSTER: u64 = 2 << 20;
+    let mut m = map(
+        0,
+        vec![Run {
+            cluster: 7,
+            clusters: 3,
+        }],
+        vec![],
+    );
+    m.shape.cluster_bytes = CLUSTER;
+    let size = 2 << 20;
+    assert_eq!(BLOCK_BYTES % size, 0, "a block starts inside a cluster");
+    assert_eq!(
+        m.pieces(BLOCK_BYTES as u64, 1024).ok(),
+        Some(vec![(7 * CLUSTER + BLOCK_BYTES as u64, size)])
+    );
+}
+
 #[test]
 fn a_missing_piece_of_a_stream_is_noticed() {
     let run = |cluster, clusters| Run { cluster, clusters };

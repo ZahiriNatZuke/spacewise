@@ -819,6 +819,10 @@ impl BlockReader<'_> {
         if raw != expected || raw == 0 {
             return Err(invalid("bloque de tamaño inesperado"));
         }
+        // Before reserving: a damaged file can declare up to 4 GiB here.
+        if stored == 0 || stored > raw {
+            return Err(invalid("bloque no válido"));
+        }
         self.stored.resize(stored, 0);
         match method {
             METHOD_STORED if stored == raw => {

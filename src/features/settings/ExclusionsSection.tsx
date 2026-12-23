@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 
+import { FocusNote } from '../../components/FocusNote';
 import { useI18n } from '../../i18n';
 import type { Settings } from '../../ipc/types';
 import { UntrustedText } from '../../lib/UntrustedText';
@@ -116,11 +117,11 @@ export function ExclusionsSection({
         <summary>{t('settings.exclusions.syntaxTitle')}</summary>
         <p className="settings-hint">{t('settings.exclusions.syntax')}</p>
       </details>
-      <p className="settings-hint num" role="status" tabIndex={-1} ref={count}>
+      <FocusNote className="settings-hint num" ref={count}>
         {full
           ? t('settings.exclusions.full', { max: MAX_EXCLUSIONS })
           : t('settings.exclusions.count', { count: list.length, max: MAX_EXCLUSIONS })}
-      </p>
+      </FocusNote>
     </SettingRow>
   );
 }

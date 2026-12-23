@@ -1,3 +1,4 @@
+import { FocusNote } from '../../components/FocusNote';
 import { Loader } from '../../components/Loader';
 import { useEffect, useRef, useState } from 'react';
 
@@ -138,11 +139,7 @@ export function ApprovedToolsSection({
           })}
         </ul>
       )}
-      {done && (
-        <p role="status" tabIndex={-1} ref={doneRef}>
-          {t('settings.tools.revoked')}
-        </p>
-      )}
+      {done && <FocusNote ref={doneRef}>{t('settings.tools.revoked')}</FocusNote>}
       {error !== null && (
         <p role="alert" className="settings-error">
           <UntrustedText value={t('settings.tools.error', { reason: error })} />

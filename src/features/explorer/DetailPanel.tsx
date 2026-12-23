@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 
+import { FocusNote } from '../../components/FocusNote';
 import { useI18n, type MessageKey } from '../../i18n';
 import type { CandidateDto, ManualReportDto, NodeId, NodeView } from '../../ipc/types';
 import { UntrustedText } from '../../lib/UntrustedText';
@@ -351,16 +352,16 @@ function RecycleMessage({ recycle }: { recycle: Exclude<Recycle, { status: 'work
   const { t, bytes, number } = useI18n();
   if (recycle.status === 'cancelled') {
     return (
-      <p className="explorer-detail-note" role="status" tabIndex={-1} data-focus="recycled">
+      <FocusNote className="explorer-detail-note" data-focus="recycled">
         {t('expert.recycleCancelled')}
-      </p>
+      </FocusNote>
     );
   }
   if (recycle.status === 'error') {
     return (
-      <p className="explorer-detail-note" role="alert" tabIndex={-1} data-focus="recycled">
+      <FocusNote className="explorer-detail-note" role="alert" data-focus="recycled">
         <UntrustedText value={t('expert.recycleError', { reason: recycle.reason })} />
-      </p>
+      </FocusNote>
     );
   }
   const { report } = recycle;
@@ -380,8 +381,8 @@ function RecycleMessage({ recycle }: { recycle: Exclude<Recycle, { status: 'work
             failed > 0 ? t('expert.failedInside', { size: bytes(failed) }) : null,
           ];
   return (
-    <p className="explorer-detail-note" role="status" tabIndex={-1} data-focus="recycled">
+    <FocusNote className="explorer-detail-note" data-focus="recycled">
       {parts.filter((part) => part !== null).join(' ')}
-    </p>
+    </FocusNote>
   );
 }

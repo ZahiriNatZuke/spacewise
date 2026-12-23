@@ -37,8 +37,9 @@ A full review of 0.8.1 (interface, behaviour, performance, security and accessib
 
 ### Fixed
 
-- **A tool no longer cleans what you excluded.** A cache cleaned by npm, pnpm, yarn, uv, pip or dotnet that holds an
-  excluded or protected folder is left out, with its reason, in the app, in `spacewise-cli` and in scheduled cleanups. The
+- **A tool no longer cleans what you excluded.** A cache cleaned by npm, pnpm, yarn, uv, pip or dotnet that holds a
+  folder you excluded, or a protected place such as a personal or a cloud folder, is left out, with its reason, in the
+  app, in `spacewise-cli` and in scheduled cleanups. The
   folder is read again from the drive right before the tool starts, and before an administrator cleanup, so what you
   created or excluded after the scan counts too.
 - **Duplicates no longer sends away the last good copy.** The copy that stays is checked again: if it changed since the

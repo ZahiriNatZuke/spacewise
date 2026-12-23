@@ -1,9 +1,9 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 
 import { useApp } from '../../app/state';
 import { ModalDialog } from '../../components/ModalDialog';
-import { useI18n } from '../../i18n';
-import type { CandidateDto, PreviewItemDto } from '../../ipc/types';
+import { useI18n, type MessageKey } from '../../i18n';
+import type { CandidateDto, PreviewItemDto, PreviewSkippedDto } from '../../ipc/types';
 import { driveDisplayName } from '../../lib/drive-label';
 import { UntrustedText } from '../../lib/UntrustedText';
 import { untrustedLabel } from '../../lib/untrusted-text';
@@ -20,6 +20,12 @@ import { ByHand, CopyLine, Icon, useAmount, Working } from './parts';
 import { UV_RULE } from './RunningScreen';
 import type { CleanupPlan } from './session';
 
+/** Why a chosen candidate is not in the plan, when it is not a missing tool. */
+const LEFT_OUT: Record<Exclude<PreviewSkippedDto['reason'], 'tool_not_found'>, MessageKey> = {
+  excluded_inside: 'cleanup.confirm.excludedInside',
+  protected_inside: 'cleanup.confirm.protectedInside',
+  missing: 'cleanup.confirm.gone',
+};
 /** Carpetas que se ven en cada fila; el resto, en la lista de archivos. */
 const FOLDERS_SHOWN = 3;
 /** Cada cuánto se mira si ya terminó la otra limpieza. */
@@ -139,6 +145,19 @@ export function ReviewScreen({ plan }: { plan: CleanupPlan }) {
 
   const prepare = (ids: readonly number[]) => cleanup.prepare({ ...plan, ids }, revision);
 
+  const root = useRef<HTMLDivElement>(null);
+  // Row to focus once the plan without the removed one arrives (REQ-045); '' is the title.
+  const next = useRef<string | null>(null);
+  useEffect(() => {
+    const rule = next.current;
+    if (rule === null) return;
+    next.current = null;
+    const found = [...root.current!.querySelectorAll<HTMLElement>('[data-remove]')].find(
+      (button) => button.dataset['remove'] === rule,
+    );
+    (found ?? root.current!.querySelector<HTMLElement>('h1'))?.focus();
+  }, [plan]);
+
   /** Quitar una fila la desmarca también en la lista: al volver sigue igual. */
   const remove = (row: { items: readonly { candidate_id: number }[]; ruleId: string }) => {
     const out = new Set(row.items.map((i) => i.candidate_id));
@@ -146,6 +165,11 @@ export function ReviewScreen({ plan }: { plan: CleanupPlan }) {
     const ids = plan.ids.filter((id) => !out.has(id));
     // Se descuenta de lo marcado: ahí también está lo de administrador, que no va en este plan.
     setPicked([...(state.picked ?? plan.ids), ...state.queued].filter((id) => !out.has(id)));
+    const order = [...root.current!.querySelectorAll<HTMLElement>('[data-remove]')].map(
+      (button) => button.dataset['remove']!,
+    );
+    const at = order.indexOf(row.ruleId);
+    next.current = order[at + 1] ?? order[at - 1] ?? '';
     if (ids.length === 0) cleanup.close();
     else prepare(ids);
   };
@@ -388,6 +412,7 @@ export function ReviewScreen({ plan }: { plan: CleanupPlan }) {
           <button
             type="button"
             className="link-btn"
+            data-remove={row.ruleId}
             aria-label={t('cleanup.confirm.removeOf', { name: untrustedLabel(name) })}
             onClick={() => remove(row)}
           >
@@ -456,7 +481,7 @@ export function ReviewScreen({ plan }: { plan: CleanupPlan }) {
   const notice = state.notice;
 
   return (
-    <div className="clean confirm">
+    <div className="clean confirm" ref={root}>
       <header className="clean-head">
         <div>
           <h1 tabIndex={-1}>{t('cleanup.confirm.title')}</h1>
@@ -549,11 +574,21 @@ export function ReviewScreen({ plan }: { plan: CleanupPlan }) {
                   <div className="confirm-box-acts">
                     <button
                       type="button"
-                      onClick={() => cleanup.approve(plan, row.items[0]!.candidate_id, revision)}
+                      aria-disabled={state.preparing || undefined}
+                      onClick={() => {
+                        if (!state.preparing) {
+                          cleanup.approve(plan, row.items[0]!.candidate_id, revision);
+                        }
+                      }}
                     >
                       {t('cleanup.confirm.allow', { tool })}
                     </button>
-                    <button type="button" className="link-btn" onClick={() => remove(row)}>
+                    <button
+                      type="button"
+                      className="link-btn"
+                      data-remove={row.ruleId}
+                      onClick={() => remove(row)}
+                    >
                       {t('cleanup.confirm.leaveOut')}
                     </button>
                     {detailsButton(row)}
@@ -605,8 +640,20 @@ export function ReviewScreen({ plan }: { plan: CleanupPlan }) {
                       value={candidate === undefined ? skip.rule_id : ruleName(candidate, lang, t)}
                     />
                   </b>
-                  <p>{t('cleanup.confirm.notInstalled', { tool: untrustedLabel(skip.tool) })}</p>
-                  {candidate?.guide_text !== undefined && (
+                  {skip.reason === 'tool_not_found' ? (
+                    <p>{t('cleanup.confirm.notInstalled', { tool: untrustedLabel(skip.tool) })}</p>
+                  ) : (
+                    <>
+                      <p>{t(LEFT_OUT[skip.reason])}</p>
+                      {candidate !== undefined && (
+                        <p>
+                          <UntrustedText value={candidate.path} selectable />
+                        </p>
+                      )}
+                    </>
+                  )}
+                  {/* Only a missing tool is offered by hand: the others would delete what stays. */}
+                  {skip.reason === 'tool_not_found' && candidate?.guide_text !== undefined && (
                     <details>
                       <summary>{t('cleanup.confirm.details')}</summary>
                       <ByHand candidate={candidate} command={candidate.guide_text} />
@@ -675,7 +722,7 @@ export function ReviewScreen({ plan }: { plan: CleanupPlan }) {
               </button>
               <button
                 type="button"
-                className="danger"
+                className="btn-danger"
                 onClick={() => {
                   setAsking(false);
                   cleanup.start(plan);

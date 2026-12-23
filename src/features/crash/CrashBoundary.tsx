@@ -1,5 +1,6 @@
 import { Component, useEffect, type ReactNode } from 'react';
 
+import { TitleBar } from '../../app/TitleBar';
 import { StateMessage } from '../../components/StateMessage';
 import { useI18n } from '../../i18n';
 import type { IpcApi } from '../../ipc/types';
@@ -65,14 +66,18 @@ export function CrashBoundary({ api, children }: { api: IpcApi; children: ReactN
 function Crashed({ api }: { api: IpcApi }) {
   const { t } = useI18n();
   return (
-    <main className="crash-screen">
-      <StateMessage
-        kind="error"
-        title={t('crash.screenTitle')}
-        text={t('crash.screenText')}
-        action={{ label: t('crash.reload'), onClick: () => window.location.reload() }}
-      />
-      <CrashNotice api={api} />
-    </main>
+    // The window has no native frame: without this bar it could not be moved or closed (REQ-041).
+    <div className="crash-frame">
+      <TitleBar />
+      <main className="crash-screen">
+        <StateMessage
+          kind="error"
+          title={t('crash.screenTitle')}
+          text={t('crash.screenText')}
+          action={{ label: t('crash.reload'), onClick: () => window.location.reload() }}
+        />
+        <CrashNotice api={api} />
+      </main>
+    </div>
   );
 }

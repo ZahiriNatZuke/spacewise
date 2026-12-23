@@ -44,7 +44,7 @@
     "doesTitle": "Cosa fa",
     "does": "Analizza il disco, mostra dove va a finire lo spazio e suggerisce cosa pulire. Sei tu a scegliere prima che venga toccato qualcosa.",
     "neverTitle": "Cosa non tocca mai",
-    "never": "I tuoi documenti, le foto e le cartelle personali, né Windows. Ciò che pulisce va nel Cestino, a meno che tu non chieda altro.",
+    "never": "Da solo non tocca i tuoi documenti né le tue foto. Ciò che pulisce da sé va nel Cestino, a meno che tu non chieda di eliminarlo per sempre; ciò che eliminano gli strumenti e le pulizie da amministratore non si può recuperare.",
     "dataTitle": "I tuoi dati",
     "data": "Tutto resta su questo PC. Spacewise non invia nulla senza chiedertelo.",
     "scan": "Analizza {drive}",
@@ -471,7 +471,7 @@
       "region": "Cartelle mancanti"
     },
     "elevated": {
-      "detail": "{deleted} eliminati, {kept} conservati, {failed} con errori",
+      "detail": "Eliminati: {deleted} · Conservati: {kept} · Con errori: {failed}",
       "result": {
         "done": "Fatto: {size} liberati.",
         "partial": "Fatto in parte: {size} liberati; qualcosa non è stato possibile eliminarlo.",
@@ -603,6 +603,9 @@
       "blocked": "Al momento non si può pulire con {tool}. Quando avrai risolto la causa, torna indietro, scegli e continua di nuovo.",
       "untrusted": "Spacewise non ha potuto verificare che {tool} sia affidabile, quindi non lo esegue. Reinstallalo dal sito ufficiale e analizza di nuovo.",
       "notInstalled": "{tool} non è stato trovato su questo computer. Se lo installi, analizza di nuovo.",
+      "excludedInside": "Contiene qualcosa che hai escluso nelle Impostazioni e lo strumento cancellerebbe anche quello: non viene pulito.",
+      "protectedInside": "Contiene qualcosa di protetto e lo strumento cancellerebbe anche quello: non viene pulito.",
+      "gone": "Non è più dove si trovava quando il disco è stato analizzato. Ripeti l’analisi.",
       "binTooBig": "Il Cestino di {drive} può contenere al massimo {capacity} e tu stai inviando {size}. Ciò che non ci sta, Windows lo elimina per sempre senza chiedere, compresa una parte di ciò che invii adesso.",
       "binTooBigFix": "Puoi eliminarlo per sempre in piena consapevolezza, oppure tornare indietro e inviarne meno.",
       "binTooBigLess": "Torna indietro e invia meno: svuotare prima il Cestino non serve, il limite è lo stesso.",
@@ -650,6 +653,9 @@
       "unchecked": "Ora non è stato possibile controllare lo strumento: verrà controllato di nuovo quando continui.",
       "ready": "Spacewise lo pulisce con {tool}, che è verificato.",
       "missing": "Non verrà pulito: {tool} non è installato su questo computer. Non è conteggiato nel totale.",
+      "excludedInside": "Non verrà pulito: contiene qualcosa che hai escluso nelle Impostazioni. Non conta nel totale.",
+      "protectedInside": "Non verrà pulito: contiene qualcosa di protetto. Non conta nel totale.",
+      "gone": "Non verrà pulito: non è più dove si trovava durante l’analisi. Non conta nel totale.",
       "approval": "Spacewise non riconosce ancora questa versione di {tool}. Puoi consentirne l’uso; finché non lo fai, questa pulizia non è conteggiata nel totale.",
       "refused": "Non l’hai consentito: resta escluso.",
       "untrusted": "Non verrà pulito: Spacewise non ha potuto verificare che {tool} sia affidabile. Non è conteggiato nel totale.",
@@ -821,7 +827,7 @@
       "started": "In corso",
       "interrupted": "Interrotta",
       "foundBytes": "Si potrebbero liberare {size}",
-      "movedBytes": "{size} nel Cestino ({done} di {total} elementi, {skipped} saltati)",
+      "movedBytes": "{size} nel Cestino · Completati: {done} di {total} · Saltati: {skipped}",
       "reason": "Motivo:",
       "rules": "Cosa è stato pulito",
       "braked": "Trattenuta",
@@ -1454,8 +1460,8 @@
         "text": "Qui puoi cliccarlo senza rischi: è un esempio e non tocca il tuo disco."
       },
       "clean-bin": {
-        "title": "Tutto resta nel Cestino",
-        "text": "Da lì puoi ripristinarlo. Lo spazio si libera davvero quando lo svuoti."
+        "title": "Che cosa puoi recuperare",
+        "text": "Ciò che va nel Cestino si può ripristinare da lì; ciò che eliminano gli strumenti e le pulizie da amministratore, no. Lo spazio del Cestino si libera quando lo svuoti."
       },
       "nav-duplicates": {
         "title": "File ripetuti",

@@ -93,3 +93,18 @@ for (const scheme of ['light', 'dark'] as const) {
     await expect(close).toHaveCSS('background-color', 'rgb(196, 43, 28)');
   });
 }
+
+// audit-0-8-1, REQ-052: a button that confirms a deletion looks like one.
+for (const scheme of ['light', 'dark'] as const) {
+  test(`the button that empties the Recycle Bin is the danger one in ${scheme}`, async ({
+    page,
+  }) => {
+    await openApp(page, { lang: 'es', scheme });
+    await goTo(page, 3);
+    await page.getByRole('button', { name: 'Vaciar la Papelera…' }).click();
+    const empty = page.getByRole('dialog').getByRole('button', { name: 'Vaciar', exact: true });
+    await expect(empty).toHaveClass('btn-danger');
+    await expect(empty).toHaveCSS('height', '36px');
+    await expect(empty).toHaveCSS('font-weight', '650');
+  });
+}

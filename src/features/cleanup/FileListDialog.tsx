@@ -160,7 +160,7 @@ export function FileListDialog({
           </section>
         ))}
       </div>
-      {page !== null && found !== null && found.items.length < page.matched && (
+      {page !== null && found?.key === key && found.items.length < page.matched && (
         <button type="button" onClick={more}>
           {t('cleanup.files.more', { count: number(page.matched - found.items.length) })}
         </button>

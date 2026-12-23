@@ -44,7 +44,7 @@
     "doesTitle": "What it does",
     "does": "It scans the drive, shows where the space goes and suggests what to clean. You choose before anything is touched.",
     "neverTitle": "What it never touches",
-    "never": "Your documents, photos and personal folders, or Windows. What it cleans goes to the Recycle Bin, unless you ask for something else.",
+    "never": "On its own, it does not touch your documents or photos. What it cleans itself goes to the Recycle Bin, unless you ask to delete it forever; what tools and administrator cleanups remove cannot be recovered.",
     "dataTitle": "Your data",
     "data": "Everything stays on this PC. Spacewise sends nothing without asking you.",
     "scan": "Scan {drive}",
@@ -471,7 +471,7 @@
       "region": "Missing folders"
     },
     "elevated": {
-      "detail": "{deleted} deleted, {kept} kept, {failed} with errors",
+      "detail": "Deleted: {deleted} · Kept: {kept} · With errors: {failed}",
       "result": {
         "done": "Done: {size} freed.",
         "partial": "Partly done: {size} freed; something could not be deleted.",
@@ -603,6 +603,9 @@
       "blocked": "It cannot be cleaned with {tool} right now. Once you fix the cause, go back, choose and continue again.",
       "untrusted": "Spacewise could not check that {tool} is trustworthy, so it will not run it. Reinstall it from its official site and scan again.",
       "notInstalled": "{tool} was not found on this computer. If you install it, scan again.",
+      "excludedInside": "It holds something you excluded in Settings, and the tool would delete that too: it is not cleaned.",
+      "protectedInside": "It holds something protected, and the tool would delete that too: it is not cleaned.",
+      "gone": "It is no longer where it was when the disk was scanned. Scan again.",
       "binTooBig": "The Recycle Bin of {drive} holds at most {capacity} and you are sending {size}. What doesn't fit, Windows deletes for good without asking, including part of what you send now.",
       "binTooBigFix": "You can delete it for good knowingly, or go back and send less.",
       "binTooBigLess": "Go back and send less: emptying the Recycle Bin first doesn't help, the limit is the same.",
@@ -650,6 +653,9 @@
       "unchecked": "The tool could not be checked now: it is checked again when you continue.",
       "ready": "Spacewise cleans it with {tool}, which is verified.",
       "missing": "Won't be cleaned: {tool} is not installed on this computer. It is not counted in the total.",
+      "excludedInside": "Will not be cleaned: it holds something you excluded in Settings. Not counted in the total.",
+      "protectedInside": "Will not be cleaned: it holds something protected. Not counted in the total.",
+      "gone": "Will not be cleaned: it is no longer where it was when scanned. Not counted in the total.",
       "approval": "Spacewise doesn't recognise this version of {tool} yet. You can allow it to be used; until then this cleanup is not counted in the total.",
       "refused": "You didn't allow it: it stays out.",
       "untrusted": "Won't be cleaned: Spacewise could not check that {tool} can be trusted. It is not counted in the total.",
@@ -821,7 +827,7 @@
       "started": "Running",
       "interrupted": "Interrupted",
       "foundBytes": "{size} could be freed",
-      "movedBytes": "{size} to the Recycle Bin ({done} of {total} items, {skipped} skipped)",
+      "movedBytes": "{size} to the Recycle Bin · Done: {done} of {total} · Skipped: {skipped}",
       "reason": "Reason:",
       "rules": "What was cleaned",
       "braked": "Held back",
@@ -1454,8 +1460,8 @@
         "text": "You can click it safely here: this is an example and it does not touch your drive."
       },
       "clean-bin": {
-        "title": "Everything stays in the Recycle Bin",
-        "text": "You can restore it from there. The space is really freed when you empty it."
+        "title": "What you can get back",
+        "text": "What goes to the Recycle Bin can be restored from there; what tools and administrator cleanups remove cannot. The space in the Recycle Bin is freed when you empty it."
       },
       "nav-duplicates": {
         "title": "Repeated files",

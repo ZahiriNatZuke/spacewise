@@ -33,7 +33,14 @@ function openSystemMenu(x: number, y: number) {
  * Alt+Espacio abren el menú de sistema (Restaurar, Mover, Tamaño, Minimizar, Maximizar, Cerrar),
  * que pinta Windows; arrastrar una ventana maximizada la restaura por el mismo arrastre nativo.
  */
-export function TitleBar({ helpOpen, onHelp }: { helpOpen: boolean; onHelp: () => void }) {
+export function TitleBar({
+  helpOpen = false,
+  onHelp,
+}: {
+  helpOpen?: boolean;
+  /** Without it there is no help button: the crash screen has no help panel. */
+  onHelp?: () => void;
+}) {
   const { t } = useI18n();
   const stage = useStage();
   const [maximized, setMaximized] = useState(false);
@@ -106,21 +113,23 @@ export function TitleBar({ helpOpen, onHelp }: { helpOpen: boolean; onHelp: () =
         )}
       </div>
       <div className="titlebar-controls">
-        <button
-          type="button"
-          className="titlebar-button titlebar-help"
-          data-tour="help"
-          aria-label={t('titlebar.help')}
-          aria-keyshortcuts="F1"
-          aria-expanded={helpOpen}
-          title={`${t('titlebar.help')} (F1)`}
-          onClick={onHelp}
-        >
-          <svg viewBox="0 0 16 16" aria-hidden="true" focusable="false">
-            <circle cx="8" cy="8" r="6.2" />
-            <path d="M6.2 6.4a1.8 1.8 0 1 1 2.6 1.7c-.5.3-.8.6-.8 1.2M8 11.2v.2" />
-          </svg>
-        </button>
+        {onHelp !== undefined && (
+          <button
+            type="button"
+            className="titlebar-button titlebar-help"
+            data-tour="help"
+            aria-label={t('titlebar.help')}
+            aria-keyshortcuts="F1"
+            aria-expanded={helpOpen}
+            title={`${t('titlebar.help')} (F1)`}
+            onClick={onHelp}
+          >
+            <svg viewBox="0 0 16 16" aria-hidden="true" focusable="false">
+              <circle cx="8" cy="8" r="6.2" />
+              <path d="M6.2 6.4a1.8 1.8 0 1 1 2.6 1.7c-.5.3-.8.6-.8 1.2M8 11.2v.2" />
+            </svg>
+          </button>
+        )}
         <button
           type="button"
           className="titlebar-button titlebar-window"

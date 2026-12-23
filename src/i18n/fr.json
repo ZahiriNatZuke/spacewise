@@ -44,7 +44,7 @@
     "doesTitle": "Ce qu’il fait",
     "does": "Il analyse le disque, montre où part la place et propose ce qu’il faut nettoyer. C’est vous qui choisissez, avant que quoi que ce soit ne soit touché.",
     "neverTitle": "Ce qu’il ne touche jamais",
-    "never": "Vos documents, vos photos, vos dossiers personnels et Windows. Ce qu’il nettoie va dans la Corbeille, sauf si vous demandez autre chose.",
+    "never": "De lui-même, il ne touche pas à vos documents ni à vos photos. Ce qu’il nettoie lui-même va dans la Corbeille, sauf si vous demandez une suppression définitive ; ce que suppriment les outils et les nettoyages d’administrateur est irrécupérable.",
     "dataTitle": "Vos données",
     "data": "Tout reste sur ce PC. Spacewise n’envoie rien sans vous le demander.",
     "scan": "Analyser {drive}",
@@ -471,7 +471,7 @@
       "region": "Dossiers manquants"
     },
     "elevated": {
-      "detail": "{deleted} supprimés, {kept} conservés, {failed} avec des erreurs",
+      "detail": "Supprimés : {deleted} · Conservés : {kept} · En erreur : {failed}",
       "result": {
         "done": "Terminé : {size} libérés.",
         "partial": "Terminé en partie : {size} libérés ; quelque chose n’a pas pu être supprimé.",
@@ -603,6 +603,9 @@
       "blocked": "Impossible de le nettoyer avec {tool} pour le moment. Une fois la cause corrigée, revenez en arrière, choisissez et continuez de nouveau.",
       "untrusted": "Spacewise n’a pas pu vérifier que {tool} est fiable, donc il ne l’exécutera pas. Réinstallez-le depuis son site officiel et analysez de nouveau.",
       "notInstalled": "{tool} est introuvable sur cet ordinateur. Si vous l’installez, analysez de nouveau.",
+      "excludedInside": "Il contient un élément que vous avez exclu dans les Paramètres, et l’outil le supprimerait aussi : pas de nettoyage.",
+      "protectedInside": "Il contient un élément protégé, et l’outil le supprimerait aussi : pas de nettoyage.",
+      "gone": "Il n’est plus là où il se trouvait lors de l’analyse du disque. Relancez l’analyse.",
       "binTooBig": "La Corbeille de {drive} peut contenir au plus {capacity} et vous en envoyez {size}. Ce qui ne rentre pas, Windows le supprime définitivement sans vous demander, y compris une partie de ce que vous envoyez maintenant.",
       "binTooBigFix": "Vous pouvez le supprimer définitivement en connaissance de cause, ou revenir en arrière et en envoyer moins.",
       "binTooBigLess": "Revenez en arrière et envoyez-en moins : vider d’abord la Corbeille n’y change rien, la limite est la même.",
@@ -650,6 +653,9 @@
       "unchecked": "L’outil n’a pas pu être vérifié maintenant : il sera vérifié de nouveau quand vous continuerez.",
       "ready": "Spacewise le nettoie avec {tool}, qui est vérifié.",
       "missing": "Ne sera pas nettoyé : {tool} n’est pas installé sur cet ordinateur. Il n’est pas compté dans le total.",
+      "excludedInside": "Ne sera pas nettoyé : il contient un élément que vous avez exclu dans les Paramètres. Non compté dans le total.",
+      "protectedInside": "Ne sera pas nettoyé : il contient un élément protégé. Non compté dans le total.",
+      "gone": "Ne sera pas nettoyé : il n’est plus là où il se trouvait lors de l’analyse. Non compté dans le total.",
       "approval": "Spacewise ne reconnaît pas encore cette version de {tool}. Vous pouvez autoriser son utilisation ; d’ici là, ce nettoyage n’est pas compté dans le total.",
       "refused": "Vous ne l’avez pas autorisé : il reste de côté.",
       "untrusted": "Ne sera pas nettoyé : Spacewise n’a pas pu vérifier que {tool} est fiable. Il n’est pas compté dans le total.",
@@ -821,7 +827,7 @@
       "started": "En cours",
       "interrupted": "Interrompue",
       "foundBytes": "{size} pourraient être libérés",
-      "movedBytes": "{size} vers la Corbeille ({done} sur {total} éléments, {skipped} ignorés)",
+      "movedBytes": "{size} vers la Corbeille · Traités : {done} sur {total} · Ignorés : {skipped}",
       "reason": "Raison :",
       "rules": "Ce qui a été nettoyé",
       "braked": "Retenu",
@@ -1454,8 +1460,8 @@
         "text": "Vous pouvez cliquer dessus sans crainte ici : c’est un exemple et il ne touche pas à votre disque."
       },
       "clean-bin": {
-        "title": "Tout reste dans la Corbeille",
-        "text": "Vous pouvez le restaurer à partir de là. L’espace n’est vraiment libéré que quand vous la videz."
+        "title": "Ce que vous pouvez récupérer",
+        "text": "Ce qui va dans la Corbeille peut être restauré à partir de là ; ce que suppriment les outils et les nettoyages d’administrateur, non. L’espace de la Corbeille n’est libéré que quand vous la videz."
       },
       "nav-duplicates": {
         "title": "Fichiers en double",

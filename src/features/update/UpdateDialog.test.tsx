@@ -1,11 +1,11 @@
-import { render, screen, waitFor } from '@testing-library/react';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 
 import { AppProvider } from '../../app/state';
 import { I18nProvider } from '../../i18n';
 import { createMockIpc } from '../../ipc/mock';
-import type { IpcApi, UpdateInfoDto } from '../../ipc/types';
+import type { IpcApi, UpdateInfoDto, UpdateProgressEvent } from '../../ipc/types';
 import { UpdateDialog } from './UpdateDialog';
 import { UpdateGate } from './UpdateGate';
 
@@ -133,6 +133,41 @@ describe('Diálogo de actualización', () => {
     await user.click(screen.getByRole('button', { name: 'Instalar' }));
     expect(screen.queryByRole('dialog')).toBeNull();
     answer?.();
+  });
+
+  // REQ-029: after the person says yes the download is in sight.
+  it('at the first progress notice the dialog is back, downloading and then installing', async () => {
+    const { api } = createMockIpc();
+    let notify: (event: UpdateProgressEvent) => void = () => undefined;
+    const user = userEvent.setup();
+    renderWith(
+      withOverrides(api, {
+        installUpdate: () => new Promise<void>(() => undefined),
+        onUpdateProgress: (handler) => {
+          notify = handler;
+          return Promise.resolve(() => undefined);
+        },
+      }),
+      <UpdateDialog info={INFO} onClose={() => undefined} />,
+    );
+    await user.click(screen.getByRole('button', { name: 'Instalar' }));
+    expect(screen.queryByRole('dialog')).toBeNull();
+
+    act(() => notify({ phase: 'downloading', received: 0, total: null }));
+    const dialog = screen.getByRole('dialog');
+    expect(within(dialog).getByRole('status').textContent).toBe('Descargando…');
+    expect(within(dialog).getByRole('progressbar')).toBeTruthy();
+
+    act(() => notify({ phase: 'downloading', received: 1_048_576, total: 4_194_304 }));
+    const bar = within(dialog).getByRole('progressbar');
+    expect(bar.getAttribute('aria-valuenow')).toBe('1048576');
+    expect(bar.getAttribute('aria-valuemax')).toBe('4194304');
+    expect(dialog.textContent).toContain('25 %');
+
+    act(() => notify({ phase: 'installing', received: 4_194_304, total: 4_194_304 }));
+    expect(within(dialog).getByRole('status').textContent).toBe('Instalando…');
+    await user.keyboard('{Escape}');
+    expect(screen.getByRole('dialog')).toBeTruthy();
   });
 
   it('si la instalación falla, el diálogo vuelve con el motivo', async () => {

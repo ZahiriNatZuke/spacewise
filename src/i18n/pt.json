@@ -44,7 +44,7 @@
     "doesTitle": "O que ele faz",
     "does": "Analisa o disco, mostra para onde vai o espaço e sugere o que limpar. Você escolhe antes de qualquer coisa ser tocada.",
     "neverTitle": "O que ele nunca toca",
-    "never": "Seus documentos, fotos e pastas pessoais, nem o Windows. O que ele limpa vai para a Lixeira, a menos que você peça outra coisa.",
+    "never": "Por conta própria, ele não toca nos seus documentos nem nas suas fotos. O que ele mesmo limpa vai para a Lixeira, a menos que você peça para apagar para sempre; o que as ferramentas e as limpezas de administrador removem não pode ser recuperado.",
     "dataTitle": "Seus dados",
     "data": "Tudo fica neste PC. O Spacewise não envia nada sem perguntar a você.",
     "scan": "Analisar {drive}",
@@ -471,7 +471,7 @@
       "region": "Pastas não encontradas"
     },
     "elevated": {
-      "detail": "{deleted} apagados, {kept} mantidos, {failed} com erros",
+      "detail": "Apagados: {deleted} · Mantidos: {kept} · Com erro: {failed}",
       "result": {
         "done": "Pronto: {size} liberados.",
         "partial": "Pronto em parte: {size} liberados; algo não pôde ser apagado.",
@@ -603,6 +603,9 @@
       "blocked": "Não pode ser limpo com {tool} agora. Quando você resolver a causa, volte, escolha e continue de novo.",
       "untrusted": "O Spacewise não conseguiu verificar que {tool} é confiável, então não o executará. Reinstale-o pelo site oficial e analise de novo.",
       "notInstalled": "{tool} não foi encontrado neste computador. Se você o instalar, analise de novo.",
+      "excludedInside": "Dentro há algo que excluiu nas Definições e a ferramenta também o apagaria: não é limpo.",
+      "protectedInside": "Dentro há algo protegido e a ferramenta também o apagaria: não é limpo.",
+      "gone": "Já não está onde estava quando o disco foi analisado. Analise outra vez.",
       "binTooBig": "A Lixeira de {drive} comporta no máximo {capacity} e você está enviando {size}. O que não couber, o Windows apaga de vez sem perguntar, inclusive parte do que você envia agora.",
       "binTooBigFix": "Você pode apagar de vez, ciente disso, ou voltar e enviar menos.",
       "binTooBigLess": "Volte e envie menos: esvaziar a Lixeira antes não adianta, o limite é o mesmo.",
@@ -650,6 +653,9 @@
       "unchecked": "Não foi possível verificar a ferramenta agora: ela é verificada de novo quando você continuar.",
       "ready": "O Spacewise limpa isto com {tool}, que está verificado.",
       "missing": "Não será limpo: {tool} não está instalado neste computador. Não entra na conta do total.",
+      "excludedInside": "Não vai ser limpo: dentro há algo que excluiu nas Definições. Não conta para o total.",
+      "protectedInside": "Não vai ser limpo: dentro há algo protegido. Não conta para o total.",
+      "gone": "Não vai ser limpo: já não está onde estava na análise. Não conta para o total.",
       "approval": "O Spacewise ainda não reconhece esta versão de {tool}. Você pode permitir que ela seja usada; até lá, esta limpeza não entra na conta do total.",
       "refused": "Você não permitiu: fica de fora.",
       "untrusted": "Não será limpo: o Spacewise não conseguiu verificar que {tool} é confiável. Não entra na conta do total.",
@@ -821,7 +827,7 @@
       "started": "Em andamento",
       "interrupted": "Interrompida",
       "foundBytes": "{size} poderiam ser liberados",
-      "movedBytes": "{size} para a Lixeira ({done} de {total} itens, {skipped} ignorados)",
+      "movedBytes": "{size} para a Lixeira · Feitos: {done} de {total} · Ignorados: {skipped}",
       "reason": "Motivo:",
       "rules": "O que foi limpo",
       "braked": "Retida",
@@ -1454,8 +1460,8 @@
         "text": "Você pode clicar nele sem medo aqui: isto é um exemplo e não toca no seu disco."
       },
       "clean-bin": {
-        "title": "Tudo fica na Lixeira",
-        "text": "Você pode restaurar de lá. O espaço só é liberado de verdade quando você esvazia a Lixeira."
+        "title": "O que dá para recuperar",
+        "text": "O que vai para a Lixeira pode ser restaurado de lá; o que as ferramentas e as limpezas de administrador removem, não. O espaço da Lixeira só é liberado quando você a esvazia."
       },
       "nav-duplicates": {
         "title": "Arquivos repetidos",

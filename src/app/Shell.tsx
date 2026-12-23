@@ -312,6 +312,8 @@ export function Shell() {
       const view = shortcutView(event);
       if (view === null) return;
       event.preventDefault();
+      // Not while a dialog waits for an answer: the screen behind it stays (REQ-044).
+      if (document.querySelector('[aria-modal="true"]') !== null) return;
       if (state.cloud !== null && !APP_VIEWS.has(view)) return;
       setView(view);
     };

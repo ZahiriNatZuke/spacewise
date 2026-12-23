@@ -206,13 +206,19 @@ textarea {
   stroke-linejoin: round;
 }
 
-/* Campos de texto: superficie y filete, como los botones. */
+/* On the frame the blue ring barely shows in the light theme: its own ink does (REQ-043). */
+.rail,
+.titlebar {
+  --color-focus: var(--color-rail-ink);
+}
+
+/* Campos de texto: superficie y un borde que llega a 3:1, como las casillas (REQ-048). */
 :where(input[type='text'], input[type='search'], input[type='number'], select, textarea) {
   min-height: var(--size-btn);
   padding: 0 var(--space-2);
   color: var(--color-ink);
   background: var(--color-surface);
-  border: var(--stroke-rule) solid var(--color-rule-strong);
+  border: var(--stroke-rule) solid var(--color-ink-3);
   border-radius: var(--radius-control);
 }
 

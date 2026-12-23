@@ -13,9 +13,19 @@ interface ModalDialogProps {
   onDismiss?: () => void;
 }
 
-const FOCUSABLE = 'button:not(:disabled), input:not(:disabled), summary, [href]';
+const FOCUSABLE =
+  'button:not(:disabled), input:not(:disabled), select:not(:disabled), summary, [href]';
 
-/** Diálogo modal accesible: foco dentro, Tab en círculo, Escape y devolución del foco. */
+/** Open dialogs, in the order they were opened. */
+const opened: HTMLElement[] = [];
+
+/** The one that answers the keyboard: the last in sight (the tour keeps the real app hidden). */
+const onTop = () => opened.filter((box) => box.closest('[hidden], [inert]') === null).at(-1);
+
+/**
+ * Diálogo modal accesible: foco dentro, Tab en círculo, Escape y devolución del foco. Las teclas se
+ * escuchan en la ventana: el foco puede caer en `body` (REQ-044).
+ */
 export function ModalDialog({ title, children, actions, step, onDismiss }: ModalDialogProps) {
   const titleId = useId();
   const ref = useRef<HTMLDivElement>(null);
@@ -29,9 +39,14 @@ export function ModalDialog({ title, children, actions, step, onDismiss }: Modal
     const previous = document.activeElement as HTMLElement | null;
     const box = ref.current;
     if (box === null) return;
-    box.querySelector<HTMLElement>(FOCUSABLE)?.focus();
+    opened.push(box);
+    (box.querySelector<HTMLElement>(FOCUSABLE) ?? box).focus();
     const onKeyDown = (event: globalThis.KeyboardEvent) => {
+      if (onTop() !== box) return;
+      // The popover of the guided tour has its own keys.
+      if (event.target instanceof Element && event.target.closest('.driver-popover') !== null) return;
       if (event.key === 'Escape' && dismiss.current !== undefined) {
+        event.preventDefault();
         event.stopPropagation();
         dismiss.current();
         return;
@@ -41,6 +56,12 @@ export function ModalDialog({ title, children, actions, step, onDismiss }: Modal
       const first = items[0];
       const last = items[items.length - 1];
       if (first === undefined || last === undefined) return;
+      const at = document.activeElement;
+      if (at === box || !box.contains(at)) {
+        event.preventDefault();
+        (event.shiftKey ? last : first).focus();
+        return;
+      }
       if (event.shiftKey && document.activeElement === first) {
         event.preventDefault();
         last.focus();
@@ -49,16 +70,35 @@ export function ModalDialog({ title, children, actions, step, onDismiss }: Modal
         first.focus();
       }
     };
-    box.addEventListener('keydown', onKeyDown);
+    // Capture: before the Escape of whatever is behind (help panel, small items).
+    window.addEventListener('keydown', onKeyDown, true);
     return () => {
-      box.removeEventListener('keydown', onKeyDown);
+      window.removeEventListener('keydown', onKeyDown, true);
+      opened.splice(opened.indexOf(box), 1);
       previous?.focus();
     };
   }, []);
 
+  // The focused button may be gone or disabled by the work it started: the focus stays in the box.
+  useEffect(() => {
+    const box = ref.current;
+    if (box === null || onTop() !== box) return;
+    const at = document.activeElement;
+    if (at === null || at === document.body || (box.contains(at) && at.matches(':disabled'))) {
+      box.focus();
+    }
+  });
+
   return (
     <div className="dialog-scrim">
-      <div className="dialog" role="dialog" aria-modal="true" aria-labelledby={titleId} ref={ref}>
+      <div
+        className="dialog"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby={titleId}
+        tabIndex={-1}
+        ref={ref}
+      >
         <header className="dialog-head">
           <h2 id={titleId}>{title}</h2>
         </header>

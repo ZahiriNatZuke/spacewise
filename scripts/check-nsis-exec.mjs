@@ -8,6 +8,9 @@
 // de borrar datos, llama a `spacewise-cli.exe data clear --yes` dentro de `Section Uninstall`, después
 // de `CheckIfAppIsRunning` y antes de borrar el CLI, solo con la casilla marcada y fuera del modo
 // actualización, y nunca borra `$LOCALAPPDATA\Spacewise` con `RMDir /r` (puede seguir enlaces).
+// Las tareas programadas se quitan (`tasks remove-all`) también ahí, después de
+// `CheckIfAppIsRunning` (cancelar ese diálogo no puede dejar la app sin sus tareas), antes de
+// `data clear` y fuera del modo actualización; ningún gancho `.nsh` las quita.
 // Uso: node scripts/check-nsis-exec.mjs [directorioRaiz]
 // Salida: 0 si todo está bien, 1 si hay algún fallo, 2 si el uso es incorrecto.
 
@@ -62,6 +65,32 @@ function dataClearFindings(rel, lines) {
   if (section.some((l) => /^\s*RMDir\s.*\/r\b.*\$LOCALAPPDATA\\Spacewise(?![.\w])/i.test(l))) {
     out.push(`${rel}: RMDir /r sobre $LOCALAPPDATA\\Spacewise puede seguir enlaces`);
   }
+  // Condiciones de los `${If}` abiertos en una línea de la sección.
+  const guardsAt = (index) => {
+    const open = [];
+    for (const line of section.slice(0, index)) {
+      if (/\$\{If(?:Not)?\}/.test(line)) open.push(line);
+      else if (/\$\{(?:AndIf|AndIfNot)\}/.test(line) && open.length > 0)
+        open[open.length - 1] += line;
+      else if (/\$\{EndIf\}/.test(line)) open.pop();
+    }
+    return open.join('\n');
+  };
+  const notUpdating = /\$UpdateMode\s*<>\s*1/;
+  const running = section.findIndex((l) => l.includes('!insertmacro CheckIfAppIsRunning'));
+  const tasks = section.findIndex((l) =>
+    /ExecWait\s.*\$INSTDIR\\spacewise-cli\.exe"?\s+tasks\s+remove-all\b/i.test(l),
+  );
+  if (tasks < 0) {
+    out.push(`${rel}: Section Uninstall no llama a "spacewise-cli.exe tasks remove-all"`);
+  } else {
+    if (running < 0 || tasks < running) {
+      out.push(`${rel}: tasks remove-all va antes de CheckIfAppIsRunning`);
+    }
+    if (!notUpdating.test(guardsAt(tasks))) {
+      out.push(`${rel}: tasks remove-all exige $UpdateMode <> 1`);
+    }
+  }
   const call = section.findIndex((l) =>
     /ExecWait\s.*\$INSTDIR\\spacewise-cli\.exe"?\s+data\s+clear\s+--yes\b/i.test(l),
   );
@@ -69,23 +98,12 @@ function dataClearFindings(rel, lines) {
     out.push(`${rel}: Section Uninstall no llama a "spacewise-cli.exe data clear --yes"`);
     return out;
   }
-  const running = section.findIndex((l) => l.includes('!insertmacro CheckIfAppIsRunning'));
   const removed = section.findIndex((l) => /^\s*Delete\s.*spacewise-cli\.exe/i.test(l));
   if (running < 0 || call < running) out.push(`${rel}: data clear va antes de CheckIfAppIsRunning`);
+  if (tasks > call) out.push(`${rel}: tasks remove-all va después de data clear`);
   if (removed >= 0 && call > removed) out.push(`${rel}: data clear va después de borrar el CLI`);
-  // Condiciones de los `${If}` abiertos en la línea de la llamada.
-  const open = [];
-  for (const line of section.slice(0, call)) {
-    if (/\$\{If(?:Not)?\}/.test(line)) open.push(line);
-    else if (/\$\{(?:AndIf|AndIfNot)\}/.test(line) && open.length > 0)
-      open[open.length - 1] += line;
-    else if (/\$\{EndIf\}/.test(line)) open.pop();
-  }
-  const guards = open.join('\n');
-  if (
-    !/\$DeleteAppDataCheckboxState\s*=\s*1/.test(guards) ||
-    !/\$UpdateMode\s*<>\s*1/.test(guards)
-  ) {
+  const guards = guardsAt(call);
+  if (!/\$DeleteAppDataCheckboxState\s*=\s*1/.test(guards) || !notUpdating.test(guards)) {
     out.push(`${rel}: data clear exige la casilla de borrar datos y $UpdateMode <> 1`);
   }
   return out;
@@ -105,6 +123,13 @@ for (const file of nsisFiles(nsisDir)) {
     }
   });
   if (/\.nsi$/i.test(file)) findings.push(...dataClearFindings(rel, lines));
+  else {
+    lines.forEach((line, idx) => {
+      if (!/^\s*[;#]/.test(line) && /\btasks\s+remove-all\b/i.test(line)) {
+        findings.push(`${rel}:${idx + 1}: tasks remove-all en un gancho corre antes de tiempo`);
+      }
+    });
+  }
 }
 
 if (findings.length > 0) {

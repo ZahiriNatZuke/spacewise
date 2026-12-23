@@ -546,9 +546,18 @@ Section Uninstall
 
   !insertmacro CheckIfAppIsRunning "$INSTDIR\${MAINBINARYNAME}.exe" "${PRODUCTNAME}"
 
+  ; Scheduled tasks go only on a real uninstall, never on an update, and only once the person can no
+  ; longer cancel. Runs as the user (per-user install); wait-idle ran in NSIS_HOOK_PREUNINSTALL.
+  ${If} $UpdateMode <> 1
+  ${AndIf} ${FileExists} "$INSTDIR\spacewise-cli.exe"
+    ExecWait '"$INSTDIR\spacewise-cli.exe" tasks remove-all' $0
+    ; Exit 1 is a warning (some task could not be removed), not an error.
+    DetailPrint "spacewise-cli tasks remove-all exit code: $0"
+  ${EndIf}
+
   ; REQ-030: with "delete app data" checked, the installed CLI also empties %LOCALAPPDATA%\Spacewise
   ; (settings, history, log, scans). It must run here: the app is closed, the tasks are already gone
-  ; (NSIS_HOOK_PREUNINSTALL) and the CLI still exists. The CLI refuses a linked data folder, so the
+  ; (just above) and the CLI still exists. The CLI refuses a linked data folder, so the
   ; folder goes only on success and only if empty (no /r: it could follow links).
   ${If} $DeleteAppDataCheckboxState = 1
   ${AndIf} $UpdateMode <> 1

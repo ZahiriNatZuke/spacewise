@@ -68,7 +68,7 @@
 | REQ-055 | El recorrido y la bienvenida distinguen la Papelera de las limpiezas por herramienta y de administrador. | pass | `src/i18n/review-texts.test.ts::$language: tour and welcome say what tools and admin cleanups do` |
 | REQ-056 | Los resúmenes con varios contadores usan «Borrados: 1 · Conservados: 0 · Con error: 0». | pass | `src/i18n/review-texts.test.ts::%s (bloque counter summaries with a single item)` |
 | REQ-057 | La medición de solo lectura corre sobre la app compilada sin errores de consola, sin fallos de axe, sin controles sin nombre y sin texto cortado. | pass | `node e2e/installed/audit.mjs --app=target/release --drive=D`: 22 pantallas en claro y oscuro con 0 fallos de axe y 0 controles con foco sin nombre; 5 idiomas sin texto cortado ni desbordado; 0 errores de consola; lista para usar en 1,3 s, análisis de D: en 1,9 s sin tareas largas, 379 MiB en reposo. El recorrido `e2e/installed/journey.mjs` pasa 11 de 11 sobre la compilación final. |
-| REQ-058 | La 0.9.0 está publicada con manifiestos, CHANGELOG y README a la par, etiqueta y sumas y firmas comprobadas. | skip | Se verifica al publicar (T12), después de estos gates: la evidencia se añade aquí y en `handoff.md` cuando la release exista. |
+| REQ-058 | La 0.9.0 está publicada con manifiestos, CHANGELOG y README a la par, etiqueta y sumas y firmas comprobadas. | pass | PR #50 mezclado en `main` (`37e1db7`) con el CI del PR y el de `main` en verde; etiqueta anotada `v0.9.0`; flujo `release` en verde (build, sign, manifest, release). Descargado lo publicado: los seis ficheros coinciden con `SHA256SUMS`; `node scripts/release/verify-signature.mjs` da por buenas las firmas del instalador y de la portable; `latest.json` anuncia la 0.9.0 y la firma del instalador nombra `Spacewise_0.9.0_x64-setup.exe`. Sobre la portable descargada: `journey.mjs` 11 de 11 y `audit.mjs` con 22 pantallas, 0 fallos de axe, 0 controles sin nombre, 0 textos cortados y 0 errores de consola. |
 
 ## Commands
 
@@ -78,7 +78,7 @@ Without a declaration, list what was run. Never invent a command. -->
 | Command | Run | Result | Evidence |
 | --- | --- | --- | --- |
 | build | `cargo build --release --locked -p spacewise-cli -p spacewise-helper` y `pnpm tauri build --ci --no-bundle -- --locked` (como el flujo `journey` de CI) | pass | Los tres ejecutables de `target/release` compilan; sobre ellos corrieron el recorrido, la prueba de cierre y la medición. |
-| package | no ejecutado | skip | El instalador y la portable firmados los construye el flujo `release` en CI con la clave del updater; se comprueban al publicar (REQ-058). |
+| package | flujo `release` de CI sobre la etiqueta `v0.9.0` | pass | Instalador y portable construidos y firmados en CI; sumas y firmas comprobadas sobre lo descargado (REQ-058). |
 | test | `cargo test --workspace --no-fail-fast`, `pnpm vitest run --maxWorkers=2`, `pnpm test:reports` | pass | Rust: 1317 pasan, 0 fallan, 3 ignoradas. Vitest: 920 de 920 en 56 ficheros. Servicio de informes: 83 de 83. |
 | e2e | `pnpm playwright test --workers=1` | pass | 105 de 105 en 9,9 min, con el árbol quieto. |
 | lint | `cargo clippy --workspace --all-targets -- -D warnings`, `pnpm eslint . --max-warnings 0` | pass | Los dos sin avisos. |

@@ -4,9 +4,9 @@
   "title": "Full review of 0.8.1 (interface, behaviour, performance, security, accessibility) and fixes for a new release",
   "mode": "standard",
   "traceability": "strict",
-  "status": "verifying",
+  "status": "closed",
   "createdAt": "2026-12-23T11:00:33.584Z",
-  "updatedAt": "2026-12-23T17:04:56.972Z",
+  "updatedAt": "2026-12-23T18:59:16.525Z",
   "gates": {
     "spec": {
       "status": "approved",
@@ -21,22 +21,22 @@
       "actor": "user"
     },
     "quality": {
-      "status": "pending",
-      "updatedAt": null,
-      "evidence": null,
-      "actor": null
+      "status": "approved",
+      "updatedAt": "2026-12-23T18:58:59.212Z",
+      "evidence": "sdd check green; verification.md: Rust 1317, vitest 920, Playwright 105, clippy, fmt, eslint, prettier, tsc, check:scripts, test:reports and cargo deny pass; gitleaks clean; CI of PR #50 and of main green",
+      "actor": "user"
     },
     "conformance": {
-      "status": "pending",
-      "updatedAt": null,
-      "evidence": null,
-      "actor": null
+      "status": "approved",
+      "updatedAt": "2026-12-23T18:59:06.435Z",
+      "evidence": "Deep review: two result judges (conforms-with-notes, no blocking findings) and four security review passes; every finding resolved or accepted in review.md; sdd check green",
+      "actor": "user"
     },
     "memory": {
-      "status": "pending",
-      "updatedAt": null,
-      "evidence": null,
-      "actor": null
+      "status": "approved",
+      "updatedAt": "2026-12-23T18:59:15.984Z",
+      "evidence": "handoff.md written; durable decisions of 0.9.0 and four gotchas recorded in the vault note projects/spacewise/overview.md; project memory linted without findings; no secrets or personal data",
+      "actor": "user"
     }
   },
   "history": [
@@ -104,6 +104,51 @@
       "to": "verifying",
       "at": "2026-12-23T17:04:56.972Z",
       "reason": "All tasks but the release are implemented; batteries, real-app journey, close check and measurements are recorded in verification.md"
+    },
+    {
+      "type": "gate",
+      "gate": "quality",
+      "status": "approved",
+      "at": "2026-12-23T18:58:59.212Z",
+      "evidence": "sdd check green; verification.md: Rust 1317, vitest 920, Playwright 105, clippy, fmt, eslint, prettier, tsc, check:scripts, test:reports and cargo deny pass; gitleaks clean; CI of PR #50 and of main green",
+      "actor": "user"
+    },
+    {
+      "type": "transition",
+      "from": "verifying",
+      "to": "result-review",
+      "at": "2026-12-23T18:59:05.881Z",
+      "reason": "Quality gate approved; deep review recorded in review.md"
+    },
+    {
+      "type": "gate",
+      "gate": "conformance",
+      "status": "approved",
+      "at": "2026-12-23T18:59:06.435Z",
+      "evidence": "Deep review: two result judges (conforms-with-notes, no blocking findings) and four security review passes; every finding resolved or accepted in review.md; sdd check green",
+      "actor": "user"
+    },
+    {
+      "type": "transition",
+      "from": "result-review",
+      "to": "closing",
+      "at": "2026-12-23T18:59:15.788Z",
+      "reason": "Conformance approved; v0.9.0 published and verified"
+    },
+    {
+      "type": "gate",
+      "gate": "memory",
+      "status": "approved",
+      "at": "2026-12-23T18:59:15.984Z",
+      "evidence": "handoff.md written; durable decisions of 0.9.0 and four gotchas recorded in the vault note projects/spacewise/overview.md; project memory linted without findings; no secrets or personal data",
+      "actor": "user"
+    },
+    {
+      "type": "transition",
+      "from": "closing",
+      "to": "closed",
+      "at": "2026-12-23T18:59:16.525Z",
+      "reason": "v0.9.0 published; sums, signatures and the downloaded portable verified"
     }
   ]
 }

@@ -15,14 +15,16 @@ use std::os::windows::ffi::OsStrExt;
 use std::os::windows::fs::OpenOptionsExt;
 use std::path::Path;
 
+use windows::Win32::Foundation::ERROR_FILE_NOT_FOUND;
 use windows::Win32::Storage::CloudFilters::{
     CF_SYNC_ROOT_INFO_PROVIDER, CF_SYNC_ROOT_PROVIDER_INFO, CfGetPlaceholderStateFromAttributeTag,
     CfGetSyncRootInfoByPath,
 };
 use windows::Win32::Storage::FileSystem::{
-    FILE_FLAG_BACKUP_SEMANTICS, FILE_FLAG_OPEN_REPARSE_POINT, FILE_FLAGS_AND_ATTRIBUTES,
-    FILE_LIST_DIRECTORY, FILE_READ_ATTRIBUTES, FILE_SHARE_DELETE, FILE_SHARE_READ,
-    FILE_SHARE_WRITE, SYNCHRONIZE, SetFileAttributesW,
+    FILE_ATTRIBUTE_REPARSE_POINT, FILE_FLAG_BACKUP_SEMANTICS, FILE_FLAG_OPEN_REPARSE_POINT,
+    FILE_FLAGS_AND_ATTRIBUTES, FILE_LIST_DIRECTORY, FILE_READ_ATTRIBUTES, FILE_SHARE_DELETE,
+    FILE_SHARE_READ, FILE_SHARE_WRITE, FIND_FIRST_EX_FLAGS, FindClose, FindExInfoBasic,
+    FindExSearchNameMatch, FindFirstFileExW, SYNCHRONIZE, SetFileAttributesW, WIN32_FIND_DATAW,
 };
 use windows::core::PCWSTR;
 
@@ -110,6 +112,63 @@ fn open_for_listing(path: &Path) -> io::Result<File> {
         .share_mode(FILE_SHARE_READ.0 | FILE_SHARE_WRITE.0 | FILE_SHARE_DELETE.0)
         .custom_flags(FILE_FLAG_BACKUP_SEMANTICS.0 | FILE_FLAG_OPEN_REPARSE_POINT.0)
         .open(os)
+}
+
+/// Attributes and reparse tag of the entry `path` as its folder lists it, asking only for that
+/// entry: the rest of the folder is not listed and the file is not opened. `None` when it is not
+/// there.
+///
+/// # Errors
+/// The folder cannot be read, or the name could match several entries.
+pub fn find_entry(path: &Path) -> io::Result<Option<(u32, u32)>> {
+    let Some(name) = path.file_name() else {
+        return Ok(None);
+    };
+    let name: Vec<u16> = name.encode_wide().collect();
+    // No file has these in its name, and here they would be wildcards.
+    if name
+        .iter()
+        .any(|c| r#"*?<>""#.encode_utf16().any(|w| w == *c))
+    {
+        return Err(io::ErrorKind::InvalidInput.into());
+    }
+    let path = wide(path);
+    let mut data = WIN32_FIND_DATAW::default();
+    // SAFETY: `path` is NUL-terminated and alive; `data` is the writable structure that
+    // `FindExInfoBasic` fills; the filter must be null for `FindExSearchNameMatch`.
+    let found = unsafe {
+        FindFirstFileExW(
+            PCWSTR(path.as_ptr()),
+            FindExInfoBasic,
+            (&raw mut data).cast(),
+            FindExSearchNameMatch,
+            None,
+            FIND_FIRST_EX_FLAGS(0),
+        )
+    };
+    let handle = match found {
+        Ok(h) => h,
+        Err(e) if e.code() == ERROR_FILE_NOT_FOUND.to_hresult() => return Ok(None),
+        Err(e) => return Err(io::Error::from_raw_os_error(e.code().0 & 0xFFFF)),
+    };
+    // SAFETY: `handle` was just returned by `FindFirstFileExW` and is closed once. A failure to
+    // close it changes nothing here.
+    let _ = unsafe { FindClose(handle) };
+    let end = data
+        .cFileName
+        .iter()
+        .position(|c| *c == 0)
+        .unwrap_or(data.cFileName.len());
+    // A short name or another case matches too, but it is not the file that was listed.
+    if data.cFileName.get(..end) != Some(name.as_slice()) {
+        return Ok(None);
+    }
+    let tag = if data.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT.0 == 0 {
+        0
+    } else {
+        data.dwReserved0
+    };
+    Ok(Some((data.dwFileAttributes, tag)))
 }
 
 /// Entries of the folder `path` (without `.` and `..`): name, attributes, reparse tag and

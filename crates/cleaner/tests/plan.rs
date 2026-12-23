@@ -1279,3 +1279,21 @@ fn req025_every_line_carries_the_id_of_its_run() {
     assert_eq!(ids.len(), 4);
     assert!(ids[0] == ids[1] && ids[2] == ids[3] && ids[1] != ids[2]);
 }
+
+/// An item past 260 characters enters the preview like any other.
+#[test]
+fn an_item_with_a_long_path_enters_the_plan() {
+    let t = SyntheticTree::new().unwrap();
+    let file = t.long_path_file(300).unwrap();
+    let path = PathBuf::from(file.to_string_lossy().trim_start_matches(r"\\?\"));
+    assert!(path.as_os_str().len() > 260);
+    let mut b = PlanBuilder::new();
+    let id = b.add_file_probing(
+        &candidate("user-temp", &path, 10, Method::Recycle, true),
+        &t.root().to_string_lossy(),
+    );
+    assert_eq!(id, Ok(0));
+    let items = b.build();
+    assert!(!items[0].is_link);
+    assert!(items[0].identity.is_some());
+}

@@ -217,13 +217,13 @@ impl PlanBuilder {
         candidate: &Candidate,
         rule_root: &str,
     ) -> Result<u32, PlanError> {
-        use std::ffi::OsString;
         use std::path::Path;
 
         let identity = crate::revalidate::identify(Path::new(&candidate.path))
             .map_err(|e| PlanError::Identity(e.to_string()))?;
-        let attrs = crate::ffi::file_info::path_attributes(&OsString::from(&candidate.path))
-            .map_err(|e| PlanError::Identity(e.to_string()))?;
+        let attrs =
+            crate::ffi::file_info::path_attributes(&crate::dupes::verbatim(&candidate.path))
+                .map_err(|e| PlanError::Identity(e.to_string()))?;
         self.add_file(candidate, rule_root, identity, attrs & 0x400 != 0)
     }
 

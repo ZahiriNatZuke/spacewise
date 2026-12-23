@@ -10,7 +10,8 @@
 //!    protected list enforces the `System` tier ([`ProtectedSet::system_tier_only`]): identity
 //!    `(VolumeSerial, FileId)` read before the native confirmation, no reparse point on the
 //!    way or on the item, fixed volume, final path not in the `System` tier;
-//! 2. for duplicates, the size and modification time read on the revalidated handle;
+//! 2. for duplicates, the size and modification time read on the revalidated handle, and the
+//!    identity, size and modification time of a copy that stays;
 //! 3. the Recycle Bin through `IFileOperation` ([`crate::recycle::recycle_item`]): a folder
 //!    that now holds something of the `System` tier or a cloud file stays, and only its other
 //!    entries go. Never a permanent delete.
@@ -21,18 +22,26 @@
 #![cfg(windows)]
 
 use std::collections::{BTreeSet, HashMap};
+use std::fs::OpenOptions;
 use std::io;
-use std::os::windows::fs::MetadataExt;
+use std::os::windows::fs::{MetadataExt, OpenOptionsExt};
 use std::path::{Path, PathBuf};
 
 use spacewise_rules::normalize::{NormalizedPath, ShortNames, UpCase, normalize};
 use spacewise_rules::protected::{ProtectedSet, Tier};
+use spacewise_scanner::cloud::is_cloud_only;
 use spacewise_scanner::tree::{NodeFlags, NodeId, ROOT, Tree};
+use windows::Win32::Storage::FileSystem::{
+    FILE_FLAG_OPEN_REPARSE_POINT, FILE_READ_ATTRIBUTES, FILE_SHARE_DELETE, FILE_SHARE_READ,
+    FILE_SHARE_WRITE,
+};
 
 use crate::decide::{Decision, Refusal, RejectReason, SkipReason};
 use crate::delete::{CleanOutcome, Target};
 use crate::dry_run::{ItemResult, with_sent};
+use crate::dupes::verbatim;
 use crate::engine::CancelToken;
+use crate::ffi::file_info;
 use crate::lock::{CleanupGuard, CleanupLock, LockError, TryAcquire};
 use crate::oplog::{OpAction, OpLog, OpRecord};
 use crate::recycle::{self, Recycler};
@@ -291,13 +300,54 @@ pub fn identify(item: &ManualItem) -> io::Result<FileIdentity> {
     revalidate::identify(Path::new(&item.path))
 }
 
-/// What a duplicate copy must still be: the size and modification time of the analysis
+/// What a copy of a duplicate group must still be: the size and modification time of the analysis
 /// (REQ-096). The identity is checked by the revalidation.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ExpectedContent {
     pub size: u64,
     /// `LastWriteTime` (100-ns intervals since 1601).
     pub modified: u64,
+}
+
+impl ExpectedContent {
+    fn matches(&self, meta: &std::fs::Metadata) -> bool {
+        meta.file_size() == self.size && meta.last_write_time() == self.modified
+    }
+}
+
+/// A copy that stays, as the analysis saw it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct KeptCopy {
+    pub path: String,
+    pub identity: FileIdentity,
+    pub content: ExpectedContent,
+}
+
+impl KeptCopy {
+    /// Still the same object with the size and modification time of the analysis. A cloud file
+    /// is never opened and does not count.
+    fn is_unchanged(&self) -> bool {
+        self.probe().is_ok_and(|same| same)
+    }
+
+    fn probe(&self) -> io::Result<bool> {
+        let path = verbatim(&self.path);
+        if is_cloud_only(file_info::path_attributes(&path)?) {
+            return Ok(false);
+        }
+        // Everything is read from one handle, which gives no access to the data.
+        let file = OpenOptions::new()
+            .access_mode(FILE_READ_ATTRIBUTES.0)
+            .share_mode(FILE_SHARE_READ.0 | FILE_SHARE_WRITE.0 | FILE_SHARE_DELETE.0)
+            .custom_flags(FILE_FLAG_OPEN_REPARSE_POINT.0)
+            .open(&path)?;
+        let (volume_serial, file_id) = file_info::file_id(&file)?;
+        let now = FileIdentity {
+            volume_serial,
+            file_id,
+        };
+        Ok(now == self.identity && self.content.matches(&file.metadata()?))
+    }
 }
 
 /// One item ready to run: what the tree said plus what was read before the confirmation.
@@ -307,9 +357,9 @@ pub struct ReadyItem {
     pub identity: FileIdentity,
     /// Only for duplicate copies.
     pub content: Option<ExpectedContent>,
-    /// Only for duplicate copies: the copies that stay; at least one must still exist with
-    /// the identity of the analysis.
-    pub keep: Vec<(String, FileIdentity)>,
+    /// Only for duplicate copies: the copies that stay; at least one must still be the
+    /// one of the analysis.
+    pub keep: Vec<KeptCopy>,
 }
 
 /// What kind of manual order runs (for the log).
@@ -494,15 +544,11 @@ pub enum RunError {
 fn check_copy(ready: &ReadyItem, file: &std::fs::File) -> Result<(), SkipReason> {
     if let Some(want) = ready.content {
         let meta = file.metadata().map_err(|_| SkipReason::ContentChanged)?;
-        if meta.file_size() != want.size || meta.last_write_time() != want.modified {
+        if !want.matches(&meta) {
             return Err(SkipReason::ContentChanged);
         }
     }
-    if !ready.keep.is_empty()
-        && !ready.keep.iter().any(|(path, identity)| {
-            revalidate::identify(Path::new(path)).is_ok_and(|now| now == *identity)
-        })
-    {
+    if !ready.keep.is_empty() && !ready.keep.iter().any(KeptCopy::is_unchanged) {
         return Err(SkipReason::KeptCopyMissing);
     }
     Ok(())

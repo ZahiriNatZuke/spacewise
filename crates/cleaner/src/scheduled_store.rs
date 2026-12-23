@@ -379,6 +379,9 @@ pub enum Outcome {
     Invalid,
     /// An internal error stopped the run.
     Failed,
+    /// The run began and has not written how it ended: it is still running, or Windows stopped
+    /// it (on battery, or past the time limit of the task). The final result replaces it.
+    Started,
 }
 
 /// A rule the brake stopped (REQ-068).
@@ -746,6 +749,18 @@ impl ScheduledStore {
         write_atomic(&path, &json)?;
         self.rotate_results(&result.task_id)?;
         Ok(path)
+    }
+
+    /// Replaces the file [`ScheduledStore::write_result`] returned for this run: the `started`
+    /// result becomes the final one (REQ-022).
+    ///
+    /// # Errors
+    /// I/O or serialization error.
+    pub fn rewrite_result(&self, path: &Path, result: &TaskResult) -> Result<(), StoreError> {
+        let json =
+            serde_json::to_vec_pretty(result).map_err(|e| StoreError::Malformed(e.to_string()))?;
+        write_atomic(path, &json)?;
+        Ok(())
     }
 
     fn result_files(&self, task_id: &str) -> io::Result<Vec<PathBuf>> {

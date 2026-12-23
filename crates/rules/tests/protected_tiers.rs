@@ -208,3 +208,90 @@ fn the_restricted_view_never_lifts_system() {
     }
     assert!(!s.is_protected(r"C:\Users\usuario\Downloads\installers"));
 }
+
+/// REQ-009: a personal folder moved from its properties is still personal, and its usual place
+/// too.
+#[test]
+fn personal_folders_moved_elsewhere_are_user_data() {
+    use spacewise_rules::normalize::{NoShortNames, UnicodeUpCase};
+    use spacewise_rules::protected::FixedPersonalFolders;
+
+    let moved = r"D:\Datos\Mis documentos\contrato.pdf";
+    let env = MapEnv::new(&[("USERPROFILE", r"C:\Users\usuario")]);
+    let build = |folders: &[&str]| {
+        ProtectedSet::build_with_folders(
+            &env,
+            &FixedSyncRoots::default(),
+            &FixedPersonalFolders(folders.iter().map(|f| (*f).to_owned()).collect()),
+            Box::new(UnicodeUpCase),
+            Box::new(NoShortNames),
+        )
+    };
+    assert_eq!(build(&[]).tier_of(moved), None);
+    let s = build(&[r"D:\Datos\Mis documentos", r"E:\"]);
+    assert_eq!(s.tier_of(moved), Some(UserData));
+    assert!(s.is_protected(moved));
+    assert_eq!(
+        s.tier_of(r"C:\Users\usuario\Documents\a.txt"),
+        Some(UserData)
+    );
+    assert_eq!(s.tier_of(r"D:\Datos\otra"), None);
+    assert_eq!(s.tier_of(r"E:\otra"), None, "a whole drive is never added");
+    assert_eq!(s.warnings().len(), 1, "and it is said: {:?}", s.warnings());
+    assert!(!s.warnings()[0].contains("E:"), "without the path");
+
+    // A folder that holds the whole profile would switch off every cleanup of the profile.
+    for whole in [r"C:\Users\usuario", r"C:\Users\USUARIO\", r"C:\Users"] {
+        let s = build(&[whole]);
+        assert_eq!(
+            s.tier_of(r"C:\Users\usuario\AppData\Local\Temp"),
+            None,
+            "{whole}"
+        );
+        assert_eq!(s.warnings().len(), 1, "{whole}: {:?}", s.warnings());
+        assert!(!s.warnings()[0].contains("Users"), "without the path");
+        assert_eq!(
+            s.tier_of(r"C:\Users\usuario\Documents\a.txt"),
+            Some(UserData)
+        );
+    }
+}
+
+/// The real source locates the six folders of this user.
+#[cfg(windows)]
+#[test]
+fn windows_says_where_the_personal_folders_are() {
+    use spacewise_rules::ffi::personal_folders::SystemPersonalFolders;
+    use spacewise_rules::protected::PersonalFolderSource;
+
+    let (paths, warnings) = SystemPersonalFolders.read_personal_folders();
+    assert_eq!(paths.len() + warnings.len(), 6);
+    let s = ProtectedSet::build_system();
+    assert!(paths.iter().all(|p| p.len() <= 3 || s.is_protected(p)));
+}
+
+/// REQ-009: with a junction in the usual place, the folder it leads to is personal too.
+#[cfg(windows)]
+#[test]
+fn a_personal_folder_behind_a_junction_is_protected_where_it_is() {
+    use spacewise_rules::normalize::{NoShortNames, UnicodeUpCase};
+    use spacewise_rules::protected::FixedPersonalFolders;
+    use spacewise_testkit::tree::SyntheticTree;
+
+    let tree = SyntheticTree::new().unwrap();
+    let docs = tree.dir("drive/Docs").unwrap();
+    let link = tree.junction("Documents", &docs).unwrap();
+    let real = std::fs::canonicalize(&docs).unwrap();
+    let s = ProtectedSet::build_with_folders(
+        &MapEnv::new(&[]),
+        &FixedSyncRoots::default(),
+        &FixedPersonalFolders(vec![link.to_str().unwrap().to_owned()]),
+        Box::new(UnicodeUpCase),
+        Box::new(NoShortNames),
+    );
+    for folder in [&link, &real] {
+        let file = folder.join("contrato.pdf");
+        assert_eq!(s.tier_of(file.to_str().unwrap()), Some(UserData));
+    }
+    assert!(s.warnings().is_empty(), "{:?}", s.warnings());
+}

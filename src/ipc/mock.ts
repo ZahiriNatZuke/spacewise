@@ -50,6 +50,7 @@ import {
   type AppearanceDto,
   type CrashReportDto,
   type CrashReportsDto,
+  type UpdateProgressEvent,
   type UpdateInfoDto,
   type TaskResultDto,
 } from './types';
@@ -835,6 +836,7 @@ export function createMockIpc(options: MockOptions = {}): MockIpc {
   let crashSaved = true;
   let crashes: CrashReportDto[] = [];
   const crashListeners = new Set<(event: CrashReportsDto) => void>();
+  const updateListeners = new Set<(event: UpdateProgressEvent) => void>();
   const crashReports = (): CrashReportsDto => ({
     available: crashAvailable,
     permission: settings.crash_reports,
@@ -1311,7 +1313,8 @@ export function createMockIpc(options: MockOptions = {}): MockIpc {
     },
     getNode(scanId, nodeId, depth, small) {
       enter('get_node', { scanId, nodeId, depth });
-      if (depth !== undefined) range('depth', depth, MIN_DEPTH, MAX_DEPTH);
+      // The list of small items has one level: `depth` does not apply to it (REQ-024).
+      if (depth !== undefined && small !== true) range('depth', depth, MIN_DEPTH, MAX_DEPTH);
       requireScan(scanId);
       const node = byId.get(nodeId);
       if (!node) throw new IpcError('NotFound', 'el nodo no existe en este análisis');
@@ -1917,6 +1920,10 @@ export function createMockIpc(options: MockOptions = {}): MockIpc {
       }
       if (dialog === 'cancel') throw new IpcError('Cancelled', 'actualización cancelada');
       availableUpdate = null;
+      // As the engine does: the first notice goes out once the person said yes.
+      for (const handler of updateListeners) {
+        handler({ phase: 'downloading', received: 0, total: null });
+      }
       return Promise.resolve();
     },
     getCleanedSince(scanId) {
@@ -2237,6 +2244,12 @@ export function createMockIpc(options: MockOptions = {}): MockIpc {
       crashListeners.add(handler);
       return Promise.resolve(() => {
         crashListeners.delete(handler);
+      });
+    },
+    onUpdateProgress(handler) {
+      updateListeners.add(handler);
+      return Promise.resolve(() => {
+        updateListeners.delete(handler);
       });
     },
   };

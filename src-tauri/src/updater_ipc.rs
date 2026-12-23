@@ -11,22 +11,83 @@
 //! The rules live in `updater.rs`; this module wires them to the settings, the dialog and the
 //! plugin. The plugin sits behind [`UpdateBackend`] so the tests make no request.
 
-use std::sync::Arc;
+use std::sync::{Arc, mpsc};
+use std::thread::JoinHandle;
+use std::time::Duration;
 
 use serde::Serialize;
-use spacewise_cleaner::language::Language;
-use tauri::{AppHandle, Runtime};
+use spacewise_cleaner::engine::CancelToken;
+use tauri::{AppHandle, Emitter, Manager, Runtime};
 use tauri_plugin_updater::UpdaterExt;
 
 use crate::data_dir::DataMode;
+use crate::ipc::clean::{RunSlot, is_busy, with_backend_mutex};
 use crate::ipc::error::{IpcError, IpcResult};
-use crate::native_confirm::{NativeDialog, confirm_update};
+use crate::native_confirm::confirm_update;
 use crate::portable_update;
-use crate::state::AppState;
+use crate::state::{AppState, RunKind};
 use crate::updater::{self, UpdateError, UpdateOffer, Version};
 
+/// Event with the progress of an update the person already accepted (REQ-029).
+pub const UPDATE_PROGRESS_EVENT: &str = "update://progress";
+
+/// What the update is doing.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum UpdatePhase {
+    Downloading,
+    Installing,
+}
+
+/// Payload of [`UPDATE_PROGRESS_EVENT`]. The first one is sent once the native confirmation was
+/// accepted, so the window can show that the download is running.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+pub struct UpdateProgressEvent {
+    pub phase: UpdatePhase,
+    /// Bytes downloaded so far.
+    pub received: u64,
+    /// Size of the package, when the server says it.
+    pub total: Option<u64>,
+}
+
 /// Longest wait for the manifest.
-const CHECK_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(20);
+const CHECK_TIMEOUT: Duration = Duration::from_secs(20);
+/// Longest wait for a connection.
+const CONNECT_TIMEOUT: Duration = Duration::from_secs(20);
+/// Longest time without receiving anything. The whole download has no limit: a slow network that
+/// goes on is not a failure.
+const IDLE_TIMEOUT: Duration = Duration::from_secs(60);
+/// Bytes between two progress events of a download.
+const PROGRESS_STEP: u64 = 256 * 1024;
+
+/// Receives the progress of an accepted update.
+pub type Progress<'a> = &'a (dyn Fn(UpdateProgressEvent) + Send + Sync);
+
+/// The callback of a download that reports what it has received every [`PROGRESS_STEP`] bytes and
+/// at the end.
+fn report_chunks(progress: Progress<'_>) -> impl FnMut(usize, Option<u64>) + Send + '_ {
+    let (mut received, mut reported) = (0_u64, 0_u64);
+    move |chunk, total| {
+        received = received.saturating_add(chunk as u64);
+        if received - reported >= PROGRESS_STEP || Some(received) == total {
+            reported = received;
+            progress(UpdateProgressEvent {
+                phase: UpdatePhase::Downloading,
+                received,
+                total,
+            });
+        }
+    }
+}
+
+/// The step after a download of `size` bytes.
+fn report_installing(progress: Progress<'_>, size: usize) {
+    progress(UpdateProgressEvent {
+        phase: UpdatePhase::Installing,
+        received: size as u64,
+        total: Some(size as u64),
+    });
+}
 
 /// What a check found, for the UI. `Failed` is information, not a blocking error (REQ-052).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -85,7 +146,12 @@ pub trait UpdateBackend {
     ///
     /// # Errors
     /// `Install` when the download, the signature check or the installation failed.
-    async fn install(&self, offer: &UpdateOffer, current: &Version) -> Result<(), UpdateError>;
+    async fn install(
+        &self,
+        offer: &UpdateOffer,
+        current: &Version,
+        progress: Progress<'_>,
+    ) -> Result<(), UpdateError>;
 
     /// Like `check`, and whether the release carries a signed portable package (REQ-101).
     ///
@@ -105,7 +171,65 @@ pub trait UpdateBackend {
         &self,
         offer: &UpdateOffer,
         current: &Version,
+        progress: Progress<'_>,
     ) -> Result<(), UpdateError>;
+}
+
+/// What an update holds from the download to the installer: the slot of the cleanups of this
+/// process and the cleanup mutex they share with `spacewise-cli` (REQ-029 of the 0.8.1 review). A
+/// Windows mutex is released by the thread that took it, and an `async` task moves between
+/// threads: a thread of its own takes it and releases it.
+struct UpdateHold<'a> {
+    /// Dropping it wakes the thread, which releases the mutex and ends.
+    release: Option<mpsc::Sender<()>>,
+    thread: Option<JoinHandle<()>>,
+    // After the fields above: the slot is freed once the mutex is.
+    _slot: RunSlot<'a>,
+}
+
+impl<'a> UpdateHold<'a> {
+    /// # Errors
+    /// `Busy` while a cleanup runs, here or in another process; `Failed` when the mutex cannot be
+    /// used.
+    async fn take(state: &'a AppState) -> IpcResult<Self> {
+        let slot = RunSlot::take_as(state, RunKind::Update, &CancelToken::new())?;
+        let backend = Arc::clone(&state.backend);
+        let (release, released) = mpsc::channel::<()>();
+        let (taken, mut answer) = tauri::async_runtime::channel::<IpcResult<()>>(1);
+        let thread = std::thread::Builder::new()
+            .name("update-lock".to_owned())
+            .spawn(move || {
+                let result = with_backend_mutex(backend.as_ref(), |_guard| {
+                    let _ = taken.blocking_send(Ok(()));
+                    let _ = released.recv();
+                    Ok(())
+                });
+                if let Err(error) = result {
+                    let _ = taken.blocking_send(Err(error));
+                }
+            })
+            .map_err(|e| IpcError::failed(e.to_string()))?;
+        let hold = Self {
+            release: Some(release),
+            thread: Some(thread),
+            _slot: slot,
+        };
+        answer
+            .recv()
+            .await
+            .unwrap_or_else(|| Err(IpcError::failed("no se pudo tomar el bloqueo de limpieza")))?;
+        Ok(hold)
+    }
+}
+
+impl Drop for UpdateHold<'_> {
+    fn drop(&mut self) {
+        drop(self.release.take());
+        if let Some(thread) = self.thread.take() {
+            // It ends at once: it was only waiting for the line above.
+            let _ = thread.join();
+        }
+    }
 }
 
 /// The version of this build.
@@ -148,10 +272,11 @@ pub async fn check_impl<B: UpdateBackend>(
     }
 }
 
-/// Install with the switch and the mode already read.
+/// Install with the switch and the mode already read. No cleanup runs from the download to the
+/// installer, which ends this process (REQ-029 of the 0.8.1 review).
 ///
 /// # Errors
-/// `Rejected` (switch off, nothing to install), `UnsupportedInPortable` (a portable copy and a
+/// `Busy` (a cleanup is running: nothing is asked), `Rejected` (switch off, nothing to install), `UnsupportedInPortable` (a portable copy and a
 /// release without a signed portable zip), `Cancelled` (the user said no: nothing was
 /// downloaded) or `Failed`.
 pub async fn install_impl<B: UpdateBackend>(
@@ -159,8 +284,8 @@ pub async fn install_impl<B: UpdateBackend>(
     portable: bool,
     current: &Version,
     backend: &B,
-    dialog: Arc<dyn NativeDialog>,
-    language: Language,
+    state: &AppState,
+    progress: Progress<'_>,
 ) -> IpcResult<()> {
     if !enabled {
         return Err(IpcError::rejected(
@@ -181,8 +306,13 @@ pub async fn install_impl<B: UpdateBackend>(
     if portable && !package {
         return Err(IpcError::unsupported_in_portable_update());
     }
+    if is_busy(state)? {
+        return Err(IpcError::busy("hay una limpieza en curso"));
+    }
     // The native dialog blocks its thread until the user answers: not on the async workers.
     let (version, notes) = (offer.version.clone(), offer.notes.clone());
+    let dialog = Arc::clone(&state.dialog);
+    let language = state.lock_settings().settings.language;
     let confirmed = tauri::async_runtime::spawn_blocking(move || {
         confirm_update(dialog.as_ref(), language, &version, &notes)
     })
@@ -191,16 +321,19 @@ pub async fn install_impl<B: UpdateBackend>(
     if !confirmed {
         return Err(IpcError::cancelled("actualización cancelada"));
     }
-    if portable {
-        return backend
-            .stage_portable(&offer, current)
-            .await
-            .map_err(|e| IpcError::failed(e.to_string()));
-    }
-    backend
-        .install(&offer, current)
-        .await
-        .map_err(|e| IpcError::failed(e.to_string()))
+    // Not held while the question is on screen: a cleanup may have started meanwhile.
+    let _hold = UpdateHold::take(state).await?;
+    progress(UpdateProgressEvent {
+        phase: UpdatePhase::Downloading,
+        received: 0,
+        total: None,
+    });
+    let done = if portable {
+        backend.stage_portable(&offer, current, progress).await
+    } else {
+        backend.install(&offer, current, progress).await
+    };
+    done.map_err(|e| IpcError::failed(e.to_string()))
 }
 
 fn mode_and_switch(state: &AppState) -> (bool, bool) {
@@ -210,14 +343,30 @@ fn mode_and_switch(state: &AppState) -> (bool, bool) {
 
 // ---- the real backend -------------------------------------------------------------------------
 
-struct PluginBackend<R: Runtime>(AppHandle<R>);
+struct PluginBackend<R: Runtime> {
+    app: AppHandle<R>,
+    /// Longest time a request waits without receiving anything.
+    idle: Duration,
+}
 
 impl<R: Runtime> PluginBackend<R> {
+    fn new(app: AppHandle<R>) -> Self {
+        Self {
+            app,
+            idle: IDLE_TIMEOUT,
+        }
+    }
+
     async fn fetch(&self) -> Result<Option<tauri_plugin_updater::Update>, UpdateError> {
+        let idle = self.idle;
         let updater = self
-            .0
+            .app
             .updater_builder()
             .timeout(CHECK_TIMEOUT)
+            // Also used by the download, which has no other limit.
+            .configure_client(move |client| {
+                client.connect_timeout(CONNECT_TIMEOUT).read_timeout(idle)
+            })
             .build()
             .map_err(|e| UpdateError::Network(e.to_string()))?;
         updater
@@ -268,14 +417,36 @@ impl<R: Runtime> UpdateBackend for PluginBackend<R> {
         }
     }
 
-    async fn install(&self, offer: &UpdateOffer, current: &Version) -> Result<(), UpdateError> {
+    async fn install(
+        &self,
+        offer: &UpdateOffer,
+        current: &Version,
+        progress: Progress<'_>,
+    ) -> Result<(), UpdateError> {
+        let install = |e: &dyn std::fmt::Display| UpdateError::Install(e.to_string());
         // Fetch again and install only what the user was shown; the plugin checks the signature
         // against the public key of `tauri.conf.json` before it runs the installer (REQ-046).
         let update = self.fetch_same(offer, current).await?;
-        update
-            .download_and_install(|_, _| {}, || {})
+        let bytes = update
+            .download(report_chunks(progress), || {})
             .await
-            .map_err(|e| UpdateError::Install(e.to_string()))
+            .map_err(|e| install(&e))?;
+        report_installing(progress, bytes.len());
+        let key = portable_update::embedded_pubkey()
+            .ok_or_else(|| UpdateError::Install("falta la clave pública".to_owned()))?;
+        let version = offer.version.clone();
+        tauri::async_runtime::spawn_blocking(move || {
+            // The manifest is not signed: the signature must name the installer of this version
+            // (REQ-028 of the 0.8.1 review).
+            portable_update::verify_installer(&bytes, &update.signature, &key, &version)
+                .map_err(|e| UpdateError::Install(e.to_string()))?;
+            // Starts the installer and ends this process.
+            update
+                .install(&bytes)
+                .map_err(|e| UpdateError::Install(e.to_string()))
+        })
+        .await
+        .map_err(|e| install(&e))?
     }
 
     async fn check_portable(
@@ -302,6 +473,7 @@ impl<R: Runtime> UpdateBackend for PluginBackend<R> {
         &self,
         offer: &UpdateOffer,
         current: &Version,
+        progress: Progress<'_>,
     ) -> Result<(), UpdateError> {
         let install = |e: &dyn std::fmt::Display| UpdateError::Install(e.to_string());
         let mut update = self.fetch_same(offer, current).await?;
@@ -312,9 +484,10 @@ impl<R: Runtime> UpdateBackend for PluginBackend<R> {
         update.download_url = tauri::Url::parse(&url).map_err(|e| install(&e))?;
         update.signature.clone_from(&signature);
         let bytes = update
-            .download(|_, _| {}, || {})
+            .download(report_chunks(progress), || {})
             .await
             .map_err(|e| install(&e))?;
+        report_installing(progress, bytes.len());
         let key = portable_update::embedded_pubkey()
             .ok_or_else(|| UpdateError::Install("falta la clave pública".to_owned()))?;
         let version = offer.version.clone();
@@ -356,7 +529,7 @@ pub async fn check_for_update<R: Runtime>(
     let (enabled, portable) = mode_and_switch(&state);
     fenced(async move {
         let current = current_version().map_err(|e| IpcError::failed(e.to_string()))?;
-        Ok(check_impl(enabled, portable, &current, &PluginBackend(app)).await)
+        Ok(check_impl(enabled, portable, &current, &PluginBackend::new(app)).await)
     })
     .await
 }
@@ -367,17 +540,20 @@ pub async fn install_update<R: Runtime>(
     state: tauri::State<'_, AppState>,
 ) -> IpcResult<()> {
     let (enabled, portable) = mode_and_switch(&state);
-    let dialog = Arc::clone(&state.dialog);
-    let language = state.lock_settings().settings.language;
     fenced(async move {
         let current = current_version().map_err(|e| IpcError::failed(e.to_string()))?;
+        let events = app.clone();
+        let progress = move |event: UpdateProgressEvent| {
+            let _ = events.emit(UPDATE_PROGRESS_EVENT, event);
+        };
+        let state = app.state::<AppState>();
         install_impl(
             enabled,
             portable,
             &current,
-            &PluginBackend(app),
-            dialog,
-            language,
+            &PluginBackend::new(app.clone()),
+            &state,
+            &progress,
         )
         .await
     })
@@ -388,11 +564,17 @@ pub async fn install_update<R: Runtime>(
 #[allow(clippy::expect_used, clippy::unwrap_used)]
 mod tests {
     use std::cell::{Cell, RefCell};
+    use std::io::{Read, Write};
+    use std::sync::Mutex;
+    use std::sync::atomic::{AtomicU32, Ordering};
 
     use super::*;
+    use crate::cleanup::SystemBackend;
+    use crate::data_dir::DataDir;
     use crate::ipc::error::ErrorCode;
-    use crate::native_confirm::DialogAnswer;
     use crate::native_confirm::testing::ScriptedDialog;
+    use crate::native_confirm::{DialogAnswer, NativeDialog};
+    use crate::platform::SystemPlatform;
 
     struct Fake {
         reply: Result<Option<UpdateOffer>, UpdateError>,
@@ -401,6 +583,7 @@ mod tests {
         /// The release carries a signed portable zip.
         package: bool,
         staged: RefCell<Vec<String>>,
+        events: Mutex<Vec<UpdateProgressEvent>>,
     }
 
     impl Fake {
@@ -411,6 +594,7 @@ mod tests {
                 installed: RefCell::default(),
                 package: false,
                 staged: RefCell::default(),
+                events: Mutex::default(),
             }
         }
 
@@ -429,6 +613,7 @@ mod tests {
             &self,
             offer: &UpdateOffer,
             _current: &Version,
+            _progress: Progress<'_>,
         ) -> Result<(), UpdateError> {
             self.installed.borrow_mut().push(offer.version.clone());
             Ok(())
@@ -445,6 +630,7 @@ mod tests {
             &self,
             offer: &UpdateOffer,
             _current: &Version,
+            _progress: Progress<'_>,
         ) -> Result<(), UpdateError> {
             self.staged.borrow_mut().push(offer.version.clone());
             Ok(())
@@ -476,8 +662,35 @@ mod tests {
         tauri::async_runtime::block_on(future)
     }
 
-    fn as_dialog(dialog: &Arc<ScriptedDialog>) -> Arc<dyn NativeDialog> {
-        Arc::clone(dialog) as Arc<dyn NativeDialog>
+    /// `install_impl` over a state with its own cleanup mutex, answered by `dialog`.
+    fn install(
+        enabled: bool,
+        portable: bool,
+        backend: &Fake,
+        dialog: &Arc<ScriptedDialog>,
+    ) -> IpcResult<()> {
+        static N: AtomicU32 = AtomicU32::new(0);
+        let data = tempfile::tempdir().unwrap();
+        let dir = DataDir::at_root(data.path().to_owned(), DataMode::Installed);
+        let mut state = AppState::with_data_dir(dir, None, Arc::new(SystemPlatform));
+        state.backend = Arc::new(SystemBackend::with_lock_name(
+            data.path(),
+            &format!(
+                r"Local\Spacewise-test-{}-{}-update",
+                std::process::id(),
+                N.fetch_add(1, Ordering::SeqCst)
+            ),
+        ));
+        state.dialog = Arc::clone(dialog) as Arc<dyn NativeDialog>;
+        let events = &backend.events;
+        run(install_impl(
+            enabled,
+            portable,
+            &current(),
+            backend,
+            &state,
+            &|event| events.lock().unwrap().push(event),
+        ))
     }
 
     // REQ-048 / REQ-052: with the switch off the backend is never touched.
@@ -489,15 +702,7 @@ mod tests {
         assert_eq!(backend.checks.get(), 0);
 
         let dialog = yes();
-        let error = run(install_impl(
-            false,
-            false,
-            &current(),
-            &backend,
-            as_dialog(&dialog),
-            Language::Es,
-        ))
-        .unwrap_err();
+        let error = install(false, false, &backend, &dialog).unwrap_err();
         assert_eq!(error.code, ErrorCode::Rejected);
         assert_eq!(backend.checks.get(), 0);
         assert_eq!(dialog.count(), 0);
@@ -538,15 +743,7 @@ mod tests {
         assert_eq!(info.releases_url.as_deref(), Some(updater::RELEASES_PAGE));
 
         let dialog = yes();
-        let error = run(install_impl(
-            true,
-            true,
-            &current(),
-            &backend,
-            as_dialog(&dialog),
-            Language::Es,
-        ))
-        .unwrap_err();
+        let error = install(true, true, &backend, &dialog).unwrap_err();
         assert_eq!(error.code, ErrorCode::UnsupportedInPortable);
         assert_eq!(dialog.count(), 0);
         assert!(backend.installed.borrow().is_empty());
@@ -565,28 +762,12 @@ mod tests {
         assert!(info.portable_package);
 
         let no = Arc::new(ScriptedDialog::new(vec![DialogAnswer::CANCELLED]));
-        let error = run(install_impl(
-            true,
-            true,
-            &current(),
-            &backend,
-            as_dialog(&no),
-            Language::Es,
-        ))
-        .unwrap_err();
+        let error = install(true, true, &backend, &no).unwrap_err();
         assert_eq!(error.code, ErrorCode::Cancelled);
         assert!(backend.staged.borrow().is_empty());
 
         let ok = yes();
-        run(install_impl(
-            true,
-            true,
-            &current(),
-            &backend,
-            as_dialog(&ok),
-            Language::Es,
-        ))
-        .expect("stage");
+        install(true, true, &backend, &ok).expect("stage");
         assert_eq!(*backend.staged.borrow(), vec!["0.2.0".to_owned()]);
         assert!(backend.installed.borrow().is_empty());
 
@@ -599,46 +780,124 @@ mod tests {
     fn install_asks_first_and_cancel_downloads_nothing() {
         let backend = Fake::offering("0.2.0");
         let no = Arc::new(ScriptedDialog::new(vec![DialogAnswer::CANCELLED]));
-        let error = run(install_impl(
-            true,
-            false,
-            &current(),
-            &backend,
-            as_dialog(&no),
-            Language::Es,
-        ))
-        .unwrap_err();
+        let error = install(true, false, &backend, &no).unwrap_err();
         assert_eq!(error.code, ErrorCode::Cancelled);
         assert_eq!(no.count(), 1);
         assert!(backend.installed.borrow().is_empty());
+        assert!(
+            backend.events.lock().unwrap().is_empty(),
+            "no progress before the yes"
+        );
 
         let ok = yes();
-        run(install_impl(
-            true,
-            false,
-            &current(),
-            &backend,
-            as_dialog(&ok),
-            Language::Es,
-        ))
-        .expect("install");
+        install(true, false, &backend, &ok).expect("install");
         assert_eq!(ok.count(), 1);
         assert_eq!(*backend.installed.borrow(), vec!["0.2.0".to_owned()]);
+        // The yes is told at once: the window shows the download (REQ-029).
+        assert_eq!(
+            *backend.events.lock().unwrap(),
+            vec![UpdateProgressEvent {
+                phase: UpdatePhase::Downloading,
+                received: 0,
+                total: None,
+            }]
+        );
+    }
+
+    // REQ-029 of the 0.8.1 review: the progress adds up the chunks, not one event per chunk.
+    #[test]
+    fn the_download_reports_steps_and_its_end() {
+        let events = Mutex::new(Vec::new());
+        let push = |event: UpdateProgressEvent| events.lock().unwrap().push(event.received);
+        let step = usize::try_from(PROGRESS_STEP).unwrap();
+        let total = Some(PROGRESS_STEP * 2 + 10);
+        let mut chunk = report_chunks(&push);
+        for size in [step / 2, step / 2, 5, step, 5] {
+            chunk(size, total);
+        }
+        assert_eq!(
+            *events.lock().unwrap(),
+            [PROGRESS_STEP, PROGRESS_STEP * 2 + 5, PROGRESS_STEP * 2 + 10]
+        );
+    }
+
+    /// A local server: the manifest for `/latest.json`; for anything else, half a package and
+    /// then nothing, with the connection open.
+    fn stalling_server() -> u16 {
+        let listener = std::net::TcpListener::bind(("127.0.0.1", 0)).unwrap();
+        let port = listener.local_addr().unwrap().port();
+        std::thread::spawn(move || {
+            let mut open = Vec::new();
+            for mut stream in listener.incoming().take(2).flatten() {
+                let mut request = [0_u8; 2048];
+                let read = stream.read(&mut request).unwrap_or(0);
+                if request[..read].starts_with(b"GET /latest.json") {
+                    let body = serde_json::json!({
+                        "version": "99.0.0",
+                        "platforms": { "windows-x86_64": {
+                            "url": format!("http://127.0.0.1:{port}/setup.exe"),
+                            "signature": "s",
+                        } },
+                    })
+                    .to_string();
+                    let _ = write!(
+                        stream,
+                        "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                        body.len()
+                    );
+                } else {
+                    let _ = write!(
+                        stream,
+                        "HTTP/1.1 200 OK\r\nContent-Length: 1000\r\n\r\nhalf"
+                    );
+                    open.push(stream);
+                }
+            }
+            std::thread::sleep(Duration::from_secs(20));
+            drop(open);
+        });
+        port
+    }
+
+    // REQ-029 of the 0.8.1 review: a download that stops receiving ends in an error.
+    #[test]
+    fn a_download_that_stalls_fails() {
+        let port = stalling_server();
+        let mut context = tauri::test::mock_context(tauri::test::noop_assets());
+        context.config_mut().plugins.0.insert(
+            "updater".to_owned(),
+            serde_json::json!({
+                "pubkey": portable_update::embedded_pubkey(),
+                "endpoints": [format!("http://127.0.0.1:{port}/latest.json")],
+                "dangerousInsecureTransportProtocol": true,
+            }),
+        );
+        let app = tauri::test::mock_builder()
+            .plugin(tauri_plugin_updater::Builder::new().build())
+            .build(context)
+            .expect("mock app");
+        let backend = PluginBackend {
+            app: app.handle().clone(),
+            idle: Duration::from_millis(500),
+        };
+        let start = std::time::Instant::now();
+        let received = Mutex::new(0);
+        let result = run(async {
+            let update = backend.fetch().await.expect("manifest").expect("newer");
+            update
+                .download(|chunk, _| *received.lock().unwrap() += chunk, || {})
+                .await
+        });
+        assert!(result.is_err());
+        assert_eq!(*received.lock().unwrap(), 4, "it was in the middle");
+        assert!(start.elapsed() < Duration::from_secs(10), "it hung");
     }
 
     #[test]
     fn nothing_to_install_is_rejected_without_a_dialog() {
         let backend = Fake::new(Ok(None));
         let dialog = yes();
-        let error = run(install_impl(
-            true,
-            false,
-            &current(),
-            &backend,
-            as_dialog(&dialog),
-            Language::Es,
-        ))
-        .unwrap_err();
+        let error = install(true, false, &backend, &dialog).unwrap_err();
         assert_eq!(error.code, ErrorCode::Rejected);
         assert_eq!(dialog.count(), 0);
     }
@@ -700,7 +959,7 @@ mod tests {
             .plugin(tauri_plugin_updater::Builder::new().build())
             .build(context)
             .expect("mock app");
-        let backend = PluginBackend(app.handle().clone());
+        let backend = PluginBackend::new(app.handle().clone());
         let outcome = run(async {
             tauri::async_runtime::spawn(async move { backend.check(&current()).await })
                 .await
@@ -708,7 +967,7 @@ mod tests {
         });
         assert!(outcome.is_err(), "no endpoint configured: {outcome:?}");
 
-        let backend = PluginBackend(app.handle().clone());
+        let backend = PluginBackend::new(app.handle().clone());
         let info = run(check_impl(true, false, &current(), &backend));
         assert_eq!(info.status, UpdateStatus::Failed);
     }

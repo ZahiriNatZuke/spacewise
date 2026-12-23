@@ -1,10 +1,10 @@
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 
 import { I18nProvider } from '../../i18n';
 import { createMockIpc } from '../../ipc/mock';
-import type { IpcApi } from '../../ipc/types';
+import type { DuplicatesProgressEvent, IpcApi } from '../../ipc/types';
 import { DuplicatesScreen } from './DuplicatesScreen';
 import { useDuplicates } from './useDuplicates';
 
@@ -43,7 +43,9 @@ const box = (path: RegExp) => screen.getByRole('checkbox', { name: path }) as HT
 async function search(user: ReturnType<typeof userEvent.setup>) {
   await user.click(screen.getByRole('button', { name: 'Buscar' }));
   await screen.findByText(/Grupos: 2/);
-  document.querySelectorAll('details').forEach((d) => (d.open = true));
+  for (const summary of document.querySelectorAll('summary')) await user.click(summary);
+  // The copies are drawn once the group says it is open.
+  await screen.findAllByRole('checkbox');
 }
 
 describe('Duplicados (REQ-095)', () => {
@@ -215,5 +217,49 @@ describe('Duplicados: progreso', () => {
     await user.click(screen.getByRole('button', { name: 'Cancelar la búsqueda' }));
     expect(cancelDuplicates).toHaveBeenCalledTimes(1);
     await waitFor(() => expect(screen.getByText(/Búsqueda cancelada/)).toBeTruthy());
+  });
+});
+
+describe('closed groups and announcements', () => {
+  it('a closed group draws no copies (REQ-042)', async () => {
+    const { user } = await setup();
+    await user.click(screen.getByRole('button', { name: 'Buscar' }));
+    await screen.findByText(/Grupos: 2/);
+    expect(screen.queryAllByRole('checkbox')).toHaveLength(0);
+    await user.click(document.querySelector('summary')!);
+    expect((await screen.findAllByRole('checkbox')).length).toBeGreaterThan(1);
+    await user.click(document.querySelector('summary')!);
+    await waitFor(() => expect(screen.queryAllByRole('checkbox')).toHaveLength(0));
+  });
+
+  it('announces only on a new phase or each 10 % (REQ-046)', async () => {
+    let emit: (event: DuplicatesProgressEvent) => void = () => undefined;
+    const { user, scanId } = await setup(false, {
+      findDuplicates: () => new Promise(() => undefined),
+      onDuplicatesProgress: (listener) => {
+        emit = listener;
+        return Promise.resolve(() => undefined);
+      },
+    });
+    await user.click(screen.getByRole('button', { name: 'Buscar' }));
+    const progress = (files_done: number) =>
+      act(() =>
+        emit({
+          scan_id: scanId,
+          phase: 'partial',
+          files_done,
+          files_total: 100,
+          bytes_done: 1,
+          bytes_total: 2,
+        }),
+      );
+    const live = () => screen.getByRole('status').textContent;
+    progress(21);
+    const first = live();
+    expect(first).toContain('20 %');
+    progress(29);
+    expect(live()).toBe(first);
+    progress(30);
+    expect(live()).not.toBe(first);
   });
 });

@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { bodyFor } from '../src/issue.mjs';
 import { report, setup, submit } from './helpers.mjs';
+import { signatureOf } from '../src/signature.mjs';
 
 const id = (n) => n.toString(16).padStart(32, '0');
 
@@ -14,7 +15,11 @@ test('first report creates one issue with labels and a hidden marker', async () 
   assert.equal(gh.issues.length, 1);
   assert.deepEqual(gh.issues[0].labels, ['crash-report', 'bug']);
   assert.match(gh.issues[0].body, /^<!-- spacewise-report:[0-9a-f]{64} -->/);
-  assert.match(gh.issues[0].title, /^\[panic\] src-tauri\/src\/ipc\/scan\.rs:120 \(v0\.5\.0\)$/);
+  // The title carries no text of the report: only the kind and 8 digits of the signature.
+  const signature = await signatureOf(report({ id: id(1) }));
+  assert.equal(gh.issues[0].title, `[panic] crash report ${signature.slice(0, 8)}`);
+  assert.ok(!gh.issues[0].title.includes('scan.rs'));
+  assert.ok(gh.issues[0].body.includes('place: src-tauri/src/ipc/scan.rs:120'));
   assert.ok(!gh.issues[0].title.includes('index out of bounds'));
 });
 
@@ -195,4 +200,11 @@ test('while GitHub fails the attempts run out, so storage and queue stay bounded
     await submit(ledger, report({ id: id(i), place: `dep:x${i}`, kind: 'startup' }));
   }
   assert.equal([...storage.map.keys()].filter((k) => k.startsWith('sig:')).length, 2);
+});
+
+test('a dependency place is accepted and stays out of the title', async () => {
+  const { gh, ledger } = setup();
+  await submit(ledger, report({ id: id(1), place: 'dep:some-words-here', kind: 'startup' }));
+  assert.match(gh.issues[0].title, /^\[startup\] crash report [0-9a-f]{8}$/);
+  assert.ok(gh.issues[0].body.includes('place: dep:some-words-here'));
 });

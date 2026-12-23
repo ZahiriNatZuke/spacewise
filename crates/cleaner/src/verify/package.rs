@@ -13,6 +13,8 @@
 //!   either the registry variant or the Node-zip variant (`npm-node`), always completely and byte
 //!   for byte, never a mix of both; a version missing from the table
 //!   → «versión desconocida».
+//! - A standalone `pnpm.exe` ([`verify_standalone`]) loads its code from the `dist` next to it:
+//!   the files listed for its version and all of `dist` are compared, never the rest of the folder.
 //! - Closed list of extras: only a regular `.corepack` of at most 4 KiB at the root of a package
 //!   from the corepack cache. `pip`: `__pycache__` folders are skipped (never read, REQ-077).
 
@@ -96,6 +98,22 @@ fn open_dir_checked(path: &Path, rel: &str) -> Result<File, String> {
     Ok(f)
 }
 
+fn open_file_checked(path: &Path, rel: &str) -> Result<File, String> {
+    let f = open_no_follow(path, false).map_err(|e| {
+        make(
+            "cannot_hold_file",
+            &[("rel", rel), ("error", &e.to_string())],
+        )
+    })?;
+    let m = f
+        .metadata()
+        .map_err(|e| make("cannot_read", &[("rel", rel), ("error", &e.to_string())]))?;
+    if attributes(&m) & ATTR_REPARSE_POINT != 0 || !m.is_file() {
+        return Err(make("reparse_point", &[("rel", rel)]));
+    }
+    Ok(f)
+}
+
 fn walk(
     dir: &Path,
     prefix: &str,
@@ -143,18 +161,7 @@ fn walk(
             w.hold.push(h);
             walk(&path, &format!("{rel}/"), w, skip_pycache, depth + 1)?;
         } else if meta.is_file() {
-            let f = open_no_follow(&path, false).map_err(|e| {
-                make(
-                    "cannot_hold_file",
-                    &[("rel", &rel), ("error", &e.to_string())],
-                )
-            })?;
-            let m = f
-                .metadata()
-                .map_err(|e| make("cannot_read", &[("rel", &rel), ("error", &e.to_string())]))?;
-            if attributes(&m) & ATTR_REPARSE_POINT != 0 || !m.is_file() {
-                return Err(make("reparse_point", &[("rel", &rel)]));
-            }
+            let f = open_file_checked(&path, &rel)?;
             w.files.push((rel, f));
         } else {
             return Err(make("unexpected_entry", &[("rel", &rel)]));
@@ -286,6 +293,125 @@ fn hash_all(files: &[(String, File)], skip: &[&str]) -> Result<BTreeMap<String, 
     Ok(out)
 }
 
+/// Folder of a standalone `pnpm.exe` with the code it loads.
+const STANDALONE_DIST: &str = "dist";
+
+/// A standalone executable that loads code from the `dist` folder next to it.
+#[derive(Debug, Clone)]
+pub struct Standalone {
+    /// Folder of the executable.
+    pub dir: std::path::PathBuf,
+    /// File name of the executable.
+    pub exe_name: String,
+    /// Its SHA-256, read from the handle the verifier holds.
+    pub exe_digest: Digest,
+    /// Key in the table.
+    pub key: String,
+}
+
+/// Verifies what a standalone executable runs besides itself: the files its version lists in
+/// `table` and everything in `dist`, nothing more. The folder may be shared with a package store
+/// or other tools (`%LOCALAPPDATA%\pnpm`), so nothing else in it is read, held or refused.
+///
+/// `None` when the executable stands alone: its version lists no `dist`, or the table does not
+/// know it and there is no `dist` next to it. For an unknown version with a `dist`, nothing is
+/// compared (the verdict of the executable already says so), but the digest covers it.
+#[must_use]
+pub fn verify_standalone(exe: &Standalone, table: &KnownTools) -> Option<PackageResult> {
+    let in_dist = |p: &str| {
+        p.strip_prefix(STANDALONE_DIST)
+            .is_some_and(|r| r.starts_with('/'))
+    };
+    // Two versions can share the executable and differ only in `dist`.
+    let same_exe: Vec<&BTreeMap<String, Digest>> = table
+        .versions(&exe.key)
+        .map(|(_, p)| &p.files)
+        .filter(|files| {
+            files
+                .iter()
+                .any(|(p, d)| *d == exe.exe_digest && p.eq_ignore_ascii_case(&exe.exe_name))
+        })
+        .collect();
+    let known: Vec<&BTreeMap<String, Digest>> = same_exe
+        .iter()
+        .copied()
+        .filter(|files| files.keys().any(|p| in_dist(p)))
+        .collect();
+    let dist = exe.dir.join(STANDALONE_DIST);
+    let no_dist = || {
+        std::fs::symlink_metadata(&dist).is_err_and(|e| e.kind() == std::io::ErrorKind::NotFound)
+    };
+    if known.is_empty() && (!same_exe.is_empty() || no_dist()) {
+        return None;
+    }
+
+    let mut w = Walk::default();
+    if !no_dist() {
+        match open_dir_checked(&dist, STANDALONE_DIST) {
+            Ok(h) => w.hold.push(h),
+            Err(e) => return Some(PackageResult::fail(untrusted(e), w.hold)),
+        }
+        if let Err(e) = walk(&dist, &format!("{STANDALONE_DIST}/"), &mut w, false, 0) {
+            return Some(PackageResult::fail(untrusted(e), w.hold));
+        }
+    }
+    let beside: std::collections::BTreeSet<&String> = known
+        .iter()
+        .flat_map(|files| files.keys())
+        .filter(|p| !in_dist(p) && !p.eq_ignore_ascii_case(&exe.exe_name))
+        .collect();
+    for rel in beside {
+        if let Err(e) = open_listed(&exe.dir, rel, &mut w) {
+            return Some(PackageResult::fail(untrusted(e), w.hold));
+        }
+    }
+    let Walk { files, mut hold } = w;
+    let hashed = hash_all(&files, &[]);
+    hold.extend(files.into_iter().map(|(_, f)| f));
+    let mut actual = match hashed {
+        Ok(a) => a,
+        Err(e) => return Some(PackageResult::fail(untrusted(e), hold)),
+    };
+    // Under the name of the table: the disk may have it in another case.
+    let exe_name = known
+        .iter()
+        .flat_map(|files| files.keys())
+        .find(|p| p.eq_ignore_ascii_case(&exe.exe_name))
+        .unwrap_or(&exe.exe_name);
+    actual.insert(exe_name.clone(), exe.exe_digest);
+    let verdict = known
+        .iter()
+        .map(|files| differences(&actual, files))
+        .min_by_key(Vec::len)
+        .map_or(Verdict::Verified, verdict_of);
+    Some(PackageResult {
+        verdict,
+        version: None,
+        list_digest: list_digest(&actual),
+        hold,
+    })
+}
+
+/// Opens the listed file `rel` of `dir` and the folders on its way, without following links. A
+/// file that is not there is left for the comparison to report.
+fn open_listed(dir: &Path, rel: &str, w: &mut Walk) -> Result<(), String> {
+    let mut path = dir.to_path_buf();
+    let mut parts = rel.split('/').peekable();
+    while let Some(part) = parts.next() {
+        path.push(part);
+        if std::fs::symlink_metadata(&path).is_err_and(|e| e.kind() == std::io::ErrorKind::NotFound)
+        {
+            return Ok(());
+        }
+        if parts.peek().is_some() {
+            w.hold.push(open_dir_checked(&path, rel)?);
+        }
+    }
+    w.files
+        .push((rel.to_owned(), open_file_checked(&path, rel)?));
+    Ok(())
+}
+
 /// Which package a second pass must walk again (H7).
 #[derive(Debug, Clone)]
 pub enum PackageSpec {
@@ -300,6 +426,8 @@ pub enum PackageSpec {
     },
     /// The `pip` package inside this `site-packages`.
     Pip(std::path::PathBuf),
+    /// A standalone executable with its `dist`.
+    Standalone(Standalone),
 }
 
 /// Second pass of H7: the handles held until the child exits (`FILE_SHARE_READ`) do not stop NEW
@@ -312,6 +440,11 @@ pub fn recheck(spec: &PackageSpec, table: &KnownTools, first: Option<Digest>) ->
     let again = match spec {
         PackageSpec::Js { root, key, origin } => verify_js_package(root, key, *origin, table),
         PackageSpec::Pip(site) => verify_pip(site, table),
+        PackageSpec::Standalone(exe) => match verify_standalone(exe, table) {
+            Some(again) => again,
+            // The `dist` of the first pass is gone.
+            None => return Some(make("package_list_changed", &[])),
+        },
     };
     if let Verdict::Untrusted(why) = &again.verdict {
         return Some(make("package_recheck_failed", &[("why", why)]));

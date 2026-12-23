@@ -11,7 +11,7 @@
 //! [`prepare_removal`] turns the copies the user chose into [`ReadyItem`]s for
 //! [`crate::manual::run`]: at least one copy of every group stays (checked here, never trusted
 //! from the UI), and right before each move the copy's identity, size and modification time
-//! must be the ones of the analysis and a copy that stays must still exist (REQ-096).
+//! must be the ones of the analysis, and so must those of a copy that stays (REQ-096).
 
 #![cfg(windows)]
 
@@ -33,7 +33,7 @@ use windows::Win32::Storage::FileSystem::{
 use crate::engine::CancelToken;
 use crate::ffi::cng::Sha256;
 use crate::ffi::file_info;
-use crate::manual::{ExpectedContent, ExpertMode, MAX_ITEMS, ManualItem, ReadyItem};
+use crate::manual::{ExpectedContent, ExpertMode, KeptCopy, MAX_ITEMS, ManualItem, ReadyItem};
 use crate::revalidate::FileIdentity;
 
 /// Default smallest file considered (REQ-095).
@@ -191,7 +191,9 @@ struct Candidate {
     seen: Option<Seen>,
 }
 
-fn verbatim(path: &str) -> OsString {
+/// `\\?\` form, so a path past 260 characters works. There `/` is no separator any more.
+pub(crate) fn verbatim(path: &str) -> OsString {
+    let path = path.replace('/', "\\");
     if path.starts_with(r"\\?\") {
         OsString::from(path)
     } else {
@@ -632,12 +634,20 @@ pub fn prepare_removal(
         if picked.len() >= group.copies.len() {
             return Err(RemovalRejected::NoCopyLeft(*g));
         }
-        let keep: Vec<(String, FileIdentity)> = group
+        let content = |copy: &Copy| ExpectedContent {
+            size: group.size,
+            modified: copy.modified,
+        };
+        let keep: Vec<KeptCopy> = group
             .copies
             .iter()
             .zip(0u32..)
             .filter(|(_, i)| !picked.contains(i))
-            .map(|(copy, _)| (copy.path.clone(), copy.identity))
+            .map(|(copy, _)| KeptCopy {
+                path: copy.path.clone(),
+                identity: copy.identity,
+                content: content(copy),
+            })
             .collect();
         for c in &picked {
             let Some(copy) = usize::try_from(*c).ok().and_then(|i| group.copies.get(i)) else {
@@ -659,10 +669,7 @@ pub fn prepare_removal(
                     tier: protected.tier_of(&copy.path),
                 },
                 identity: copy.identity,
-                content: Some(ExpectedContent {
-                    size: group.size,
-                    modified: copy.modified,
-                }),
+                content: Some(content(copy)),
                 keep: keep.clone(),
             });
         }

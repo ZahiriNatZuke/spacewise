@@ -48,6 +48,7 @@ function HistoryView({ api, drive = null, bin, scanId, cleaning = false }: Histo
   const [next, setNext] = useState<number | null>(null);
   const [total, setTotal] = useState<number | null>(null);
   const [failed, setFailed] = useState(false);
+  const [attempt, setAttempt] = useState(0);
   const [message, setMessage] = useState<string | null>(null);
   /** Nombres de las reglas que salen en las páginas leídas: no dependen de que haya análisis. */
   const [served, setServed] = useState<ReadonlyMap<string, { es: string; en: string }>>(new Map());
@@ -76,7 +77,7 @@ function HistoryView({ api, drive = null, bin, scanId, cleaning = false }: Histo
     return () => {
       alive = false;
     };
-  }, [api, letter, offset]);
+  }, [api, letter, offset, attempt]);
 
   // Los nombres de las reglas salen del último análisis; sin él, de los nombres de serie.
   useEffect(() => {
@@ -179,6 +180,17 @@ function HistoryView({ api, drive = null, bin, scanId, cleaning = false }: Histo
             <StateMessage
               kind={cleaning ? 'loading' : 'error'}
               title={t(cleaning ? 'history.cleaning' : 'history.error')}
+              action={
+                cleaning
+                  ? undefined
+                  : {
+                      label: t('state.retry'),
+                      onClick: () => {
+                        setFailed(false);
+                        setAttempt((n) => n + 1);
+                      },
+                    }
+              }
             />
           )}
           {!failed && total === null && (

@@ -12,13 +12,16 @@ Built with Tauri 2, Rust and React.
 
 ## What it does
 
-- **Scans fixed disks** and shows where the space goes, with a bar by category and a map of folders.
-- **Shows removable and USB drives** so you can see what they hold. Spacewise never cleans them.
+- **Scans fixed, removable and network drives** and shows where the space goes, with a bar by category and a map of
+  folders. A fixed drive needs NTFS to be scanned.
+- **Is careful outside fixed drives.** Network drives are scanned, never cleaned. A removable or USB drive is only
+  cleaned if it is NTFS with its Recycle Bin on: files only, always to the Recycle Bin, after a separate confirmation.
 - **Finds recoverable space** with a rule list, and separates what comes back by itself from what is worth checking
   first. You can see the files of each cleanup before you confirm.
 - **Tells you the space you really gained**, measured on the drive, and what the Recycle Bin still holds.
-- **Sends deletions to the Recycle Bin by default**, so you can restore them.
-- **Deletes permanently only in a few cases**, and only after two confirmations (see the guide).
+- **Sends what it removes itself to the Recycle Bin by default**, so you can restore it. What external tools (npm,
+  pnpm…) and administrator cleanups remove does not go there and cannot be recovered; the app says so before you confirm.
+- **Offers permanent deletion only for a few safe cleanups**, after two confirmations (see the guide).
 - **Protects sensitive folders**: protected areas are measured and shown with a padlock, but never offer actions.
 - **Sends no telemetry.** It only connects to check for updates, which you can turn off, and to send an error report if
   you allow it.
@@ -53,18 +56,18 @@ The screenshots use sample data.
 
 Get the latest version from the [Releases page](https://github.com/ZahiriNatZuke/spacewise/releases/latest).
 
-- **Installer** (`Spacewise-<version>-setup-x64.exe`): installs the app per user, in the fixed folder
+- **Installer** (`Spacewise_<version>_x64-setup.exe`): installs the app per user, in the fixed folder
   `%LOCALAPPDATA%\Programs\Spacewise`, without administrator rights. There is no page to choose another folder. It
   keeps itself up to date (you confirm each update) and can schedule cleanups.
 - **Portable** (`Spacewise-<version>-portable-x64.zip`): unzip it into a folder of your own that is empty and open
   `Spacewise.exe`. To keep all its data next to the program, create an empty file named `portable` (no extension)
-  next to `Spacewise.exe` before opening it. With the `portable` file and on a fixed drive it can schedule tasks with its own CLI, and it can download and apply a signed update after you confirm. The portable version works from any folder; only NTFS drives are scanned.
+  next to `Spacewise.exe` before opening it. With the `portable` file and on a fixed drive it can schedule tasks with its own CLI, and it can download and apply a signed update after you confirm. The portable version works from any folder.
 
 **Check your download.** Each release has a `SHA256SUMS` file. In PowerShell, compute the hash and compare it with
 the matching line:
 
 ```powershell
-Get-FileHash -Algorithm SHA256 .\Spacewise-<version>-setup-x64.exe
+Get-FileHash -Algorithm SHA256 .\Spacewise_<version>_x64-setup.exe
 ```
 
 If they do not match, do not run the file. More details are in [the signing guide](docs/signing.en.md).
@@ -79,7 +82,7 @@ why and how to verify the file.
 
 ## Status
 
-Spacewise is at version 0.8.1. The [user guide](docs/guide.en.md) describes the app as it
+Spacewise is at version 0.9.0. The [user guide](docs/guide.en.md) describes the app as it
 is today.
 
 ## Contributing and security

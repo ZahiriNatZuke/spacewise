@@ -122,10 +122,10 @@ export class ReportLedger {
         if (result === 'ok') {
           record = { ...next, issue: existing };
         } else {
-          record = { ...next, issue: await github.createIssue(titleFor(report), body) };
+          record = { ...next, issue: await github.createIssue(titleFor(report, signature), body) };
         }
       } else {
-        record = { ...next, issue: await github.createIssue(titleFor(report), body) };
+        record = { ...next, issue: await github.createIssue(titleFor(report, signature), body) };
       }
     }
 

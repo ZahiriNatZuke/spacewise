@@ -8,7 +8,7 @@
 //! `InstallLocation\spacewise-cli.exe` of the `HKCU` uninstall key, and only when this executable
 //! runs from that folder ([`installed_cli_with`]).
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -18,12 +18,13 @@ use spacewise_cleaner::env::CleanEnv;
 use spacewise_cleaner::plan::PlanId;
 use spacewise_cleaner::scheduled_store::{
     ApprovedItem, ApprovedSet, Brake, MAX_APPROVED_ITEMS, MAX_ID_LEN, MAX_RULES_PER_TASK,
-    MAX_TASKS, ScheduledStore, ScheduledTask, StoreError, TaskMode, TaskResult, is_valid_task_id,
-    validate_task,
+    MAX_TASKS, Outcome, ScheduledStore, ScheduledTask, StoreError, TaskMode, TaskResult,
+    is_valid_task_id, validate_task,
 };
 use spacewise_scheduler::{
-    CLI_FILE_NAME, PathCorrection, Schedule, SchedulerError, TaskDefinition, TaskScheduler,
-    Weekday, cli_is_missing, correct_cli_paths, validate_cli_path, validate_portable_cli_path,
+    CLI_FILE_NAME, PathCorrection, Schedule, SchedulerError, TaskDefinition, TaskEntry,
+    TaskScheduler, Weekday, cli_is_missing, correct_cli_paths, paths_equal, validate_cli_path,
+    validate_portable_cli_path,
 };
 
 use crate::ipc::error::{IpcError, IpcResult};
@@ -424,13 +425,59 @@ pub fn get_stale_tasks_impl(state: &AppState) -> IpcResult<StaleTasksDto> {
         return Ok(StaleTasksDto { count: 0 });
     }
     let entries = state.scheduler.list().map_err(scheduler_error)?;
-    let count = entries
-        .iter()
-        .filter_map(|e| e.definition.as_ref().ok())
-        .filter(|d| cli_is_missing(&d.command, &|p: &Path| p.is_file()))
-        .count();
+    let owned = owned_ids(state);
+    let own_cli = own_cli(state);
+    let count = count_stale(&entries, own_cli.as_deref(), &owned, &|p: &Path| {
+        p.is_file()
+    });
     Ok(StaleTasksDto {
         count: u32::try_from(count).unwrap_or(u32::MAX),
+    })
+}
+
+/// Tasks that no longer run this copy: their CLI is gone, or they are in `owned` (the ids of
+/// `tasks.json`) and point at the CLI of another copy.
+pub fn count_stale(
+    entries: &[TaskEntry],
+    own_cli: Option<&Path>,
+    owned: &BTreeSet<String>,
+    exists: &dyn Fn(&Path) -> bool,
+) -> usize {
+    entries
+        .iter()
+        .filter_map(|e| e.definition.as_ref().ok())
+        .filter(|d| {
+            let another_copy = own_cli.is_some_and(|cli| !paths_equal(&d.command, cli));
+            cli_is_missing(&d.command, exists) || (another_copy && owned.contains(&d.id))
+        })
+        .count()
+}
+
+/// Ids of the tasks this copy created, from its `tasks.json`. None when the file is missing or
+/// damaged, and in a portable copy that shares the data of the installed one: they are its tasks.
+pub(crate) fn owned_ids(state: &AppState) -> BTreeSet<String> {
+    if state.data_dir.keeps_scheduled() {
+        return BTreeSet::new();
+    }
+    stored_ids(&store(state))
+}
+
+fn stored_ids(store: &ScheduledStore) -> BTreeSet<String> {
+    match store.load_tasks() {
+        Ok(tasks) => tasks.into_iter().map(|task| task.id).collect(),
+        Err(error) => {
+            tracing::warn!(%error, "tasks.json no se puede leer: solo cuentan las tareas del CLI propio");
+            BTreeSet::new()
+        }
+    }
+}
+
+/// The CLI of this copy, also when it is not allowed to schedule (a folder other accounts can
+/// write to): its old tasks are still its own.
+pub(crate) fn own_cli(state: &AppState) -> Option<PathBuf> {
+    state.cli_path.clone().or_else(|| {
+        let exe = std::fs::canonicalize(std::env::current_exe().ok()?).ok()?;
+        Some(exe.parent()?.join(CLI_FILE_NAME))
     })
 }
 
@@ -441,7 +488,7 @@ fn cli_path(state: &AppState) -> IpcResult<&Path> {
         .ok_or_else(IpcError::unsupported_in_portable)
 }
 
-fn store(state: &AppState) -> ScheduledStore {
+pub(crate) fn store(state: &AppState) -> ScheduledStore {
     ScheduledStore::new(&CleanEnv::new(state.data_dir.root()))
 }
 
@@ -816,15 +863,18 @@ pub fn get_scheduled_result_impl(
     let Some(result) = store.latest_result(task_id).map_err(store_error)? else {
         return Ok(None);
     };
-    let seen = store
-        .seen_started(task_id)
-        .map_err(store_error)?
-        .is_some_and(|started| started == result.started_utc);
+    let seen = result.outcome != Outcome::Started
+        && store
+            .seen_started(task_id)
+            .map_err(store_error)?
+            .is_some_and(|started| started == result.started_utc);
     Ok(Some(ScheduledResultDto { result, seen }))
 }
 
 /// `mark_scheduled_result_seen(taskId)`: marks the latest result of the task as seen. A newer
-/// run later has another start time and is unseen again.
+/// run later has another start time and is unseen again. A run in progress (or cut) is not marked:
+/// its final result has the same start time and nobody has seen it yet (REQ-022 of the 0.8.1
+/// review).
 ///
 /// # Errors
 /// `InvalidArgument` for a bad id, `UnsupportedInPortable`, `NotFound` when the task has no
@@ -837,24 +887,28 @@ pub fn mark_scheduled_result_seen_impl(state: &AppState, task_id: &str) -> IpcRe
     let Some(result) = store.latest_result(task_id).map_err(store_error)? else {
         return Err(IpcError::not_found("la tarea todavía no tiene resultados"));
     };
+    if result.outcome == Outcome::Started {
+        return Ok(());
+    }
     store
         .mark_seen(task_id, &result.started_utc)
         .map_err(store_error)
 }
 
-/// Start-up (REQ-070): rewrites the action of every Spacewise task that points at another CLI.
+/// Start-up (REQ-070): rewrites the action of the tasks of `store` that point at another CLI.
 /// It holds the same write lock as the IPC commands, so it never undoes an edit made at the same
 /// time (T23 B5). A failure goes to the log and never stops the app.
 pub fn correct_at_startup(
     scheduler: &dyn TaskScheduler,
     installed_cli: Option<&Path>,
+    store: &ScheduledStore,
 ) -> Option<PathCorrection> {
     let Some(cli) = installed_cli else {
         tracing::debug!("la app no es la instalada: no se revisan las tareas");
         return None;
     };
     let _guard = lock_writes();
-    match correct_cli_paths(scheduler, cli) {
+    match correct_cli_paths(scheduler, cli, &stored_ids(store)) {
         Ok(report) => {
             if !report.corrected.is_empty()
                 || !report.unreadable.is_empty()

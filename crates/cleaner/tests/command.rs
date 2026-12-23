@@ -758,6 +758,44 @@ fn stopping_the_cleanup_ends_the_running_tool_at_once() {
     assert_eq!(std::fs::read_dir(m.run_dir()).unwrap().count(), 0);
 }
 
+/// REQ-011: stopping while the tool is being checked means it never starts.
+#[test]
+fn stopping_during_the_check_never_starts_the_tool() {
+    use spacewise_cleaner::command::{ResolvedTool, ToolVerifier, Verification};
+    use spacewise_cleaner::engine::CancelToken;
+
+    struct StopsMeanwhile(CancelToken);
+
+    impl ToolVerifier for StopsMeanwhile {
+        fn verify(&self, _tool: &ResolvedTool) -> Verification {
+            self.0.cancel();
+            Verification::of(VerificationStatus::Verified)
+        }
+    }
+
+    let m = Machine::new();
+    install(&m.bin, "uv.exe");
+    let host = m.host(&[&m.bin]);
+    let v = StopsMeanwhile(CancelToken::new());
+    let told = std::cell::Cell::new(0);
+    let live = |_: &spacewise_cleaner::live::LiveUpdate<'_>| told.set(told.get() + 1);
+    let err = runner(&host, &v)
+        .run_expecting(
+            "uv",
+            &s(&["x"]),
+            &spacewise_cleaner::command::RunExpectation {
+                sha256: None,
+                allow_manual_approval: true,
+                cancel: Some(v.0.clone()),
+                live: Some(&live),
+            },
+        )
+        .unwrap_err();
+    assert!(matches!(err, CommandError::Cancelled), "{err:?}");
+    assert_eq!(told.get(), 0, "the process never started");
+    assert_eq!(std::fs::read_dir(m.run_dir()).unwrap().count(), 0);
+}
+
 #[test]
 fn exit_code_and_stderr_of_a_failing_tool_are_returned() {
     let m = Machine::new();

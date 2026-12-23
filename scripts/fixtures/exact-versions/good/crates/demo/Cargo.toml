@@ -1,0 +1,13 @@
+[package]
+name = "demo"
+
+[dependencies]
+serde = { workspace = true, features = ["derive"] }
+windows.workspace = true
+spacewise-rules = { path = "../rules" }
+reqwest = { version = "=0.13.5", features = [
+  "native-tls",
+] }
+
+[dev-dependencies.tempfile]
+workspace = true

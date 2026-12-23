@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useRef, useState, type KeyboardEvent } from 'react';
 
 import { StateMessage } from '../../components/StateMessage';
 import { useI18n } from '../../i18n';
@@ -18,11 +18,17 @@ interface UsageHistoryProps {
  */
 export function UsageHistory({ api, letter }: UsageHistoryProps) {
   const { t } = useI18n();
-  const { history, failed } = useScanHistory(api);
+  const { history, failed, retry } = useScanHistory(api);
   const volumes = history?.volumes.filter((v) => letter === null || v.letter === letter) ?? [];
   return (
     <>
-      {failed && <StateMessage kind="error" title={t('history.usage.error')} />}
+      {failed && (
+        <StateMessage
+          kind="error"
+          title={t('history.usage.error')}
+          action={{ label: t('state.retry'), onClick: retry }}
+        />
+      )}
       {!failed && history === null && (
         <StateMessage kind="loading" title={t('history.usage.loading')} />
       )}
@@ -130,6 +136,26 @@ function UsageChart({ volume }: { volume: VolumeHistoryDto }) {
   const last = plot.points.at(-1);
   const first = plot.points[0];
   const shown = active === null ? undefined : plot.points[active];
+  // The chart is one Tab stop, walked with the arrows; it starts on today's point (REQ-049).
+  const [chosen, setChosen] = useState<number | null>(null);
+  const stop = Math.min(chosen ?? plot.points.length - 1, plot.points.length - 1);
+  const dots = useRef<(SVGCircleElement | null)[]>([]);
+  const walk = (event: KeyboardEvent, from: number) => {
+    const max = plot.points.length - 1;
+    const to =
+      event.key === 'ArrowLeft'
+        ? from - 1
+        : event.key === 'ArrowRight'
+          ? from + 1
+          : event.key === 'Home'
+            ? 0
+            : event.key === 'End'
+              ? max
+              : null;
+    if (to === null) return;
+    event.preventDefault();
+    dots.current[Math.max(0, Math.min(to, max))]?.focus();
+  };
   return (
     <div className="usage-chart">
       <svg
@@ -181,14 +207,21 @@ function UsageChart({ volume }: { volume: VolumeHistoryDto }) {
               cx={p.x}
               cy={p.y}
               r={12}
-              tabIndex={0}
-              role="button"
+              ref={(element) => {
+                dots.current[i] = element;
+              }}
+              tabIndex={i === stop ? 0 : -1}
+              role="img"
               aria-label={t('history.usage.point', {
                 date: dateTime(p.point.taken_at_ms),
                 used: bytes(p.point.used),
               })}
               onMouseEnter={() => setActive(i)}
-              onFocus={() => setActive(i)}
+              onFocus={() => {
+                setActive(i);
+                setChosen(i);
+              }}
+              onKeyDown={(event) => walk(event, i)}
               onBlur={() => setActive(null)}
             />
           </g>

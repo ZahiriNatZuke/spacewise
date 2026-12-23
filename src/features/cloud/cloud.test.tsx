@@ -232,3 +232,30 @@ describe('liberar espacio de la nube', () => {
     expect(screen.getByRole('checkbox', { name: /Docs/ })).toBeTruthy();
   });
 });
+
+describe('measuring again (REQ-040)', () => {
+  it('keeps the panel on screen with a notice', async () => {
+    const mock = createMockIpc();
+    mock.controls.setCloudStorage(STORAGE);
+    let release: (() => void) | null = null;
+    let reads = 0;
+    const api: IpcApi = {
+      ...mock.api,
+      getCloudStorage: () => {
+        reads += 1;
+        if (reads === 1) return mock.api.getCloudStorage();
+        return new Promise((resolve) => {
+          release = () => void mock.api.getCloudStorage().then(resolve);
+        });
+      },
+    };
+    renderPanel(api, { letter: 'C', scanId: null });
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole('button', { name: 'Volver a medir' }));
+    expect(screen.getByText('OneDrive - Personal')).toBeTruthy();
+    expect(screen.getByRole('status').textContent).toContain('Midiendo');
+    release!();
+    await waitFor(() => expect(screen.queryByText(/Midiendo/)).toBeNull());
+    expect(screen.getByText('OneDrive - Personal')).toBeTruthy();
+  });
+});

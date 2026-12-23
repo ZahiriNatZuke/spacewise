@@ -113,6 +113,22 @@ describe('caída de la interfaz (REQ-012)', () => {
     expect(JSON.stringify(controls.calls())).not.toContain('detalle privado');
   });
 
+  // REQ-041: the window has no native frame, so the crash screen keeps the title bar.
+  it('keeps the title bar with its window buttons', () => {
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const { api } = createMockIpc();
+    render(
+      <I18nProvider initial="es">
+        <CrashBoundary api={api}>
+          <Broken />
+        </CrashBoundary>
+      </I18nProvider>,
+    );
+    expect(screen.getByRole('button', { name: 'Cerrar' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Minimizar' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Ayuda' })).toBeNull();
+  });
+
   it('los errores sueltos se apuntan una vez por tipo y los avisos inofensivos no', () => {
     const { api, controls } = createMockIpc();
     render(

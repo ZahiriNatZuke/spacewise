@@ -1,6 +1,6 @@
 //! REQ-010: a saved scan whose header lies about its sizes is refused without reserving the
-//! memory it asks for. A counting allocator measures the peak while every field of the header
-//! is replaced by huge values.
+//! memory it asks for. A counting allocator measures the peak while every field of the header,
+//! and of the header of a block, is replaced by huge values.
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
 #[path = "ffi/counting_alloc.rs"]
@@ -17,6 +17,8 @@ static ALLOC: counting_alloc::Counting = counting_alloc::Counting;
 
 /// What loading a file of a few KB may reserve at most, whatever its header says.
 const CEILING: usize = 64 * 1024 * 1024;
+/// Bytes of the header of each block of the payload.
+const BLOCK_HEADER: usize = 12;
 
 #[test]
 fn a_header_that_lies_about_sizes_never_reserves_what_it_asks_for() {
@@ -81,6 +83,31 @@ fn a_header_that_lies_about_sizes_never_reserves_what_it_asks_for() {
         }
     }
     println!("{cases} headers, worst peak {worst} bytes");
+    // The header of the first block (raw, stored and method, four bytes each) follows the file
+    // header. The smallest lie goes first, so a failure stops before reserving gigabytes.
+    let block: [&[u8]; 3] = [
+        &(2 * CEILING as u32).to_le_bytes(),
+        &u32::MAX.to_le_bytes(),
+        &0u32.to_le_bytes(),
+    ];
+    for value in block {
+        for at in HEADER_LEN..HEADER_LEN + BLOCK_HEADER {
+            if at + value.len() > HEADER_LEN + BLOCK_HEADER {
+                continue;
+            }
+            let mut bytes = original.clone();
+            bytes[at..at + value.len()].copy_from_slice(value);
+            fs::write(&probe, &bytes).unwrap();
+            counting_alloc::reset_peak();
+            let before = counting_alloc::peak();
+            assert!(persist::load(&probe).is_err(), "byte {at}: loaded");
+            let peak = counting_alloc::peak().saturating_sub(before);
+            assert!(
+                peak < CEILING,
+                "byte {at}: a block header that lies reserved {peak} bytes"
+            );
+        }
+    }
     assert!(cases > 400, "only {cases} headers ran");
     assert!(
         worst < CEILING,

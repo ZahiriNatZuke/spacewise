@@ -23,6 +23,10 @@
     "name": "Repositório do pnpm (pacotes sem referência)",
     "loss": "Os pacotes do repositório que nenhum projeto usa são removidos; se forem necessários mais tarde, o pnpm os baixa de novo. O tamanho é o do repositório inteiro: só a parte sem uso é liberada."
   },
+  "pnpm-metadata-cache": {
+    "name": "Cache de metadados do pnpm",
+    "loss": "O pnpm baixa de novo os dados dos pacotes (versões e dependências) na próxima instalação. O repositório de pacotes não é alterado."
+  },
   "yarn-cache": {
     "name": "Cache do Yarn",
     "loss": "Os pacotes do Yarn precisam ser baixados de novo na próxima vez que forem usados."
@@ -56,7 +60,7 @@
   },
   "user-temp": {
     "name": "Pasta temporária do usuário",
-    "loss": "Os arquivos temporários sem uso são perdidos; os programas os recriam quando precisam."
+    "loss": "Os arquivos temporários sem uso são perdidos; os programas os recriam quando precisam. O que é das últimas 24 horas fica."
   },
   "windows-temp": {
     "name": "Temporários do Windows",
@@ -126,11 +130,15 @@
   },
   "jetbrains-caches": {
     "name": "Caches das IDEs da JetBrains",
-    "loss": "A IDE reindexa os projetos ao abrir e demora mais na primeira vez. As pastas de versões que você não tem mais instaladas não fazem falta."
+    "loss": "A IDE reindexa os projetos ao abrir e demora mais na primeira vez. O histórico local e os plugins não são alterados."
   },
   "vscode-cache": {
     "name": "Caches do VS Code",
-    "loss": "O VS Code refaz seus caches e esquece o estado salvo de cada pasta (abas abertas e dados de extensões, como históricos de chat)."
+    "loss": "O VS Code refaz seus caches e pode abrir mais devagar na primeira vez."
+  },
+  "vscode-workspace-storage": {
+    "name": "Estado salvo do VS Code por pasta",
+    "loss": "O VS Code esquece o estado de cada pasta (abas abertas e dados de extensões, como históricos de chat). Ele não é criado de novo."
   },
   "chat-app-caches": {
     "name": "Caches do Discord / Slack / Teams",

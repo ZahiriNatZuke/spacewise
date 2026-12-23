@@ -470,12 +470,16 @@ export interface PreviewItemDto {
   command?: PreviewCommandDto;
 }
 
-/** A chosen candidate left out of the plan: its tool was not found on this computer. */
+/**
+ * A chosen candidate left out of the plan. `tool_not_found`: its tool is not on this computer.
+ * `excluded_inside` and `protected_inside`: a tool would clean it whole, and something inside
+ * is excluded by the person or protected. `missing`: it no longer exists.
+ */
 export interface PreviewSkippedDto {
   candidate_id: number;
   rule_id: string;
-  reason: 'tool_not_found';
-  /** Name of the rule's tool (`pip`, `npm`...). */
+  reason: 'tool_not_found' | 'excluded_inside' | 'protected_inside' | 'missing';
+  /** Name of the rule's tool (`pip`, `npm`...); empty when the reason is not about a tool. */
   tool: string;
 }
 
@@ -529,6 +533,7 @@ export interface CleanItemDto {
   untrusted_after?: string;
   /** Only `contents_moved_to_recycle_bin`: entries sent to the bin, left in place, not taken. */
   contents_recycled?: number;
+  /** Also `freed`: what stayed on purpose (recent, protected or in the cloud). */
   contents_kept?: number;
   /** Only `contents_moved_to_recycle_bin`, when the scan could measure it: bytes sent. */
   contents_bytes?: number;
@@ -607,9 +612,10 @@ export interface PlanFileDto {
   bytes: number;
   /**
    * Why it adds nothing. `shared`: another name of the file stays outside what is cleaned;
-   * `same_file`: another name already has its bytes.
+   * `same_file`: another name already has its bytes. `recent`: created or written in the last
+   * hours, so a program may still be using it.
    */
-  why?: 'protected' | 'excluded' | 'cloud' | 'unreadable' | 'shared' | 'same_file';
+  why?: 'protected' | 'excluded' | 'recent' | 'cloud' | 'unreadable' | 'shared' | 'same_file';
 }
 
 export interface PlanFilesPage {
@@ -832,9 +838,24 @@ export const SAVED_EVENT = 'scan://saved';
 export const RECOMMENDATIONS_EVENT = 'scan://recommendations';
 export const APPEARANCE_EVENT = 'appearance://changed';
 export const CRASH_EVENT = 'crash://pending';
+export const UPDATE_PROGRESS_EVENT = 'update://progress';
+
+export type UpdatePhase = 'downloading' | 'installing';
+
+/** Progress of an update the person accepted; the first one arrives once they said yes. */
+export interface UpdateProgressEvent {
+  phase: UpdatePhase;
+  received: number;
+  /** Size of the package, when the server says it. */
+  total: number | null;
+}
 
 export type TaskMode = 'scan_only' | 'clean';
-export type TaskOutcome = 'scanned' | 'cleaned' | 'skipped' | 'invalid' | 'failed';
+/**
+ * `started`: the run began and has not written how it ended. It is still running or Windows
+ * stopped it; the window tells which from `started_utc` and the time limit of a task.
+ */
+export type TaskOutcome = 'scanned' | 'cleaned' | 'skipped' | 'invalid' | 'failed' | 'started';
 export type Weekday =
   'monday' | 'tuesday' | 'wednesday' | 'thursday' | 'friday' | 'saturday' | 'sunday';
 
@@ -1228,6 +1249,7 @@ export interface IpcApi {
   /** The UI failed. Only the kind travels, never the text of the error (REQ-012). */
   recordUiCrash(kind: UiCrashKind): Promise<void>;
   onCrashPending(handler: (event: CrashReportsDto) => void): Promise<Unlisten>;
+  onUpdateProgress(handler: (event: UpdateProgressEvent) => void): Promise<Unlisten>;
 }
 
 /** What `check_for_update` found (`UpdateInfoDto` in updater_ipc.rs). `failed` is not an error. */

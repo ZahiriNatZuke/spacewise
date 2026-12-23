@@ -104,6 +104,8 @@ struct TestPlatform {
     root: PathBuf,
     gate: Arc<Gate>,
     panic_on_volumes: AtomicBool,
+    /// Times the drives were read.
+    volumes_calls: AtomicUsize,
     panic_on_rule_env: AtomicBool,
     rule_env_calls: AtomicUsize,
     /// Saved scan the next elevated scan starts from.
@@ -114,6 +116,8 @@ struct TestPlatform {
     network: AtomicBool,
     /// Folder of the tree the rules also find as a folder (the `{Projects}` of a test).
     known_dir: Mutex<Option<PathBuf>>,
+    /// Folder of the tree that is the OneDrive folder (`%OneDrive%`).
+    one_drive: Mutex<Option<PathBuf>>,
     /// Answers of `free_bytes`, in order; `None` once they run out.
     free: Mutex<VecDeque<Option<u64>>>,
     /// The drive was pulled out while it was read.
@@ -128,12 +132,14 @@ impl TestPlatform {
             root: root.to_owned(),
             gate,
             panic_on_volumes: AtomicBool::new(false),
+            volumes_calls: AtomicUsize::new(0),
             panic_on_rule_env: AtomicBool::new(false),
             rule_env_calls: AtomicUsize::new(0),
             base: Mutex::new(None),
             network: AtomicBool::new(false),
             cloud: AtomicBool::new(false),
             known_dir: Mutex::new(None),
+            one_drive: Mutex::new(None),
             free: Mutex::new(VecDeque::new()),
             gone: AtomicBool::new(false),
         })
@@ -143,7 +149,7 @@ impl TestPlatform {
         let profile = self.root.join("Users").join("usuario");
         let local = profile.join("AppData").join("Local");
         let s = |p: &Path| p.to_string_lossy().into_owned();
-        vec![
+        let mut pairs = vec![
             ("USERPROFILE".into(), s(&profile)),
             (
                 "APPDATA".into(),
@@ -156,7 +162,11 @@ impl TestPlatform {
             ("ProgramData".into(), s(&self.root.join("ProgramData"))),
             ("ProgramFiles".into(), r"C:\Program Files".into()),
             ("ProgramFiles(x86)".into(), r"C:\Program Files (x86)".into()),
-        ]
+        ];
+        if let Some(path) = &*self.one_drive.lock().expect("one drive") {
+            pairs.push(("OneDrive".into(), s(path)));
+        }
+        pairs
     }
 
     fn map_env(&self) -> MapEnv {
@@ -175,6 +185,7 @@ impl Platform for TestPlatform {
     }
 
     fn volumes(&self) -> Vec<Volume> {
+        self.volumes_calls.fetch_add(1, Ordering::SeqCst);
         assert!(
             !self.panic_on_volumes.load(Ordering::SeqCst),
             "volumes exploded"
@@ -463,6 +474,41 @@ fn req005_scan_reports_progress_and_the_explorer_reads_the_result() {
         assert!(read::get_node(&f.state, scan_id, 0, Some(depth)).is_ok());
     }
     assert!(!f.state.hub.is_running());
+}
+
+// Audit 0.8.1, REQ-024: the list of small items is asked for with the arguments of the screen
+// (`getNode(scan, node, 1, true)`); the depth means nothing there.
+#[test]
+fn the_list_of_small_items_opens_with_the_depth_the_screen_sends() {
+    let f = fixture();
+    populate(&f.tree);
+    let (scan_id, ..) = scan_and_wait(&f, "c");
+    let list = |depth, small| read::get_node_view(&f.state, scan_id, 0, depth, small);
+    assert_eq!(list(Some(1), true), list(None, true));
+    assert!(list(None, true).is_ok());
+    assert_eq!(code(list(Some(1), false)), ErrorCode::InvalidArgument);
+}
+
+// Audit 0.8.1, REQ-025: a Tauri command that is not `async` runs on the thread of the window, and
+// reading the drives waits for a network one that does not answer.
+#[test]
+fn the_commands_that_read_the_drives_are_async() {
+    let source = include_str!("commands.rs");
+    for name in [
+        "list_drives",
+        "start_scan",
+        "start_cloud_scan",
+        "list_saved_scans",
+    ] {
+        let at = [format!("pub fn {name}("), format!("pub fn {name}<")]
+            .iter()
+            .find_map(|start| source.find(start.as_str()))
+            .expect(name);
+        let attribute = source[..at]
+            .lines()
+            .rfind(|line| line.starts_with("#[tauri::command"));
+        assert_eq!(attribute, Some("#[tauri::command(async)]"), "{name}");
+    }
 }
 
 // After the walk the screen says which step is running instead of standing still: the tree,
@@ -937,6 +983,29 @@ fn the_page_cannot_add_or_change_a_marker_folder() {
 }
 
 // ---- settings (REQ-062) -----------------------------------------------------------------------
+
+// Audit 0.8.1, REQ-023: with the disk of «Proyectos» unplugged the app starts with every other
+// setting, and the settings screen can still change them.
+#[test]
+fn a_marker_on_an_absent_disk_keeps_every_other_setting() {
+    let f = fixture();
+    std::fs::write(
+        f.state.data_dir.settings_file(),
+        br#"{"version":7,"markers":{"Projects":"E:\\Projects"},"updates_enabled":false,"exclusions":["D:\\keep"]}"#,
+    )
+    .expect("settings");
+    let restarted = state_over(f.data.path(), &f.platform);
+    let dto = app::get_settings(&restarted);
+    assert_eq!(dto.rejected, None);
+    assert!(!dto.settings.updates_enabled);
+    assert_eq!(dto.settings.exclusions, [r"D:\keep"]);
+    let changed = Settings {
+        theme: crate::settings::Theme::Dark,
+        ..dto.settings
+    };
+    let saved = app::set_settings_from_ui(&restarted, &changed, &|_| {}).expect("save");
+    assert_eq!(saved.settings, changed);
+}
 
 #[test]
 fn settings_round_trip_and_survive_a_restart() {

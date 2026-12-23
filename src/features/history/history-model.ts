@@ -89,6 +89,8 @@ const REASONS: Record<string, MessageKey> = {
   no_runner: 'cleanup.results.notRun.no_runner',
   tool_in_use: 'cleanup.results.notRun.tool_in_use',
   cancelled: 'cleanup.results.notRun.cancelled',
+  excluded_inside: 'cleanup.results.notRun.excluded_inside',
+  protected_inside: 'cleanup.results.notRun.protected_inside',
 };
 
 const MOVED: ReadonlySet<ResultKind> = new Set([

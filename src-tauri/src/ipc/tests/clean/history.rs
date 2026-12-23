@@ -179,3 +179,53 @@ fn the_page_names_its_rules_without_a_scan() {
     assert_eq!(rules[0].rule_id, "crashdumps");
     assert!(!rules[0].name_es.is_empty() && !rules[0].name_en.is_empty());
 }
+
+// Audit 0.8.1, REQ-019: the start of an admin rule is a trace, not something cleaned.
+#[test]
+fn the_start_of_an_admin_rule_is_not_an_entry_of_the_history() {
+    let cx = cx(vec![]);
+    let mut start = new("a", r"C:\x");
+    start["result"] = json!("elevated_rule_started");
+    start["action"] = json!("note");
+    let mut alone = start.clone();
+    alone["run_id"] = json!("b");
+    let end = new("a", r"C:\x");
+    log_lines(&cx, &[start, end.clone(), alone]);
+    let all = page(&cx, None, 0, 100);
+    assert_eq!((all.total, all.runs.len()), (1, 1));
+    assert_eq!(all.runs[0].records, [end]);
+}
+
+// Audit 0.8.1, REQ-027: a line cut in the middle of a letter (the disk filled up) costs that line
+// and nothing else: neither the history, nor what was cleaned, nor the export.
+#[test]
+fn a_line_with_broken_bytes_only_loses_itself() {
+    let cx = cx(vec![]);
+    let scan_id = scan(&cx, "C");
+    let crash = cx.tree.root().join(CRASH);
+    let mut good = new("a", &crash.to_string_lossy());
+    good["time"] = json!("2999-01-01T00:00:00Z");
+    let mut bytes = format!("{good}\n").into_bytes();
+    let broken = new("b", "C:\\caf\u{e9}").to_string().into_bytes();
+    let cut = broken.iter().position(|b| *b == 0xC3).expect("two bytes") + 1;
+    bytes.extend(&broken[..cut]);
+    let path = cx.backend.oplog().file_path(0);
+    fs::create_dir_all(path.parent().unwrap()).unwrap();
+    fs::write(path, &bytes).unwrap();
+
+    let all = page(&cx, None, 0, 100);
+    assert_eq!(all.total, 1);
+    assert_eq!(all.runs[0].records, [good]);
+    let since = cleaned::get_cleaned_since(&cx.state, scan_id).expect("since");
+    assert_eq!(since.ids, [candidate(&cx, scan_id, "crashdumps")]);
+
+    let target = cx.data.path().join("export.jsonl");
+    *cx.save.target.lock().unwrap() = Some(target.clone());
+    let exported = clean::export_oplog(&cx.state).expect("export");
+    assert_eq!((exported.exported, exported.lines), (true, 2));
+    assert!(
+        fs::read(target)
+            .unwrap()
+            .starts_with(&bytes[..bytes.len() - cut])
+    );
+}

@@ -7,9 +7,11 @@
 //! data that comes from outside the rule.
 
 use std::collections::{HashMap, HashSet};
+use std::path::Path;
+use std::time::SystemTime;
 
 use rayon::prelude::*;
-use spacewise_scanner::tree::{NodeId, Tree};
+use spacewise_scanner::tree::{NodeFlags, NodeId, Tree};
 use spacewise_scanner::volumes::VolumeClass;
 
 use crate::elevated::{self, ElevatedAction};
@@ -22,6 +24,7 @@ use crate::normalize::NormalizedPath;
 use crate::normalize::UpCase;
 use crate::policy::{self, Actionability};
 use crate::protected::ProtectedSet;
+use crate::recent::{Age, DateSource, KeepRecent, SystemDates};
 use crate::resolve::Resolver;
 
 /// One thing a rule proposes to clean.
@@ -53,6 +56,10 @@ pub struct Candidate {
     /// The topmost entries below [`Candidate::node`] that the user excluded (REQ-097): left out
     /// of the estimate and of the cleanup, like the protected ones.
     pub excluded_entries: Vec<NodeId>,
+    /// The topmost entries below [`Candidate::node`] that are too recent to clean (a rule with
+    /// `keep_newer_than_hours`): left out of the estimate and of the cleanup, like the protected
+    /// ones. What is recent is decided again when the cleanup runs.
+    pub recent_entries: Vec<NodeId>,
     /// Index (in [`CandidateReport::candidates`]) of the closest candidate that holds this one.
     /// Both show their own size, but a file in both frees space once: the totals of the report
     /// and of a selection count it for the outer one only (REQ-021).
@@ -102,14 +109,22 @@ impl PlanLayout {
     #[must_use]
     pub fn estimate_inputs(&self, candidates: &[Candidate]) -> (Vec<PlanRoot>, HashSet<NodeId>) {
         let run = || self.run.iter().filter_map(|&i| candidates.get(i));
-        let roots = run()
+        let roots: Vec<PlanRoot> = run()
             .map(|c| PlanRoot {
                 node: c.node,
                 tool: c.method == Method::Command,
             })
             .collect();
+        let own: HashSet<NodeId> = roots.iter().map(|r| r.node).collect();
         let left_out = run()
-            .flat_map(|c| c.protected_entries.iter().chain(&c.excluded_entries))
+            .flat_map(|c| {
+                // What one rule keeps for being recent is cleaned by another that designates it.
+                let recent = c.recent_entries.iter().filter(|n| !own.contains(n));
+                c.protected_entries
+                    .iter()
+                    .chain(&c.excluded_entries)
+                    .chain(recent)
+            })
             .copied()
             .collect();
         (roots, left_out)
@@ -265,8 +280,20 @@ pub fn build_candidates_with_stage(
     inputs: &CandidateInputs<'_, '_>,
     stage: &dyn Fn(CandidateStage),
 ) -> CandidateReport {
+    build_candidates_with_dates(inputs, stage, &SystemDates, SystemTime::now())
+}
+
+/// [`build_candidates_with_stage`] with another source of dates and another clock.
+#[must_use]
+pub fn build_candidates_with_dates(
+    inputs: &CandidateInputs<'_, '_>,
+    stage: &dyn Fn(CandidateStage),
+    dates: &dyn DateSource,
+    now: SystemTime,
+) -> CandidateReport {
     let mut report = CandidateReport::default();
     let mut seen: HashSet<(String, NodeId)> = HashSet::new();
+    let mut keep_recent: HashMap<String, KeepRecent> = HashMap::new();
     // Candidates in discovery order, with whether they are only shown over a protected path.
     let mut pending: Vec<(Candidate, bool)> = Vec::new();
 
@@ -292,6 +319,9 @@ pub fn build_candidates_with_stage(
         };
         // REQ-022/REQ-030: a rule the app can never run (informative or guide-only) is shown even
         // over a protected path; an executable rule never is.
+        if let Some(keep) = KeepRecent::of(rule, now) {
+            keep_recent.insert(rule.id.clone(), keep);
+        }
         let actionability = policy::classify(rule, inputs.volume);
         let view_only = actionability != Actionability::Executable;
         let patterns = rule
@@ -357,6 +387,11 @@ pub fn build_candidates_with_stage(
                         }
                     }
                 }
+                if rule.id == manifest::STEAM_DOWNLOADING
+                    && !manifest::is_steam_leftover(inputs.tree, node, inputs.upcase)
+                {
+                    continue;
+                }
                 if inputs.tree.logical(node) == 0 && inputs.tree.on_disk(node) == 0 {
                     continue;
                 }
@@ -378,6 +413,7 @@ pub fn build_candidates_with_stage(
                         protected_inside: false,
                         protected_entries: Vec::new(),
                         excluded_entries: Vec::new(),
+                        recent_entries: Vec::new(),
                         nested_in: None,
                     },
                     on_protected,
@@ -387,7 +423,9 @@ pub fn build_candidates_with_stage(
     }
 
     // REQ-030: protected entries inside an executable candidate stay; the candidate is then
-    // cleaned entry by entry and the protected subtrees free nothing.
+    // cleaned entry by entry and the protected subtrees free nothing. A tool empties its folder
+    // whole: only a place the list protects holds it back, never a name that a package brings, so
+    // it has its own marks and the ones another candidate left by name do not count.
     let mut excluded: HashSet<NodeId> = HashSet::new();
     let pending_total = pending.len();
     for (done, (candidate, on_protected)) in pending.iter_mut().enumerate() {
@@ -398,16 +436,24 @@ pub fn build_candidates_with_stage(
         if *on_protected || candidate.actionability != Actionability::Executable {
             continue;
         }
-        if mark_protected_below(
+        let is_tool = candidate.method == Method::Command;
+        let mut own = HashSet::new();
+        let found = mark_protected_below(
             inputs.tree,
             candidate.node,
-            inputs.protected,
-            &mut excluded,
+            (inputs.protected, is_tool),
+            if is_tool { &mut own } else { &mut excluded },
             &mut candidate.protected_entries,
             inputs.cancelled,
-        ) {
+        );
+        excluded.extend(own);
+        if found {
             candidate.protected_inside = true;
             candidate.contents_only = true;
+        }
+        if let Some(keep) = keep_recent.get(&candidate.rule_id) {
+            candidate.recent_entries =
+                recent_below(inputs, candidate.node, &excluded, dates, *keep);
         }
     }
 
@@ -416,6 +462,8 @@ pub fn build_candidates_with_stage(
     for (index, (candidate, _)) in pending.iter().enumerate() {
         by_node.entry(candidate.node).or_default().push(index);
     }
+    // Kept by the candidate around it for being recent: this one frees it on its own.
+    let mut kept_outside = vec![false; pending.len()];
     let container: Vec<Option<usize>> = pending
         .iter()
         .enumerate()
@@ -427,12 +475,16 @@ pub fn build_candidates_with_stage(
             if same.is_some() {
                 return same;
             }
-            let mut up = inputs.tree.parent(candidate.node);
-            while let Some(node) = up {
-                if let Some(first) = by_node.get(&node).and_then(|v| v.first()) {
-                    return Some(*first);
+            let mut below = candidate.node;
+            while let Some(node) = inputs.tree.parent(below) {
+                for &outer in by_node.get(&node).into_iter().flatten() {
+                    if pending[outer].0.recent_entries.contains(&below) {
+                        kept_outside[index] = true;
+                    } else {
+                        return Some(outer);
+                    }
                 }
-                up = inputs.tree.parent(node);
+                below = node;
             }
             None
         })
@@ -442,15 +494,39 @@ pub fn build_candidates_with_stage(
     // Outermost candidates are estimated together (a hardlink between them counts when all its
     // links are selected); nested ones on their own, so every candidate shows its own size.
     let joint: Vec<usize> = (0..pending.len())
-        .filter(|&i| container[i].is_none() && !pending[i].1)
+        .filter(|&i| container[i].is_none() && !pending[i].1 && !kept_outside[i])
         .collect();
+    let tools: HashSet<NodeId> = joint
+        .iter()
+        .map(|&i| &pending[i].0)
+        .filter(|c| c.method == Method::Command)
+        .map(|c| c.node)
+        .collect();
+    let in_a_tool = |mut node: NodeId| {
+        while let Some(parent) = inputs.tree.parent(node) {
+            if tools.contains(&parent) {
+                return true;
+            }
+            node = parent;
+        }
+        false
+    };
+    let mut left_out: HashSet<NodeId> = excluded
+        .iter()
+        .copied()
+        .filter(|&n| !in_a_tool(n))
+        .collect();
+    for &i in &joint {
+        left_out.extend(&pending[i].0.protected_entries);
+        left_out.extend(&pending[i].0.recent_entries);
+    }
     let roots: Vec<NodeId> = joint.iter().map(|&i| pending[i].0.node).collect();
     let mut estimates = vec![Estimate::default(); pending.len()];
     for (&i, estimate) in joint.iter().zip(estimate::estimate_selection_cancellable(
         inputs.tree,
         &roots,
         inputs.links,
-        &excluded,
+        &left_out,
         inputs.cancelled,
     )) {
         estimates[i] = estimate;
@@ -462,20 +538,51 @@ pub fn build_candidates_with_stage(
         if *on_protected {
             // Over a protected path nothing of the system is opened: size from the tree only.
             estimates[i] = estimate::estimate_from_tree(inputs.tree, candidate.node);
-        } else if container[i].is_some() {
+        } else if container[i].is_some() || kept_outside[i] {
+            let own: HashSet<NodeId>;
+            let is_tool = candidate.method == Method::Command;
+            let left_out = if candidate.recent_entries.is_empty() && !is_tool {
+                &excluded
+            } else {
+                let kept: Vec<NodeId> = if is_tool {
+                    candidate.protected_entries.clone()
+                } else {
+                    excluded.iter().copied().collect()
+                };
+                own = kept
+                    .iter()
+                    .chain(&candidate.recent_entries)
+                    .copied()
+                    .collect();
+                &own
+            };
             estimates[i] = estimate::estimate_one_excluding(
                 inputs.tree,
                 candidate.node,
                 inputs.links,
-                &excluded,
+                left_out,
             );
         }
     }
 
+    // REQ-003: with everything in it recent, a rule has nothing to clean and is not offered. What
+    // frees nothing for another reason stays, because the row says why.
+    let offered: Vec<bool> = pending
+        .iter()
+        .zip(&estimates)
+        .map(|((candidate, _), e)| {
+            candidate.recent_entries.is_empty()
+                || e.on_disk > 0
+                || e.logical > 0
+                || e.shared_files > 0
+                || e.unreadable_files > 0
+        })
+        .collect();
     let mut ordered: Vec<(usize, Candidate)> = pending
         .into_iter()
         .zip(estimates)
         .enumerate()
+        .filter(|(i, _)| offered[*i])
         .map(|(i, ((mut candidate, _), estimate))| {
             candidate.estimate = estimate;
             (i, candidate)
@@ -496,20 +603,51 @@ pub fn build_candidates_with_stage(
     report.candidates = ordered
         .into_iter()
         .map(|(i, mut candidate)| {
-            candidate.nested_in = container[i].map(|outer| final_index[outer]);
+            // One inside a folder that is not offered goes to the next one around it.
+            let mut outer = container[i];
+            while let Some(at) = outer.filter(|&at| !offered[at]) {
+                outer = container[at];
+            }
+            candidate.nested_in = outer.map(|at| final_index[at]);
             candidate
         })
         .collect();
     report
 }
 
+/// The entries right below `node` that `keep` keeps. A protected or cloud entry stays anyway, so
+/// it is not looked at.
+fn recent_below(
+    inputs: &CandidateInputs<'_, '_>,
+    node: NodeId,
+    excluded: &HashSet<NodeId>,
+    dates: &dyn DateSource,
+    keep: KeepRecent,
+) -> Vec<NodeId> {
+    let entries: Vec<NodeId> = inputs
+        .tree
+        .children(node)
+        .filter(|id| {
+            !excluded.contains(id) && !inputs.tree.flags(*id).contains(NodeFlags::CLOUD_ONLY)
+        })
+        .collect();
+    entries
+        .into_par_iter()
+        .filter(|&id| {
+            let path = inputs.tree.path(id);
+            keep.age(dates, Path::new(&path), inputs.cancelled) == Age::Recent
+        })
+        .collect()
+}
+
 /// Adds to `excluded` the topmost protected entries below `node` (not `node` itself), lists
 /// them in `entries` (also those another candidate already marked) and says whether there is
-/// any. A protected subtree is not walked further.
+/// any. A protected subtree is not walked further. With `only_places`, a name the list protects
+/// anywhere does not count.
 fn mark_protected_below(
     tree: &Tree,
     node: NodeId,
-    protected: &ProtectedSet,
+    (protected, only_places): (&ProtectedSet, bool),
     excluded: &mut HashSet<NodeId>,
     entries: &mut Vec<NodeId>,
     cancelled: &(dyn Fn() -> bool + Sync),
@@ -538,6 +676,8 @@ fn mark_protected_below(
                     .and_then(Option::as_ref)
                     .and_then(|p| protected.normalize_child(p, &tree.name_lossy(id)));
                 let hit = match &own {
+                    Some(path) if only_places => protected.is_place_protected_normalized(path),
+                    None if only_places => protected.is_place_protected(&tree.path(id)),
                     Some(path) => protected.is_protected_normalized(path),
                     None => protected.is_protected(&tree.path(id)),
                 };

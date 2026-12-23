@@ -101,6 +101,8 @@ export function useCleanup(
     (plan: CleanupPlan) => {
       const { preview } = plan;
       if (preview === null) return;
+      // A preparation still pending must not replace the progress screen.
+      turn.current += 1;
       const run = {
         kind: 'plan',
         plan,
@@ -166,6 +168,8 @@ export function useCleanup(
   const approve = useCallback(
     (plan: CleanupPlan, candidateId: number, revision: number) => {
       const mine = ++turn.current;
+      // Nothing else starts from the screen while the permission is being asked.
+      dispatch({ type: 'plan-preparing' });
       const ask = async () => {
         // Un plan solo con ella: el de la pantalla no la lleva.
         const own = await api.buildPreview(plan.scanId, [candidateId]);
@@ -193,6 +197,7 @@ export function useCleanup(
 
   const startAdmin = useCallback(
     (input: AdminInput) => {
+      turn.current += 1;
       const run = {
         kind: 'admin',
         ...input,
@@ -264,7 +269,11 @@ export function useCleanup(
       stop,
       retry: (input, revision) => prepare(input, revision, null, 'run'),
       startAdmin,
-      dismiss: () => dispatch({ type: 'run-dismissed' }),
+      dismiss: () => {
+        // Nor may it start a cleanup after «Volver».
+        turn.current += 1;
+        dispatch({ type: 'run-dismissed' });
+      },
       emptyBin,
     }),
     [approve, dispatch, emptyBin, prepare, start, startAdmin, stop],

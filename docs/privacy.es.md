@@ -26,6 +26,7 @@ Todo se guarda en `%LOCALAPPDATA%\Spacewise\` (por ejemplo, `C:\Users\user\AppDa
 | Herramientas permitidas | Recordar a qué programas diste permiso: ruta, huella SHA-256 y fecha | `%LOCALAPPDATA%\Spacewise\` | Hasta que retires el permiso o borres los datos |
 | Registro de operaciones | Saber qué se envió a la Papelera o se borró, y poder restaurar | `%LOCALAPPDATA%\Spacewise\` | Hasta borrarlo; rota por tamaño |
 | Informes de error sin enviar | Enseñarte qué falló y preguntarte si se envía | `%LOCALAPPDATA%\Spacewise\reports\` | Hasta que respondas; 5 como mucho |
+| Limpiezas programadas: tus tareas, sus resultados e historial, y la lista que aprobaste en cada una | Ejecutar solo lo que aprobaste y enseñar qué pasó | `%LOCALAPPDATA%\Spacewise\scheduled\` | Hasta que borres los datos; los 5 últimos resultados de cada tarea |
 | Diagnóstico de la app (`spacewise.log`) | Ayudar a encontrar errores | `%LOCALAPPDATA%\Spacewise\logs\` | Rota: 10 MB por fichero, 5 ficheros |
 | Diagnóstico del CLI (`spacewise-cli.log`) | Lo mismo, para la línea de comandos | `%LOCALAPPDATA%\Spacewise\logs\` | Rota: 10 MB por fichero, 5 ficheros |
 
@@ -46,6 +47,8 @@ Notas sobre esos datos:
   si no es válido no se muestra y el siguiente escaneo empieza uno nuevo. «Borrar datos locales» lo elimina.
 - **Las rutas de tus archivos aparecen en el registro de operaciones**, porque sin ellas no se puede restaurar
   nada. Ese registro nunca sale de tu equipo.
+- **Las limpiezas programadas también guardan rutas:** la lista aprobada de una tarea lleva la ruta de cada elemento
+  que aprobaste. Se queda en `scheduled\` y nunca sale de tu equipo. «Borrar datos locales» la elimina.
 - **Los logs de diagnóstico se sanean antes de escribirse**: se sustituyen tu nombre de usuario, el nombre del
   equipo y el dominio, y lo que parece un token o un secreto se oculta. Aun así, revísalos antes de compartirlos.
 - **Los datos no contienen contraseñas ni claves.** Si encuentras uno, repórtalo como se explica en
@@ -115,7 +118,8 @@ igual que el resto; nunca su contenido, y nada sale del equipo. Si no quieres gu
    diálogo dice qué pasa con las tareas programadas de Spacewise en Windows: la versión instalada las quita, y la portable
    solo quita las que lanzan esa misma copia.
 3. Para quitar la app del todo, desinstálala desde «Aplicaciones» de Windows. La desinstalación también quita
-   sus tareas programadas del usuario.
+   sus tareas programadas del usuario; si además marcas la casilla de borrar los datos de la app, la versión instalada
+   vacía `%LOCALAPPDATA%\Spacewise\`.
 
 ## Lo que no hacemos
 

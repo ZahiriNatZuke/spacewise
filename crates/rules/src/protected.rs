@@ -88,6 +88,23 @@ impl SyncRootSource for FixedSyncRoots {
     }
 }
 
+/// Where the personal folders (Documents, Desktop, Pictures, Videos, Music, Downloads) are now.
+pub trait PersonalFolderSource {
+    /// Their absolute paths, plus warnings about the ones that could not be located. Warnings
+    /// never carry paths or account names.
+    fn read_personal_folders(&self) -> (Vec<String>, Vec<String>);
+}
+
+/// A fixed list of personal folders; empty, only the usual places are protected.
+#[derive(Debug, Clone, Default)]
+pub struct FixedPersonalFolders(pub Vec<String>);
+
+impl PersonalFolderSource for FixedPersonalFolders {
+    fn read_personal_folders(&self) -> (Vec<String>, Vec<String>) {
+        (self.0.clone(), Vec::new())
+    }
+}
+
 /// Level of a protected entry (REQ-089). Ordered so that `System < UserData`: the stronger tier
 /// sorts first.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -316,6 +333,32 @@ pub const PROTECTED_RULES: &[Entry] = &[
     user_data(Rule::DriveRootChild("Downloads")),
 ];
 
+/// Where the folder at `path` really is, with every link on the way resolved. It is opened without
+/// access to its content. `None` when it does not exist or is on the network, where asking could
+/// block for long.
+#[cfg(windows)]
+fn real_location(path: &str) -> std::io::Result<Option<String>> {
+    use spacewise_scanner::volumes::DRIVE_REMOTE;
+
+    let on_drive = path.as_bytes().get(1) == Some(&b':');
+    let Some(drive) = path.get(..2).filter(|_| on_drive) else {
+        return Ok(None);
+    };
+    if spacewise_scanner::ffi::r#enum::drive_type(&format!("{drive}\\")) == DRIVE_REMOTE {
+        return Ok(None);
+    }
+    match std::fs::canonicalize(path) {
+        Ok(real) => Ok(Some(real.to_string_lossy().into_owned())),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(e) => Err(e),
+    }
+}
+
+#[cfg(not(windows))]
+fn real_location(_path: &str) -> std::io::Result<Option<String>> {
+    Ok(None)
+}
+
 /// A protected set built for this machine.
 pub struct ProtectedSet {
     /// Tree roots, sorted and deduplicated; `root_tiers[i]` is the tier of `roots[i]` (the
@@ -360,14 +403,16 @@ impl ProtectedSet {
     }
 
     /// Builds the production set: process environment, registered sync roots read from the
-    /// registry, the operating system's case table and real 8.3 expansion.
+    /// registry, the personal folders where Windows says they are, the operating system's case table and real 8.3 expansion.
     #[cfg(windows)]
     #[must_use]
     pub fn build_system() -> Self {
+        use crate::ffi::personal_folders::SystemPersonalFolders;
         use crate::ffi::system::{RegistrySyncRoots, SystemShortNames, SystemUpCase};
-        Self::build(
+        Self::build_with_folders(
             &ProcessEnv,
             &RegistrySyncRoots,
+            &SystemPersonalFolders,
             Box::new(SystemUpCase),
             Box::new(SystemShortNames),
         )
@@ -421,6 +466,19 @@ impl ProtectedSet {
         upcase: Box<dyn UpCase + Send + Sync>,
         short: Box<dyn ShortNames + Send + Sync>,
     ) -> Self {
+        Self::build_with_folders(env, sync, &FixedPersonalFolders::default(), upcase, short)
+    }
+
+    /// [`Self::build`] that also protects the personal folders where `folders` says they are
+    /// (tier [`Tier::UserData`]), besides their usual places.
+    #[must_use]
+    pub fn build_with_folders(
+        env: &dyn EnvSource,
+        sync: &dyn SyncRootSource,
+        folders: &dyn PersonalFolderSource,
+        upcase: Box<dyn UpCase + Send + Sync>,
+        short: Box<dyn ShortNames + Send + Sync>,
+    ) -> Self {
         let mut set = Self {
             roots: Vec::new(),
             root_tiers: Vec::new(),
@@ -471,6 +529,13 @@ impl ProtectedSet {
             set.add_root(&mut roots, &root, Tier::System);
         }
         set.warnings = warnings;
+        let (personal, warnings) = folders.read_personal_folders();
+        set.warnings.extend(warnings);
+        let profile = expand_template("%USERPROFILE%", env)
+            .and_then(|p| normalize(&p, set.upcase.as_ref(), set.short.as_ref()).ok());
+        for folder in personal {
+            set.add_personal_folder(&mut roots, &folder, profile.as_ref());
+        }
         // Sorted by path, then by tier (`System` first), so the dedup keeps the strongest tier.
         roots.sort();
         roots.dedup_by(|later, kept| later.0 == kept.0);
@@ -486,6 +551,49 @@ impl ProtectedSet {
     pub fn system_tier_only(mut self) -> Self {
         self.scope = Scope::SystemOnly;
         self
+    }
+
+    /// Adds a personal folder where its path says and where it really is, when a link leads to
+    /// another place. A whole drive, or a folder that holds the whole `profile`, is not protected,
+    /// but it is said: it would switch off every cleanup in it.
+    fn add_personal_folder(
+        &mut self,
+        roots: &mut Vec<(NormalizedPath, Tier)>,
+        path: &str,
+        profile: Option<&NormalizedPath>,
+    ) {
+        const WHOLE_DRIVE: &str =
+            "a personal folder is a whole drive or share: it is not protected as a folder";
+        const WHOLE_PROFILE: &str =
+            "a personal folder holds the whole user profile: it is not protected as a folder";
+        let too_wide = |set: &Self, path: &str| {
+            let Ok(p) = normalize(path, set.upcase.as_ref(), set.short.as_ref()) else {
+                return Some(WHOLE_DRIVE);
+            };
+            if p.depth() == 0 {
+                Some(WHOLE_DRIVE)
+            } else if profile.is_some_and(|profile| profile.starts_with(&p)) {
+                Some(WHOLE_PROFILE)
+            } else {
+                None
+            }
+        };
+        if let Some(warning) = too_wide(self, path) {
+            self.warnings.push(warning.to_owned());
+            return;
+        }
+        self.add_root(roots, path, Tier::UserData);
+        match real_location(path) {
+            Ok(Some(real)) => match too_wide(self, &real) {
+                Some(warning) => self.warnings.push(warning.to_owned()),
+                None => self.add_root(roots, &real, Tier::UserData),
+            },
+            Ok(None) => {}
+            Err(e) => self.warnings.push(format!(
+                "the real location of a personal folder could not be read (code {})",
+                e.raw_os_error().unwrap_or(-1)
+            )),
+        }
     }
 
     fn add_root(&self, roots: &mut Vec<(NormalizedPath, Tier)>, path: &str, tier: Tier) {
@@ -557,15 +665,34 @@ impl ProtectedSet {
 
     /// True when an entry of `tier` protects `p`.
     fn matches(&self, p: &NormalizedPath, tier: Tier) -> bool {
+        self.matches_place(p, tier) || self.matches_name(p, tier)
+    }
+
+    /// The entries that protect a place: trees (with the sync roots and the personal folders),
+    /// patterns with a base and the folders at the root of a drive.
+    fn matches_place(&self, p: &NormalizedPath, tier: Tier) -> bool {
         if self.tree_protects(p, tier)
             || self.globs.iter().any(|(g, t)| *t == tier && g.is_within(p))
         {
             return true;
         }
+        if p.as_str().starts_with("\\\\") {
+            return false;
+        }
+        let first = p.as_str().split('\\').filter(|c| !c.is_empty()).nth(1);
+        first.is_some_and(|name| {
+            self.drive_children
+                .iter()
+                .any(|(c, t)| *t == tier && c == name)
+        })
+    }
+
+    /// The entries that protect a name wherever it is (`.git`, `secrets`, `.env*`,
+    /// `steamapps\common`).
+    fn matches_name(&self, p: &NormalizedPath, tier: Tier) -> bool {
         let comps: Vec<&str> = p.as_str().split('\\').filter(|c| !c.is_empty()).collect();
-        let is_unc = p.as_str().starts_with("\\\\");
         // Skip the root parts (`C:` or `SERVER`, `SHARE`) for the component rules.
-        let skip = if is_unc { 2 } else { 1 };
+        let skip = if p.as_str().starts_with("\\\\") { 2 } else { 1 };
         let below: &[&str] = comps.get(skip..).unwrap_or(&[]);
         if below.iter().any(|c| {
             self.components.iter().any(|(x, t)| *t == tier && x == c)
@@ -576,19 +703,11 @@ impl ProtectedSet {
         }) {
             return true;
         }
-        if below.windows(2).any(|w| {
+        below.windows(2).any(|w| {
             self.pairs
                 .iter()
                 .any(|(a, b, t)| *t == tier && a == w[0] && b == w[1])
-        }) {
-            return true;
-        }
-        !is_unc
-            && !below.is_empty()
-            && self
-                .drive_children
-                .iter()
-                .any(|(c, t)| *t == tier && c == below[0])
+        })
     }
 
     /// Tiers enforced now, strongest first.
@@ -634,6 +753,24 @@ impl ProtectedSet {
             return true;
         }
         self.enforced().iter().any(|&t| self.matches(p, t))
+    }
+
+    /// True when the path is protected for where it is (or excluded), not only for a name that is
+    /// protected anywhere; also when it cannot be normalized (fail closed). It is the question for
+    /// what lies inside the folder a tool empties: a `.git` or a `.env` there came with a package
+    /// and is the content of the tool. The folder itself takes [`Self::is_protected`].
+    #[must_use]
+    pub fn is_place_protected(&self, path: &str) -> bool {
+        match normalize(path, self.upcase.as_ref(), self.short.as_ref()) {
+            Ok(p) => self.is_place_protected_normalized(&p),
+            Err(_) => true,
+        }
+    }
+
+    /// Same as [`Self::is_place_protected`] for an already normalized path.
+    #[must_use]
+    pub fn is_place_protected_normalized(&self, p: &NormalizedPath) -> bool {
+        self.exclusions.is_excluded(p) || self.enforced().iter().any(|&t| self.matches_place(p, t))
     }
 
     /// The tier of the path (REQ-089): `System` when any system entry matches, else `UserData`
@@ -723,7 +860,8 @@ fn glob_pieces(component: &str) -> Vec<Piece> {
 }
 
 /// Expands `%VAR%` tokens. `None` when any variable is missing or empty.
-fn expand_template(template: &str, env: &dyn EnvSource) -> Option<String> {
+#[must_use]
+pub fn expand_template(template: &str, env: &dyn EnvSource) -> Option<String> {
     let mut out = String::new();
     let mut rest = template;
     while let Some(start) = rest.find('%') {
@@ -763,6 +901,45 @@ mod tests {
     fn set(sync: &[&str]) -> ProtectedSet {
         let sync = FixedSyncRoots(sync.iter().map(|s| (*s).to_owned()).collect());
         ProtectedSet::build_basic(&env(), &sync)
+    }
+
+    #[test]
+    fn a_name_protected_anywhere_is_not_a_protected_place() {
+        let s = set(&[r"E:\Sync"]);
+        for path in [
+            r"D:\cache\pkg\.git\HEAD",
+            r"D:\cache\pkg\.ssh",
+            r"D:\cache\pkg\secrets\k.js",
+            r"D:\cache\pkg\.env.local",
+            r"D:\cache\steamapps\common\game",
+            r"\\server\share\.git",
+        ] {
+            assert!(s.is_protected(path), "{path}");
+            assert!(!s.is_place_protected(path), "{path}");
+        }
+        for path in [
+            r"E:\Sync\.git",
+            r"C:\Users\usuario\Documents\a.txt",
+            r"C:\Users\usuario\.ssh\config",
+            r"C:\Users\usuario\AppData\Local\Packages\App_1\LocalState\a",
+            r"D:\Downloads\a.zip",
+            r"cache\without\drive",
+        ] {
+            assert!(s.is_protected(path), "{path}");
+            assert!(s.is_place_protected(path), "{path}");
+        }
+        for path in [r"D:\", r"D:\cache\Downloads", r"\\server\share\Downloads"] {
+            assert!(!s.is_place_protected(path), "{path}");
+        }
+        let excluded = ExclusionSet::compile(
+            &[r"D:\cache\keep".to_owned()],
+            &env(),
+            &UnicodeUpCase,
+            &NoShortNames,
+        )
+        .unwrap();
+        let s = s.with_exclusions(excluded);
+        assert!(s.is_place_protected(r"D:\cache\keep\a"));
     }
 
     /// A source that read one root and could not read another (H12): the readable root still

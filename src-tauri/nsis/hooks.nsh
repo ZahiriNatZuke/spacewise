@@ -41,13 +41,9 @@
   ${If} ${FileExists} "$INSTDIR\spacewise-cli.exe"
     ExecWait '"$INSTDIR\spacewise-cli.exe" wait-idle --timeout 60 --kill-on-timeout' $0
     DetailPrint "spacewise-cli wait-idle exit code: $0"
-    ; Tasks go only on a real uninstall, never on an update. Runs as the user (per-user install).
-    ${If} $UpdateMode <> 1
-      ExecWait '"$INSTDIR\spacewise-cli.exe" tasks remove-all' $0
-      ; Exit 1 is a warning (some task could not be removed), not an error.
-      DetailPrint "spacewise-cli tasks remove-all exit code: $0"
-    ${EndIf}
   ${EndIf}
+  ; The scheduled tasks are removed in installer.nsi, after CheckIfAppIsRunning: this hook runs
+  ; before that question, and cancelling it must leave the installed app with its tasks.
 !macroend
 
 !macro NSIS_HOOK_POSTUNINSTALL

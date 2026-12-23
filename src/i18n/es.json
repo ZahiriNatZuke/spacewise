@@ -44,7 +44,7 @@
     "doesTitle": "Qué hace",
     "does": "Analiza el disco, te muestra en qué se va el espacio y te propone qué limpiar. Tú eliges antes de que se toque nada.",
     "neverTitle": "Qué no toca nunca",
-    "never": "Tus documentos, fotos y carpetas personales, ni Windows. Lo que limpia va a la Papelera, salvo que tú pidas otra cosa.",
+    "never": "Por sí solo no toca tus documentos ni tus fotos. Lo que limpia él mismo va a la Papelera, salvo que pidas borrarlo para siempre; lo que limpian las herramientas y las limpiezas de administrador no se puede recuperar.",
     "dataTitle": "Tus datos",
     "data": "Todo se queda en este equipo. Spacewise no envía nada sin preguntarte.",
     "scan": "Analizar {drive}",
@@ -425,7 +425,9 @@
         "error": "la herramienta no se pudo iniciar",
         "no_runner": "esta limpieza no tiene una herramienta que ejecutar",
         "tool_in_use": "otro programa está usando esta caché (por ejemplo, un servidor MCP abierto con uvx). Ciérralo y vuelve a intentarlo",
-        "cancelled": "la paraste mientras corría; no terminó"
+        "cancelled": "la paraste mientras corría; no terminó",
+        "excluded_inside": "dentro hay algo que excluiste en Ajustes y la herramienta también lo borraría",
+        "protected_inside": "dentro hay algo protegido y la herramienta también lo borraría"
       }
     },
     "result": {
@@ -471,7 +473,7 @@
       "region": "Carpetas que faltan"
     },
     "elevated": {
-      "detail": "{deleted} borrados, {kept} conservados, {failed} con error",
+      "detail": "Borrados: {deleted} · Conservados: {kept} · Con error: {failed}",
       "result": {
         "done": "Hecho: se liberaron {size}.",
         "partial": "A medias: se liberaron {size}; algo no se pudo borrar.",
@@ -603,6 +605,9 @@
       "blocked": "Ahora mismo no se puede limpiar con {tool}. Cuando arregles el motivo, vuelve a elegir y continúa otra vez.",
       "untrusted": "Spacewise no pudo comprobar que {tool} sea de fiar, así que no lo ejecuta. Reinstálalo desde su web oficial y analiza otra vez.",
       "notInstalled": "No se encontró {tool} en este equipo. Si lo instalas, analiza otra vez.",
+      "excludedInside": "Dentro hay algo que excluiste en Ajustes y la herramienta también lo borraría: no se limpia.",
+      "protectedInside": "Dentro hay algo protegido y la herramienta también lo borraría: no se limpia.",
+      "gone": "Ya no está donde estaba al analizar el disco. Analiza otra vez.",
       "binTooBig": "La Papelera de {drive} admite como mucho {capacity} y vas a mandar {size}. Lo que no quepa, Windows lo borra para siempre sin avisar, también parte de lo que mandas ahora.",
       "binTooBigFix": "Puedes borrarlo para siempre a sabiendas o volver a elegir y mandar menos.",
       "binTooBigLess": "Vuelve a elegir y manda menos: vaciar antes la Papelera no sirve, el tope es el mismo.",
@@ -637,6 +642,7 @@
       "why": {
         "protected": "protegido: no se borra",
         "excluded": "excluido por ti: no se borra",
+        "recent": "usado en las últimas 24 horas: no se borra",
         "cloud": "solo está en la nube: no ocupa aquí",
         "unreadable": "no se pudo leer",
         "shared": "compartido con otra carpeta: borrarlo no libera espacio",
@@ -649,6 +655,9 @@
       "unchecked": "No se pudo comprobar la herramienta ahora: se comprueba otra vez al continuar.",
       "ready": "Spacewise lo limpia con {tool}, que está verificado.",
       "missing": "No se va a limpiar: {tool} no está instalado en este equipo. No cuenta en la cifra.",
+      "excludedInside": "No se va a limpiar: dentro hay algo que excluiste en Ajustes. No cuenta en la cifra.",
+      "protectedInside": "No se va a limpiar: dentro hay algo protegido. No cuenta en la cifra.",
+      "gone": "No se va a limpiar: ya no está donde estaba al analizar. No cuenta en la cifra.",
       "approval": "Spacewise aún no reconoce esta versión de {tool}. Puedes darle permiso para usarla; mientras tanto, esta limpieza no cuenta en la cifra.",
       "refused": "No diste permiso: sigue fuera.",
       "untrusted": "No se va a limpiar: Spacewise no pudo comprobar que {tool} sea de fiar. No cuenta en la cifra.",
@@ -725,6 +734,10 @@
       "rowBin": "En la Papelera.",
       "rowBinEmpty": "Pasó por la Papelera, que ya está vacía.",
       "rowForever": "Borrado para siempre.",
+      "kept": {
+        "one": "{count} elemento reciente, protegido o de la nube se dejó a propósito.",
+        "other": "{count} elementos recientes, protegidos o de la nube se dejaron a propósito."
+      },
       "rowClean": "Ya no estaba o no había nada que limpiar.",
       "waiting": "Sin empezar: {names}.",
       "adviceInUse": "Cierra el programa que lo usa y reintenta.",
@@ -817,8 +830,10 @@
       "skipped": "No se ejecutó",
       "invalid": "La tarea no era válida",
       "failed": "Falló",
+      "started": "En curso",
+      "interrupted": "Interrumpida",
       "foundBytes": "{size} se podrían liberar",
-      "movedBytes": "{size} a la Papelera ({done} de {total} elementos, {skipped} saltados)",
+      "movedBytes": "{size} a la Papelera · Hechos: {done} de {total} · Saltados: {skipped}",
       "reason": "Motivo:",
       "rules": "Qué se limpió",
       "braked": "Frenadas",
@@ -1048,7 +1063,7 @@
       "windowsError": "Windows devolvió un error",
       "diskFull": "el disco está lleno",
       "driveGone": "el disco ya no está conectado",
-      "keptCopy": "la copia que se iba a quedar ya no está",
+      "keptCopy": "la copia que se iba a quedar ya no está o cambió",
       "toolError": "la herramienta terminó con un error"
     },
     "export": "Exportar registro…",
@@ -1451,8 +1466,8 @@
         "text": "Aquí puedes pulsarlo tranquilo: es un ejemplo y no toca tu disco."
       },
       "clean-bin": {
-        "title": "Todo queda en la Papelera",
-        "text": "Puedes recuperarlo desde ahí. El espacio se gana de verdad al vaciarla."
+        "title": "Qué se puede recuperar",
+        "text": "Lo que va a la Papelera se puede restaurar desde ahí; lo que limpian las herramientas y las limpiezas de administrador, no. El espacio de la Papelera se gana al vaciarla."
       },
       "nav-duplicates": {
         "title": "Archivos repetidos",

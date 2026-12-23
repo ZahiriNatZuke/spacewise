@@ -28,6 +28,29 @@ async function audit(page: Page, where: string) {
       );
     }
   }
+  for (const role of await muteFocusable(page)) {
+    found.push(`[${where}] focusable without a name (${role})`);
+  }
+}
+
+/**
+ * Roles of what can take the focus and has no accessible name, as the screen reader gets it from
+ * the browser. axe does not ask a name of `status` or `alert`, which take none from their text.
+ */
+async function muteFocusable(page: Page): Promise<string[]> {
+  const cdp = await page.context().newCDPSession(page);
+  const { nodes } = await cdp.send('Accessibility.getFullAXTree');
+  await cdp.detach();
+  const value = (v: { value?: unknown } | undefined) => String(v?.value ?? '').trim();
+  return nodes
+    .filter(
+      (n) =>
+        !n.ignored &&
+        n.properties?.some((p) => p.name === 'focusable' && p.value.value === true) === true &&
+        !['RootWebArea', 'generic', 'main'].includes(value(n.role)) &&
+        value(n.name) === '',
+    )
+    .map((n) => value(n.role));
 }
 
 const COMBOS: ReadonlyArray<readonly [Lang, 'light' | 'dark']> = [

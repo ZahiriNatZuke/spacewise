@@ -9,6 +9,7 @@ use std::path::PathBuf;
 use crate::command::{CommandError, RunOutcome};
 use crate::decide::{RejectReason, SkipReason};
 use crate::delete::{CleanOutcome, DeleteOutcome};
+use crate::kept_inside::KeptInside;
 use crate::oplog::{OpAction, OpRecord};
 use crate::plan::{PlanId, PlannedAction, PlannedItem};
 use crate::recycle::{NotRecycledReason, RecycleOutcome};
@@ -29,7 +30,7 @@ pub enum ItemResult {
     ContentsMovedToRecycleBin {
         /// Entries sent (a subfolder sent whole counts once).
         recycled: u64,
-        /// Protected entries and cloud files left in place on purpose.
+        /// Protected or recent entries and cloud files left in place on purpose.
         kept: u64,
         /// Entries the Recycle Bin did not take, or not verifiably.
         failed: u64,
@@ -40,16 +41,19 @@ pub enum ItemResult {
         /// Paths of the entries that stayed or are not verifiably in the bin.
         failed_paths: Vec<PathBuf>,
     },
-    /// Deleted for good: the space is free (REQ-050).
+    /// Deleted for good: the space is free (REQ-050). Nothing failed; what stayed did so on
+    /// purpose and was never in the size of the item.
     Freed {
         /// Entries deleted, the item included.
         entries: u64,
+        /// Protected or recent entries and cloud files left in place on purpose.
+        kept: u64,
     },
-    /// Some entries of a folder were deleted and some stayed.
+    /// Some entries of a folder were deleted and some could not be.
     PartiallyFreed {
         /// Entries deleted.
         deleted: u64,
-        /// Entries that stayed.
+        /// Entries that could not be deleted.
         failed: u64,
     },
     /// The Recycle Bin could not take it; it stays where it was.
@@ -108,6 +112,10 @@ pub enum CommandNotRun {
     InUse,
     /// The person stopped the cleanup while the tool ran.
     Cancelled,
+    /// Its folder holds something the user excluded, and the tool would empty it whole.
+    ExcludedInside,
+    /// Its folder holds something protected, or could not be read whole.
+    ProtectedInside,
 }
 
 impl CommandNotRun {
@@ -122,6 +130,8 @@ impl CommandNotRun {
             Self::NoRunner => "no_runner",
             Self::InUse => "tool_in_use",
             Self::Cancelled => "cancelled",
+            Self::ExcludedInside => "excluded_inside",
+            Self::ProtectedInside => "protected_inside",
         }
     }
 }
@@ -142,14 +152,22 @@ impl ItemResult {
             CleanOutcome::Recycled(RecycleOutcome::Contents(r)) => {
                 Self::ContentsMovedToRecycleBin {
                     recycled: r.recycled.len() as u64,
-                    kept: r.kept_protected + r.kept_cloud,
+                    kept: r.kept_protected + r.kept_cloud + r.kept_recent,
                     failed: r.not_recycled + r.unverified,
                     sent_paths: r.sent_paths,
                     kept_paths: r.kept_paths,
                     failed_paths: r.failed_paths,
                 }
             }
-            CleanOutcome::Deleted(DeleteOutcome::Deleted { entries }) => Self::Freed { entries },
+            CleanOutcome::Deleted(DeleteOutcome::Deleted { entries }) => {
+                Self::Freed { entries, kept: 0 }
+            }
+            CleanOutcome::Deleted(DeleteOutcome::Partial(report)) if report.failed == 0 => {
+                Self::Freed {
+                    entries: report.deleted,
+                    kept: report.kept_protected + report.kept_cloud + report.kept_recent,
+                }
+            }
             CleanOutcome::Deleted(DeleteOutcome::Partial(report)) => Self::PartiallyFreed {
                 deleted: report.deleted,
                 failed: report.failed,
@@ -162,6 +180,29 @@ impl ItemResult {
             CleanOutcome::Skipped(r) => Self::Skipped(r),
             CleanOutcome::Rejected(r) => Self::Rejected(r),
             CleanOutcome::HandleUnreadable(code) => Self::Failed(code),
+        }
+    }
+
+    /// A command that was not launched because of what its folder holds.
+    #[must_use]
+    pub fn from_kept_inside(kept: KeptInside) -> Self {
+        let (reason, detail) = match kept {
+            KeptInside::Excluded => (
+                CommandNotRun::ExcludedInside,
+                "its folder holds paths the user excluded: not launched",
+            ),
+            KeptInside::Protected => (
+                CommandNotRun::ProtectedInside,
+                "its folder holds protected files or folders: not launched",
+            ),
+            KeptInside::Unreadable => (
+                CommandNotRun::ProtectedInside,
+                "its folder could not be read whole: not launched",
+            ),
+        };
+        Self::CommandNotRun {
+            reason,
+            detail: detail.to_owned(),
         }
     }
 
@@ -233,7 +274,8 @@ impl ItemResult {
                 failed,
                 ..
             } => Some(format!("recycled={recycled} kept={kept} failed={failed}")),
-            Self::Freed { entries } => Some(format!("entries={entries}")),
+            Self::Freed { entries, kept: 0 } => Some(format!("entries={entries}")),
+            Self::Freed { entries, kept } => Some(format!("entries={entries} kept={kept}")),
             Self::PartiallyFreed { deleted, failed } => {
                 Some(format!("deleted={deleted} failed={failed}"))
             }
@@ -272,7 +314,7 @@ pub struct ItemReport {
     pub rule_id: String,
     /// Original path.
     pub path: String,
-    /// Bytes on disk the preview showed.
+    /// Bytes on disk the preview showed; in a dry-run, never more than what would go now.
     pub size_on_disk: u64,
     /// What the plan asked for.
     pub action: PlannedAction,
@@ -422,7 +464,7 @@ impl CleanReport {
     pub fn freed_bytes(&self) -> u64 {
         self.items
             .iter()
-            .filter(|i| matches!(i.result, ItemResult::Freed { .. }))
+            .filter(|i| matches!(i.result, ItemResult::Freed { entries, .. } if entries > 0))
             .map(|i| i.size_on_disk)
             .sum()
     }

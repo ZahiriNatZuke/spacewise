@@ -39,7 +39,7 @@ use spacewise_rules::candidates::Candidate;
 use spacewise_rules::estimate::Estimate;
 use spacewise_rules::ffi::system::{SystemShortNames, SystemUpCase};
 use spacewise_rules::model::{Method, Risk};
-use spacewise_rules::policy::Actionability;
+use spacewise_rules::policy::{self, Actionability};
 use spacewise_rules::protected::{FixedSyncRoots, MapEnv, ProtectedSet};
 use spacewise_scanner::volumes::{Volume, VolumeClass, VolumeMedia};
 use spacewise_testkit::tree::SyntheticTree;
@@ -80,6 +80,7 @@ fn candidate(rule: &str, path: &Path, size: u64, method: Method, permanent: bool
         protected_inside: false,
         protected_entries: Vec::new(),
         excluded_entries: Vec::new(),
+        recent_entries: Vec::new(),
         nested_in: None,
     }
 }
@@ -414,6 +415,56 @@ fn only_the_chosen_items_run_and_permanent_needs_the_backend_confirmation() {
     assert!(!calls[1].2);
     assert_eq!(report.items[0].action, PlannedAction::PermanentDelete);
     assert_eq!(fake.commands.get(), 0);
+}
+
+// --- audit 0.8.1, REQ-012: the pnpm metadata cache is a folder, not a tool command ---
+
+#[test]
+fn req012_the_pnpm_metadata_cache_plans_as_a_folder_for_the_recycle_bin() {
+    let e = env();
+    e.tree.file("pnpm-cache/metadata/a.json", b"{}").unwrap();
+    let folder = e.tree.path("pnpm-cache");
+    let permanent = policy::permanent_delete_allowed("pnpm-metadata-cache", VolumeClass::Fixed);
+    let mut cache = candidate(
+        "pnpm-metadata-cache",
+        &folder,
+        4096,
+        Method::Delete,
+        permanent,
+    );
+    cache.risk = Risk::Review;
+
+    let mut b = PlanBuilder::new();
+    b.add_file_probing(&cache, &e.tree.root().to_string_lossy())
+        .unwrap();
+    let items = b.build();
+    assert_eq!(items.len(), 1);
+    assert_eq!(items[0].method, Method::Delete);
+    assert!(items[0].command.is_none(), "no tool runs for it");
+    assert_eq!(items[0].path, folder.to_string_lossy());
+    assert_eq!(items[0].default_action(), PlannedAction::Recycle);
+    assert!(!items[0].permanent_allowed);
+
+    let fake = Fake::new();
+    let cleaner = Cleaner::new(&e.lock, &e.log, &fake);
+    let id = cleaner.plans.insert(items);
+    let refused = cleaner.confirm(&request(&id, &[0], &[0]), &CancelToken::new());
+    assert!(
+        matches!(
+            refused,
+            Err(ConfirmError::Rejected(
+                RejectedRequest::PermanentNotOffered(0)
+            ))
+        ),
+        "{refused:?}"
+    );
+    assert_eq!(fake.calls(), 0);
+
+    cleaner
+        .confirm(&request(&id, &[0], &[]), &CancelToken::new())
+        .unwrap();
+    assert_eq!(fake.files.borrow()[0].1, Requested::Recycle);
+    assert_eq!((fake.calls(), fake.commands.get()), (1, 0));
 }
 
 // --- REQ-027: dry-run ---
@@ -1091,7 +1142,13 @@ fn a_command_whose_hash_changed_since_the_preview_is_not_launched() {
 
     let host = machine.host(&[&machine.bin]);
     let r = runner(&host, &verifier);
-    let set = protected();
+    // Something protected appeared in its folder after the preview: the tool does not launch
+    // (REQ-001 of the 0.8.1 review).
+    let folder = tempfile::tempdir().unwrap();
+    let cloud = folder.path().join("cloud");
+    fs::create_dir(&cloud).unwrap();
+    let mut set = protected();
+    set.protect(&cloud.to_string_lossy());
     let ctx = Context {
         protected: &set,
         upcase: &SystemUpCase,
@@ -1105,6 +1162,18 @@ fn a_command_whose_hash_changed_since_the_preview_is_not_launched() {
         runner: Some(&r),
     };
     let cleaner = Cleaner::new(&e.lock, &e.log, &exec);
+
+    let mut held = items.clone();
+    held[0].path = folder.path().to_string_lossy().into_owned();
+    let id = cleaner.plans.insert(held);
+    let report = cleaner
+        .confirm(&request(&id, &[0], &[]), &CancelToken::new())
+        .unwrap();
+    assert_eq!(
+        report.items[0].result.token(),
+        "command_not_run:protected_inside"
+    );
+    fs::remove_file(e.log.file_path(0)).unwrap();
 
     // The tool is replaced after the preview: another hash, so it does not launch.
     let id = cleaner.plans.insert(items.clone());
@@ -1248,7 +1317,7 @@ fn permanent_delete_through_the_engine_needs_the_confirmation_and_deletes_on_the
     req.permanent_confirmed = true;
     let report = cleaner.confirm(&req, &CancelToken::new()).unwrap();
     assert!(
-        matches!(report.items[0].result, ItemResult::Freed { entries } if entries >= 4),
+        matches!(report.items[0].result, ItemResult::Freed { entries, .. } if entries >= 4),
         "{:?}",
         report.items[0].result
     );
@@ -1277,4 +1346,22 @@ fn req025_every_line_carries_the_id_of_its_run() {
         .collect();
     assert_eq!(ids.len(), 4);
     assert!(ids[0] == ids[1] && ids[2] == ids[3] && ids[1] != ids[2]);
+}
+
+/// An item past 260 characters enters the preview like any other.
+#[test]
+fn an_item_with_a_long_path_enters_the_plan() {
+    let t = SyntheticTree::new().unwrap();
+    let file = t.long_path_file(300).unwrap();
+    let path = PathBuf::from(file.to_string_lossy().trim_start_matches(r"\\?\"));
+    assert!(path.as_os_str().len() > 260);
+    let mut b = PlanBuilder::new();
+    let id = b.add_file_probing(
+        &candidate("user-temp", &path, 10, Method::Recycle, true),
+        &t.root().to_string_lossy(),
+    );
+    assert_eq!(id, Ok(0));
+    let items = b.build();
+    assert!(!items[0].is_link);
+    assert!(items[0].identity.is_some());
 }

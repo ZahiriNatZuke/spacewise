@@ -546,6 +546,35 @@ Section Uninstall
 
   !insertmacro CheckIfAppIsRunning "$INSTDIR\${MAINBINARYNAME}.exe" "${PRODUCTNAME}"
 
+  ; Scheduled tasks go only on a real uninstall, never on an update, and only once the person can no
+  ; longer cancel. Runs as the user (per-user install); wait-idle ran in NSIS_HOOK_PREUNINSTALL.
+  ${If} $UpdateMode <> 1
+  ${AndIf} ${FileExists} "$INSTDIR\spacewise-cli.exe"
+    ExecWait '"$INSTDIR\spacewise-cli.exe" tasks remove-all' $0
+    ; Exit 1 is a warning (some task could not be removed), not an error.
+    DetailPrint "spacewise-cli tasks remove-all exit code: $0"
+    ; A task may have started while the "close the app" question waited: wait again, now that no new
+    ; one can start, so "data clear" finds the cleanup lock free and the CLI can be deleted.
+    ExecWait '"$INSTDIR\spacewise-cli.exe" wait-idle --timeout 60 --kill-on-timeout' $0
+    DetailPrint "spacewise-cli wait-idle exit code: $0"
+  ${EndIf}
+
+  ; REQ-030: with "delete app data" checked, the installed CLI also empties %LOCALAPPDATA%\Spacewise
+  ; (settings, history, log, scans). It must run here: the app is closed, the tasks are already gone
+  ; (just above) and the CLI still exists. The CLI refuses a linked data folder, so the
+  ; folder goes only on success and only if empty (no /r: it could follow links).
+  ${If} $DeleteAppDataCheckboxState = 1
+  ${AndIf} $UpdateMode <> 1
+  ${AndIf} ${FileExists} "$INSTDIR\spacewise-cli.exe"
+    ; -1 stays if the program could not be started.
+    StrCpy $0 -1
+    ExecWait '"$INSTDIR\spacewise-cli.exe" data clear --yes' $0
+    DetailPrint "spacewise-cli data clear exit code: $0"
+    ${If} $0 = 0
+      RMDir "$LOCALAPPDATA\Spacewise"
+    ${EndIf}
+  ${EndIf}
+
   ; Delete the app directory and its content from disk
   ; Copy main executable
   Delete "$INSTDIR\${MAINBINARYNAME}.exe"

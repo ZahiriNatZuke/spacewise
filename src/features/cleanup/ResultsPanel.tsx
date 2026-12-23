@@ -16,6 +16,7 @@ import {
   freedBeforeStop,
   isFailed,
   isInRecycleBin,
+  keptOnPurpose,
   resultOf,
   wentInPart,
   type ResultRow,
@@ -179,6 +180,11 @@ function PlanResult({ run }: { run: PlanRun }) {
     return t('cleanup.done.rowClean');
   };
 
+  const keptText = (row: ResultRow): string => {
+    const count = keptOnPurpose(row.items);
+    return count > 0 ? ` ${t('cleanup.done.kept', { count })}` : '';
+  };
+
   const line = (row: ResultRow, children: ReactNode) => (
     <li key={row.ruleId} className="confirm-row" data-rule={row.ruleId} data-state={row.state}>
       <h2>
@@ -287,7 +293,15 @@ function PlanResult({ run }: { run: PlanRun }) {
       )}
       {done.length > 0 && (
         <ul className="confirm-rows" aria-label={t('cleanup.done.doneList')}>
-          {done.map((row) => line(row, <p className="confirm-what">{stateOf(row)}</p>))}
+          {done.map((row) =>
+            line(
+              row,
+              <p className="confirm-what">
+                {stateOf(row)}
+                {keptText(row)}
+              </p>,
+            ),
+          )}
         </ul>
       )}
       {waiting.length > 0 && (

@@ -43,6 +43,11 @@ export function wentInPart(item: CleanItemDto): boolean {
   return resultKind(item.result) === 'contentsRecycled' && (item.contents_recycled ?? 0) > 0;
 }
 
+/** Lo que se quedó a propósito en una limpieza que salió bien: reciente, protegido o de la nube. */
+export function keptOnPurpose(items: readonly CleanItemDto[]): number {
+  return items.reduce((sum, item) => sum + (isFailed(item) ? 0 : (item.contents_kept ?? 0)), 0);
+}
+
 /** Por debajo, lo que cambia el disco mientras corre es ruido de otros programas. */
 export const STOPPED_FREED_MIN = 1024 * 1024;
 

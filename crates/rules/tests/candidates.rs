@@ -14,10 +14,11 @@ use spacewise_rules::estimate::{
     FileNote, FileShare, LinkSource, PlanRoot, estimate_one, estimate_plan, estimate_selection,
     estimate_selection_total,
 };
+use spacewise_rules::exclusions::ExclusionSet;
 use spacewise_rules::ffi::links::LinkInfo;
 use spacewise_rules::load::{load_embedded, load_seed_str};
 use spacewise_rules::model::Method;
-use spacewise_rules::normalize::{UnicodeUpCase, normalize_basic};
+use spacewise_rules::normalize::{NoShortNames, UnicodeUpCase, normalize_basic};
 use spacewise_rules::policy::{Actionability, InformativeReason};
 use spacewise_rules::protected::{FixedSyncRoots, MapEnv, ProtectedSet};
 use spacewise_rules::resolve::{MarkerSettings, Resolver};
@@ -185,13 +186,24 @@ fn run_with(
 ) -> CandidateReport {
     let env = MapEnv::new(ENV);
     let protected = ProtectedSet::build_basic(&env, &FixedSyncRoots::default());
+    run_protected(seed, tree, volume, links, &env, &protected)
+}
+
+fn run_protected(
+    seed: Option<&str>,
+    tree: &Tree,
+    volume: VolumeClass,
+    links: &dyn LinkSource,
+    env: &MapEnv,
+    protected: &ProtectedSet,
+) -> CandidateReport {
     let probe = DirsProbe::new(&[r"C:\Users\usuario", r"D:\", r"D:\Projects"]);
-    let resolver = Resolver::new(&env, &protected, &probe, &MarkerSettings::new());
+    let resolver = Resolver::new(env, protected, &probe, &MarkerSettings::new());
     let rules = seed.map_or_else(|| load_embedded().unwrap(), |s| load_seed_str(s).unwrap());
     build_candidates(&CandidateInputs {
         rules: &rules,
         resolver: &resolver,
-        protected: &protected,
+        protected,
         tree,
         volume,
         upcase: &UnicodeUpCase,
@@ -1042,6 +1054,80 @@ fn req030_a_candidate_with_protected_entries_inside_is_cleaned_only_entry_by_ent
 
 // The protected entries are found however deep they lie, with names that the normalization
 // changes (trailing dots and spaces, mixed case).
+/// Files with names the list protects anywhere, inside `folder`.
+fn add_protected_names(b: &mut Builder, folder: &str) {
+    for rel in [r"pkg\.git\HEAD", r"pkg\secrets\k.js", r"pkg\.env.local"] {
+        b.file(&format!(r"{folder}\{rel}"), MIB);
+    }
+}
+
+// A package in the cache of a tool may bring a `.git`, a `secrets` or a `.env`: they are the
+// content the tool came to delete. The same names stay in place inside a rule that deletes files.
+#[test]
+fn req001_a_protected_name_holds_back_a_file_rule_but_not_a_tool() {
+    let mut b = Builder::new(r"C:\");
+    for folder in ["npm-cache", "Temp"] {
+        let folder = format!(r"{LOCAL}\{folder}");
+        b.file(&format!(r"{folder}\a.bin"), 10 * MIB);
+        add_protected_names(&mut b, &folder);
+    }
+    let report = run(&b.finish(), VolumeClass::Fixed);
+    let npm = find(&report, "npm-cache")[0];
+    assert!(npm.protected_entries.is_empty(), "{npm:?}");
+    assert!(!npm.protected_inside);
+    assert_eq!(npm.freeable_bytes(), 13 * MIB, "the tool deletes them too");
+    let temp = find(&report, "user-temp")[0];
+    assert_eq!(temp.protected_entries.len(), 3, "{temp:?}");
+    assert!(temp.protected_inside);
+    assert_eq!(temp.freeable_bytes(), 10 * MIB);
+}
+
+// `%TEMP%` inside the cache: what the file rule leaves in place says nothing about the tool, in
+// the reason nor in the size.
+#[test]
+fn req001_what_another_rule_left_by_name_does_not_count_for_the_tool_around_it() {
+    let temp = r"C:\Users\usuario\AppData\Local\npm-cache\tmp";
+    let pairs: Vec<(&str, &str)> = ENV
+        .iter()
+        .map(|&(k, v)| if k == "TEMP" { (k, temp) } else { (k, v) })
+        .collect();
+    let env = MapEnv::new(&pairs);
+    let protected = ProtectedSet::build_basic(&env, &FixedSyncRoots::default());
+    let mut b = Builder::new(r"C:\");
+    b.file(&format!(r"{LOCAL}\npm-cache\tmp\a.bin"), 10 * MIB);
+    add_protected_names(&mut b, &format!(r"{LOCAL}\npm-cache\tmp"));
+    let tree = b.finish();
+    let links = FakeLinks::default();
+    let report = run_protected(None, &tree, VolumeClass::Fixed, &links, &env, &protected);
+    let npm = find(&report, "npm-cache")[0];
+    assert!(npm.protected_entries.is_empty(), "{npm:?}");
+    assert_eq!(npm.freeable_bytes(), 13 * MIB);
+    let temp = find(&report, "user-temp")[0];
+    assert!(temp.nested_in.is_some());
+    assert_eq!(temp.protected_entries.len(), 3);
+    assert_eq!(temp.freeable_bytes(), 10 * MIB);
+}
+
+// What the list protects for where it is still counts for a tool.
+#[test]
+fn req001_a_protected_place_inside_the_folder_of_a_tool_counts() {
+    let env = MapEnv::new(ENV);
+    let keep = format!(r"C:\{LOCAL}\npm-cache\keep");
+    let exclusions = ExclusionSet::compile(&[keep], &env, &UnicodeUpCase, &NoShortNames).unwrap();
+    let protected =
+        ProtectedSet::build_basic(&env, &FixedSyncRoots::default()).with_exclusions(exclusions);
+    let mut b = Builder::new(r"C:\");
+    b.file(&format!(r"{LOCAL}\npm-cache\a.bin"), 10 * MIB);
+    b.file(&format!(r"{LOCAL}\npm-cache\keep\b.bin"), MIB);
+    let tree = b.finish();
+    let links = FakeLinks::default();
+    let report = run_protected(None, &tree, VolumeClass::Fixed, &links, &env, &protected);
+    let npm = find(&report, "npm-cache")[0];
+    assert_eq!(npm.protected_entries.len(), 1);
+    assert!(npm.protected_inside);
+    assert_eq!(npm.freeable_bytes(), 10 * MIB);
+}
+
 #[test]
 fn req030_protected_entries_deep_inside_a_candidate_are_found() {
     let mut b = Builder::new(r"C:\");
@@ -1329,4 +1415,298 @@ fn req008_the_files_of_a_plan_add_up_to_its_figures_and_say_why_they_are_zero() 
     let (sizes, notes) = figures(&[root(web, false)]);
     assert_eq!(sizes, [10]);
     assert_eq!(notes[&with_tool], (0, 0, FileNote::Shared));
+}
+
+// ---- REQ-003: recent temporary files stay -------------------------------------------------
+
+mod recent {
+    use std::collections::HashMap;
+    use std::io;
+    use std::path::{Path, PathBuf};
+    use std::time::{Duration, SystemTime};
+
+    use spacewise_rules::candidates::build_candidates_with_dates;
+    use spacewise_rules::recent::{DateSource, EntryDates};
+
+    use super::*;
+
+    const HOUR: u64 = 3600;
+
+    /// `(created, written)` in hours before now (negative: the future) by path below `Temp`; what
+    /// is not listed is old, and `None` cannot be read. Folders list what is listed below them.
+    struct FakeDates {
+        now: SystemTime,
+        entries: HashMap<PathBuf, Option<(i64, i64)>>,
+    }
+
+    fn ticks(now: SystemTime, hours_ago: i64) -> u64 {
+        let unix = now
+            .duration_since(SystemTime::UNIX_EPOCH)
+            .unwrap()
+            .as_secs();
+        let at = i64::try_from(unix).unwrap() - hours_ago * 3600;
+        (u64::try_from(at).unwrap() + 11_644_473_600) * 10_000_000
+    }
+
+    impl FakeDates {
+        fn dates(&self, path: &Path) -> io::Result<EntryDates> {
+            let (created, written) = match self.entries.get(path) {
+                Some(Some(hours)) => *hours,
+                Some(None) => return Err(io::ErrorKind::PermissionDenied.into()),
+                None => (48, 48),
+            };
+            Ok(EntryDates {
+                created: ticks(self.now, created),
+                written: ticks(self.now, written),
+                is_folder: path.extension().is_none(),
+                is_cloud: false,
+            })
+        }
+    }
+
+    impl DateSource for FakeDates {
+        fn entry(&self, path: &Path) -> io::Result<EntryDates> {
+            self.dates(path)
+        }
+
+        fn children(&self, folder: &Path) -> io::Result<Vec<(PathBuf, EntryDates)>> {
+            self.entries
+                .keys()
+                .filter(|p| p.parent() == Some(folder))
+                .map(|p| Ok((p.clone(), self.dates(p)?)))
+                .collect()
+        }
+    }
+
+    fn temp(rel: &str) -> PathBuf {
+        PathBuf::from(format!(r"C:\{LOCAL}\Temp\{rel}"))
+    }
+
+    fn run_dated(tree: &Tree, dates: &[(&str, Option<(i64, i64)>)]) -> CandidateReport {
+        let now = SystemTime::UNIX_EPOCH + Duration::from_secs(500_000 * HOUR);
+        let source = FakeDates {
+            now,
+            entries: dates.iter().map(|(p, d)| (temp(p), *d)).collect(),
+        };
+        let env = MapEnv::new(ENV);
+        let protected = ProtectedSet::build_basic(&env, &FixedSyncRoots::default());
+        let probe = DirsProbe::new(&[r"C:\Users\usuario"]);
+        let resolver = Resolver::new(&env, &protected, &probe, &MarkerSettings::new());
+        build_candidates_with_dates(
+            &CandidateInputs {
+                rules: &load_embedded().unwrap(),
+                resolver: &resolver,
+                protected: &protected,
+                tree,
+                volume: VolumeClass::Fixed,
+                upcase: &UnicodeUpCase,
+                links: &FakeLinks::default(),
+                cancelled: &|| false,
+            },
+            &|_| {},
+            &source,
+            now,
+        )
+    }
+
+    #[test]
+    fn req003_recent_entries_of_temp_are_left_out_of_the_estimate() {
+        let mut b = Builder::new(r"C:\");
+        for (name, mib) in [
+            ("old.tmp", 1),
+            ("new.tmp", 2),
+            ("copied.tmp", 4),
+            ("future.tmp", 8),
+            ("unreadable.tmp", 16),
+            (r"old\a\b\c.tmp", 32),
+            (r"live\a\b\c.tmp", 64),
+            (r"denied\a.tmp", 128),
+            ("edge.tmp", 256),
+        ] {
+            b.file(&format!(r"{LOCAL}\Temp\{name}"), mib * MIB);
+        }
+        let tree = b.finish();
+        let old = Some((48, 48));
+        let report = run_dated(
+            &tree,
+            &[
+                ("new.tmp", Some((0, 0))),
+                // Copied now from an old file: the write date is the old one.
+                ("copied.tmp", Some((0, 900))),
+                ("future.tmp", Some((48, -5))),
+                ("unreadable.tmp", None),
+                ("edge.tmp", Some((25, 25))),
+                (r"old\a", old),
+                (r"old\a\b", old),
+                (r"old\a\b\c.tmp", old),
+                (r"live\a", old),
+                (r"live\a\b", old),
+                (r"live\a\b\c.tmp", Some((48, 1))),
+                (r"denied\a.tmp", None),
+            ],
+        );
+        let temp = find(&report, "user-temp")[0];
+        let mut kept: Vec<String> = temp
+            .recent_entries
+            .iter()
+            .map(|n| tree.name_lossy(*n))
+            .collect();
+        kept.sort();
+        assert_eq!(
+            kept,
+            [
+                "copied.tmp",
+                "denied",
+                "future.tmp",
+                "live",
+                "new.tmp",
+                "unreadable.tmp"
+            ]
+        );
+        assert_eq!(temp.freeable_bytes(), (1 + 32 + 256) * MIB);
+        let index = index_of(&report, "user-temp");
+        let (roots, left_out) = report
+            .plan_layout(&[index])
+            .estimate_inputs(&report.candidates);
+        let plan = estimate_plan(&tree, &roots, &FakeLinks::default(), &left_out, &mut |_| {});
+        assert_eq!(plan[0].on_disk, temp.freeable_bytes(), "the plan agrees");
+    }
+
+    /// REQ-003: with nothing left to clean the row is not offered; what another rule or the
+    /// protected list explains still is.
+    #[test]
+    fn req003_a_temp_folder_with_only_recent_entries_is_not_offered() {
+        let mut b = Builder::new(r"C:\");
+        b.file(&format!(r"{LOCAL}\Temp\new.tmp"), MIB);
+        b.file(&format!(r"{LOCAL}\Temp\wsl-crashes\a.dmp"), 2 * MIB);
+        let tree = b.finish();
+        let now = Some((0, 0));
+        let report = run_dated(&tree, &[("new.tmp", now), ("wsl-crashes", now)]);
+        assert!(find(&report, "user-temp").is_empty());
+        let crashes = find(&report, "wsl-crashes")[0];
+        assert_eq!(
+            (crashes.freeable_bytes(), crashes.nested_in),
+            (2 * MIB, None)
+        );
+
+        let mut b = Builder::new(r"C:\");
+        b.file(&format!(r"{LOCAL}\Temp\.git\a.pack"), MIB);
+        let report = run_dated(&b.finish(), &[]);
+        let temp = find(&report, "user-temp")[0];
+        assert!(temp.protected_inside && temp.freeable_bytes() == 0);
+    }
+
+    /// Another rule that designates a recent folder cleans it on its own, counted once.
+    #[test]
+    fn req003_a_recent_folder_with_its_own_rule_is_not_part_of_temp() {
+        let tree = nested_tree();
+        let report = run_dated(&tree, &[("wsl-crashes", Some((0, 0)))]);
+        let outer = index_of(&report, "user-temp");
+        let inner = index_of(&report, "wsl-crashes");
+        assert_eq!(report.candidates[outer].freeable_bytes(), 10 * MIB);
+        assert_eq!(report.candidates[inner].freeable_bytes(), 30 * MIB);
+        assert_eq!(report.candidates[inner].nested_in, None);
+        let layout = report.plan_layout(&[outer, inner]);
+        assert!(layout.contained.is_empty(), "both run");
+        let (roots, left_out) = layout.estimate_inputs(&report.candidates);
+        let plan = estimate_plan(&tree, &roots, &FakeLinks::default(), &left_out, &mut |_| {});
+        assert_eq!(plan.iter().map(|e| e.on_disk).sum::<u64>(), 40 * MIB);
+        assert_eq!(plan[0].on_disk, 10 * MIB);
+    }
+
+    #[test]
+    fn req003_the_users_exclusions_do_not_bring_recent_entries_back() {
+        use spacewise_rules::exclusions::{ExclusionSet, apply_to_report};
+        use spacewise_rules::normalize::NoShortNames;
+
+        let mut b = Builder::new(r"C:\");
+        b.file(&format!(r"{LOCAL}\Temp\old.tmp"), MIB);
+        b.file(&format!(r"{LOCAL}\Temp\new.tmp"), 2 * MIB);
+        b.file(&format!(r"{LOCAL}\Temp\mine\a.tmp"), 4 * MIB);
+        let tree = b.finish();
+        let report = run_dated(&tree, &[("new.tmp", Some((0, 0)))]);
+        let env = MapEnv::new(ENV);
+        let exclusions = ExclusionSet::compile(
+            &[format!(r"C:\{LOCAL}\Temp\mine")],
+            &env,
+            &UnicodeUpCase,
+            &NoShortNames,
+        )
+        .unwrap();
+        let report = apply_to_report(
+            report,
+            &tree,
+            &exclusions,
+            &UnicodeUpCase,
+            &NoShortNames,
+            &FakeLinks::default(),
+        );
+        assert_eq!(find(&report, "user-temp")[0].freeable_bytes(), MIB);
+    }
+}
+
+// ---- REQ-006: Steam downloads without a game ----------------------------------------------
+
+fn steam_report(files: &[&str], steamapps: NodeFlags) -> Vec<String> {
+    let mut b = Builder::new(r"C:\");
+    let library = r"Program Files (x86)\Steam";
+    let parent = b.dir(library);
+    let id =
+        b.b.add(
+            Some(parent),
+            &w("steamapps"),
+            NodeInfo {
+                flags: NodeFlags::DIR.with(steamapps),
+                ..NodeInfo::default()
+            },
+        )
+        .unwrap();
+    b.dirs.insert(format!(r"{library}\steamapps"), id);
+    for file in files {
+        b.file(&format!(r"{library}\steamapps\{file}"), MIB);
+    }
+    let report = run(&b.finish(), VolumeClass::Fixed);
+    find(&report, "steam-downloading")
+        .iter()
+        .map(|c| c.path.rsplit('\\').next().unwrap().to_owned())
+        .collect()
+}
+
+#[test]
+fn req006_only_steam_downloads_without_a_game_are_proposed() {
+    let files = [
+        r"downloading\570\a.bin",
+        r"downloading\730\a.bin",
+        r"downloading\temp\a.bin",
+        r"downloading\state_570_571.patch",
+        r"downloading\440",
+        "AppManifest_730.ACF",
+    ];
+    assert_eq!(steam_report(&files, NodeFlags::NONE), ["570"]);
+    for mark in [
+        NodeFlags::UNREADABLE,
+        NodeFlags::TRUNCATED,
+        NodeFlags::NOT_ENTERED,
+    ] {
+        assert!(steam_report(&files, mark).is_empty(), "{mark:?}");
+    }
+}
+
+/// REQ-007: the local history of an IDE next to its caches is never reached.
+#[test]
+fn req007_jetbrains_local_history_is_not_reached() {
+    let mut b = Builder::new(r"C:\");
+    for folder in ["caches", "index", "LocalHistory", "plugins", "projects"] {
+        b.file(
+            &format!(r"{LOCAL}\JetBrains\WebStorm2025.3\{folder}\a.bin"),
+            MIB,
+        );
+    }
+    let report = run(&b.finish(), VolumeClass::Fixed);
+    let mut found: Vec<&str> = find(&report, "jetbrains-caches")
+        .iter()
+        .map(|c| c.path.rsplit('\\').next().unwrap())
+        .collect();
+    found.sort_unstable();
+    assert_eq!(found, ["caches", "index"]);
 }

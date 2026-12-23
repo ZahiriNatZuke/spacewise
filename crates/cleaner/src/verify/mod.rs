@@ -7,7 +7,8 @@
 //! 2. checks its Authenticode signature with `WinVerifyTrust` (revocation from the local cache
 //!    only) against the expected publisher, or, when unsigned, its SHA-256 against the table;
 //! 3. for `npm`/`pnpm`/`yarn`/`pip`, verifies the whole package file by file ([`package`]),
-//!    including the corepack cache ([`corepack`]);
+//!    including the corepack cache ([`corepack`]), and for a standalone `pnpm.exe` the `dist` it
+//!    loads its code from;
 //! 4. refuses folders the current user can write ([`acl`]);
 //! 5. returns one of three states: `Verified`, `Unknown { reason }` (with the SHA-256 that a manual
 //!    approval would cover) or `Untrusted { reason }`. Nothing but `Verified` is ever launched.
@@ -35,7 +36,10 @@ use self::approvals::ApprovalStore;
 use self::final_path::{HeldFile, open_final};
 use self::hash::{Digest, hex, sha256_bytes, sha256_file};
 use self::known::KnownTools;
-use self::package::{PackageOrigin, PackageSpec, recheck, verify_js_package, verify_pip};
+use self::package::{
+    PackageOrigin, PackageSpec, Standalone, recheck, verify_js_package, verify_pip,
+    verify_standalone,
+};
 use self::publishers::{ExeExpectation, expectation, package_key};
 
 /// Reason given when a valid signature of the expected publisher has unverifiable revocation.
@@ -392,11 +396,7 @@ impl<'a> Verifier<'a> {
             );
         }
         let digest = sha256_file(&held.file).ok();
-        let exe_name = held
-            .final_path
-            .file_name()
-            .map(|n| n.to_string_lossy().into_owned())
-            .unwrap_or_default();
+        let exe_name = file_name(&held.final_path);
         let class = classify(&self.trust.check(&held.final_path, &held.file));
         let v = exe_verdict(
             &class,
@@ -407,6 +407,12 @@ impl<'a> Verifier<'a> {
         );
         (v, Some(held), digest)
     }
+}
+
+fn file_name(path: &Path) -> String {
+    path.file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_default()
 }
 
 fn package_root(script: &Path) -> Option<PathBuf> {
@@ -479,12 +485,34 @@ impl ToolVerifier for Verifier<'_> {
                     verdict = verdict.and(Verdict::Untrusted(reason::make("no_site_packages", &[])))
                 }
             },
+            (LaunchForm::Exe { .. }, _) => {
+                if let (false, ToolId::Pnpm, ExeExpectation::Table(key), Some(exe_digest)) = (
+                    matches!(verdict, Verdict::Untrusted(_)),
+                    tool.tool,
+                    expectation(tool.tool, tool.form),
+                    exe_digest,
+                ) {
+                    let exe = Standalone {
+                        dir: final_dir.clone(),
+                        exe_name: file_name(&held.final_path),
+                        exe_digest,
+                        key: key.to_owned(),
+                    };
+                    if let Some(r) = verify_standalone(&exe, self.table) {
+                        package_spec = Some(PackageSpec::Standalone(exe));
+                        verdict = verdict.and(r.verdict);
+                        list_digest = r.list_digest;
+                        package_hold = r.hold;
+                    }
+                }
+            }
             _ => {}
         }
-        // The hash shown and approved: the executable's, or for packages the SHA-256 of
+        // The hash shown and approved: the executable's, or for packages (and an executable with
+        // its `dist`) the SHA-256 of
         // `exe\t<sha256 of the exe>\npackage\t<sha256 of the canonical list>\n`.
         let digest = match (tool.form, exe_digest, list_digest) {
-            (LaunchForm::Exe { .. }, d, _) => d,
+            (LaunchForm::Exe { .. }, d, None) if package_spec.is_none() => d,
             (_, Some(e), Some(l)) => {
                 sha256_bytes(format!("exe\t{}\npackage\t{}\n", hex(&e), hex(&l)).as_bytes()).ok()
             }

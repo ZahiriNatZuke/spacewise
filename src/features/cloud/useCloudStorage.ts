@@ -27,6 +27,8 @@ export function useCloudStorage() {
   const [error, setError] = useState<string | null>(null);
   // 0: la medida de la sesión; cada «Volver a medir» la repite.
   const [round, setRound] = useState(0);
+  // Last round that answered: while it lags behind, a new measurement is on its way.
+  const [answered, setAnswered] = useState(0);
 
   useEffect(() => {
     let alive = true;
@@ -35,9 +37,12 @@ export function useCloudStorage() {
         if (!alive) return;
         setData(dto);
         setError(null);
+        setAnswered(round);
       },
       (e: unknown) => {
-        if (alive) setError(reasonOf(e));
+        if (!alive) return;
+        setError(reasonOf(e));
+        setAnswered(round);
       },
     );
     return () => {
@@ -46,9 +51,9 @@ export function useCloudStorage() {
   }, [api, round]);
 
   const remeasure = () => {
-    setData(null);
+    // The figures stay on screen while they are measured again (REQ-040).
     setError(null);
     setRound((r) => r + 1);
   };
-  return { data, error, remeasure };
+  return { data, error, measuring: answered !== round, remeasure };
 }

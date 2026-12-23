@@ -40,6 +40,10 @@ struct FakeHelper {
     unreadable: bool,
     root: PathBuf,
     calls: Calls,
+    /// File that somebody creates while Windows waits for the answer.
+    created_on_open: Option<PathBuf>,
+    /// File that somebody creates while the first rule runs.
+    created_on_rule: Option<PathBuf>,
 }
 
 impl FakeHelper {
@@ -52,8 +56,15 @@ impl FakeHelper {
             unreadable: false,
             root: cx.tree.root().to_owned(),
             calls: Calls::default(),
+            created_on_open: None,
+            created_on_rule: None,
         }
     }
+}
+
+fn create(file: &Path) {
+    fs::create_dir_all(file.parent().unwrap()).unwrap();
+    fs::write(file, b"x").unwrap();
 }
 
 struct FakeSession {
@@ -63,6 +74,7 @@ struct FakeSession {
     unreadable: bool,
     root: PathBuf,
     calls: Calls,
+    created_on_rule: Option<PathBuf>,
 }
 
 impl Elevation for FakeHelper {
@@ -75,12 +87,16 @@ impl Elevation for FakeHelper {
         if self.declined {
             return Err(HelperError::Declined);
         }
+        if let Some(file) = &self.created_on_open {
+            create(file);
+        }
         Ok(Box::new(FakeSession {
             reports: std::mem::take(&mut self.reports.lock().unwrap()),
             gap: self.gap,
             unreadable: self.unreadable,
             root: self.root.clone(),
             calls: Arc::clone(&self.calls),
+            created_on_rule: self.created_on_rule.clone(),
         }))
     }
 }
@@ -108,6 +124,9 @@ impl FakeSession {
 impl ElevatedSession for FakeSession {
     fn run_rule(&mut self, rule_id: &str) -> Result<RuleReport, HelperError> {
         self.calls.lock().unwrap().push(format!("rule {rule_id}"));
+        if let Some(file) = self.created_on_rule.take() {
+            create(&file);
+        }
         self.reports.pop_front().expect("a scripted report")
     }
 
@@ -216,8 +235,10 @@ fn req093_an_admin_rule_runs_after_the_dialog_and_is_logged() {
     let shown = cx.dialog.shown.lock().unwrap();
     assert!(shown[0].content.contains("no pasa por la Papelera"));
     assert!(shown[0].checkbox.is_none());
-    let log = oplog_lines(&cx);
-    assert_eq!(log.len(), 1);
+    let mut log = oplog_lines(&cx);
+    assert_eq!(log.len(), 2, "its start and its end");
+    let start = log.remove(0);
+    assert_eq!(start["result"], "elevated_rule_started");
     assert_eq!(log[0]["rule"], "wer-reports");
     let since = cleaned::get_cleaned_since(&cx.state, scan_id).expect("since");
     assert_eq!((since.ids, since.bytes), (vec![wer.id], 40_960));
@@ -329,7 +350,24 @@ fn req092_a_lost_helper_is_asked_nothing_else() {
     assert!(done.items.iter().all(|i| i.result == "failed"));
     // It may have deleted something before it was lost: never "nothing was deleted".
     assert_ne!(done.gain.kind, "none");
-    assert_eq!(oplog_lines(&cx).len(), 2);
+    let lines: Vec<(String, String)> = oplog_lines(&cx)
+        .iter()
+        .map(|l| {
+            (
+                l["rule"].as_str().unwrap().to_owned(),
+                l["result"].as_str().unwrap().to_owned(),
+            )
+        })
+        .collect();
+    let line = |rule: &str, result: &str| (rule.to_owned(), result.to_owned());
+    assert_eq!(
+        lines,
+        [
+            line("wer-reports", "elevated_rule_started"),
+            line("wer-reports", "failed"),
+            line("docker-vhdx", "failed"),
+        ]
+    );
 }
 
 #[test]
@@ -525,4 +563,102 @@ fn req094_the_saved_elevated_scan_is_the_base_of_the_next_one() {
     );
     let saved = persist::read_header(&file).expect("saved");
     assert_eq!(saved.meta.last_usn, Some(END.next_usn));
+}
+
+/// Audit 0.8.1, REQ-019: the app may die while the helper goes on alone. What was started is in the
+/// log before the helper is asked, and nobody takes that line for something cleaned.
+#[test]
+fn req019_a_rule_cut_half_way_leaves_its_start_and_counts_as_nothing() {
+    let (cx, _calls) = with_helper(cx(vec![YES]), |_| {});
+    let scan_id = scan(&cx, "C");
+    let id = candidate(&cx, scan_id, "wer-reports");
+    // The double has no answer scripted: it panics in the middle of the rule.
+    let cut = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        run_elevated_rules(&cx.state, scan_id, &[id], &|_| ())
+    }));
+    assert!(cut.is_err());
+    let log = oplog_lines(&cx);
+    assert_eq!(log.len(), 1);
+    assert_eq!(log[0]["rule"], "wer-reports");
+    assert_eq!(log[0]["result"], "elevated_rule_started");
+    assert_eq!(log[0]["size"], 0);
+
+    let since = cleaned::get_cleaned_since(&cx.state, scan_id).expect("since");
+    assert!(since.ids.is_empty() && since.bytes == 0);
+    assert_eq!(
+        cleaned::since(&cx.state, &cx.state.platform.volumes(), 'C', 0),
+        (0, 0)
+    );
+    let history = get_oplog(&cx.state, None, 0, 100).expect("page");
+    assert_eq!((history.total, history.runs.len()), (0, 0));
+}
+
+/// Security review: the helper deletes for good, and the scan in memory does not know what was
+/// created since. The folders of the rule are read again before asking for permission.
+#[test]
+fn req001_an_admin_rule_stops_for_an_excluded_folder_created_after_the_scan() {
+    let (cx, calls) = with_helper(cx(vec![YES, YES]), |h| {
+        h.reports = Mutex::new(VecDeque::from([Ok(report(RuleOutcome::Done, 40_960))]));
+    });
+    let scan_id = scan(&cx, "C");
+    let id = candidate(&cx, scan_id, "wer-reports");
+    let new = format!(r"{WER}\nuevo");
+    cx.state.lock_settings().settings.exclusions =
+        vec![cx.tree.root().join(&new).to_string_lossy().into_owned()];
+    // Excluded but not there yet: nothing to keep. Then it is created.
+    cx.tree
+        .file(&format!(r"{new}\informe.wer"), b"x")
+        .expect("file");
+    let err = run_elevated_rules(&cx.state, scan_id, &[id], &|_| ()).expect_err("excluded");
+    assert_eq!(err.code, ErrorCode::Rejected);
+    assert!(asked(&calls).is_empty(), "nobody was asked for permission");
+    assert!(oplog_lines(&cx).is_empty());
+
+    fs::remove_dir_all(cx.tree.root().join(&new)).expect("remove");
+    let done = run_elevated_rules(&cx.state, scan_id, &[id], &|_| ()).expect("run");
+    assert_eq!(done.items[0].result, "done");
+}
+
+/// Security review: the prompt of Windows may wait for minutes, and each rule too. What was created
+/// meanwhile is seen before the helper is asked to delete.
+#[test]
+fn req001_an_admin_rule_stops_for_an_excluded_folder_created_while_it_waited() {
+    let two = |h: &mut FakeHelper| {
+        let done = || Ok(report(RuleOutcome::Done, 40_960));
+        h.reports = Mutex::new(VecDeque::from([done(), done()]));
+    };
+    let new = format!(r"{WER}\nuevo");
+    let exclude = |cx: &Cx| {
+        cx.state.lock_settings().settings.exclusions =
+            vec![cx.tree.root().join(&new).to_string_lossy().into_owned()];
+    };
+    let file = |h: &FakeHelper| Some(h.root.join(&new).join("informe.wer"));
+
+    let (cx, calls) = with_helper(cx(vec![YES]), |h| {
+        two(h);
+        h.created_on_open = file(h);
+    });
+    let scan_id = scan(&cx, "C");
+    let id = candidate(&cx, scan_id, "wer-reports");
+    exclude(&cx);
+    let err = run_elevated_rules(&cx.state, scan_id, &[id], &|_| ()).expect_err("excluded");
+    assert_eq!(err.code, ErrorCode::Rejected);
+    assert_eq!(
+        asked(&calls).len(),
+        1,
+        "only the prompt: {:?}",
+        asked(&calls)
+    );
+
+    let (cx, calls) = with_helper(super::cx(vec![YES]), |h| {
+        two(h);
+        h.created_on_rule = file(h);
+    });
+    let scan_id = scan(&cx, "C");
+    let ids = ["docker-vhdx", "wer-reports"].map(|rule| candidate(&cx, scan_id, rule));
+    exclude(&cx);
+    let done = run_elevated_rules(&cx.state, scan_id, &ids, &|_| ()).expect("run");
+    let results: Vec<&str> = done.items.iter().map(|i| i.result).collect();
+    assert_eq!(results, ["done", "failed"]);
+    assert_eq!(asked(&calls).len(), 2, "{:?}", asked(&calls));
 }

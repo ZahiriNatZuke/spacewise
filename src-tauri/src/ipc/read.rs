@@ -494,7 +494,8 @@ pub fn get_node(
 }
 
 /// Like [`get_node`]; with `small`, the children are the ones the pruning groups (largest first,
-/// up to `SMALL_LIST_MAX`), each as a leaf, so the UI can list and open them.
+/// up to `SMALL_LIST_MAX`), each as a leaf, so the UI can list and open them. That list has no
+/// levels: its `depth` is ignored.
 ///
 /// # Errors
 /// The same as [`get_node`].
@@ -506,6 +507,7 @@ pub fn get_node_view(
     small: bool,
 ) -> IpcResult<ExplorerView> {
     let depth = depth
+        .filter(|_| !small)
         .map(|d| validate::in_range("depth", d, validate::MIN_DEPTH, validate::MAX_DEPTH))
         .transpose()?;
     let loaded = state.hub.loaded(scan_id)?;

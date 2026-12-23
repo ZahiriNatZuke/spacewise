@@ -385,6 +385,7 @@ fn candidate(tree: &Tree, rule: &str, node: NodeId, actionability: Actionability
         protected_inside: false,
         protected_entries: Vec::new(),
         excluded_entries: Vec::new(),
+        recent_entries: Vec::new(),
         nested_in: None,
     }
 }

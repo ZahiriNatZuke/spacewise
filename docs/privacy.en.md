@@ -26,6 +26,7 @@ Everything is stored in `%LOCALAPPDATA%\Spacewise\` (for example, `C:\Users\user
 | Allowed tools | Remember which programs you gave permission to: path, SHA-256 hash and date | `%LOCALAPPDATA%\Spacewise\` | Until you remove the permission or delete the data |
 | Operation log | Know what was sent to the Recycle Bin or deleted, so it can be restored | `%LOCALAPPDATA%\Spacewise\` | Until deleted; rotated by size |
 | Error reports not sent yet | Show you what failed and ask whether to send it | `%LOCALAPPDATA%\Spacewise\reports\` | Until you answer; 5 at most |
+| Scheduled cleanups: your tasks, their results and history, and the list you approved for each one | Run only what you approved and show what happened | `%LOCALAPPDATA%\Spacewise\scheduled\` | Until you delete the data; the last 5 results of each task |
 | App diagnostics (`spacewise.log`) | Help find errors | `%LOCALAPPDATA%\Spacewise\logs\` | Rotated: 10 MB per file, 5 files |
 | CLI diagnostics (`spacewise-cli.log`) | The same, for the command line | `%LOCALAPPDATA%\Spacewise\logs\` | Rotated: 10 MB per file, 5 files |
 
@@ -45,6 +46,8 @@ Notes on this data:
   valid it is not shown and the next scan starts a new one. "Delete local data" removes it.
 - **File paths appear in the operation log**, because without them nothing can be restored. That log never leaves
   your machine.
+- **Scheduled cleanups keep file paths too:** the approved list of a task has the path of every item you approved. It
+  stays in `scheduled\` and never leaves your machine. "Delete local data" removes it.
 - **Diagnostic logs are sanitized before they are written**: your user name, the computer name and the domain are
   replaced, and anything that looks like a token or a secret is hidden. Even so, review them before you share them.
 - **The data does not contain passwords or keys.** If you find one, report it as explained in
@@ -114,7 +117,7 @@ their contents, and nothing leaves the computer. If you do not want to keep them
    happens to the Spacewise scheduled tasks in Windows: the installed version removes them, and the portable one removes
    only those that run that same copy.
 3. To remove the app completely, uninstall it from Windows «Apps». Uninstalling also removes your user's scheduled
-   tasks.
+   tasks; if you also tick the box to delete the app data, the installed version empties `%LOCALAPPDATA%\Spacewise\`.
 
 ## What we do not do
 

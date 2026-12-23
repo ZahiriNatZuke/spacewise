@@ -31,8 +31,8 @@ pub struct PlanSource {
     scan_id: u64,
     roots: Vec<PlanRoot>,
     left_out: HashSet<NodeId>,
-    /// Per item: the entries inside that stay, and whether the user excluded them.
-    kept: Vec<Vec<(NodeId, bool)>>,
+    /// Per item: the entries inside that stay, and why.
+    kept: Vec<Vec<(NodeId, Why)>>,
 }
 
 impl PlanSource {
@@ -48,18 +48,18 @@ impl PlanSource {
         let kept = items
             .iter()
             .map(|c| {
-                let protected: HashSet<NodeId> = c.protected_entries.iter().copied().collect();
-                let mut all: Vec<(NodeId, bool)> = protected
-                    .iter()
-                    .map(|node| (*node, false))
-                    .chain(
-                        c.excluded_entries
-                            .iter()
-                            .filter(|node| !protected.contains(node))
-                            .map(|node| (*node, true)),
-                    )
-                    .collect();
-                all.sort_unstable();
+                // An entry kept for several reasons is listed once, with the first of them.
+                let mut seen: HashSet<NodeId> = HashSet::new();
+                let mut all: Vec<(NodeId, Why)> = [
+                    (&c.protected_entries, Why::Protected),
+                    (&c.excluded_entries, Why::Excluded),
+                    (&c.recent_entries, Why::Recent),
+                ]
+                .into_iter()
+                .flat_map(|(nodes, why)| nodes.iter().map(move |node| (*node, why)))
+                .filter(|(node, _)| seen.insert(*node))
+                .collect();
+                all.sort_unstable_by_key(|(node, _)| *node);
                 all
             })
             .collect();
@@ -78,6 +78,7 @@ impl PlanSource {
 enum Why {
     Protected,
     Excluded,
+    Recent,
     Cloud,
     Unreadable,
     Shared,
@@ -89,6 +90,7 @@ impl Why {
         match self {
             Self::Protected => "protected",
             Self::Excluded => "excluded",
+            Self::Recent => "recent",
             Self::Cloud => "cloud",
             Self::Unreadable => "unreadable",
             Self::Shared => "shared",
@@ -153,12 +155,7 @@ impl Listing {
             };
             add(file.node, file.bytes, why);
         });
-        for &(node, excluded) in source.kept.get(item).into_iter().flatten() {
-            let why = if excluded {
-                Why::Excluded
-            } else {
-                Why::Protected
-            };
+        for &(node, why) in source.kept.get(item).into_iter().flatten() {
             add(node, 0, Some(why));
         }
 
@@ -237,12 +234,12 @@ pub struct PlanFileDto {
     /// Folder inside the item, `""` for the item itself.
     pub folder: String,
     pub name: String,
-    /// A whole folder that stays (protected or excluded), not a file.
+    /// A whole folder that stays (protected, excluded or recent), not a file.
     pub dir: bool,
     /// Bytes it adds to the figure of the item.
     pub bytes: u64,
-    /// Why it adds nothing: `protected`, `excluded`, `cloud`, `unreadable`, `shared` (another name
-    /// of the file stays outside) or `same_file` (another name already has its bytes).
+    /// Why it adds nothing: `protected`, `excluded`, `recent`, `cloud`, `unreadable`, `shared`
+    /// (another name of the file stays outside) or `same_file` (another name already has its bytes).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub why: Option<&'static str>,
 }
@@ -358,6 +355,73 @@ mod tests {
     use spacewise_scanner::tree::{NodeFlags, NodeInfo, ROOT, TreeBuilder};
 
     use super::*;
+
+    /// Audit 0.8.1, REQ-003: what stays for being recent is listed with its own reason, and an
+    /// entry kept for several reasons is listed once.
+    #[test]
+    fn an_entry_kept_for_being_recent_says_so() {
+        use spacewise_rules::model::{Method, Risk};
+        use spacewise_rules::policy::Actionability;
+
+        let name = |text: &str| text.encode_utf16().collect::<Vec<u16>>();
+        let mut builder = TreeBuilder::new();
+        let dir = NodeInfo {
+            flags: NodeFlags::DIR,
+            ..NodeInfo::default()
+        };
+        builder.add(None, &name("C:\\"), dir).unwrap();
+        let mut add = |text: &str| {
+            let info = NodeInfo {
+                on_disk: 10,
+                ..NodeInfo::default()
+            };
+            builder.add(Some(ROOT), &name(text), info).unwrap()
+        };
+        let nodes: Vec<NodeId> = ["old", "new", "kept", "both"].map(&mut add).into();
+        let tree = builder.finish();
+        let candidate = Candidate {
+            rule_id: "user-temp".to_owned(),
+            node: ROOT,
+            path: "C:\\".to_owned(),
+            risk: Risk::Safe,
+            method: Method::Recycle,
+            regenerates: true,
+            actionability: Actionability::Executable,
+            preselected: false,
+            permanent_delete_allowed: false,
+            estimate: Estimate::default(),
+            contents_only: true,
+            protected_inside: false,
+            protected_entries: Vec::new(),
+            excluded_entries: vec![nodes[2], nodes[3]],
+            recent_entries: vec![nodes[1], nodes[3]],
+            nested_in: None,
+        };
+        let root = PlanRoot {
+            node: ROOT,
+            tool: false,
+        };
+        let left_out: HashSet<NodeId> = nodes[1..].iter().copied().collect();
+        let inputs = (vec![root], left_out);
+        let (source, _) = PlanSource::new(1, &tree, &OneLink, inputs, &[&candidate]);
+        let listing = Listing::build((PlanId::from_ui("p"), 0), &tree, &source, &OneLink);
+        let mut rows: Vec<(String, Option<&str>)> = listing
+            .rows
+            .iter()
+            .map(|r| (tree.name_lossy(r.node), r.why.map(Why::token)))
+            .collect();
+        rows.sort();
+        let row = |name: &str, why| (name.to_owned(), why);
+        assert_eq!(
+            rows,
+            [
+                row("both", Some("excluded")),
+                row("kept", Some("excluded")),
+                row("new", Some("recent")),
+                row("old", None)
+            ]
+        );
+    }
 
     struct OneLink;
 

@@ -87,7 +87,7 @@ export function CloudFigures({
 export function CloudScreen({ drive }: { drive: DriveDto }) {
   const { api, state, cloudScan } = useApp();
   const { t, bytes } = useI18n();
-  const { data, error, remeasure } = useCloudStorage();
+  const { data, error, measuring, remeasure } = useCloudStorage();
   const [showMap, setShowMap] = useState(false);
   const [openError, setOpenError] = useState<string | null>(null);
   const ref = useRef<HTMLDivElement>(null);
@@ -117,8 +117,9 @@ export function CloudScreen({ drive }: { drive: DriveDto }) {
 
   const progress = scanning && (
     <div className="settings-row">
-      <p role="status">
-        {t('cloud.map.reading')}
+      <p>
+        {/* Only the phase is announced; the count changes several times a second (REQ-046). */}
+        <span role="status">{t('cloud.map.reading')}</span>
         {scan.status === 'scanning' &&
           scan.progress !== null &&
           ` ${t('cloud.map.found', { count: scan.progress.entries })}`}
@@ -192,6 +193,7 @@ export function CloudScreen({ drive }: { drive: DriveDto }) {
             </p>
           </>
         )}
+        {measuring && data !== null && <p role="status">{t('cloud.screen.measuring')}</p>}
         {(error !== null || data !== null) && (
           <button type="button" className="link-btn" onClick={remeasure}>
             {t('cloud.remeasure')}

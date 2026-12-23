@@ -1,5 +1,5 @@
 import { Loader } from '../../components/Loader';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 
 import { memoryScanId, useApp } from '../../app/state';
 import { StateMessage } from '../../components/StateMessage';
@@ -152,9 +152,20 @@ export function SummaryScreen({
       .catch(() => undefined);
   };
   const firstDrive = drive !== undefined && canScan(drive) ? drive : drives.find(canScan);
+  // The button that starts an analysis goes away with it: the focus moves to «Cancel» (REQ-045).
+  const cancelButton = useRef<HTMLButtonElement>(null);
+  const followScan = useRef(false);
   const startScan = (asAdmin: boolean) => {
-    if (drive !== undefined && canScan(drive)) scan.start(drive.letter, asAdmin);
+    if (drive === undefined || !canScan(drive)) return;
+    followScan.current = true;
+    scan.start(drive.letter, asAdmin);
   };
+  useEffect(() => {
+    if (!followScan.current || scanState.status === 'starting') return;
+    if (scanState.status === 'scanning') cancelButton.current?.focus();
+    // Anything else means it did not start or is over: the focus is not moved later.
+    if (scanState.status !== 'idle') followScan.current = false;
+  }, [scanState.status]);
 
   // Un escaneo que acabó mientras se miraba otra unidad se recoge al abrir la suya.
   useEffect(() => {
@@ -326,6 +337,7 @@ export function SummaryScreen({
             closeWelcome();
             if (firstDrive === undefined) return;
             selectDrive(firstDrive.letter);
+            followScan.current = true;
             scan.start(firstDrive.letter, false);
           }}
           onLater={closeWelcome}
@@ -381,6 +393,7 @@ export function SummaryScreen({
             </div>
             {scanState.status === 'scanning' ? (
               <button
+                ref={cancelButton}
                 type="button"
                 className="disk-scan"
                 disabled={scanState.cancelling}

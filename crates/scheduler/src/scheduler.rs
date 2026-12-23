@@ -6,6 +6,7 @@
 
 use crate::definition::{TaskDefinition, validate_cli_path};
 use crate::error::Result;
+use std::collections::BTreeSet;
 use std::path::Path;
 
 /// Name of the shared Task Scheduler folder that holds the per-user Spacewise folders.
@@ -106,6 +107,8 @@ pub struct PathCorrection {
     pub corrected: Vec<String>,
     /// Ids whose action already pointed at the installed CLI.
     pub unchanged: Vec<String>,
+    /// Ids that point at another CLI and are not tasks of this copy (left untouched).
+    pub foreign: Vec<String>,
     /// Ids that could not be read (left untouched), with the reason.
     pub unreadable: Vec<(String, String)>,
     /// Ids whose rewrite failed (left as they were), with the reason. The others still ran.
@@ -113,7 +116,9 @@ pub struct PathCorrection {
 }
 
 /// Revalidates the CLI path of every Spacewise task of the user and rewrites those that differ
-/// from `installed_cli` (REQ-070). Only tasks inside the user's Spacewise folder are considered.
+/// from `installed_cli` (REQ-070). Only tasks inside the user's Spacewise folder are considered, and
+/// only the ones in `owned` (the ids of this copy's `tasks.json`) are rewritten: the folder also
+/// holds the tasks of a portable copy of the same user (REQ-018 of the 0.8.1 review).
 /// A rewritten task is rebuilt from its id and schedule with [`TaskDefinition::new`], so every
 /// other field returns to the fixed definition (T23 B6). One failure does not stop the others
 /// (T23 B4).
@@ -123,12 +128,14 @@ pub struct PathCorrection {
 pub fn correct_cli_paths(
     scheduler: &dyn TaskScheduler,
     installed_cli: &Path,
+    owned: &BTreeSet<String>,
 ) -> Result<PathCorrection> {
     validate_cli_path(installed_cli)?;
     let mut report = PathCorrection::default();
     for entry in scheduler.list()? {
         match entry.definition {
             Ok(def) if paths_equal(&def.command, installed_cli) => report.unchanged.push(entry.id),
+            Ok(_) if !owned.contains(&entry.id) => report.foreign.push(entry.id),
             Ok(def) => {
                 let rewrite = TaskDefinition::new(&def.id, installed_cli, def.schedule)
                     .and_then(|fresh| scheduler.upsert(&fresh));
@@ -143,18 +150,61 @@ pub fn correct_cli_paths(
     Ok(report)
 }
 
-fn paths_equal(a: &Path, b: &Path) -> bool {
-    let norm = |p: &Path| p.to_string_lossy().replace('/', "\\").to_lowercase();
+/// Whether two paths name the same file for the Task Scheduler: case, slash style and the `\\?\`
+/// prefix of a final path do not count.
+#[must_use]
+pub fn paths_equal(a: &Path, b: &Path) -> bool {
+    let norm = |p: &Path| {
+        let text = p.to_string_lossy().replace('/', "\\").to_lowercase();
+        text.strip_prefix(r"\\?\")
+            .map(str::to_owned)
+            .unwrap_or(text)
+    };
     norm(a) == norm(b)
 }
 
-/// What `spacewise-cli tasks remove-all` does: deletes only the user's Spacewise tasks and folder
-/// (and the shared folder when it is left empty).
+/// What the installed app and `spacewise-cli tasks remove-all` do: deletes the tasks of this copy,
+/// the ones that run `own_cli` or whose id is in `owned` (the ids of its `tasks.json`), and, when
+/// nothing is left, the user's folder (and the shared one when it is empty). The tasks of another
+/// copy of the same user stay and are a warning (REQ-018 of the 0.8.1 review).
 ///
 /// # Errors
-/// See [`TaskScheduler::remove_all`].
-pub fn remove_all(scheduler: &dyn TaskScheduler) -> Result<RemoveReport> {
-    scheduler.remove_all()
+/// The folder cannot be opened or listed (or is not trusted).
+pub fn remove_own(
+    scheduler: &dyn TaskScheduler,
+    own_cli: Option<&Path>,
+    owned: &BTreeSet<String>,
+) -> Result<RemoveReport> {
+    let mut report = RemoveReport::default();
+    let mut others = 0_usize;
+    for entry in scheduler.list()? {
+        let runs_own_cli = match (&entry.definition, own_cli) {
+            (Ok(def), Some(cli)) => paths_equal(&def.command, cli),
+            _ => false,
+        };
+        if !runs_own_cli && !owned.contains(&entry.id) {
+            others += 1;
+            continue;
+        }
+        match scheduler.delete(&entry.id) {
+            Ok(true) => report.deleted += 1,
+            Ok(false) => {}
+            Err(error) => report.failed.push((entry.id, error.to_string())),
+        }
+    }
+    if others > 0 {
+        report
+            .warnings
+            .push(format!("{others} task(s) of another copy were left"));
+    }
+    // Only an empty folder goes: a task that could not be deleted, or of another copy, keeps it.
+    if others == 0 && report.failed.is_empty() {
+        let folders = scheduler.remove_all()?;
+        report.deleted += folders.deleted;
+        report.failed.extend(folders.failed);
+        report.warnings.extend(folders.warnings);
+    }
+    Ok(report)
 }
 
 #[cfg(test)]

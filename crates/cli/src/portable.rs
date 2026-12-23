@@ -17,6 +17,11 @@ use crate::{Command, tasks};
 pub const REFUSAL: &str =
     "this is the portable version: scheduled tasks need the installed version; nothing was touched";
 
+/// Usage error of `data` in a portable copy (REQ-030): only the uninstaller of the installed
+/// version calls it.
+pub const DATA_REFUSAL: &str =
+    "this is the portable version: delete its data from the app; nothing was touched";
+
 /// Usage error of a scheduled run of a portable CLI that is not on a fixed drive (REQ-100).
 pub const NOT_ON_FIXED_DRIVE: &str = "this portable copy is not on a fixed drive: scheduled tasks only run from a fixed drive; nothing was touched";
 
@@ -29,6 +34,7 @@ pub fn refusal(command: &Command, installed: bool, on_fixed_drive: bool) -> Opti
     }
     match command {
         Command::Tasks { .. } => Some(REFUSAL),
+        Command::Data { .. } => Some(DATA_REFUSAL),
         Command::Clean(args) if args.task.is_some() && !on_fixed_drive => Some(NOT_ON_FIXED_DRIVE),
         _ => None,
     }
@@ -48,12 +54,13 @@ pub fn run_tasks(
     installed: bool,
     command: &tasks::TasksCommand,
     scheduler: &dyn TaskScheduler,
+    owner: &tasks::Owner,
     out: &mut dyn Write,
 ) -> Result<(), TasksFail> {
     if !installed {
         return Err(TasksFail::Usage(REFUSAL.to_owned()));
     }
-    tasks::run(command, scheduler, out).map_err(TasksFail::Failed)
+    tasks::run(command, scheduler, owner, out).map_err(TasksFail::Failed)
 }
 
 /// Why `tasks` did not complete.
@@ -84,11 +91,17 @@ mod tests {
         Cli::try_parse_from(full).expect("parses").command
     }
 
+    const CLI: &str = r"C:\Program Files\Spacewise\spacewise-cli.exe";
+
+    fn owner() -> tasks::Owner {
+        tasks::Owner::new(Some(CLI.into()), None)
+    }
+
     fn planted() -> FakeScheduler {
         let fake = FakeScheduler::new();
         let def = TaskDefinition::new(
             "uno",
-            Path::new(r"C:\Program Files\Spacewise\spacewise-cli.exe"),
+            Path::new(CLI),
             Schedule::Daily { hour: 3, minute: 0 },
         )
         .unwrap();
@@ -107,6 +120,21 @@ mod tests {
         assert_eq!(
             refusal(&parse(&["clean", "--task", "t1"]), false, false),
             Some(NOT_ON_FIXED_DRIVE)
+        );
+    }
+
+    /// REQ-030: a portable copy never clears a data folder.
+    #[test]
+    fn portable_refuses_data_clear() {
+        for fixed in [false, true] {
+            assert_eq!(
+                refusal(&parse(&["data", "clear", "--yes"]), false, fixed),
+                Some(DATA_REFUSAL)
+            );
+        }
+        assert_eq!(
+            refusal(&parse(&["data", "clear", "--yes"]), true, false),
+            None
         );
     }
 
@@ -148,7 +176,13 @@ mod tests {
     fn portable_tasks_remove_all_does_not_reach_the_scheduler() {
         let fake = planted();
         let mut out = Vec::new();
-        let result = run_tasks(false, &tasks::TasksCommand::RemoveAll, &fake, &mut out);
+        let result = run_tasks(
+            false,
+            &tasks::TasksCommand::RemoveAll,
+            &fake,
+            &owner(),
+            &mut out,
+        );
         assert_eq!(result, Err(TasksFail::Usage(REFUSAL.to_owned())));
         assert!(out.is_empty());
         assert_eq!(fake.names(OWN_FOLDER), vec!["uno".to_owned()]);
@@ -158,7 +192,14 @@ mod tests {
     fn installed_tasks_remove_all_runs() {
         let fake = planted();
         let mut out = Vec::new();
-        run_tasks(true, &tasks::TasksCommand::RemoveAll, &fake, &mut out).unwrap();
+        run_tasks(
+            true,
+            &tasks::TasksCommand::RemoveAll,
+            &fake,
+            &owner(),
+            &mut out,
+        )
+        .unwrap();
         assert!(!fake.has_folder(OWN_FOLDER));
     }
 

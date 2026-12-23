@@ -8,6 +8,7 @@ use std::sync::Arc;
 
 use serde::Serialize;
 use spacewise_cleaner::engine::CancelToken;
+use spacewise_cleaner::kept_inside::{KeptInside, excluded_in_pattern};
 use spacewise_cleaner::lock::CleanupGuard;
 use spacewise_cleaner::oplog::{OpAction, OpRecord};
 use spacewise_helper::client::HelperError;
@@ -27,7 +28,7 @@ use super::scan::{self, EventSink, ExclusionMatcher, Loaded, ScanMethod, require
 use super::validate;
 use crate::helper_client::{ElevatedSession, ElevationStatus};
 use crate::native_confirm::{self, ElevatedItem};
-use crate::state::AppState;
+use crate::state::{AppState, RunKind};
 
 /// The result of one rule.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -67,6 +68,10 @@ pub struct ElevatedReportDto {
     /// What the drive won, measured like in a normal cleanup (REQ-010 of 0.4).
     pub gain: GainDto,
 }
+
+/// Result token of the line written before the helper is asked to run a rule. If the app dies
+/// meanwhile the helper may go on alone, and this is the only trace: it says nothing was cleaned.
+pub const RULE_STARTED: &str = "elevated_rule_started";
 
 /// `plan_id` of the progress of an admin cleanup: it has no plan.
 pub const ADMIN_PLAN_ID: &str = "admin";
@@ -143,7 +148,7 @@ pub fn run_elevated_rules(
     if ids.is_empty() {
         return Err(IpcError::invalid("no se eligió ningún candidato"));
     }
-    let chosen = chosen_rules(state, scan_id, ids)?;
+    let (loaded, chosen) = chosen_rules(state, scan_id, ids)?;
     if clean::get_cleanup_busy(state)? {
         return Err(IpcError::busy("hay otra limpieza en curso"));
     }
@@ -157,12 +162,17 @@ pub fn run_elevated_rules(
         ));
     }
     let cancel = CancelToken::new();
-    let _slot = RunSlot::take(state, &cancel)?;
+    let _slot = RunSlot::take_as(state, RunKind::Elevated, &cancel)?;
     let drive = single_drive(&chosen);
     let free = || drive.and_then(|letter| state.platform.free_bytes(letter));
     clean::with_mutex(state, |guard| {
         let scope = Scope::rules(chosen.iter().map(|c| c.rule_id.clone()));
+        // Again, with the mutex held and right before asking Windows: the dialog may have been open
+        // for a while.
+        refuse_excluded_on_disk(state, &loaded, &chosen)?;
         let mut session = open(state, &scope)?;
+        // And once more: the prompt of Windows waits for as long as the person takes.
+        refuse_excluded_on_disk(state, &loaded, &chosen)?;
         let mut items = Vec::with_capacity(chosen.len());
         let mut lost = false;
         let count = |n: usize| u32::try_from(n).unwrap_or(u32::MAX);
@@ -185,7 +195,16 @@ pub fn run_elevated_rules(
             } else if cancel.is_cancelled() {
                 let report = RuleReport::new(Outcome::Nothing);
                 ElevatedRuleResultDto::new(&rule.rule_id, "cancelled", &report)
+            } else if at > 0
+                && let Err(error) =
+                    refuse_excluded_on_disk(state, &loaded, std::slice::from_ref(rule))
+            {
+                // The rules before it may have taken a while. Those are done: only this one stops.
+                tracing::warn!(%error, rule = %rule.rule_id, "regla de administrador no ejecutada");
+                let report = RuleReport::new(Outcome::Failed);
+                ElevatedRuleResultDto::new(&rule.rule_id, "failed", &report)
             } else {
+                log_start(state, guard, rule);
                 let report = session.run_rule(&rule.rule_id).unwrap_or_else(|error| {
                     tracing::warn!(%error, rule = %rule.rule_id, "el ayudante no respondió");
                     lost = true;
@@ -219,7 +238,11 @@ pub fn run_elevated_rules(
 
 /// The rules of the candidates, each once, in the order of the list. Only the live scan of this
 /// session can originate them (REQ-084).
-fn chosen_rules(state: &AppState, scan_id: u64, ids: &[u32]) -> IpcResult<Vec<Chosen>> {
+fn chosen_rules(
+    state: &AppState,
+    scan_id: u64,
+    ids: &[u32],
+) -> IpcResult<(Arc<Loaded>, Vec<Chosen>)> {
     let loaded = require_live_scan(state, scan_id)?;
     let report = loaded.report();
     let mut chosen: Vec<Chosen> = Vec::new();
@@ -254,7 +277,8 @@ fn chosen_rules(state: &AppState, scan_id: u64, ids: &[u32]) -> IpcResult<Vec<Ch
         ));
     }
     refuse_excluded_rules(state, &loaded, &chosen)?;
-    Ok(chosen)
+    refuse_excluded_on_disk(state, &loaded, &chosen)?;
+    Ok((loaded, chosen))
 }
 
 /// The drive of the rules, when all of them are on the same one.
@@ -304,6 +328,45 @@ fn refuse_excluded_rules(state: &AppState, loaded: &Loaded, chosen: &[Chosen]) -
     }
 }
 
+/// [`refuse_excluded_rules`] over the folders as they are on the disk now: the scan in memory does
+/// not know what was created since, and the helper deletes for good. A folder this user cannot read
+/// refuses the rule only when an exclusion could match something in it.
+fn refuse_excluded_on_disk(state: &AppState, loaded: &Loaded, chosen: &[Chosen]) -> IpcResult<()> {
+    let patterns = state.lock_settings().settings.exclusions.clone();
+    let excluded = loaded.exclusion_env.matcher(&patterns);
+    if excluded.is_empty() {
+        return Ok(());
+    }
+    let rules = load_embedded().map_err(|e| IpcError::failed(e.0))?;
+    let kept = scan::with_rule_resolver(
+        state.platform.as_ref(),
+        &loaded.settings,
+        |resolver, rule_env| {
+            let (upcase, short) = ((rule_env.upcase)(), (rule_env.short_names)());
+            chosen.iter().find_map(|c| {
+                let rule = rules.active().find(|r| r.id == c.rule_id)?;
+                rule.path_patterns
+                    .iter()
+                    .flat_map(|p| resolver.expand_drives(p))
+                    .filter_map(|pattern| resolver.resolve_display_only(&pattern).ok())
+                    .find_map(|m| {
+                        excluded_in_pattern(excluded.set(), upcase.as_ref(), short.as_ref(), &m)
+                    })
+                    .map(|why| (rule.name_es.clone(), why))
+            })
+        },
+    );
+    match kept {
+        None => Ok(()),
+        Some((name, KeptInside::Unreadable)) => Err(IpcError::rejected(format!(
+            "no se pudo comprobar si «{name}» limpiaría rutas que excluiste en Ajustes; no se ejecuta"
+        ))),
+        Some((name, _)) => Err(IpcError::rejected(format!(
+            "«{name}» limpiaría rutas que excluiste en Ajustes; no se ejecuta"
+        ))),
+    }
+}
+
 /// Whether `node` or anything below it is excluded.
 fn holds_excluded(tree: &Tree, node: NodeId, excluded: &ExclusionMatcher) -> bool {
     let mut pending = vec![node];
@@ -337,6 +400,17 @@ fn dialog_items(chosen: &[Chosen]) -> IpcResult<Vec<ElevatedItem>> {
             })
         })
         .collect()
+}
+
+fn log_start(state: &AppState, guard: &CleanupGuard<'_>, rule: &Chosen) {
+    let record = OpRecord {
+        rule_id: rule.rule_id.clone(),
+        path: rule.path.clone(),
+        ..OpRecord::note(RULE_STARTED, None)
+    };
+    if let Err(error) = state.backend.oplog().append(guard, &record) {
+        tracing::warn!(%error, "no se pudo anotar el inicio de una regla de administrador");
+    }
 }
 
 fn log(state: &AppState, guard: &CleanupGuard<'_>, rule: &Chosen, item: &ElevatedRuleResultDto) {

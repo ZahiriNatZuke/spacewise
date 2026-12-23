@@ -8,14 +8,19 @@
 //! revalidated by T14/T15 right before it acts.
 
 use std::collections::BTreeSet;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::SystemTime;
+
+use spacewise_rules::protected::ProcessEnv;
+use spacewise_rules::recent::KeepRecent;
 
 use crate::command::{CommandError, RunExpectation, RunOutcome, Runner};
-use crate::decide::{Order, Requested};
+use crate::decide::{self, Order, Requested};
 use crate::delete::{CleanOutcome, clean_item};
 use crate::dry_run::{CleanReport, ItemReport, ItemResult};
+use crate::kept_inside::{KeptInside, kept_from_tool};
 use crate::live::{LiveSink, LiveUpdate};
 use crate::lock::{CleanupGuard, CleanupLock, LockError, TryAcquire};
 use crate::oplog::{OpAction, OpLog, OpRecord};
@@ -23,6 +28,7 @@ use crate::plan::{PlanId, PlanStore, PlannedAction, PlannedCommand, PlannedItem}
 use crate::recycle::Recycler;
 use crate::recycle_bin::{BinInfo, BinRoot, RecycleBin};
 use crate::revalidate::{Context, Expected};
+use crate::walk_delete;
 
 /// Cancellation: the rest does not start, and a tool that is running is ended (0.4.1). A file
 /// item in progress finishes.
@@ -100,6 +106,18 @@ pub trait Executor {
     /// Cleans a file or folder item (T14 revalidation, T15 action).
     fn clean_file(&self, item: &PlannedItem, order: &Order<'_>) -> CleanOutcome;
 
+    /// Bytes on disk a file item would take if it ran now, for a dry-run. `None`: what the
+    /// preview showed still holds.
+    fn simulated_bytes(&self, _item: &PlannedItem) -> Option<u64> {
+        None
+    }
+
+    /// What the folders that the tool of a command item empties hold now and it must not delete. Asked right
+    /// before the launch, with the cleanup mutex held (REQ-001 of the 0.8.1 review).
+    fn kept_inside(&self, _item: &PlannedItem, _cancel: &CancelToken) -> Option<KeptInside> {
+        None
+    }
+
     /// Runs the command of a plan item (T16/T40), comparing the hash to the stored one.
     ///
     /// # Errors
@@ -135,6 +153,24 @@ impl Executor for SystemExecutor<'_> {
             is_link: item.is_link,
         };
         clean_item(self.ctx, &expected, order, self.recycler)
+    }
+
+    fn simulated_bytes(&self, item: &PlannedItem) -> Option<u64> {
+        // Only what a rule keeps by age changes on its own between the preview and now.
+        let keep = KeepRecent::of(decide::embedded_rule(&item.rule_id)?, SystemTime::now())?;
+        walk_delete::simulated_bytes(self.ctx, Path::new(&item.path), Some(keep)).ok()
+    }
+
+    fn kept_inside(&self, item: &PlannedItem, cancel: &CancelToken) -> Option<KeptInside> {
+        // The environment the tool runs with is taken from this one.
+        kept_from_tool(
+            self.ctx.protected,
+            self.ctx.protected.exclusions(),
+            (self.ctx.upcase, self.ctx.short),
+            &ProcessEnv,
+            (&item.rule_id, Path::new(&item.path)),
+            &|| cancel.is_cancelled(),
+        )
     }
 
     fn run_command(
@@ -388,6 +424,11 @@ impl<'a> Cleaner<'a> {
                 self.execute(item, wants_permanent, request, cancel, live)
             };
             let mut line = ItemReport::new(item, action, result);
+            if request.dry_run
+                && let Some(bytes) = self.executor.simulated_bytes(item)
+            {
+                line.size_on_disk = line.size_on_disk.min(bytes);
+            }
             let after = measure();
             line.disk_freed = before
                 .zip(after)
@@ -431,6 +472,13 @@ impl<'a> Cleaner<'a> {
         live: Option<&ItemLive<'_>>,
     ) -> ItemResult {
         if let Some(command) = &item.command {
+            if let Some(kept) = self.executor.kept_inside(item, cancel) {
+                return if cancel.is_cancelled() {
+                    ItemResult::from_command(Err(CommandError::Cancelled))
+                } else {
+                    ItemResult::from_kept_inside(kept)
+                };
+            }
             let told = live.map(|live| move |update: &LiveUpdate<'_>| live(item, update));
             let expect = RunExpectation {
                 sha256: command.sha256.clone(),

@@ -11,6 +11,9 @@ The app only sends a report after the person agreed (see the app's privacy page)
 - The same report id sent twice counts once. Limits: 10 requests per minute per origin, 50 new
   issues (10 per hour) and 500 reports per UTC day. Attempts count even when GitHub fails. An IPv6
   origin is its /64.
+- The issue title is generic: the kind and 8 digits of the signature. The place goes only inside the
+  code block, and a file place must be in a real folder of the project (a new crate has to be added in
+  `src/validate.mjs`; a test compares the list with `crates/`).
 - Only the known messages of the Rust runtime are published; any other text becomes
   `message omitted`, because the service cannot tell the app from anyone else.
 - Answers: 202 accepted, 400/413/415 rejected (final), 404, 405, 410 disabled, 429 limited,

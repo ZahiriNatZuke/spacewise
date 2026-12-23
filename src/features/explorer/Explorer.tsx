@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 
 import { Segmented } from '../../components/Segmented';
 import { StateMessage } from '../../components/StateMessage';
@@ -137,6 +137,17 @@ function ExplorerView({
     rest?: OthersView;
   } | null>(null);
   const [recycle, setRecycle] = useState<Recycle | null>(null);
+  const section = useRef<HTMLElement>(null);
+  /** Coming back from the small items: the focus returns to the link that opened them. */
+  const leftList = useRef(false);
+  useEffect(() => {
+    if (listed !== null || !leftList.current) return;
+    leftList.current = false;
+    const target =
+      section.current?.querySelector<HTMLElement>('[data-focus="list-small"]') ??
+      section.current?.querySelector<HTMLElement>('.explorer-detail-name');
+    target?.focus();
+  }, [listed]);
   /** Nodos ya enviados a la Papelera en esta vista: no se ofrecen otra vez. */
   const [sent, setSent] = useState<ReadonlySet<NodeId>>(() => new Set());
 
@@ -326,7 +337,7 @@ function ExplorerView({
       trail,
       items: null,
     });
-    api.getNode(scanId, folderNode.id, 1, true).then(
+    api.getNode(scanId, folderNode.id, undefined, true).then(
       ({ root: listed }) =>
         setListed((now) =>
           now?.trail === trail
@@ -392,6 +403,7 @@ function ExplorerView({
   const parent = named[named.length - 2];
   return (
     <section
+      ref={section}
       className="explorer"
       aria-label={t('explorer.label')}
       aria-busy={target !== place && failed === null}
@@ -417,7 +429,10 @@ function ExplorerView({
             items={listed.items}
             rest={listed.rest}
             sizeMode={sizeMode}
-            onBack={() => setListed(null)}
+            onBack={() => {
+              leftList.current = true;
+              setListed(null);
+            }}
             onOpen={(item) =>
               go({
                 trail: [...listed.trail, { id: item.id, name: item.name }],

@@ -350,6 +350,47 @@ fn a_copy_is_kept_when_the_one_that_stays_is_gone() {
     assert!(Path::new(&items[0].item.path).exists());
 }
 
+// The copy that stays was edited in place (same object) after the analysis: it is no longer the
+// same content, so the other one is the last of it and stays too.
+#[test]
+fn a_copy_is_kept_when_the_one_that_stays_changed() {
+    let rewritten = |path: &Path, len: usize, same_date: bool| {
+        let before = fs::metadata(path).unwrap().modified().unwrap();
+        fs::write(path, content(len, 99)).unwrap();
+        let date = if same_date {
+            before
+        } else {
+            before + Duration::from_secs(3600)
+        };
+        let file = OpenOptions::new().write(true).open(path).unwrap();
+        file.set_modified(date).unwrap();
+    };
+    // Another date with the same size, and another size with the same date.
+    for (len, same_date) in [(100 * KIB, false), (90 * KIB, true)] {
+        let t = SyntheticTree::new().unwrap();
+        let profile = t.dir("profile").unwrap();
+        let data = content(100 * KIB, 13);
+        t.file(r"data\a\x.bin", &data).unwrap();
+        t.file(r"data\b\x.bin", &data).unwrap();
+        let tree = scan_tree(t.root());
+        let set = protected(&profile);
+        let report = search(&tree, &set);
+        let items = prepare_removal(&report, &[(0, vec![1])], &set, ExpertMode::Off).unwrap();
+        rewritten(Path::new(&report.groups[0].copies[0].path), len, same_date);
+
+        let logs = t.dir("logs").unwrap();
+        let done = run_removal(&profile, &logs, (&items, &tree), ExpertMode::Off);
+        if let ItemResult::MovedToRecycleBin { bin_path } = &done.items[0].result {
+            forget_bin_entry(bin_path);
+        }
+        assert_eq!(
+            done.items[0].result,
+            ItemResult::Skipped(SkipReason::KeptCopyMissing)
+        );
+        assert!(Path::new(&items[0].item.path).exists());
+    }
+}
+
 // REQ-096: a copy in `Downloads` (user data) needs expert mode; with it, it goes to the Recycle
 // Bin and the other copy stays.
 #[test]

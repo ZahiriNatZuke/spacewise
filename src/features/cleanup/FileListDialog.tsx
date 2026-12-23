@@ -14,6 +14,7 @@ const TYPING_MS = 200;
 const WHY: Record<NonNullable<PlanFileDto['why']>, MessageKey> = {
   protected: 'cleanup.files.why.protected',
   excluded: 'cleanup.files.why.excluded',
+  recent: 'cleanup.files.why.recent',
   cloud: 'cleanup.files.why.cloud',
   unreadable: 'cleanup.files.why.unreadable',
   shared: 'cleanup.files.why.shared',
@@ -159,7 +160,7 @@ export function FileListDialog({
           </section>
         ))}
       </div>
-      {page !== null && found !== null && found.items.length < page.matched && (
+      {page !== null && found?.key === key && found.items.length < page.matched && (
         <button type="button" onClick={more}>
           {t('cleanup.files.more', { count: number(page.matched - found.items.length) })}
         </button>

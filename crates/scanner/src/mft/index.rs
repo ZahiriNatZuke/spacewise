@@ -19,7 +19,9 @@ use super::{DirListing, parse_usn};
 use crate::cancel::CancelToken;
 use crate::entry::{NO_PARENT, RawEntry};
 use crate::ffi::dir::{self, FileNow};
-use crate::ffi::volume::{NtfsData, PageBuffer, RawVolume, VolumeHandle, Waiter};
+use crate::ffi::volume::{
+    MAX_CLUSTER_BYTES, NtfsData, PageBuffer, RawVolume, VolumeHandle, Waiter,
+};
 use crate::reparse::{
     self, ATTR_DIRECTORY, ATTR_RECALL_ON_DATA_ACCESS, ATTR_RECALL_ON_OPEN, ATTR_REPARSE_POINT,
     Decision,
@@ -28,7 +30,7 @@ use crate::sizing::ATTR_SPARSE;
 
 /// Bytes of the `$MFT` read and parsed at a time by each thread. Not less than the largest
 /// cluster [`VolumeHandle::ntfs_data`] accepts, so that every block starts in a cluster.
-const BLOCK_BYTES: usize = 1 << 20;
+const BLOCK_BYTES: usize = MAX_CLUSTER_BYTES;
 /// Record of the root folder.
 const ROOT: usize = 5;
 /// The records before this one are the files of NTFS itself, which no listing shows.

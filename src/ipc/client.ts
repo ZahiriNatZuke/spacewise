@@ -6,6 +6,7 @@ import {
   CLEANUP_OUTPUT_EVENT,
   CLEANUP_PROGRESS_EVENT,
   CRASH_EVENT,
+  UPDATE_PROGRESS_EVENT,
   DUPLICATES_PROGRESS_EVENT,
   ERROR_CODES,
   FINISHED_EVENT,
@@ -17,6 +18,7 @@ import {
   type CleanupOutputEvent,
   type CleanupProgressEvent,
   type CrashReportsDto,
+  type UpdateProgressEvent,
   type DuplicatesProgressEvent,
   type ErrorCode,
   type FinishedEvent,
@@ -228,6 +230,10 @@ export function createClient(): IpcApi {
     recordUiCrash: (kind) => call('record_ui_crash', { kind }),
     onCrashPending: (handler) =>
       listen<CrashReportsDto>(CRASH_EVENT, (e) => {
+        handler(e.payload);
+      }),
+    onUpdateProgress: (handler) =>
+      listen<UpdateProgressEvent>(UPDATE_PROGRESS_EVENT, (e) => {
         handler(e.payload);
       }),
   };

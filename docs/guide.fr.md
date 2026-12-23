@@ -32,16 +32,23 @@ Ce qu’il **fait** :
 Ce qu’il **ne fait pas** :
 
 - **Il ne supprime jamais rien en dehors de ses règles.** Il ne nettoie que des endroits connus, rangés dans une liste fermée à
-  l’intérieur du programme. Vos documents, vos photos et vos autres fichiers personnels ne figurent pas dans cette liste. Les zones
-  système apparaissent comme protégées, avec un cadenas : elles sont seulement mesurées. Ce n’est que si vous le demandez
-  (doublons ou mode expert) que quelque chose d’autre va dans la Corbeille.
-- **Par défaut, tout va dans la Corbeille.** Vous pouvez le récupérer à partir de là. La suppression définitive n’existe que pour
-  quelques règles sûres et demande une confirmation supplémentaire (voir [Nettoyage](#5-nettoyage)).
-- **Il n’utilise pas le réseau**, sauf pour vérifier s’il existe une nouvelle version (et cela peut être désactivé dans les Paramètres).
+  l’intérieur du programme. Vos documents et vos photos ne figurent pas dans cette liste (dans Téléchargements, il peut
+  seulement proposer des installeurs, à vérifier par vous). Les zones système apparaissent comme protégées, avec un
+  cadenas : elles sont seulement mesurées. Ce n’est que si vous le demandez (doublons ou mode expert) que quelque chose
+  d’autre va dans la Corbeille.
+- **Ce que Spacewise nettoie lui-même va dans la Corbeille,** et vous pouvez le récupérer à partir de là. Ce que
+  suppriment les outils externes (npm, pnpm…) et les nettoyages d’administrateur n’y va pas et **ne peut pas être
+  récupéré** ; l’application le dit avant que vous confirmiez. La suppression définitive du reste est facultative,
+  réservée à quelques règles sûres, et demande une confirmation supplémentaire (voir [Nettoyage](#5-nettoyage)).
+- **Il n’utilise pas le réseau**, sauf pour vérifier s’il existe une nouvelle version (et cela peut être désactivé dans les
+  Paramètres) et, seulement si vous l’autorisez, pour envoyer des rapports d’erreur.
 - L’application s’exécute toujours sans droits d’administrateur. Ce n’est que lorsque vous demandez quelque chose qui en a besoin
   que Windows vous le demande d’abord (voir [Nettoyer en tant qu’administrateur](#nettoyer-en-tant-quadministrateur)).
-- **Il ne nettoie pas les disques amovibles** (une clé USB, par exemple) : ils sont analysés et affichés, pour que vous voyiez ce
-  qu’ils contiennent, mais sans bouton de nettoyage. Les disques réseau, les lecteurs de CD et les disques RAM ne sont pas analysés.
+- **Il ne nettoie pas les disques réseau,** même s’il les analyse. **Sur les disques amovibles** (une clé USB, par exemple),
+  il ne nettoie que s’ils sont en NTFS avec la Corbeille activée : uniquement des fichiers, toujours vers la Corbeille et
+  après une confirmation à part qui nomme le disque ; rien n’est coché d’office, et les nettoyages par des outils ou en
+  tant qu’administrateur n’y agissent pas. Les autres disques amovibles sont analysés, mais pas nettoyés. Les lecteurs
+  de CD et les disques RAM ne sont pas analysés.
 
 ## 2. Installation
 
@@ -206,7 +213,7 @@ Nettoyer demande une analyse faite depuis l’ouverture de l’application. S’
 Chaque ligne est un nettoyage, avec ce qui se passe si vous le faites et sa taille. S’il couvre plusieurs dossiers, vous pouvez l’ouvrir et
 en laisser de côté. Ils sont rangés en groupes :
 
-- **Se recrée tout seul** : les programmes le recréent quand ils en ont besoin. Il est coché d’office.
+- **Se recrée tout seul** : les programmes le recréent quand ils en ont besoin. Il est coché d’office. Dans **Dossier temporaire de l’utilisateur**, ce qui a été créé ou modifié au cours des dernières 24 heures est conservé.
 - **À vérifier d’abord** : vous en avez peut-être encore besoin. Vous le cochez vous-même.
 - **Corbeille** : ce que vous avez déjà supprimé et qui occupe encore de la place.
 - **Demande des droits d’administrateur** : nettoyé à part (voir [ci-dessous](#nettoyer-en-tant-quadministrateur)).
@@ -228,6 +235,9 @@ L’écran **Voici ce qui sera nettoyé** montre la liste exacte. Rien n’a enc
 - **Voir les fichiers** ouvre la liste des fichiers d’un nettoyage, par dossier et avec une zone de recherche. Si un fichier ne libère rien, elle dit
   pourquoi : protégé, uniquement dans le cloud ou partagé avec un autre dossier. Quand c’est un outil qui nettoie, il n’y a pas de liste, parce que
   l’outil décide de ce qui est inutile.
+- Un nettoyage fait par un outil est laissé de côté, avec son motif, si son dossier contient un élément que vous avez
+  exclu : l’outil vide tout le dossier et ne saurait pas l’épargner. S’il contient un emplacement protégé (un dossier
+  personnel ou du cloud), ce nettoyage n’est pas proposé.
 - **Détails** montre comment c’est nettoyé, les dossiers et, s’il utilise un outil, la **commande exacte**.
 - **Retirer** laisse un nettoyage de côté, et **Retour au choix** conserve ce que vous aviez coché.
 - **Simuler sans supprimer** vérifie tout sans rien changer.
@@ -237,7 +247,7 @@ Le bouton qui nettoie dit ce qui va se passer, par exemple « Déplacer 5,5 GB 
 Pendant le nettoyage, vous voyez la progression et une liste de ce qui est fait, avec ce que chaque étape a libéré. **Arrêter** met fin aussitôt à
 l’outil en cours ; si un dossier est en cours de déplacement, il termine ce dossier, et rien d’autre ne démarre. Si un outil reste en attente
 parce qu’un autre programme utilise son cache (par exemple uv avec d’autres programmes uv ouverts), Spacewise l’arrête après quelques
-secondes et vous dit qu’il était utilisé.
+secondes et vous dit qu’il était utilisé. Si vous fermez la fenêtre pendant le nettoyage, Spacewise demande d’abord : **Continuer le nettoyage** ou **Arrêter et fermer**. Un nettoyage d’administrateur déjà commencé se termine seul.
 
 Le titre, les durées, la barre de progression et **Arrêter** restent toujours en haut ; seule la liste défile.
 
@@ -255,7 +265,7 @@ parti.
 
 ### Corbeille et suppression définitive
 
-- Normalement, tout va dans la Corbeille, et on peut le restaurer à partir de là.
+- Normalement, ce que Spacewise nettoie va dans la Corbeille, et on peut le restaurer à partir de là. Ce que suppriment les outils et les nettoyages d’administrateur, non.
 - **Vider la Corbeille…** supprime **tout** ce qui se trouve dans la Corbeille de **ce disque**, pas seulement ce que Spacewise a déplacé.
   Celles des autres disques sont laissées intactes. D’abord, Spacewise vous dit combien il y a à supprimer, puis Windows demande la confirmation
   finale. Si quelque chose d’autre est arrivé dans la Corbeille entre-temps, Spacewise ne supprime rien et vous le dit.
@@ -327,7 +337,7 @@ les conditions expliquées dans [Version portable](#version-portable).
 Une tâche concerne le disque choisi. Cliquez sur **Nouvelle tâche** et choisissez :
 
 - la **Fréquence** (**Tous les jours** ou **Jours choisis**) et l’**Heure** ;
-- le **Mode** : **Analyser et prévenir seulement** (ne déplace rien) ou **Nettoyer** (envoie ce que vous choisissez dans la Corbeille). Quand
+- le **Mode** : **Analyser et prévenir seulement** (ne déplace rien) ou **Nettoyer** (envoie les fichiers dans la Corbeille ; ce qu’un outil nettoie n’y va pas). Quand
   vous enregistrez une tâche qui nettoie, Windows vous demande de la confirmer dans une fenêtre à part, à chaque enregistrement ;
 - **Ce qu’il peut nettoyer**, parmi les éléments sûrs. Vous devez avoir analysé le disque d’abord. Les éléments qui utilisent un outil externe ne s’exécutent
   que s’il est vérifié à ce moment-là.
@@ -416,7 +426,8 @@ Tapez `spacewise-cli --help` (ou `spacewise-cli <command> --help`) pour voir l�
 | `spacewise-cli clean --task <id>` | Exécute une tâche planifiée. C’est ce que Windows lance ; vous ne l’utilisez normalement pas. |
 | `spacewise-cli bench <drive>` | Mesure une analyse complète, en lecture seule. **Affiche son résultat en JSON** quand elle est rattachée à la console. |
 | `spacewise-cli wait-idle` | Attend qu’aucun autre `spacewise-cli` ne s’exécute (`--timeout <seconds>`, 60 par défaut ; `--kill-on-timeout` met fin à ces processus à l’expiration du délai). L’installeur l’utilise. |
-| `spacewise-cli tasks remove-all` | Supprime les tâches planifiées de Spacewise. Le désinstalleur l’utilise. Version installée seulement : la version portable la refuse. |
+| `spacewise-cli tasks remove-all` | Supprime les tâches planifiées de cette copie de Spacewise (celles d’une copie portable restent). Le désinstalleur l’utilise. Version installée seulement : la version portable la refuse. |
+| `spacewise-cli data clear --yes` | Supprime ce que l’application conserve (paramètres, historique, journal et analyses). Le désinstalleur l’utilise quand vous cochez la case de suppression des données. Version installée seulement : la version portable la refuse. |
 
 Exemple de nettoyage manuel, simulé d’abord :
 

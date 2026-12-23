@@ -211,6 +211,42 @@ function planLost(state: AppState): CleanupNotice | null {
 }
 
 /**
+ * Letters that no longer hold what they held: gone, or another capacity or label (REQ-037). The free
+ * space changes on its own and does not count.
+ */
+function replacedLetters(state: AppState, drives: readonly DriveDto[]): Set<string> {
+  if (state.drives.status !== 'ready') return new Set();
+  return new Set(
+    state.drives.drives
+      .filter(
+        (old) =>
+          !drives.some(
+            (d) =>
+              d.letter === old.letter && d.total_bytes === old.total_bytes && d.label === old.label,
+          ),
+      )
+      .map((old) => old.letter),
+  );
+}
+
+/** What was noted by letter, without the replaced ones: it was another volume's (REQ-037). */
+function dropLetters(state: AppState, lost: ReadonlySet<string>): AppState {
+  if (lost.size === 0) return state;
+  const without = <T,>(byLetter: Readonly<Record<string, T>>) =>
+    Object.fromEntries(Object.entries(byLetter).filter(([letter]) => !lost.has(letter)));
+  const base = {
+    ...state,
+    results: without(state.results),
+    saved: without(state.saved),
+    analyzed: state.analyzed.filter((letter) => !lost.has(letter)),
+    readOnly: state.readOnly !== null && lost.has(state.readOnly.letter) ? null : state.readOnly,
+  };
+  return state.drive !== null && lost.has(state.drive)
+    ? { ...base, scanId: null, scanStats: null, ...FRESH_SELECTION, notice: planLost(state) }
+    : base;
+}
+
+/**
  * Lleva los ids de candidatos al recálculo: `ids[viejo]` es el nuevo, `null` si salió de la lista
  * (quedó excluido). Lo que ya no está se quita.
  */
@@ -285,8 +321,9 @@ function reduce(state: AppState, action: Action): AppState {
       const clouds = action.drives.filter((d) => d.cloud !== undefined);
       const keep = drives.some((d) => d.letter === state.drive);
       const first = drives[0]?.letter ?? null;
+      const kept = dropLetters(state, replacedLetters(state, drives));
       return {
-        ...state,
+        ...kept,
         drives: { status: 'ready', drives },
         clouds,
         cloud: clouds.some((d) => d.letter === state.cloud) ? state.cloud : null,
@@ -604,7 +641,7 @@ function reduce(state: AppState, action: Action): AppState {
       };
     }
     case 'run-dismissed':
-      return { ...state, run: null, binOutcome: null };
+      return { ...state, run: null, binOutcome: null, preparing: false };
     case 'bin-read':
       return { ...state, bins: { ...state.bins, [action.letter]: action.bin } };
     case 'bin-emptying':
@@ -866,9 +903,18 @@ export function AppProvider({ api, children }: { api: IpcApi; children: ReactNod
     refreshSaved();
   }, [refreshSaved]);
 
+  // Readings of the drive list still waiting for an answer.
+  const readingDrives = useRef(0);
+  const readDrives = useCallback(() => {
+    readingDrives.current += 1;
+    return api.listDrives().finally(() => {
+      readingDrives.current -= 1;
+    });
+  }, [api]);
+
   useEffect(() => {
     let cancelled = false;
-    api.listDrives().then(
+    readDrives().then(
       (drives) => {
         if (!cancelled) dispatch({ type: 'drives-loaded', drives });
       },
@@ -879,19 +925,34 @@ export function AppProvider({ api, children }: { api: IpcApi; children: ReactNod
     return () => {
       cancelled = true;
     };
-  }, [api]);
+  }, [readDrives]);
 
   // Releer los discos no tapa la lista que ya se ve si falla: el espacio libre se queda como estaba.
   const refreshDrives = useCallback(() => {
-    api.listDrives().then(
+    readDrives().then(
       (drives) => dispatch({ type: 'drives-loaded', drives }),
       () => undefined,
     );
-  }, [api]);
+  }, [readDrives]);
+
+  // Another volume under a letter: the saved scans are read again too (REQ-037).
+  const volumes =
+    state.drives.status === 'ready'
+      ? state.drives.drives.map((d) => `${d.letter}:${d.total_bytes}:${d.label ?? ''}`).join('|')
+      : null;
+  const knownVolumes = useRef<string | null>(null);
+  useEffect(() => {
+    if (volumes === null) return;
+    if (knownVolumes.current !== null && knownVolumes.current !== volumes) refreshSaved();
+    knownVolumes.current = volumes;
+  }, [volumes, refreshSaved]);
 
   // El espacio libre cambia también fuera de la app: al volver a la ventana se relee.
   useEffect(() => {
-    const onFocus = () => refreshDrives();
+    // With an unreachable network drive a reading can take long: they are not piled up (REQ-025).
+    const onFocus = () => {
+      if (readingDrives.current === 0) refreshDrives();
+    };
     window.addEventListener('focus', onFocus);
     return () => window.removeEventListener('focus', onFocus);
   }, [refreshDrives]);

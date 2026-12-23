@@ -137,6 +137,24 @@ function OpenPanel({
   const shown = flatTopics(topics).find((item) => item.id === topic);
   const found = query.trim() === '' ? null : searchGuide(topics, query);
 
+  // Not modal: the focus can leave it. It closes rather than hide what has the focus (REQ-050).
+  useEffect(() => {
+    const onFocusIn = ({ target }: FocusEvent) => {
+      const box = panel.current;
+      if (box === null || !(target instanceof Element) || box.contains(target)) return;
+      // A dialog and the popover of the guided tour are drawn above the panel.
+      if (target.closest('[aria-modal="true"], .driver-popover') !== null) return;
+      const at = target.getBoundingClientRect();
+      const over = box.getBoundingClientRect();
+      // Under it: more than half of the element, sideways and below the title bar.
+      if (at.width > 0 && at.left + at.width / 2 > over.left && at.top + at.height / 2 > over.top) {
+        close();
+      }
+    };
+    document.addEventListener('focusin', onFocusIn);
+    return () => document.removeEventListener('focusin', onFocusIn);
+  }, [close]);
+
   // Focus goes in when it opens and back to where it was when it closes.
   useEffect(() => {
     const previous = document.activeElement as HTMLElement | null;

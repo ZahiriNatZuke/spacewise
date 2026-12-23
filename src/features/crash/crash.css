@@ -27,9 +27,15 @@
   border: var(--stroke-rule) solid var(--color-rule);
   border-radius: var(--radius-control);
 }
+.crash-frame {
+  display: grid;
+  grid-template-rows: var(--size-titlebar) minmax(0, 1fr);
+  height: 100%;
+  background: var(--color-frame);
+}
 .crash-screen {
   display: grid;
   place-items: center;
-  height: 100%;
+  overflow: auto;
   background: var(--color-content-bg);
 }

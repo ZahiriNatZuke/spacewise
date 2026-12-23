@@ -12,7 +12,7 @@
     "arch": "x86_64 | aarch64 | x86",
     "lang": "es | en",
     "kind": "panic | startup | ui",
-    "place": "(crates|src-tauri)/.../file.rs:line (no .., max 160, [A-Za-z0-9_./-]), dep:<crate>, ui:render | ui:error | ui:rejection, or unknown; kind ui requires ui:* and the reverse",
+    "place": "(crates/<crate of the project>|src-tauri)/.../file.rs:line (no .., max 160, [A-Za-z0-9_./-]), dep:<crate>, ui:render | ui:error | ui:rejection, or unknown; kind ui requires ui:* and the reverse",
     "message": "1..300 printable ASCII characters (0x20..0x7e), or exactly \"message omitted\"; no backslash, \"://\", \"@\" or a drive letter followed by a slash"
   },
   "valid": [

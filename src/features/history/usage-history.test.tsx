@@ -1,4 +1,4 @@
-import { render, screen, within } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
 
@@ -97,7 +97,7 @@ describe('Historial: cuánto se ha llenado (REQ-086)', () => {
       volumes: [{ letter: 'E', points: [point(0, 40), point(7, 55)] }],
     });
     const card = await filled('E');
-    const dots = within(card).getAllByRole('button', { name: /usados$/ });
+    const dots = within(card).getAllByRole('img', { name: /usados$/ });
     expect(dots).toHaveLength(2);
     dots[1]?.focus();
     expect((await within(card).findByRole('status')).textContent).toContain('55 GB de 100 GB');
@@ -135,5 +135,60 @@ describe('mock: borrar datos locales borra el historial', () => {
     expect((await api.getScanHistory()).volumes.length).toBe(2);
     await api.deleteLocalData();
     expect((await api.getScanHistory()).volumes).toEqual([]);
+  });
+});
+
+describe('usage chart with the keyboard (REQ-049)', () => {
+  it('is a single Tab stop walked with the arrows, Home and End', async () => {
+    const { user } = setup({
+      volumes: [{ letter: 'E', points: [point(0, 40), point(7, 55), point(9, 60)] }],
+    });
+    const card = await filled('E');
+    const dots = within(card).getAllByRole('img', { name: /usados$/ });
+    const stops = () => card.querySelectorAll('svg [tabindex="0"]');
+    expect(stops()).toHaveLength(1);
+    expect(stops()[0]).toBe(dots[2]);
+    dots[2]?.focus();
+    await user.keyboard('{ArrowLeft}');
+    expect(document.activeElement).toBe(dots[1]);
+    await user.keyboard('{Home}');
+    expect(document.activeElement).toBe(dots[0]);
+    await user.keyboard('{ArrowLeft}');
+    expect(document.activeElement).toBe(dots[0]);
+    await user.keyboard('{End}');
+    expect(document.activeElement).toBe(dots[2]);
+    await user.keyboard('{Home}{ArrowRight}');
+    expect(document.activeElement).toBe(dots[1]);
+    expect(stops()).toHaveLength(1);
+    expect(stops()[0]).toBe(dots[1]);
+  });
+});
+
+describe('retry in History (REQ-051)', () => {
+  it('reads the log and the usage again', async () => {
+    const mock = createMockIpc();
+    let broken = true;
+    const api: IpcApi = {
+      ...mock.api,
+      getOplog: (letter, offset, limit) =>
+        broken ? Promise.reject(new Error('busy')) : mock.api.getOplog(letter, offset, limit),
+      getScanHistory: () =>
+        broken ? Promise.reject(new Error('busy')) : mock.api.getScanHistory(),
+    };
+    const user = userEvent.setup();
+    render(
+      <I18nProvider initial="es">
+        <HistoryScreen api={api} scanId={null} />
+      </I18nProvider>,
+    );
+    await waitFor(() =>
+      expect(screen.getAllByRole('button', { name: 'Reintentar' })).toHaveLength(2),
+    );
+    broken = false;
+    for (const button of screen.getAllByRole('button', { name: 'Reintentar' })) {
+      await user.click(button);
+    }
+    expect(await filled('C')).toBeTruthy();
+    await waitFor(() => expect(screen.queryByRole('alert')).toBeNull());
   });
 });

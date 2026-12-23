@@ -80,6 +80,12 @@ interface RowProps {
   children?: ReactNode;
 }
 
+const LEFT_OUT: Record<Extract<ToolCheck, { kind: 'left' }>['reason'], MessageKey> = {
+  excluded_inside: 'cleanup.tool.excludedInside',
+  protected_inside: 'cleanup.tool.protectedInside',
+  missing: 'cleanup.tool.gone',
+};
+
 /** Lo que pasa con la herramienta de la fila, dicho antes de continuar (0.4.1). */
 function ToolLine({ check, id, tools }: { check: ToolCheck; id: number; tools: ToolChecks }) {
   const { t } = useI18n();
@@ -90,6 +96,13 @@ function ToolLine({ check, id, tools }: { check: ToolCheck; id: number; tools: T
     return (
       <p className="clean-tool" aria-busy="true">
         {t('cleanup.tool.checking')}
+      </p>
+    );
+  }
+  if (check.kind === 'left') {
+    return (
+      <p className="clean-tool" data-tone="warn">
+        {t(LEFT_OUT[check.reason])}
       </p>
     );
   }

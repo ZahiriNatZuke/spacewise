@@ -4,8 +4,9 @@
 use spacewise_scheduler::fake::{FAKE_USER_SID, FakeScheduler, OTHER_USER_SID, OWN_FOLDER};
 use spacewise_scheduler::{
     InstancesPolicy, LogonType, RemoveReport, RunLevel, SPACEWISE_FOLDER, Schedule, TaskDefinition,
-    TaskScheduler, Weekday, correct_cli_paths, remove_all, validate_cli_path, validate_id, xml,
+    TaskScheduler, Weekday, correct_cli_paths, remove_own, validate_cli_path, validate_id, xml,
 };
+use std::collections::BTreeSet;
 use std::path::Path;
 
 const CLI: &str = r"C:\Users\usuario\AppData\Local\Programs\Spacewise\spacewise-cli.exe";
@@ -173,17 +174,54 @@ fn upsert_get_list_delete() {
     assert!(s.get("a").unwrap().is_none());
 }
 
+fn id_set(list: &[&str]) -> BTreeSet<String> {
+    list.iter().map(|id| (*id).to_owned()).collect()
+}
+
+/// Ids of this copy's `tasks.json` in the correction tests.
+const OWNED: &[&str] = &[
+    "old", "fine", "t", "mine", "a", "b", "c", "planted", "weird",
+];
+
+/// REQ-018 of the 0.8.1 review: the task of a portable copy of the same user is neither rewritten
+/// nor deleted; the own ones go by their CLI or by their id, and the folder stays with the rest.
+#[test]
+fn the_tasks_of_another_copy_stay() {
+    const PORTABLE: &str = r"D:\Tools\Spacewise\spacewise-cli.exe";
+    let s = FakeScheduler::new();
+    s.upsert(&daily("theirs", PORTABLE)).unwrap();
+    s.upsert(&daily("moved", OLD_CLI)).unwrap();
+    s.upsert(&daily("forgotten", CLI)).unwrap();
+    s.plant_raw(OWN_FOLDER, "weird", "<Task>not ours</Task>");
+    let theirs = s.raw(OWN_FOLDER, "theirs");
+
+    let report = correct_cli_paths(&s, Path::new(CLI), &id_set(&["moved"])).unwrap();
+    assert_eq!(report.corrected, vec!["moved"]);
+    assert_eq!(report.foreign, vec!["theirs"]);
+    assert_eq!(s.raw(OWN_FOLDER, "theirs"), theirs);
+
+    s.upsert(&daily("moved", OLD_CLI)).unwrap();
+    // The final path of the CLI, as the uninstaller resolves it.
+    let own = format!(r"\\?\{CLI}");
+    let removed = remove_own(&s, Some(Path::new(&own)), &id_set(&["moved"])).unwrap();
+    assert_eq!(removed.deleted, 2);
+    assert!(removed.failed.is_empty(), "{removed:?}");
+    assert_eq!(removed.warnings.len(), 1, "{removed:?}");
+    assert_eq!(s.names(OWN_FOLDER), vec!["theirs", "weird"]);
+    assert_eq!(s.raw(OWN_FOLDER, "theirs"), theirs);
+}
+
 /// REQ-070: an old CLI path is corrected; a task already right is left alone.
 #[test]
 fn old_cli_path_is_corrected() {
     let s = FakeScheduler::new();
     s.upsert(&daily("old", OLD_CLI)).unwrap();
     s.upsert(&daily("fine", CLI)).unwrap();
-    let report = correct_cli_paths(&s, Path::new(CLI)).unwrap();
+    let report = correct_cli_paths(&s, Path::new(CLI), &id_set(OWNED)).unwrap();
     assert_eq!(report.corrected, vec!["old"]);
     assert_eq!(report.unchanged, vec!["fine"]);
     assert_eq!(s.get("old").unwrap().unwrap().command, Path::new(CLI));
-    let again = correct_cli_paths(&s, Path::new(CLI)).unwrap();
+    let again = correct_cli_paths(&s, Path::new(CLI), &id_set(OWNED)).unwrap();
     assert!(again.corrected.is_empty());
 }
 
@@ -193,7 +231,7 @@ fn path_comparison_is_case_and_slash_insensitive() {
     let s = FakeScheduler::new();
     s.upsert(&daily("t", CLI)).unwrap();
     let alt = CLI.to_uppercase().replace('\\', "/");
-    let report = correct_cli_paths(&s, Path::new(&alt)).unwrap();
+    let report = correct_cli_paths(&s, Path::new(&alt), &id_set(OWNED)).unwrap();
     assert!(report.corrected.is_empty());
 }
 
@@ -208,7 +246,7 @@ fn foreign_tasks_are_not_touched_by_correction() {
         s.raw("Microsoft", "Foreign"),
         s.raw("OtherFolder", "lookalike"),
     );
-    correct_cli_paths(&s, Path::new(CLI)).unwrap();
+    correct_cli_paths(&s, Path::new(CLI), &id_set(OWNED)).unwrap();
     assert_eq!(
         (
             s.raw("Microsoft", "Foreign"),
@@ -223,10 +261,10 @@ fn foreign_tasks_are_not_touched_by_correction() {
 fn unreadable_tasks_are_reported_not_rewritten() {
     let s = FakeScheduler::new();
     s.plant_raw(OWN_FOLDER, "weird", "<Task>not ours</Task>");
-    let report = correct_cli_paths(&s, Path::new(CLI)).unwrap();
+    let report = correct_cli_paths(&s, Path::new(CLI), &id_set(OWNED)).unwrap();
     assert_eq!(report.unreadable.len(), 1);
     assert_eq!(s.raw(OWN_FOLDER, "weird").unwrap(), "<Task>not ours</Task>");
-    assert!(correct_cli_paths(&s, Path::new("relative.exe")).is_err());
+    assert!(correct_cli_paths(&s, Path::new("relative.exe"), &id_set(OWNED)).is_err());
 }
 
 /// REQ-072: `remove_all` deletes only the Spacewise folder and its tasks.
@@ -237,7 +275,12 @@ fn remove_all_only_touches_the_spacewise_folder() {
     s.upsert(&daily("b", CLI)).unwrap();
     s.plant("Other", &daily("keep", CLI));
     s.plant_raw("Microsoft", "Foreign", "<Task/>");
-    assert_eq!(remove_all(&s).unwrap().deleted, 2);
+    assert_eq!(
+        remove_own(&s, Some(Path::new(CLI)), &id_set(&[]))
+            .unwrap()
+            .deleted,
+        2
+    );
     assert!(!s.has_folder(OWN_FOLDER));
     assert_eq!(s.names("Other"), vec!["keep"]);
     assert_eq!(s.names("Microsoft"), vec!["Foreign"]);
@@ -247,7 +290,7 @@ fn remove_all_only_touches_the_spacewise_folder() {
 #[test]
 fn remove_all_without_folder_is_ok() {
     assert_eq!(
-        remove_all(&FakeScheduler::new()).unwrap(),
+        remove_own(&FakeScheduler::new(), None, &id_set(&[])).unwrap(),
         RemoveReport::default()
     );
 }
@@ -313,11 +356,11 @@ fn other_users_folders_are_never_touched() {
 
     let ids: Vec<String> = s.list().unwrap().into_iter().map(|e| e.id).collect();
     assert_eq!(ids, vec!["mine"]);
-    let report = correct_cli_paths(&s, Path::new(CLI)).unwrap();
+    let report = correct_cli_paths(&s, Path::new(CLI), &id_set(OWNED)).unwrap();
     assert_eq!(report.corrected, vec!["mine"]);
     assert_eq!(s.raw(&theirs, "theirs"), before);
 
-    let removed = remove_all(&s).unwrap();
+    let removed = remove_own(&s, Some(Path::new(CLI)), &id_set(&[])).unwrap();
     assert_eq!(removed.deleted, 1);
     assert!(removed.failed.is_empty());
     assert_eq!(removed.warnings.len(), 1, "{removed:?}");
@@ -331,7 +374,7 @@ fn a_foreign_principal_in_the_own_folder_is_not_rewritten() {
     let s = FakeScheduler::new();
     s.plant_as(OWN_FOLDER, &daily("planted", OLD_CLI), OTHER_USER_SID);
     let before = s.raw(OWN_FOLDER, "planted");
-    let report = correct_cli_paths(&s, Path::new(CLI)).unwrap();
+    let report = correct_cli_paths(&s, Path::new(CLI), &id_set(OWNED)).unwrap();
     assert_eq!(report.unreadable.len(), 1);
     assert!(report.corrected.is_empty());
     assert_eq!(s.raw(OWN_FOLDER, "planted"), before);
@@ -345,7 +388,7 @@ fn correction_continues_after_a_failure() {
         s.upsert(&daily(id, OLD_CLI)).unwrap();
     }
     s.fail_on("b");
-    let report = correct_cli_paths(&s, Path::new(CLI)).unwrap();
+    let report = correct_cli_paths(&s, Path::new(CLI), &id_set(OWNED)).unwrap();
     assert_eq!(report.corrected, vec!["a", "c"]);
     assert_eq!(report.failed.len(), 1);
     assert_eq!(report.failed[0].0, "b");
@@ -360,7 +403,7 @@ fn remove_all_continues_after_a_failure() {
         s.upsert(&daily(id, CLI)).unwrap();
     }
     s.fail_on("b");
-    let report = remove_all(&s).unwrap();
+    let report = remove_own(&s, Some(Path::new(CLI)), &id_set(&[])).unwrap();
     assert_eq!(report.deleted, 2);
     assert!(report.failed.iter().any(|(id, _)| id == "b"));
     assert_eq!(s.names(OWN_FOLDER), vec!["b"]);
@@ -381,7 +424,7 @@ fn correction_rebuilds_the_fixed_definition() {
             "<StartWhenAvailable>false</StartWhenAvailable>",
         );
     s.plant_raw(OWN_FOLDER, "t", &tampered);
-    let report = correct_cli_paths(&s, Path::new(CLI)).unwrap();
+    let report = correct_cli_paths(&s, Path::new(CLI), &id_set(OWNED)).unwrap();
     assert_eq!(report.corrected, vec!["t"]);
     assert_eq!(s.get("t").unwrap().unwrap(), daily("t", CLI));
 }

@@ -7,6 +7,7 @@ use super::error::{IpcError, IpcResult};
 use super::scan::RecommendationsChangedEvent;
 use super::validate;
 use crate::data_dir::DataMode;
+use crate::scheduled_ipc;
 use crate::settings::{self, Settings, SettingsError};
 use crate::state::AppState;
 
@@ -174,6 +175,9 @@ fn store_settings(
         // Recorded under the settings lock: two saves record their lists in the order they wrote
         // them, and the newest one is the one applied.
         state.hub.set_exclusions(stored.exclusions.clone());
+        // Already now: recomputing the trees takes a while, and no plan built with the old list may
+        // run meanwhile. The ones built while it lasts go after it.
+        state.plans.clear();
     }
     held.settings = stored;
     held.rejected = None;
@@ -235,10 +239,20 @@ pub fn pick_marker_folder(state: &AppState, marker: &str) -> IpcResult<PickedFol
         });
     };
     let mut new = get_settings(state).settings;
-    new.markers.insert(
+    let picked = std::collections::BTreeMap::from([(
         marker.name().to_owned(),
         folder.to_string_lossy().into_owned(),
-    );
+    )]);
+    // Always checked, also when it is the folder already stored: a save only checks what changed.
+    settings::validate(
+        &Settings {
+            markers: picked.clone(),
+            ..Settings::default()
+        },
+        &state.platform.validation_context(),
+    )
+    .map_err(map_error)?;
+    new.markers.extend(picked);
     let settings = set_settings(state, &new)?;
     Ok(PickedFolderDto {
         picked: true,
@@ -304,8 +318,8 @@ struct TasksOutcome {
     failed: Vec<String>,
 }
 
-/// Removes the tasks of the current user's `\Spacewise\<SID>\` folder through the same
-/// `remove_all` as `spacewise-cli tasks remove-all`. A failure never stops the deletion of the
+/// Removes the tasks of this copy from the user's `\Spacewise\<SID>\` folder through the same
+/// `remove_own` as `spacewise-cli tasks remove-all`. A failure never stops the deletion of the
 /// data: it is returned so the UI can report it.
 fn remove_user_tasks(state: &AppState) -> TasksOutcome {
     // The portable build removes only the tasks that run its own CLI (REQ-100): the folder may
@@ -313,7 +327,12 @@ fn remove_user_tasks(state: &AppState) -> TasksOutcome {
     if state.data_dir.mode() == DataMode::Portable {
         return remove_portable_tasks(state);
     }
-    match spacewise_scheduler::remove_all(state.scheduler.as_ref()) {
+    // Nor does the installed one remove the tasks of a portable copy (REQ-018 of the 0.8.1 review).
+    match spacewise_scheduler::remove_own(
+        state.scheduler.as_ref(),
+        scheduled_ipc::own_cli(state).as_deref(),
+        &scheduled_ipc::owned_ids(state),
+    ) {
         Ok(report) => TasksOutcome {
             removed: report.deleted as u64,
             failed: report
@@ -389,7 +408,7 @@ fn delete_under_locks(
         .data_dir
         .ensure()
         .map_err(|e| IpcError::failed(e.to_string()))?;
-    // The default WebView2 profile (installed layout); what stays locked is finished at next start.
+    // The WebView2 profile; what stays locked is finished at next start.
     state.data_dir.delete_webview_profile();
     {
         let mut held = state.lock_settings();

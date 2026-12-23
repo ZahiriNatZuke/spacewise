@@ -83,6 +83,8 @@ import type {
   TaskResultDto,
   TopDto,
   UpdateInfoDto,
+  UpdatePhase,
+  UpdateProgressEvent,
   VolumeHistoryDto,
 } from './types';
 import {
@@ -181,7 +183,9 @@ const TASK_OUTCOME = [
   'skipped',
   'invalid',
   'failed',
+  'started',
 ] as const satisfies readonly TaskOutcome[];
+const UPDATE_PHASE = ['downloading', 'installing'] as const satisfies readonly UpdatePhase[];
 const ITEM_RESULT = [
   'dry_run',
   'moved_to_recycle_bin',
@@ -525,6 +529,11 @@ const SHAPES: Record<string, Req> = {
     freed_bytes: num,
     moved_to_recycle_bin_bytes: num,
     gain,
+  }),
+  update_progress_event: obj<UpdateProgressEvent>({
+    phase: en(UPDATE_PHASE),
+    received: num,
+    total: nullable(num),
   }),
   cleanup_output_event: obj<CleanupOutputEvent>({
     plan_id: str,
@@ -907,6 +916,7 @@ describe('IPC contract: Rust fixtures against types.ts', () => {
       weekday: WEEKDAY,
       task_mode: MODE,
       task_outcome: TASK_OUTCOME,
+      update_phase: UPDATE_PHASE,
       item_result: ITEM_RESULT,
       item_result_in_recycle_bin: ITEM_RESULT.filter(isInRecycleBin),
     };

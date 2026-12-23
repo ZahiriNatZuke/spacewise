@@ -12,6 +12,7 @@
 //! only write is the attribute change.
 
 use std::collections::HashMap;
+use std::ffi::{OsStr, OsString};
 use std::io;
 use std::path::{Path, PathBuf};
 
@@ -194,13 +195,25 @@ pub struct Listed {
     pub allocation_size: u64,
 }
 
+/// What tells whether one entry still qualifies.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct EntryState {
+    pub attributes: u32,
+    pub reparse_tag: u32,
+}
+
 /// What «Liberar espacio» needs from the file system. Nothing here opens a file's data.
 pub trait PlaceholderFs {
-    /// The entry `path` as its parent folder lists it; `None` when it is not there.
+    /// The entry `path` alone, without listing its folder; `None` when it is not there.
     ///
     /// # Errors
-    /// The parent folder cannot be listed.
-    fn listed(&self, path: &Path) -> io::Result<Option<Listed>>;
+    /// The parent folder cannot be read.
+    fn entry(&self, path: &Path) -> io::Result<Option<EntryState>>;
+    /// Every entry of `folder`, by name.
+    ///
+    /// # Errors
+    /// The folder cannot be listed.
+    fn list(&self, folder: &Path) -> io::Result<Vec<(OsString, Listed)>>;
     /// Cloud Files state from the listing (`CfGetPlaceholderStateFromAttributeTag`).
     fn placeholder_state(&self, attributes: u32, reparse_tag: u32) -> u32;
     /// The sync root that holds `path` dehydrates on request (registered provider with
@@ -306,7 +319,7 @@ fn check_and_request(
             Some(ok) => *ok,
             None => {
                 let ok = matches!(
-                    fs.listed(&folder),
+                    fs.entry(&folder),
                     Ok(Some(l)) if l.attributes & reparse::ATTR_DIRECTORY != 0
                         && reparse::decide(l.attributes, l.reparse_tag) == reparse::Decision::Enter
                 );
@@ -318,7 +331,7 @@ fn check_and_request(
             return Outcome::Skipped("path_changed");
         }
     }
-    let listed = match fs.listed(path) {
+    let listed = match fs.entry(path) {
         Ok(Some(l)) => l,
         Ok(None) => return Outcome::Skipped("gone"),
         Err(_) => return Outcome::Skipped("unreadable"),
@@ -336,32 +349,57 @@ fn check_and_request(
     }
 }
 
-/// Bytes actually freed so far: for each requested file, what the preview showed on the disk
-/// minus what the disk holds now (`AllocationSize` from a fresh listing). A file the sync engine
-/// has not reached yet counts 0.
-#[must_use]
-pub fn freed_bytes(fs: &dyn PlaceholderFs, results: &[FileResult]) -> u64 {
-    results
-        .iter()
-        .filter(|r| r.outcome == Outcome::Requested)
-        .map(|r| match fs.listed(Path::new(&r.path)) {
-            Ok(Some(now)) => r.bytes.saturating_sub(now.allocation_size),
-            _ => 0,
-        })
-        .fold(0u64, u64::saturating_add)
+/// The requested files that are still there, as their folders list them now. Each folder is
+/// listed once.
+fn requested_now<'r>(
+    fs: &dyn PlaceholderFs,
+    results: &'r [FileResult],
+) -> Vec<(&'r FileResult, Listed)> {
+    let mut by_folder: HashMap<&Path, Vec<(&OsStr, &FileResult)>> = HashMap::new();
+    for r in results.iter().filter(|r| r.outcome == Outcome::Requested) {
+        let path = Path::new(&r.path);
+        if let (Some(folder), Some(name)) = (path.parent(), path.file_name()) {
+            by_folder.entry(folder).or_default().push((name, r));
+        }
+    }
+    let mut out = Vec::new();
+    for (folder, files) in by_folder {
+        let Ok(entries) = fs.list(folder) else {
+            continue;
+        };
+        let now: HashMap<OsString, Listed> = entries.into_iter().collect();
+        out.extend(
+            files
+                .into_iter()
+                .filter_map(|(name, r)| now.get(name).map(|l| (r, *l))),
+        );
+    }
+    out
 }
 
-/// The requested files that still hold data on the disk.
+/// Where the requested files are now, from one listing of each folder.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Progress {
+    /// Bytes freed so far: for each file, what the preview showed on the disk minus what the disk
+    /// holds now (`AllocationSize`). A file the sync engine has not reached yet counts 0.
+    pub freed_bytes: u64,
+    /// Files that still hold data on the disk.
+    pub pending: usize,
+}
+
+/// Measures the requested files of `results`.
 #[must_use]
-pub fn pending(fs: &dyn PlaceholderFs, results: &[FileResult]) -> usize {
-    results
-        .iter()
-        .filter(|r| r.outcome == Outcome::Requested)
-        .filter(|r| {
-            matches!(fs.listed(Path::new(&r.path)), Ok(Some(now)) if now.allocation_size > 0
-                && !spacewise_scanner::cloud::is_cloud_only(now.attributes))
-        })
-        .count()
+pub fn measure(fs: &dyn PlaceholderFs, results: &[FileResult]) -> Progress {
+    let mut progress = Progress::default();
+    for (r, now) in requested_now(fs, results) {
+        progress.freed_bytes = progress
+            .freed_bytes
+            .saturating_add(r.bytes.saturating_sub(now.allocation_size));
+        if now.allocation_size > 0 && !spacewise_scanner::cloud::is_cloud_only(now.attributes) {
+            progress.pending += 1;
+        }
+    }
+    progress
 }
 
 /// The system file system (Cloud Files API and `SetFileAttributesW`).
@@ -384,23 +422,30 @@ impl SystemPlaceholderFs {
 
 #[cfg(windows)]
 impl PlaceholderFs for SystemPlaceholderFs {
-    fn listed(&self, path: &Path) -> io::Result<Option<Listed>> {
-        let Some(parent) = path.parent() else {
-            return Ok(None);
-        };
-        let Some(name) = path.file_name() else {
-            return Ok(None);
-        };
-        let name: Vec<u16> = std::os::windows::ffi::OsStrExt::encode_wide(name).collect();
-        let entries = crate::ffi::cfapi::list_folder(parent)?;
+    fn entry(&self, path: &Path) -> io::Result<Option<EntryState>> {
+        let found = crate::ffi::cfapi::find_entry(path)?;
+        Ok(found.map(|(attributes, reparse_tag)| EntryState {
+            attributes,
+            reparse_tag,
+        }))
+    }
+
+    fn list(&self, folder: &Path) -> io::Result<Vec<(OsString, Listed)>> {
+        let entries = crate::ffi::cfapi::list_folder(folder)?;
         Ok(entries
             .into_iter()
-            .find(|e| e.name == name)
-            .map(|e| Listed {
-                attributes: e.attributes,
-                reparse_tag: e.reparse_tag,
-                allocation_size: e.allocation_size,
-            }))
+            .map(|e| {
+                let listed = Listed {
+                    attributes: e.attributes,
+                    reparse_tag: e.reparse_tag,
+                    allocation_size: e.allocation_size,
+                };
+                (
+                    std::os::windows::ffi::OsStringExt::from_wide(&e.name),
+                    listed,
+                )
+            })
+            .collect())
     }
 
     fn placeholder_state(&self, attributes: u32, reparse_tag: u32) -> u32 {
@@ -501,9 +546,16 @@ mod tests {
         entries: HashMap<PathBuf, Listed>,
         no_dehydration: Vec<PathBuf>,
         calls: RefCell<Vec<String>>,
+        listings: RefCell<Vec<PathBuf>>,
     }
 
     impl FakeFs {
+        /// The folders listed since the last call, sorted.
+        fn take_listings(&self) -> Vec<PathBuf> {
+            let mut out = self.listings.take();
+            out.sort();
+            out
+        }
         fn file(&mut self, path: &str, attributes: u32, alloc: u64) {
             self.entries.insert(
                 PathBuf::from(path),
@@ -532,11 +584,23 @@ mod tests {
     }
 
     impl PlaceholderFs for FakeFs {
-        fn listed(&self, path: &Path) -> io::Result<Option<Listed>> {
+        fn entry(&self, path: &Path) -> io::Result<Option<EntryState>> {
             self.calls
                 .borrow_mut()
-                .push(format!("listed {}", path.display()));
-            Ok(self.entries.get(path).copied())
+                .push(format!("entry {}", path.display()));
+            Ok(self.entries.get(path).map(|l| EntryState {
+                attributes: l.attributes,
+                reparse_tag: l.reparse_tag,
+            }))
+        }
+        fn list(&self, folder: &Path) -> io::Result<Vec<(OsString, Listed)>> {
+            self.listings.borrow_mut().push(folder.to_path_buf());
+            Ok(self
+                .entries
+                .iter()
+                .filter(|(p, _)| p.parent() == Some(folder))
+                .map(|(p, l)| (p.file_name().unwrap().to_owned(), *l))
+                .collect())
         }
         fn placeholder_state(&self, _attributes: u32, _tag: u32) -> u32 {
             PLACE_SYNCED
@@ -604,7 +668,7 @@ mod tests {
             .calls
             .borrow()
             .iter()
-            .filter(|c| !c.starts_with("listed ") && !c.starts_with("dehydrates "))
+            .filter(|c| !c.starts_with("entry ") && !c.starts_with("dehydrates "))
             .cloned()
             .collect();
         assert_eq!(
@@ -620,6 +684,59 @@ mod tests {
                 ),
             ]
         );
+    }
+
+    /// Each folder is listed at most once per pass, however many files it holds, and asking for a
+    /// file lists no folder at all.
+    #[test]
+    fn a_pass_lists_each_folder_once() {
+        let mut fs = FakeFs::default();
+        let mut files = Vec::new();
+        for folder in ["A", "B"] {
+            fs.dir(&format!(r"C:\OneDrive\{folder}"), reparse::TAG_CLOUD);
+            for i in 0..50 {
+                let path = format!(r"C:\OneDrive\{folder}\{i}.jpg");
+                fs.file(&path, FILE, 4096);
+                files.push(cand(&path, 4096));
+            }
+        }
+        let results = free_up(&fs, Path::new(r"C:\OneDrive"), &files);
+        assert!(results.iter().all(|r| r.outcome == Outcome::Requested));
+        assert_eq!(fs.take_listings(), Vec::<PathBuf>::new());
+        let both = [r"C:\OneDrive\A", r"C:\OneDrive\B"].map(PathBuf::from);
+        let none_yet = Progress {
+            freed_bytes: 0,
+            pending: 100,
+        };
+        assert_eq!(measure(&fs, &results), none_yet);
+        assert_eq!(fs.take_listings(), both, "both figures in one pass");
+    }
+
+    /// On the real file system, one entry alone says the same as the listing of its folder.
+    #[cfg(windows)]
+    #[test]
+    fn one_entry_matches_the_listing_of_its_folder() {
+        let t = spacewise_testkit::tree::SyntheticTree::new().unwrap();
+        t.dir(r"f\sub").unwrap();
+        t.file(r"f\a long name.txt", b"x").unwrap();
+        t.junction(r"f\link", &t.path(r"f\sub")).unwrap();
+        let fs = SystemPlaceholderFs::default();
+        let folder = t.path("f");
+        let listed = fs.list(&folder).unwrap();
+        assert_eq!(listed.len(), 3);
+        for (name, l) in listed {
+            let same = EntryState {
+                attributes: l.attributes,
+                reparse_tag: l.reparse_tag,
+            };
+            assert_eq!(fs.entry(&folder.join(name)).unwrap(), Some(same));
+        }
+        assert_eq!(fs.entry(&folder.join("gone")).unwrap(), None);
+        assert_eq!(fs.entry(&folder.join("A LONG NAME.TXT")).unwrap(), None);
+        assert!(fs.entry(&folder.join("*")).is_err());
+        assert!(fs.entry(&folder.join(r"no\x")).is_err());
+        let deep = t.long_path_file(300).unwrap();
+        assert!(fs.entry(&deep).unwrap().is_some());
     }
 
     #[test]
@@ -644,7 +761,10 @@ mod tests {
                 outcome: Outcome::Skipped("pinned"),
             },
         ];
-        assert_eq!(freed_bytes(&fs, &results), 8192);
-        assert_eq!(pending(&fs, &results), 1);
+        let half = Progress {
+            freed_bytes: 8192,
+            pending: 1,
+        };
+        assert_eq!(measure(&fs, &results), half);
     }
 }

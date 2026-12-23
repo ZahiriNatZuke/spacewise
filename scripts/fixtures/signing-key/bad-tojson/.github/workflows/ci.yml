@@ -1,0 +1,12 @@
+name: ci
+on:
+  push:
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: windows-latest
+    env:
+      ALL: ${{ toJSON(secrets) }}
+    steps:
+      - run: pnpm install --frozen-lockfile

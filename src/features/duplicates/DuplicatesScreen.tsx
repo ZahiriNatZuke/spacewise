@@ -1,6 +1,8 @@
 // «Buscar duplicados» sobre el análisis vivo (REQ-095, REQ-096). La búsqueda y el envío a la
 // Papelera los hace el backend; aquí solo viajan el id del análisis, el de la búsqueda y los
 // índices de grupos y copias.
+import { useState } from 'react';
+
 import { Loader } from '../../components/Loader';
 import { ProgressBar } from '../../components/ProgressBar';
 import { StateMessage } from '../../components/StateMessage';
@@ -26,6 +28,9 @@ const PHASE: Record<DuplicatesProgressEvent['phase'], MessageKey> = {
   full: 'duplicates.phase.full',
 };
 
+/** Step of the progress announced to screen readers (REQ-046). */
+const ANNOUNCE_STEP = 10;
+
 const SKIPPED = ['cloud', 'system', 'hardlinks', 'reparse', 'excluded', 'unreadable'] as const;
 
 export interface DuplicatesScreenProps {
@@ -36,9 +41,17 @@ export interface DuplicatesScreenProps {
 }
 
 export function DuplicatesScreen({ duplicates, expertOn }: DuplicatesScreenProps) {
-  const { t, bytes, number, date } = useI18n();
-  const { search, picked, removed, sending, shown, minSize, elsewhere } = duplicates;
+  const { t, bytes, number } = useI18n();
+  const { search, picked, sending, shown, minSize, elsewhere } = duplicates;
   const searching = search.status === 'searching';
+  const phase = search.status === 'searching' ? (search.progress?.phase ?? 'sizes') : 'sizes';
+  const total = search.status === 'searching' ? (search.progress?.files_total ?? 0) : 0;
+  const announced =
+    search.status === 'searching' && total > 0
+      ? Math.floor(((search.progress?.files_done ?? 0) / total) * (100 / ANNOUNCE_STEP)) *
+        ANNOUNCE_STEP
+      : 0;
+  const phaseText = t('duplicates.searching', { phase: t(PHASE[phase]) });
   // Lo que quedó fuera, sin los ceros.
   const skipped =
     search.status === 'done'
@@ -83,11 +96,10 @@ export function DuplicatesScreen({ duplicates, expertOn }: DuplicatesScreenProps
       {elsewhere && <p role="status">{t('duplicates.elsewhere')}</p>}
 
       {search.status === 'searching' && (
-        <div className="duplicates-progress" role="status">
-          <p>
-            {t('duplicates.searching', {
-              phase: t(PHASE[search.progress?.phase ?? 'sizes']),
-            })}
+        <div className="duplicates-progress">
+          <p aria-hidden="true">{phaseText}</p>
+          <p role="status" className="visually-hidden">
+            {announced > 0 ? `${phaseText} ${number(announced, 0)} %` : phaseText}
           </p>
           {(search.progress === null || search.progress.files_total === 0) && <Loader />}
           {search.progress !== null && search.progress.files_total > 0 && (
@@ -140,59 +152,14 @@ export function DuplicatesScreen({ duplicates, expertOn }: DuplicatesScreenProps
           <ol className="duplicates-groups">
             {search.result.groups.slice(0, shown).map((group, g) => (
               <li key={g}>
-                <details className="duplicates-group">
-                  <summary data-tour="dup-group">
-                    <b>
-                      <UntrustedText value={fileName(group.copies[0]?.path ?? '')} />
-                    </b>
-                    <span className="duplicates-muted">
-                      {t('duplicates.group', {
-                        count: group.copies.length,
-                        size: bytes(group.size),
-                      })}
-                    </span>
-                    <strong>{t('duplicates.frees', { size: bytes(group.recoverable) })}</strong>
-                  </summary>
-                  <ul>
-                    {group.copies.map((copy, c) => {
-                      const key = copyKey(g, c);
-                      const isRemoved = removed.has(key);
-                      const enabled =
-                        sending.status !== 'working' &&
-                        canPick(group, g, c, picked, removed, expertOn);
-                      return (
-                        <li key={key} data-removed={isRemoved ? 'true' : undefined}>
-                          <label>
-                            <input
-                              type="checkbox"
-                              data-tour="dup-check"
-                              checked={picked.has(key)}
-                              disabled={!enabled}
-                              aria-label={t('duplicates.pick', { name: untrustedLabel(copy.path) })}
-                              onChange={() => duplicates.toggle(key)}
-                            />
-                            <span className="duplicates-path">
-                              <UntrustedText value={copy.path} />
-                            </span>
-                          </label>
-                          <span className="duplicates-muted">
-                            {t('duplicates.modified', { date: date(copy.modified_ms) })}
-                          </span>
-                          {copy.tier === 'user_data' && (
-                            <span className="duplicates-tag">
-                              {t('duplicates.personal')}
-                              {!expertOn && ` · ${t('duplicates.needsExpert')}`}
-                            </span>
-                          )}
-                          {isRemoved && (
-                            <span className="duplicates-tag">{t('duplicates.removed')}</span>
-                          )}
-                        </li>
-                      );
-                    })}
-                  </ul>
-                  <GroupFoot group={group} index={g} duplicates={duplicates} />
-                </details>
+                <Group
+                  // A new search starts with every group closed.
+                  key={search.result.search_id}
+                  group={group}
+                  index={g}
+                  duplicates={duplicates}
+                  expertOn={expertOn}
+                />
               </li>
             ))}
           </ol>
@@ -247,24 +214,110 @@ export function DuplicatesScreen({ duplicates, expertOn }: DuplicatesScreenProps
   );
 }
 
-/** Pie de un grupo abierto: cuántas copias se van, cuántas se quedan y cuánto libera. */
-function GroupFoot({
+/** One group of copies. They are only drawn while it is open (REQ-042). */
+function Group({
   group,
-  index,
-  duplicates: { picked, removed },
+  index: g,
+  duplicates,
+  expertOn,
 }: {
   group: DuplicateGroupDto;
   index: number;
   duplicates: Duplicates;
+  expertOn: boolean;
+}) {
+  const { t, bytes } = useI18n();
+  const [open, setOpen] = useState(false);
+  return (
+    <details className="duplicates-group" onToggle={(event) => setOpen(event.currentTarget.open)}>
+      <summary data-tour="dup-group">
+        <b>
+          <UntrustedText value={fileName(group.copies[0]?.path ?? '')} />
+        </b>
+        <span className="duplicates-muted">
+          {t('duplicates.group', { count: group.copies.length, size: bytes(group.size) })}
+        </span>
+        <strong>{t('duplicates.frees', { size: bytes(group.recoverable) })}</strong>
+      </summary>
+      {open && <Copies group={group} index={g} duplicates={duplicates} expertOn={expertOn} />}
+    </details>
+  );
+}
+
+function Copies({
+  group,
+  index: g,
+  duplicates,
+  expertOn,
+}: {
+  group: DuplicateGroupDto;
+  index: number;
+  duplicates: Duplicates;
+  expertOn: boolean;
+}) {
+  const { t, date } = useI18n();
+  const { picked, removed, sending } = duplicates;
+  // Counted once per open group; the foot gets the same totals (REQ-042).
+  const totals = groupPicked(group, g, picked, removed);
+  const { staying } = totals;
+  return (
+    <>
+      <ul>
+        {group.copies.map((copy, c) => {
+          const key = copyKey(g, c);
+          const isRemoved = removed.has(key);
+          const enabled =
+            sending.status !== 'working' &&
+            canPick(group, g, c, picked, removed, expertOn, staying);
+          return (
+            <li key={key} data-removed={isRemoved ? 'true' : undefined}>
+              <label>
+                <input
+                  type="checkbox"
+                  data-tour="dup-check"
+                  checked={picked.has(key)}
+                  disabled={!enabled}
+                  aria-label={t('duplicates.pick', { name: untrustedLabel(copy.path) })}
+                  onChange={() => duplicates.toggle(key)}
+                />
+                <span className="duplicates-path">
+                  <UntrustedText value={copy.path} />
+                </span>
+              </label>
+              <span className="duplicates-muted">
+                {t('duplicates.modified', { date: date(copy.modified_ms) })}
+              </span>
+              {copy.tier === 'user_data' && (
+                <span className="duplicates-tag">
+                  {t('duplicates.personal')}
+                  {!expertOn && ` · ${t('duplicates.needsExpert')}`}
+                </span>
+              )}
+              {isRemoved && <span className="duplicates-tag">{t('duplicates.removed')}</span>}
+            </li>
+          );
+        })}
+      </ul>
+      <GroupFoot total={group.copies.length} picked={totals} />
+    </>
+  );
+}
+
+/** Pie de un grupo abierto: cuántas copias se van, cuántas se quedan y cuánto libera. */
+function GroupFoot({
+  total,
+  picked: { count, size, staying },
+}: {
+  total: number;
+  picked: ReturnType<typeof groupPicked>;
 }) {
   const { t, bytes, number } = useI18n();
-  const { count, size, staying } = groupPicked(group, index, picked, removed);
   return (
     <p className="duplicates-group-foot">
       <span>
         {t('duplicates.groupPicked', {
           count: number(count),
-          total: number(group.copies.length),
+          total: number(total),
           staying: number(staying),
         })}
       </span>

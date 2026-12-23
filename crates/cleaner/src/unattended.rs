@@ -227,9 +227,11 @@ pub fn select(
         }
         let planned: u64 = runnable.iter().map(|i| i.size_on_disk).sum();
         if task.brake.enabled {
+            // A braked rule records nothing, so its median alone would hold it back for ever:
+            // approving a bigger preview releases it.
             let reference = history
                 .median(rule_id, task.brake.runs as usize)
-                .or_else(|| task.preview_bytes.get(rule_id).copied());
+                .max(task.preview_bytes.get(rule_id).copied());
             match reference {
                 Some(reference)
                     if planned > reference.saturating_mul(u64::from(task.brake.factor))
@@ -465,6 +467,23 @@ mod tests {
         let s = select(&t, &[item(0, "cache", 2 * GB)], &History::default(), &safe);
         assert!(s.chosen.is_empty());
         assert_eq!(s.braked()[0].reference_bytes, 100 * MB);
+    }
+
+    /// Approving a bigger preview releases a rule its old median had braked; a median above the
+    /// preview still counts.
+    #[test]
+    fn the_reference_is_the_larger_of_the_median_and_the_approved_preview() {
+        let h = history("cache", &[200 * MB; 5]);
+        let mut t = task(&["cache"]);
+        t.preview_bytes.insert("cache".into(), GB + 512 * MB);
+        let s = select(&t, &[item(0, "cache", GB + 512 * MB)], &h, &safe);
+        assert_eq!(s.chosen, vec![0]);
+        let s = select(&t, &[item(0, "cache", 5 * GB)], &h, &safe);
+        assert_eq!(s.braked()[0].reference_bytes, GB + 512 * MB);
+
+        t.preview_bytes.insert("cache".into(), 100 * MB);
+        let s = select(&t, &[item(0, "cache", 2 * GB)], &h, &safe);
+        assert_eq!(s.braked()[0].reference_bytes, 200 * MB);
     }
 
     /// H4: without history nor preview, a run over the minimum is skipped with a notice (fail

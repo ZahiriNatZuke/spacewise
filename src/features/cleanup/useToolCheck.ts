@@ -1,6 +1,12 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 
-import type { CandidateDto, IpcApi, PreviewDto, ReasonDto } from '../../ipc/types';
+import type {
+  CandidateDto,
+  IpcApi,
+  PreviewDto,
+  PreviewSkippedDto,
+  ReasonDto,
+} from '../../ipc/types';
 import { isExecutable } from './cleanup-model';
 
 /**
@@ -23,12 +29,19 @@ export type ToolCheck =
     }
   /** La herramienta no está en este equipo. */
   | { kind: 'missing'; tool: string }
+  /** Left out of the plan for what it holds, or because it is gone. */
+  | { kind: 'left'; reason: Exclude<PreviewSkippedDto['reason'], 'tool_not_found'> }
   /** No se pudo comprobar ahora: se comprueba otra vez al continuar. */
   | { kind: 'unchecked' };
 
 /** Solo lo que está verificado (o no se pudo comprobar y se vuelve a mirar) se puede marcar. */
 export function heldBack(check: ToolCheck | undefined): boolean {
-  return check?.kind === 'approval' || check?.kind === 'stopped' || check?.kind === 'missing';
+  return (
+    check?.kind === 'approval' ||
+    check?.kind === 'stopped' ||
+    check?.kind === 'missing' ||
+    check?.kind === 'left'
+  );
 }
 
 /** Las limpiezas que ejecuta una herramienta: las únicas que hay que comprobar. */
@@ -42,7 +55,12 @@ export function commandIds(items: readonly CandidateDto[]): number[] {
 export function checksOf(ids: readonly number[], preview: PreviewDto): Map<number, ToolCheck> {
   const out = new Map<number, ToolCheck>();
   for (const skip of preview.skipped ?? []) {
-    out.set(skip.candidate_id, { kind: 'missing', tool: skip.tool });
+    out.set(
+      skip.candidate_id,
+      skip.reason === 'tool_not_found'
+        ? { kind: 'missing', tool: skip.tool }
+        : { kind: 'left', reason: skip.reason },
+    );
   }
   for (const item of preview.items) {
     const command = item.command;

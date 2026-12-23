@@ -13,8 +13,7 @@ paid signature.
 - **Authenticode signature (the certificate Windows checks): not for now.** The project starts with the free option.
   Published versions have no production Authenticode signature, and their release notes say so. Windows SmartScreen
   may show a warning when you run the installer. That is expected without a paid signature.
-- The request for a free signature for open-source projects (SignPath Foundation) is an option to consider once the
-  repository is public.
+- The request for a free signature for open-source projects (SignPath Foundation) is an option still to be considered.
 
 This decision can change. If the project decides to pay for a certificate (Azure Artifact Signing), the configuration
 is already prepared, as described below.
@@ -41,14 +40,17 @@ it only checks that the signing works.
 
 Each release publishes:
 
-- the installer (`Spacewise-<version>-setup.exe`);
+- the installer (`Spacewise_<version>_x64-setup.exe`);
 - the portable zip (`Spacewise-<version>-portable-x64.zip`);
-- a `SHA256SUMS` file with the hash of each package, and its `.sig` signature.
+- a `SHA256SUMS` file with the hash of each published file.
+
+The installer and the portable zip each come with their minisign signature (`.sig`). `SHA256SUMS` itself is not
+signed.
 
 To check the hash of your download, in PowerShell:
 
 ```powershell
-Get-FileHash -Algorithm SHA256 "C:\Users\user\Downloads\Spacewise-<version>-setup.exe"
+Get-FileHash -Algorithm SHA256 "C:\Users\user\Downloads\Spacewise_<version>_x64-setup.exe"
 ```
 
 Compare the result with the matching line in `SHA256SUMS`. If they do not match, do not run the file and report it as
@@ -59,8 +61,7 @@ Signatures** tab. While the mode is `none`, that tab will not exist.
 
 If Windows shows a SmartScreen warning when you open the installer (with text like "Windows protected your PC"), click
 **More info** and then **Run anyway**. The release notes for each version are on the releases page of the project's
-GitHub repository, and the `RELEASE_NOTES.md` file of each release says that the installer has no production
-Authenticode signature.
+GitHub repository, and they say that the installer has no production Authenticode signature.
 
 ## For project maintainers
 

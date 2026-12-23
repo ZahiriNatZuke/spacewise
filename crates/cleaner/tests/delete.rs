@@ -380,7 +380,8 @@ mod wired {
 
     fn order(confirmed: bool) -> Order<'static> {
         Order {
-            rule_id: "user-temp",
+            // A rule that does not look at dates: the files of these tests are new.
+            rule_id: "crashdumps",
             requested: Requested::PermanentDelete,
             permanent_confirmed: confirmed,
         }

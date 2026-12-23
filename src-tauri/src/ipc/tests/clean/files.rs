@@ -36,6 +36,7 @@ fn fixture() -> (Cx, u64) {
     fs::hard_link(shared, outside).expect("link");
     let twin = put(r"b\doble.bin", 70_000);
     fs::hard_link(&twin, twin.with_file_name("doble-2.bin")).expect("link");
+    make_old(&cx.tree.root().join(TEMP));
     let scan_id = scan(&cx, "C");
     (cx, scan_id)
 }
@@ -134,4 +135,25 @@ fn req008_only_a_folder_of_a_stored_plan_of_the_live_scan_has_a_list() {
     // Another scan: the plan is of one that is no longer there.
     scan(&cx, "C");
     assert_eq!(ask(&p.plan_id, temp, "", 10), ErrorCode::Rejected);
+}
+
+// Audit 0.8.1, REQ-003: a file from today stays, is not in the figure and says why.
+#[test]
+fn req003_what_is_too_recent_is_listed_as_kept() {
+    let (cx, _) = fixture();
+    cx.tree
+        .file(&format!(r"{TEMP}\hoy.bin"), &[7u8; 80_000])
+        .expect("file");
+    let scan_id = scan(&cx, "C");
+    let p = preview(&cx, scan_id, &["user-temp"]);
+    let page = files(&cx, &p, "user-temp", "");
+    let today = page
+        .items
+        .iter()
+        .find(|f| f.name == "hoy.bin")
+        .expect("row");
+    assert_eq!((today.why, today.bytes), (Some("recent"), 0));
+    let sum: u64 = page.items.iter().map(|f| f.bytes).sum();
+    assert!(sum > 0);
+    assert_eq!((sum, page.bytes), (size_of(&p, "user-temp"), sum));
 }

@@ -15,6 +15,7 @@ use std::path::{Path, PathBuf};
 use clap::Args;
 use serde::{Deserialize, Serialize};
 use spacewise_cleaner::command::{LaunchPlan, Preview, Runner, tool_name};
+use spacewise_cleaner::kept_inside::{KeptInside, kept_from_tool, kept_in_other_folders};
 use spacewise_cleaner::plan::{MAX_STORED_PLANS, PlanBuilder, PlanStore, PlannedItem};
 use spacewise_cleaner::pnpm_store::argv_for;
 use spacewise_cleaner::revalidate::FileIdentity;
@@ -195,6 +196,54 @@ fn rule_root(
     })
 }
 
+const EXCLUDED_INSIDE: &str = "left out (excluded_inside): it holds paths you excluded";
+const PROTECTED_INSIDE: &str = "left out (protected_inside): it holds protected files or folders";
+const UNCHECKED: &str = "dropped: its folder could not be checked";
+
+/// Why a tool cannot run: it empties its whole folder, so it cannot spare anything inside it
+/// (REQ-001). Its `protected_entries` are only places: a protected name that a package brings
+/// (`.git`, `.env`) is the content of the tool.
+fn tool_blocked_by(c: &Candidate) -> Option<&'static str> {
+    if !c.excluded_entries.is_empty() {
+        Some(EXCLUDED_INSIDE)
+    } else if !c.protected_entries.is_empty() {
+        Some(PROTECTED_INSIDE)
+    } else {
+        None
+    }
+}
+
+/// [`tool_blocked_by`] for an item of a stored plan, which keeps no entries: its folder is read
+/// again and checked with today's exclusions. A folder that cannot be checked is left out. The
+/// engine checks once more right before the launch.
+fn stored_tool_blocked_by(
+    (rule_id, path): (&str, &str),
+    env: &RuleEnv,
+    upcase: &dyn UpCase,
+    short: &dyn ShortNames,
+) -> Option<&'static str> {
+    if !Path::new(path).is_dir() {
+        return Some(UNCHECKED);
+    }
+    kept_from_tool(
+        &env.protected,
+        &env.exclusions,
+        (upcase, short),
+        env.env.as_ref(),
+        (rule_id, Path::new(path)),
+        &|| false,
+    )
+    .map(kept_text)
+}
+
+const fn kept_text(kept: KeptInside) -> &'static str {
+    match kept {
+        KeptInside::Excluded => EXCLUDED_INSIDE,
+        KeptInside::Protected => PROTECTED_INSIDE,
+        KeptInside::Unreadable => UNCHECKED,
+    }
+}
+
 /// Builds the plan items of a scan: the executable `seguro` candidates, limited to `only` when
 /// given. Commands need `runner` (their tool is previewed and verified now).
 ///
@@ -255,6 +304,22 @@ pub fn build_items(
             continue;
         };
         if rule.method == Method::Command {
+            // The scan says what the folder of the candidate holds; the others are read now.
+            let blocked = tool_blocked_by(c).or_else(|| {
+                kept_in_other_folders(
+                    &env.protected,
+                    &env.exclusions,
+                    (upcase.as_ref(), short.as_ref()),
+                    env.env.as_ref(),
+                    &c.rule_id,
+                    &|| false,
+                )
+                .map(kept_text)
+            });
+            if let Some(reason) = blocked {
+                warnings.push(format!("rule `{}`: {reason}", c.rule_id));
+                continue;
+            }
             let Some(runner) = runner else {
                 warnings.push(format!("rule `{}`: no command runner", c.rule_id));
                 continue;
@@ -513,13 +578,43 @@ pub fn load_plan(
             protected_inside: false,
             protected_entries: Vec::new(),
             excluded_entries: Vec::new(),
+            recent_entries: Vec::new(),
             nested_in: None,
+        };
+        // The path and the root are never taken from the file on trust: the root is worked out again
+        // from the rule and the path, as `build_items` does, and an item that does not agree is
+        // dropped (REQ-028). A tool cleans its own folder whatever the path says, so with another one
+        // nobody would have looked at what it empties.
+        let root = rule_root(
+            &set,
+            &item.rule_id,
+            &item.path,
+            &resolver,
+            upcase.as_ref(),
+            short.as_ref(),
+        );
+        let not_of_the_rule = || {
+            format!(
+                "item `{}`: not under a root of rule `{}`: dropped",
+                item.path, item.rule_id
+            )
         };
         if rule.method == Method::Command {
             let (Some(runner), Some(tool)) = (runner, rule.program) else {
                 warnings.push(format!("rule `{}`: no command runner", item.rule_id));
                 continue;
             };
+            if let Some(reason) =
+                stored_tool_blocked_by((&rule.id, &item.path), env, upcase.as_ref(), short.as_ref())
+            {
+                warnings.push(format!("rule `{}`: {reason}", item.rule_id));
+                continue;
+            }
+            // After the reason: a folder that now holds a protected place is no root either.
+            if root.is_none() {
+                warnings.push(not_of_the_rule());
+                continue;
+            }
             let argv = argv_for(rule, &candidate.path);
             match runner.preview(tool_name(tool), &argv) {
                 Ok(Preview::Ready(launch)) if launch.sha256 == item.command_sha256 => {
@@ -541,20 +636,8 @@ pub fn load_plan(
                 warnings.push(format!("item `{}`: bad identity: dropped", item.path));
                 continue;
             };
-            // The root is never taken from the file: it is worked out again from the rule and the
-            // path, as `build_items` does, and an item that does not agree is dropped (REQ-028).
-            let Some(root) = rule_root(
-                &set,
-                &item.rule_id,
-                &item.path,
-                &resolver,
-                upcase.as_ref(),
-                short.as_ref(),
-            ) else {
-                warnings.push(format!(
-                    "item `{}`: not under a root of rule `{}`: dropped",
-                    item.path, item.rule_id
-                ));
+            let Some(root) = root else {
+                warnings.push(not_of_the_rule());
                 continue;
             };
             if root != item.rule_root {

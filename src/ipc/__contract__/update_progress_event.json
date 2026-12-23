@@ -1,0 +1,12 @@
+{
+  "full": {
+    "phase": "downloading",
+    "received": 1024,
+    "total": 4096
+  },
+  "minimal": {
+    "phase": "installing",
+    "received": 4096,
+    "total": null
+  }
+}

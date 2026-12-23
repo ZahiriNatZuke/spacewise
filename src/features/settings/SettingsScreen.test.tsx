@@ -671,3 +671,51 @@ describe('Ajustes: privacidad (REQ-013)', () => {
     expect(screen.queryByRole('group', { name: 'Enviar informes de error' })).toBeNull();
   });
 });
+
+describe('Ajustes: errors next to their control, focus and permissions', () => {
+  it('shows a rejected exclusion in its row, tied to the field (REQ-047)', async () => {
+    const { api, controls } = createMockIpc();
+    const user = userEvent.setup();
+    setup(api);
+    const field = await screen.findByRole('textbox', { name: /./ });
+    controls.failNext('set_settings', 'InvalidArgument', 'patrón no válido');
+    await user.type(field, 'x{Enter}');
+    const alert = await screen.findByRole('alert');
+    expect(field.closest('section')!.contains(alert)).toBe(true);
+    expect(field.getAttribute('aria-invalid')).toBe('true');
+    expect(field.getAttribute('aria-describedby')).toBe(alert.id);
+    await waitFor(() => expect(document.activeElement).toBe(field));
+  });
+
+  it('keeps the focus on the field after adding and removing an exclusion (REQ-045)', async () => {
+    const { api } = createMockIpc();
+    const user = userEvent.setup();
+    setup(api);
+    const field = await screen.findByRole('textbox', { name: /./ });
+    await user.type(field, 'C:\\cache{Enter}');
+    await screen.findByRole('button', { name: /Quitar/ });
+    await waitFor(() => expect(document.activeElement).toBe(field));
+    await user.click(screen.getByRole('button', { name: /Quitar/ }));
+    await waitFor(() => expect(screen.queryByRole('button', { name: /Quitar/ })).toBeNull());
+    await waitFor(() => expect(document.activeElement).toBe(field));
+  });
+
+  it('reads the allowed tools again after deleting the local data (REQ-038)', async () => {
+    const mock = createMockIpc({ approvedTools: [{ id: 'a'.repeat(64) }] });
+    let deleted = false;
+    const api = withOverrides(mock.api, {
+      listApprovedTools: async () => (deleted ? [] : mock.api.listApprovedTools()),
+      deleteLocalData: async () => {
+        deleted = true;
+        return mock.api.deleteLocalData();
+      },
+    });
+    const user = userEvent.setup();
+    setup(api);
+    expect(await screen.findByRole('button', { name: /^Retirar/ })).toBeTruthy();
+    await user.click(screen.getByRole('button', { name: 'Borrar datos locales…' }));
+    const dialog = screen.getByRole('dialog');
+    await user.click(within(dialog).getAllByRole('button')[1]!);
+    await waitFor(() => expect(screen.queryByRole('button', { name: /^Retirar/ })).toBeNull());
+  });
+});

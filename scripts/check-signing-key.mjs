@@ -7,6 +7,8 @@
 //    a package manager or a build tool (pnpm, npm, npx, node, cargo, tauri build, vite) and uses no
 //    action other than downloading and uploading artifacts;
 //  - that job checks the SHA-256 of what it downloads (`sha256sum --check`) before it signs.
+// And for every job, whether it names the key or not: no `toJSON(secrets)` and no
+// `secrets: inherit`, which hand over every secret without writing a name.
 // Line-based analysis, in the same simple YAML style check-workflows.mjs understands.
 // Use: node scripts/check-signing-key.mjs [rootDir]
 // Exit: 0 when it holds, 1 when it does not.
@@ -16,7 +18,9 @@ import { join, resolve } from 'node:path';
 
 const KEY = /TAURI_SIGNING_PRIVATE_KEY/;
 const FORBIDDEN =
-  /\bpnpm\b|\bnpm\b|\byarn\b|\bnpx\b|\bnode\s|\btauri\s+build\b|\bvite\b|\bcargo\s+[a-z]|\bgit\s+clone\b|\bgh\s+repo\b|\bpython3?\b|\|\s*(?:ba)?sh\b|secrets:\s*inherit|toJSON\(\s*secrets\s*\)/;
+  /\bpnpm\b|\bnpm\b|\byarn\b|\bnpx\b|\bnode\s|\btauri\s+build\b|\bvite\b|\bcargo\s+[a-z]|\bgit\s+clone\b|\bgh\s+repo\b|\bpython3?\b|\|\s*(?:ba)?sh\b/;
+/** Forms that hand over every secret at once (GitHub expressions ignore case). */
+const ALL_SECRETS = /\bsecrets:\s*["']?inherit\b|toJSON\s*\(\s*secrets\s*(?:\)|\.\*)/i;
 /** Actions a signing job may use: they only move artifacts between jobs. */
 const ALLOWED_ACTIONS = /^actions\/(?:download-artifact|upload-artifact)@/;
 const HASH_CHECK = /\bsha256sum\s+(?:--check|-c)\b/;
@@ -33,6 +37,9 @@ export function findingsOf(name, text) {
     const line = raw.replace(/\s+#.*$/, '');
     const indent = /^ */.exec(line)[0].length;
     const n = idx + 1;
+    if (ALL_SECRETS.test(line)) {
+      findings.push(`${name}:${n}: every secret is handed over at once (${line.trim()})`);
+    }
     if (indent === 0) {
       inJobs = /^jobs:\s*$/.test(line);
       job = null;

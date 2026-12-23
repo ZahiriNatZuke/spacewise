@@ -23,6 +23,10 @@
     "name": "Store di pnpm (pacchetti non referenziati)",
     "loss": "I pacchetti dello store che nessun progetto usa vengono rimossi; se servono in seguito, pnpm li scarica di nuovo. La dimensione indicata è quella dell’intero store: si libera solo la parte inutilizzata."
   },
+  "pnpm-metadata-cache": {
+    "name": "Cache dei metadati di pnpm",
+    "loss": "pnpm scarica di nuovo i dati dei pacchetti (versioni e dipendenze) alla prossima installazione. Lo store dei pacchetti non viene toccato."
+  },
   "yarn-cache": {
     "name": "Cache di Yarn",
     "loss": "I pacchetti di Yarn vanno scaricati di nuovo la prossima volta che vengono usati."
@@ -56,7 +60,7 @@
   },
   "user-temp": {
     "name": "Cartella temporanea dell’utente",
-    "loss": "I file temporanei inutilizzati vengono persi; i programmi li ricreano quando ne hanno bisogno."
+    "loss": "I file temporanei inutilizzati vengono persi; i programmi li ricreano quando ne hanno bisogno. Ciò che risale alle ultime 24 ore resta."
   },
   "windows-temp": {
     "name": "Cartella temporanea di Windows",
@@ -126,11 +130,15 @@
   },
   "jetbrains-caches": {
     "name": "Cache degli IDE JetBrains",
-    "loss": "L’IDE reindicizza i progetti all’apertura e la prima volta impiega più tempo. Le cartelle delle versioni che non hai più installate non servono."
+    "loss": "L’IDE reindicizza i progetti all’apertura e la prima volta impiega più tempo. La cronologia locale e i plugin non vengono toccati."
   },
   "vscode-cache": {
     "name": "Cache di VS Code",
-    "loss": "VS Code ricostruisce le sue cache e dimentica lo stato salvato di ogni cartella (schede aperte e dati delle estensioni, come le cronologie delle chat)."
+    "loss": "VS Code ricostruisce le sue cache e la prima volta può aprirsi più lentamente."
+  },
+  "vscode-workspace-storage": {
+    "name": "Stato salvato di VS Code per cartella",
+    "loss": "VS Code dimentica lo stato di ogni cartella (schede aperte e dati delle estensioni, come le cronologie delle chat). Non viene ricreato."
   },
   "chat-app-caches": {
     "name": "Cache di Discord / Slack / Teams",

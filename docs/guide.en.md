@@ -32,16 +32,21 @@ What it **does**:
 What it **does not** do:
 
 - **It never deletes anything outside its rules.** It only cleans known places, kept in a closed list inside the
-  program. Your documents, photos and other personal files are not on that list. System areas show as
-  protected, with a padlock: they are measured only. Only if you ask for it (duplicates or expert mode) does anything else
-  go to the Recycle Bin.
-- **By default, everything goes to the Recycle Bin.** You can recover it from there. Permanent deletion exists only
-  for a few safe rules and asks for an extra confirmation (see [Cleanup](#5-cleanup)).
-- **It does not use the network,** except to check for a new version (and that can be turned off in Settings).
+  program. Your documents and photos are not on that list (in Downloads it can only suggest installers, for you to check).
+  System areas show as protected, with a padlock: they are measured only. Only if you ask for it (duplicates or expert
+  mode) does anything else go to the Recycle Bin.
+- **What Spacewise cleans itself goes to the Recycle Bin,** and you can recover it from there. What external tools
+  (npm, pnpm…) and administrator cleanups remove does not go there and **cannot be recovered**; the app says so before
+  you confirm. Permanent deletion of the rest is optional, only for a few safe rules, and asks for an extra confirmation
+  (see [Cleanup](#5-cleanup)).
+- **It does not use the network,** except to check for a new version (and that can be turned off in Settings) and, only
+  if you allow it, to send error reports.
 - The app always runs without administrator rights. Only when you ask for something that needs them does Windows ask
   you first (see [Cleaning as administrator](#cleaning-as-administrator)).
-- **It does not clean removable drives** (a USB stick, for example): they are scanned and shown, so you can see what
-  they hold, but with no clean button. Network drives, CD drives and RAM disks are not scanned.
+- **It does not clean network drives,** although it scans them. **On removable drives** (a USB stick, for example) it only
+  cleans if the drive is NTFS with its Recycle Bin on: only files, always to the Recycle Bin, after a separate
+  confirmation that names the drive; nothing comes ticked, and tool and administrator cleanups do not act there. Other
+  removable drives are scanned but not cleaned. CD drives and RAM disks are not scanned.
 
 ## 2. Installing
 
@@ -206,7 +211,7 @@ Cleaning needs a scan made since you opened the app. If there is none, the scree
 Each row is one cleanup, with what happens if you do it and its size. If it covers several folders, you can open it and
 leave some out. They come in groups:
 
-- **Comes back by itself:** programs create it again when they need it. It comes ticked.
+- **Comes back by itself:** programs create it again when they need it. It comes ticked. In **User temp folder**, what was created or changed in the last 24 hours is kept.
 - **Check it first:** you may still need it. You tick it yourself.
 - **Recycle Bin:** what you already deleted and still takes up space.
 - **Needs administrator:** cleaned separately (see [below](#cleaning-as-administrator)).
@@ -228,6 +233,9 @@ The **This is what will be cleaned** screen shows the exact list. Nothing has be
 - **See files** opens the list of files of a cleanup, by folder and with a search box. If a file frees nothing, it says
   why: protected, only in the cloud or shared with another folder. When a tool does the cleaning there is no list, because
   the tool decides what is not needed.
+- A cleanup done by a tool is left out, with its reason, when its folder holds something you excluded: the tool empties
+  the whole folder and could not spare it. When it holds a protected place (a personal or a cloud folder), that cleanup
+  is not offered.
 - **Details** shows how it is cleaned, the folders and, if it uses a tool, the **exact command**.
 - **Remove** leaves a cleanup out, and **Back to choosing** keeps what you had ticked.
 - **Simulate without deleting** checks everything without changing anything.
@@ -237,7 +245,7 @@ The button that cleans says what is about to happen, for example "Move 5.5 GB to
 While it cleans you see the progress and a list of what is done, with what each step freed. **Stop** ends at once the
 tool that is running; if a folder is being moved, it finishes that folder, and nothing else starts. If a tool keeps waiting
 because another program is using its cache (for example uv with other uv programs open), Spacewise stops it after a few
-seconds and tells you it was in use.
+seconds and tells you it was in use. If you close the window while it is cleaning, Spacewise asks first: **Keep cleaning** or **Stop and close**. An administrator cleanup that already started finishes on its own.
 
 The title, the times, the progress bar and **Stop** always stay at the top; only the list scrolls.
 
@@ -255,7 +263,7 @@ left.
 
 ### Recycle Bin and permanent deletion
 
-- Normally everything goes to the Recycle Bin, and it can be restored from there.
+- Normally what Spacewise cleans goes to the Recycle Bin, and it can be restored from there. What tools and administrator cleanups remove does not.
 - **Empty the Recycle Bin…** deletes **everything** in the Recycle Bin of **that drive**, not only what Spacewise moved.
   Those of other drives are left alone. First it tells you how much there is and then Windows asks for the final
   confirmation. If something else reached the Recycle Bin in the meantime, it deletes nothing and tells you.
@@ -326,7 +334,7 @@ the conditions explained in [Portable version](#portable-version).
 A task is for the chosen drive. Click **New task** and choose:
 
 - the **Frequency** (**Every day** or **Chosen days**) and the **Time**;
-- the **Mode**: **Only scan and notify** (moves nothing) or **Clean** (sends what you choose to the Recycle Bin). When
+- the **Mode**: **Only scan and notify** (moves nothing) or **Clean** (sends files to the Recycle Bin; what a tool cleans does not go there). When
   you save a task that cleans, Windows asks you to confirm it in a separate window, every time you save it;
 - **What it can clean**, among the safe items. You must have scanned the drive first. Items that use an external tool run
   only if it is verified at that moment.
@@ -415,7 +423,8 @@ Type `spacewise-cli --help` (or `spacewise-cli <command> --help`) to see the hel
 | `spacewise-cli clean --task <id>` | Runs a scheduled task. This is what Windows launches; you normally do not use it. |
 | `spacewise-cli bench <drive>` | Measures a full scan, read-only. **Prints its result as JSON** when attached to the console. |
 | `spacewise-cli wait-idle` | Waits until no other `spacewise-cli` is running (`--timeout <seconds>`, 60 by default; `--kill-on-timeout` ends those processes when the deadline passes). The installer uses it. |
-| `spacewise-cli tasks remove-all` | Deletes Spacewise's scheduled tasks. The uninstaller uses it. Installed version only: the portable one refuses it. |
+| `spacewise-cli tasks remove-all` | Deletes the scheduled tasks of this copy of Spacewise (those of a portable copy stay). The uninstaller uses it. Installed version only: the portable one refuses it. |
+| `spacewise-cli data clear --yes` | Deletes what the app keeps (settings, history, log and scans). The uninstaller uses it when you tick the box to delete the data. Installed version only: the portable one refuses it. |
 
 Example of a manual cleanup, simulated first:
 

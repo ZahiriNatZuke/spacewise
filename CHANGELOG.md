@@ -6,6 +6,88 @@ All notable changes to Spacewise are recorded here. The format follows
 
 ## [Unreleased]
 
+## [0.9.0] - 2026-12-23
+
+A full review of 0.8.1 (interface, behaviour, performance, security and accessibility) and its fixes.
+
+### Changed
+
+- **"User temp files" keeps what was used in the last 24 hours.** A file or folder created or written in the last day stays,
+  and the list of files says so. An installer waiting for a restart no longer loses its files, and neither does a program
+  that is still writing a file inside an old folder.
+- **Steam downloads are only offered when their game is no longer in the library.** A download in progress or paused is left
+  alone, and it is checked again right before cleaning.
+- **Three cache cleanups reach less.** JetBrains: only caches, indexes, logs and temporary files, never the local history or
+  the plugins. Microsoft Teams: only its browser caches. VS Code: its workspace state (with the chat histories) is now a
+  cleanup of its own that asks to be reviewed and only goes to the Recycle Bin. A scheduled task that cleaned one of the
+  three skips the folders it no longer knows, and says so, until you save it again.
+- **The pnpm metadata cache is a cleanup of its own**, sent to the Recycle Bin as a folder. Choosing it no longer runs
+  `pnpm store prune` on a store you did not choose.
+- **Closing the window during a cleanup asks first**: keep cleaning, or stop and close. The same while it frees up space
+  of a cloud folder; while it empties the Recycle Bin, it closes when that is done.
+- **An update shows that it is downloading**, with its progress, and gives up if the connection stalls. An update does not
+  start during a cleanup, and a cleanup does not start during an update.
+- **Uninstalling with "delete the application data" ticked also removes the scans, the history and the settings.** It left
+  them behind.
+- **A scheduled run that Windows stops (on battery, or after two hours) shows as interrupted**, one that could not start
+  leaves its reason, and a tool that fails in it counts as skipped, with a notice.
+- **The welcome and the guided tour no longer promise that everything can be recovered**: what goes to the Recycle Bin can,
+  what tools and administrator cleanups remove cannot.
+- **The guides, the README, the privacy note and the threat model say what the app does today**: removable NTFS drives can
+  be cleaned to their Recycle Bin, network drives are scanned and never cleaned, error reports are a second connection, and
+  the installer has the name that is published.
+- New: `spacewise-cli data clear --yes`, used by the uninstaller.
+
+### Fixed
+
+- **A tool no longer cleans what you excluded.** A cache cleaned by npm, pnpm, yarn, uv, pip or dotnet that holds a
+  folder you excluded is left out, with its reason, in the app, in `spacewise-cli` and in scheduled cleanups. One that
+  holds a protected place, such as a personal or a cloud folder, is not offered. The
+  folder is read again from the drive right before the tool starts, and before an administrator cleanup, so what you
+  created or excluded after the scan counts too.
+- **Duplicates no longer sends away the last good copy.** The copy that stays is checked again: if it changed since the
+  search, nothing is sent.
+- **A disconnected drive no longer costs you all the settings.** A marker whose folder is missing only switches its own
+  cleanup off; exclusions and the rest stay.
+- **The list of small items on the map opens.** It always showed an error.
+- **Editing a scheduled task keeps it on its drive.** It moved to the drive selected at that moment.
+- **Scheduling sees every cleanup of the scan**, not only the 200 largest.
+- **Cleanup no longer loses its progress screen or starts on its own** when a preparation finished late.
+- **One item that is gone no longer blocks the whole preview**, and a path of more than 260 characters opens.
+- **Documents, Desktop, Pictures, Videos, Music and Downloads are protected where they really are** when they were moved,
+  also behind a junction.
+- **Cancelling the uninstaller no longer removes the scheduled tasks.** They were removed before it asked to close the app.
+- **The installed version leaves the scheduled tasks of a portable copy alone.**
+- **Approving a braked task again releases it.**
+- **"Free up space" on a cloud folder with thousands of files is fast.**
+- **A damaged saved scan no longer asks for gigabytes of memory.**
+- **The fast administrator rescan stays out of the container layers**, like the normal scan.
+- **The diagnostic log keeps its old copies when it cannot rotate**, and NTFS drives with 2 MB clusters are read as
+  administrator.
+- **The window does not freeze reading the drives** when a network drive does not answer.
+- **"Delete local data" in the portable version finishes at the next start**, and a broken character in the operations
+  log no longer hides its history.
+- **A power cut while the portable version updates itself is repaired at the next start.**
+- **Another USB drive with the same letter no longer shows the map of the one before.**
+- Interface details: the list of allowed tools after deleting the data, the "more" button of the file list, the cloud panel
+  while it measures again, a title bar on the error screen, large groups of duplicates, "Deleted: 1" instead of
+  "1 deleted" summaries.
+- Accessibility: the focus ring shows on the side bar and the title bar in the light theme; dialogs keep Escape and Tab;
+  the focus follows the work when a scan starts, a task is edited or an item is removed; Duplicates and the cloud map
+  announce their progress by phase; a rejected setting says so next to its field; text fields have a visible border; the
+  usage chart is one Tab stop; Help closes rather than cover the focus; History offers to retry; the buttons that delete
+  look the same everywhere; link-like buttons are easier to press.
+
+### Security
+
+- **The installed version checks that an update is the version it announces.** A signed installer of an older version,
+  offered as new by someone able to change the release files, is refused.
+- **A standalone `pnpm.exe` is verified together with its `dist` folder**, and an approval given by hand stops counting if
+  that folder changes. Such approvals are asked for again.
+- **"Stop" during the verification of a tool keeps it from starting.**
+- **The error report service no longer puts text from a report in the title of an issue.**
+- **The checks on the release workflows catch more ways around them.**
+
 ## [0.8.1] - 2026-12-22
 
 ### Changed
@@ -518,6 +600,7 @@ First public release.
 - Only NTFS drives can be scanned; FAT32 and exFAT drives are listed as not supported.
 - To stay under 1 GB of memory, one drive's analysis is kept at a time; analysing another drive discards it.
 
+[0.9.0]: https://github.com/ZahiriNatZuke/spacewise/releases/tag/v0.9.0
 [0.8.1]: https://github.com/ZahiriNatZuke/spacewise/releases/tag/v0.8.1
 [0.8.0]: https://github.com/ZahiriNatZuke/spacewise/releases/tag/v0.8.0
 [0.7.1]: https://github.com/ZahiriNatZuke/spacewise/releases/tag/v0.7.1

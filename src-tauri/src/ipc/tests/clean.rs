@@ -59,6 +59,9 @@ mod files;
 mod gain;
 mod history;
 mod manual;
+mod skipped;
+mod slots;
+mod update;
 
 // ---- doubles ----------------------------------------------------------------------------------
 
@@ -83,6 +86,8 @@ struct FakeBin {
     /// Something else goes to the bin once its size was asked: the dialog shows the first figure.
     grows: AtomicBool,
     queried: AtomicU32,
+    /// Stops the emptying until the test lets it go.
+    hook: Mutex<Option<Hook>>,
 }
 
 impl RecycleBin for FakeBin {
@@ -108,6 +113,10 @@ impl RecycleBin for FakeBin {
     }
 
     fn empty(&self, root: &BinRoot) -> Result<(), i32> {
+        if let Some(hook) = self.hook.lock().unwrap().take() {
+            hook.started.send(()).unwrap();
+            let _ = hook.go.lock().unwrap().recv_timeout(WAIT);
+        }
         self.emptied.fetch_add(1, Ordering::SeqCst);
         self.letters.lock().unwrap().push(root.letter());
         Ok(())
@@ -125,6 +134,7 @@ struct FakeBackend {
     lock_name: String,
     oplog: OpLog,
     approvals: ApprovalStore,
+    settings_file: PathBuf,
     bin: FakeBin,
     platform: Arc<TestPlatform>,
     /// Run the real engine (revalidation and delete) instead of the recording executor.
@@ -163,6 +173,7 @@ impl FakeBackend {
             lock_name,
             oplog: OpLog::new(data.join("operations")),
             approvals: ApprovalStore::at(data.join("approved-tools.txt")),
+            settings_file: data.join("settings.json"),
             bin: FakeBin::default(),
             platform: Arc::clone(platform),
             real_engine: AtomicBool::new(false),
@@ -217,6 +228,27 @@ impl Executor for Recording<'_> {
         })
     }
 
+    /// The real check, with the exclusions saved in the settings file.
+    fn kept_inside(
+        &self,
+        item: &PlannedItem,
+        cancel: &spacewise_cleaner::engine::CancelToken,
+    ) -> Option<spacewise_cleaner::kept_inside::KeptInside> {
+        use spacewise_rules::exclusions::{ExclusionSet, read_from_settings};
+        let env = self.0.platform.map_env();
+        let list = read_from_settings(&self.0.settings_file).expect("settings");
+        let exclusions =
+            ExclusionSet::compile(&list, &env, &UnicodeUpCase, &NoShortNames).expect("exclusions");
+        spacewise_cleaner::kept_inside::kept_from_tool(
+            &ProtectedSet::build_basic(&env, &FixedSyncRoots::default()),
+            &exclusions,
+            (&UnicodeUpCase, &NoShortNames),
+            &env,
+            (&item.rule_id, Path::new(&item.path)),
+            &|| cancel.is_cancelled(),
+        )
+    }
+
     fn run_command(
         &self,
         _command: &PlannedCommand,
@@ -266,10 +298,10 @@ impl CleanupBackend for FakeBackend {
         let mut preview = self.preview.lock().unwrap().clone().expect("preview set");
         if let Preview::Ready(plan) = &mut preview {
             // The plan builder checks the program of the rule: answer for the one asked.
-            plan.tool = if program == "pnpm" {
-                ToolId::Pnpm
-            } else {
-                ToolId::Uv
+            plan.tool = match program {
+                "pnpm" => ToolId::Pnpm,
+                "dotnet" => ToolId::Dotnet,
+                _ => ToolId::Uv,
             };
         }
         Ok(preview)
@@ -402,6 +434,37 @@ fn snapshot(root: &Path) -> Vec<(String, u64)> {
     walk(root, root, &mut out);
     out.sort();
     out
+}
+
+/// Dates everything under `dir` three days ago: what was created just now is too recent for the
+/// rules that keep the newest files (REQ-003 of the 0.8.1 review).
+fn make_old(dir: &Path) {
+    use std::os::windows::fs::{FileTimesExt, OpenOptionsExt};
+    const FILE_WRITE_ATTRIBUTES: u32 = 0x100;
+    const FILE_FLAG_BACKUP_SEMANTICS: u32 = 0x0200_0000;
+    for entry in fs::read_dir(dir).expect("dir").flatten() {
+        if entry.file_type().expect("type").is_dir() {
+            make_old(&entry.path());
+        }
+    }
+    let old = std::time::SystemTime::now() - std::time::Duration::from_secs(3 * 24 * 3600);
+    fs::OpenOptions::new()
+        .access_mode(FILE_WRITE_ATTRIBUTES)
+        .custom_flags(FILE_FLAG_BACKUP_SEMANTICS)
+        .open(dir)
+        .expect("open")
+        .set_times(fs::FileTimes::new().set_created(old).set_modified(old))
+        .expect("dates");
+    for entry in fs::read_dir(dir).expect("dir").flatten() {
+        if entry.file_type().expect("type").is_file() {
+            fs::OpenOptions::new()
+                .access_mode(FILE_WRITE_ATTRIBUTES)
+                .open(entry.path())
+                .expect("open")
+                .set_times(fs::FileTimes::new().set_created(old).set_modified(old))
+                .expect("dates");
+        }
+    }
 }
 
 fn preview(cx: &Cx, scan_id: u64, rules: &[&str]) -> clean::PreviewDto {
@@ -917,6 +980,85 @@ fn cancel_cleanup_stops_the_items_that_have_not_started() {
     assert_eq!(clean::get_cleanup_busy(&cx.state), Ok(false));
 }
 
+// ---- closing the window while something runs (audit 0.8.1, REQ-019) ---------------------------------
+
+/// A cleanup of two items stopped in the first one, asked to close with `answer`: whether the
+/// window closes, whether it waited for the item, and the report.
+fn close_while_cleaning(
+    answer: DialogAnswer,
+) -> (Arc<ScriptedDialog>, bool, clean::CleanReportDto) {
+    let cx = cx(vec![answer]);
+    let scan_id = scan(&cx, "C");
+    let p = preview(&cx, scan_id, &["crashdumps", "d3d-shader-cache"]);
+    let (started_tx, started_rx) = channel();
+    let (go_tx, go_rx) = channel();
+    *cx.backend.hook.lock().unwrap() = Some(Hook {
+        started: started_tx,
+        go: Mutex::new(go_rx),
+    });
+    let state = Arc::clone(&cx.state);
+    let (plan, ids) = (p.plan_id.clone(), all_ids(&p));
+    let runner = thread::spawn(move || clean::run_cleanup(&state, &plan, &ids, &[]));
+    started_rx.recv_timeout(WAIT).expect("started");
+    let state = Arc::clone(&cx.state);
+    let (closes_tx, closes_rx) = channel();
+    let asker = thread::spawn(move || {
+        let closes = crate::window::ask_to_stop(&state, crate::state::RunKind::Cleanup);
+        closes_tx.send(closes).unwrap();
+    });
+    if answer.primary {
+        // The item in progress has not ended: the window is still there.
+        let early = closes_rx.recv_timeout(std::time::Duration::from_millis(300));
+        assert!(early.is_err(), "it closed in the middle of an item");
+        go_tx.send(()).unwrap();
+    }
+    let closes = closes_rx.recv_timeout(WAIT).expect("answer");
+    if !answer.primary {
+        go_tx.send(()).unwrap();
+    } else {
+        assert!(cx.state.lock_cleanup_run().is_none());
+    }
+    asker.join().unwrap();
+    let report = runner.join().expect("thread").expect("report");
+    (Arc::clone(&cx.dialog), closes, report)
+}
+
+#[test]
+fn stopping_to_close_waits_for_the_item_in_progress_and_starts_no_other() {
+    let (dialog, closes, report) = close_while_cleaning(YES);
+    assert!(closes && report.cancelled);
+    let results: Vec<&str> = report.items.iter().map(|i| i.result.as_str()).collect();
+    assert_eq!(results, ["moved_to_recycle_bin", "not_started"]);
+    let shown = dialog.shown.lock().unwrap();
+    assert_eq!(shown[0].instruction, "Hay una limpieza en curso");
+    assert_eq!(shown[0].primary, "Parar y cerrar");
+    assert_eq!(shown[0].cancel, "Seguir limpiando");
+}
+
+#[test]
+fn going_on_with_the_cleanup_keeps_the_window_and_cancels_nothing() {
+    let (_, closes, report) = close_while_cleaning(DialogAnswer::CANCELLED);
+    assert!(!closes && !report.cancelled);
+    assert!(
+        report
+            .items
+            .iter()
+            .all(|i| i.result == "moved_to_recycle_bin")
+    );
+}
+
+#[test]
+fn closing_during_an_admin_rule_says_it_ends_alone_and_does_not_wait_for_it() {
+    use crate::state::RunKind;
+    let cx = cx(vec![YES]);
+    let cancel = spacewise_cleaner::engine::CancelToken::new();
+    let _slot = clean::RunSlot::take_as(&cx.state, RunKind::Elevated, &cancel).expect("slot");
+    assert!(crate::window::ask_to_stop(&cx.state, RunKind::Elevated));
+    assert!(cancel.is_cancelled());
+    let shown = cx.dialog.shown.lock().unwrap();
+    assert!(shown[0].content.contains("terminará sola"));
+}
+
 // ---- REQ-076: unknown tools ----------------------------------------------------------------------
 
 fn command_cx(answers: Vec<DialogAnswer>, reason: &str) -> (Cx, clean::PreviewDto) {
@@ -1276,7 +1418,7 @@ fn with_fake_tasks() -> (Cx, Arc<FakeScheduler>) {
 
 // ---- "Borrar datos locales" also removes the current user's tasks (decision of 2026-12-02) -----
 
-/// A scheduler whose folder cannot be opened: `remove_all` fails as a whole.
+/// A scheduler whose folder cannot be opened: listing it fails as a whole.
 struct Untrusted;
 
 impl TaskScheduler for Untrusted {
@@ -1287,22 +1429,23 @@ impl TaskScheduler for Untrusted {
         unreachable!("not used")
     }
     fn list(&self) -> spacewise_scheduler::Result<Vec<spacewise_scheduler::TaskEntry>> {
-        unreachable!("not used")
-    }
-    fn delete(&self, _: &str) -> spacewise_scheduler::Result<bool> {
-        unreachable!("not used")
-    }
-    fn remove_all(&self) -> spacewise_scheduler::Result<spacewise_scheduler::RemoveReport> {
         Err(spacewise_scheduler::SchedulerError::UntrustedFolder {
             folder: r"Spacewise\S-1".to_owned(),
             owner: "S-1-5-21-9".to_owned(),
         })
     }
+    fn delete(&self, _: &str) -> spacewise_scheduler::Result<bool> {
+        unreachable!("not used")
+    }
+    fn remove_all(&self) -> spacewise_scheduler::Result<spacewise_scheduler::RemoveReport> {
+        unreachable!("not used")
+    }
 }
 
 #[test]
 fn delete_local_data_removes_the_users_tasks_and_never_another_users() {
-    let (cx, fake) = with_fake_tasks();
+    let (mut cx, fake) = with_fake_tasks();
+    state_mut(&mut cx).cli_path = Some(task("x").command);
     fake.plant(OWN_FOLDER, &task("one"));
     fake.plant(OWN_FOLDER, &task("two"));
     let other = r"Spacewise\S-1-5-21-1000-2000-3000-1002";
@@ -1315,9 +1458,39 @@ fn delete_local_data_removes_the_users_tasks_and_never_another_users() {
     assert_eq!(fake.names(other), vec!["theirs".to_owned()]);
 }
 
+// REQ-018 of the 0.8.1 review: the tasks of another copy of the same user stay, whether its CLI
+// exists or not; the ones of tasks.json go even when they point elsewhere.
+#[test]
+fn delete_local_data_leaves_the_tasks_of_another_copy() {
+    use spacewise_cleaner::env::CleanEnv;
+    use spacewise_cleaner::scheduled_store::{ScheduledStore, ScheduledTask};
+    let elsewhere = |id: &str| {
+        TaskDefinition::new(
+            id,
+            Path::new(r"D:\Tools\Spacewise\spacewise-cli.exe"),
+            Schedule::Daily { hour: 8, minute: 0 },
+        )
+        .unwrap()
+    };
+    let (mut cx, fake) = with_fake_tasks();
+    state_mut(&mut cx).cli_path = Some(task("x").command);
+    ScheduledStore::new(&CleanEnv::new(cx.state.data_dir.root()))
+        .save_tasks(&[ScheduledTask::new("moved", &["crashdumps"])])
+        .unwrap();
+    fake.plant(OWN_FOLDER, &task("one"));
+    fake.plant(OWN_FOLDER, &elsewhere("moved"));
+    fake.plant(OWN_FOLDER, &elsewhere("theirs"));
+
+    let report = crate::ipc::app::delete_local_data(&cx.state).expect("delete");
+    assert_eq!(report.tasks_removed, 2, "{report:?}");
+    assert_eq!(report.tasks_failed_count, 0, "{report:?}");
+    assert_eq!(fake.names(OWN_FOLDER), vec!["theirs".to_owned()]);
+}
+
 #[test]
 fn delete_local_data_goes_on_and_reports_when_a_task_cannot_be_removed() {
-    let (cx, fake) = with_fake_tasks();
+    let (mut cx, fake) = with_fake_tasks();
+    state_mut(&mut cx).cli_path = Some(task("x").command);
     fake.plant(OWN_FOLDER, &task("one"));
     fake.plant(OWN_FOLDER, &task("stuck"));
     fake.fail_on("stuck");
@@ -1667,6 +1840,7 @@ fn what_was_cleaned_since_a_scan_comes_from_the_log_for_live_and_saved_scans() {
 
     // Partial results: hidden only when most of it went, and never taken off the bar.
     for (result, detail, hidden, bytes) in [
+        ("freed", "entries=0 kept=2", false, 0),
         ("partially_freed", "deleted=9 failed=1", true, 0),
         ("partially_freed", "deleted=1 failed=9", false, 0),
         (

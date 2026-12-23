@@ -60,7 +60,7 @@ export function EmptyBinButton({ drive, primary = false }: { drive: DriveDto; pr
               </button>
               <button
                 type="button"
-                className="danger"
+                className="btn-danger"
                 onClick={() => {
                   setAsking(false);
                   cleanup.emptyBin(drive.letter);

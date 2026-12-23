@@ -1021,6 +1021,144 @@ fn a_corepack_marker_outside_the_corepack_cache_is_untrusted() {
 
 // --- REQ-074: pip ----------------------------------------------------------------------------
 
+const PNPM_SOURCE: &str = "standalone";
+
+/// `pnpm.exe` (the fake tool) with its `dist`, both in the table as two versions that share the
+/// executable, as pnpm 11.29.0 and 11.29.1 do.
+fn standalone_pnpm_machine() -> (Machine, KnownTools) {
+    let m = Machine::new();
+    install(&m.bin, "pnpm.exe");
+    write(&m.bin.join("dist").join("pnpm.mjs"), b"// pnpm");
+    write(&m.bin.join("dist").join("lib").join("x.js"), b"// lib");
+    let mut files = listing(&m.bin.join("dist"), &[])
+        .into_iter()
+        .map(|(p, d)| (format!("dist/{p}"), d))
+        .collect::<BTreeMap<_, _>>();
+    files.insert("pnpm.exe".to_owned(), fake_tool_digest());
+    let mut older = files.clone();
+    older.insert("dist/pnpm.mjs".to_owned(), digest(b"// older pnpm"));
+    let mut table = KnownTools::new();
+    table.insert("pnpm-standalone", "11.0.0", PNPM_SOURCE, older);
+    table.insert("pnpm-standalone", "11.0.1", PNPM_SOURCE, files);
+    (m, table)
+}
+
+/// Opened for this test alone: whoever tries to read it fails with a sharing violation.
+fn locked(path: &Path) -> File {
+    use std::os::windows::fs::OpenOptionsExt;
+    OpenOptions::new()
+        .read(true)
+        .share_mode(0)
+        .custom_flags(0x0200_0000)
+        .open(path)
+        .unwrap()
+}
+
+#[test]
+fn a_standalone_pnpm_is_verified_with_its_dist() {
+    let (m, table) = standalone_pnpm_machine();
+    let host = m.host(&[&m.bin]);
+    let v = Verifier::new(&table, &UNSIGNED, &READ_ONLY);
+    let tool = resolve(&host, ToolId::Pnpm);
+    let ok = v.verify(&tool);
+    assert_eq!(ok.status, VerificationStatus::Verified);
+    // Held while the child runs, and walked again at the end.
+    let entry = m.bin.join("dist").join("pnpm.mjs");
+    assert!(std::fs::write(&entry, b"evil()").is_err());
+    let check = ok.post_check.as_ref().expect("a second pass");
+    assert_eq!(check(), None);
+    let planted = m.bin.join("dist").join("planted.js");
+    write(&planted, b"// planted");
+    assert!(check().expect("the new file").contains("planted.js"));
+    drop(ok);
+    assert_untrusted(&v.verify(&tool), "extra file `dist/planted.js`");
+    std::fs::remove_file(&planted).unwrap();
+
+    write(&entry, b"evil()");
+    assert_untrusted(&v.verify(&tool), "hash mismatch in `dist/pnpm.mjs`");
+    std::fs::remove_dir_all(m.bin.join("dist")).unwrap();
+    assert_untrusted(&v.verify(&tool), "missing file `dist/");
+}
+
+#[test]
+fn what_lives_next_to_a_standalone_pnpm_is_neither_read_nor_held() {
+    let (m, table) = standalone_pnpm_machine();
+    let store = m.bin.join("store").join("v11");
+    write(&store.join("files").join("00"), b"stored");
+    write(&m.bin.join("other.exe"), b"another global tool");
+    let host = m.host(&[&m.bin]);
+    let tool = resolve(&host, ToolId::Pnpm);
+    let locks = [
+        locked(&m.bin.join("store")),
+        locked(&store.join("files").join("00")),
+        locked(&m.bin.join("other.exe")),
+    ];
+    let v = Verifier::new(&table, &UNSIGNED, &READ_ONLY).verify(&tool);
+    assert_eq!(v.status, VerificationStatus::Verified);
+    assert_eq!(v.post_check.as_ref().and_then(|check| check()), None);
+    drop(locks);
+    // With the verification alive, the store can still be cleaned.
+    std::fs::remove_dir_all(m.bin.join("store")).unwrap();
+    std::fs::remove_file(m.bin.join("other.exe")).unwrap();
+    drop(v);
+}
+
+#[test]
+fn an_approval_of_a_standalone_pnpm_covers_its_dist() {
+    let (m, table) = standalone_pnpm_machine();
+    let entry = m.bin.join("dist").join("pnpm.mjs");
+    let host = m.host(&[&m.bin]);
+    let tool = resolve(&host, ToolId::Pnpm);
+    let bin = Acl(&["bin"]);
+    let empty = KnownTools::new();
+    // Known, in a folder the user can write; and a version the table does not know.
+    for table in [&table, &empty] {
+        write(&entry, b"// pnpm");
+        let store = ApprovalStore::in_local_app_data(&m.local_app_data());
+        let v = Verifier::new(table, &UNSIGNED, &bin).with_approvals(&store);
+        // An approval of the executable alone, as given before `dist` was looked at.
+        store.approve(&fake_tool_digest(), None).unwrap();
+        let first = v.verify(&tool);
+        assert!(
+            matches!(first.status, VerificationStatus::Unknown { .. }),
+            "{:?}",
+            first.status
+        );
+        let sha = parse_hex(first.sha256.as_deref().unwrap()).unwrap();
+        drop(first);
+        store.approve(&sha, None).unwrap();
+        let approved = v.verify(&tool);
+        assert_eq!(approved.status, VerificationStatus::Verified);
+        assert!(approved.approved_by_user);
+        assert_eq!(approved.post_check.as_ref().and_then(|check| check()), None);
+        drop(approved);
+        write(&entry, b"evil()");
+        let changed = v.verify(&tool);
+        assert_ne!(changed.status, VerificationStatus::Verified);
+        assert!(!changed.approved_by_user);
+        drop(changed);
+        store.revoke(&sha).unwrap();
+    }
+}
+
+#[test]
+fn a_standalone_pnpm_without_dist_is_decided_by_its_executable() {
+    let m = Machine::new();
+    install(&m.bin, "pnpm.exe");
+    let host = m.host(&[&m.bin]);
+    let tool = resolve(&host, ToolId::Pnpm);
+    let mut table = KnownTools::new();
+    table.insert(
+        "pnpm-standalone",
+        "10.0.0",
+        PNPM_SOURCE,
+        [("pnpm.exe".to_owned(), fake_tool_digest())],
+    );
+    let v = Verifier::new(&table, &UNSIGNED, &READ_ONLY).verify(&tool);
+    assert_eq!(v.status, VerificationStatus::Verified);
+    assert_eq!(v.sha256, Some(hex(&fake_tool_digest())));
+}
+
 fn pip_machine() -> (Machine, PathBuf, KnownTools) {
     let m = Machine::new();
     let py = m.env.root().join("python");

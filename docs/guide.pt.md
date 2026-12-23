@@ -291,7 +291,8 @@ Digite `spacewise-cli --help` (ou `spacewise-cli <command> --help`) para ver a a
 | `spacewise-cli clean --task <id>` | Executa uma tarefa agendada. É o que o Windows inicia; normalmente você não o usa. |
 | `spacewise-cli bench <drive>` | Mede uma análise completa, somente leitura. **Imprime o resultado como JSON** quando está ligado ao console. |
 | `spacewise-cli wait-idle` | Espera até que nenhum outro `spacewise-cli` esteja rodando (`--timeout <seconds>`, 60 por padrão; `--kill-on-timeout` encerra esses processos quando o prazo passa). O instalador o usa. |
-| `spacewise-cli tasks remove-all` | Apaga as tarefas agendadas do Spacewise. O desinstalador o usa. Só na versão instalada: a portátil o recusa. |
+| `spacewise-cli tasks remove-all` | Apaga as tarefas agendadas desta cópia do Spacewise (as de uma cópia portátil ficam). O desinstalador o usa. Só na versão instalada: a portátil o recusa. |
+| `spacewise-cli data clear --yes` | Apaga o que o app guarda (configurações, histórico, registro e análises). O desinstalador o usa quando você marca a caixa de apagar os dados. Só na versão instalada: a portátil o recusa. |
 
 Exemplo de uma limpeza manual, simulada primeiro:
 

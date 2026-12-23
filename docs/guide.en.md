@@ -420,7 +420,8 @@ Type `spacewise-cli --help` (or `spacewise-cli <command> --help`) to see the hel
 | `spacewise-cli clean --task <id>` | Runs a scheduled task. This is what Windows launches; you normally do not use it. |
 | `spacewise-cli bench <drive>` | Measures a full scan, read-only. **Prints its result as JSON** when attached to the console. |
 | `spacewise-cli wait-idle` | Waits until no other `spacewise-cli` is running (`--timeout <seconds>`, 60 by default; `--kill-on-timeout` ends those processes when the deadline passes). The installer uses it. |
-| `spacewise-cli tasks remove-all` | Deletes Spacewise's scheduled tasks. The uninstaller uses it. Installed version only: the portable one refuses it. |
+| `spacewise-cli tasks remove-all` | Deletes the scheduled tasks of this copy of Spacewise (those of a portable copy stay). The uninstaller uses it. Installed version only: the portable one refuses it. |
+| `spacewise-cli data clear --yes` | Deletes what the app keeps (settings, history, log and scans). The uninstaller uses it when you tick the box to delete the data. Installed version only: the portable one refuses it. |
 
 Example of a manual cleanup, simulated first:
 

@@ -436,7 +436,8 @@ Scrivi `spacewise-cli --help` (oppure `spacewise-cli <command> --help`) per vede
 | `spacewise-cli clean --task <id>` | Esegue un’attività pianificata. È ciò che avvia Windows; normalmente non lo usi. |
 | `spacewise-cli bench <drive>` | Misura un’analisi completa, in sola lettura. **Stampa il risultato come JSON** quando è collegato alla console. |
 | `spacewise-cli wait-idle` | Aspetta finché non è in esecuzione nessun altro `spacewise-cli` (`--timeout <seconds>`, 60 per impostazione predefinita; `--kill-on-timeout` termina quei processi quando scade il tempo). Lo usa il programma di installazione. |
-| `spacewise-cli tasks remove-all` | Elimina le attività pianificate di Spacewise. Lo usa il programma di disinstallazione. Solo versione installata: quella portatile lo rifiuta. |
+| `spacewise-cli tasks remove-all` | Elimina le attività pianificate di questa copia di Spacewise (quelle di una copia portatile restano). Lo usa il programma di disinstallazione. Solo versione installata: quella portatile lo rifiuta. |
+| `spacewise-cli data clear --yes` | Elimina ciò che l’app conserva (impostazioni, cronologia, registro e analisi). Lo usa il programma di disinstallazione quando spunti la casella per eliminare i dati. Solo versione installata: quella portatile lo rifiuta. |
 
 Esempio di pulizia manuale, prima simulata:
 

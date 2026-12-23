@@ -1,0 +1,80 @@
+{
+  "schemaVersion": 1,
+  "slug": "audit-0-8-1",
+  "title": "Full review of 0.8.1 (interface, behaviour, performance, security, accessibility) and fixes for a new release",
+  "mode": "standard",
+  "traceability": "strict",
+  "status": "planning",
+  "createdAt": "2026-12-23T11:00:33.584Z",
+  "updatedAt": "2026-12-23T11:46:09.389Z",
+  "gates": {
+    "spec": {
+      "status": "approved",
+      "updatedAt": "2026-12-23T11:46:09.114Z",
+      "evidence": "spec.md: 58 verifiable requirements, each traced to a finding key in findings/*.md (65 findings, file:line evidence); research.md records the four highs re-read in the main session and the real-app measurements; sdd check green",
+      "actor": "user"
+    },
+    "plan": {
+      "status": "pending",
+      "updatedAt": null,
+      "evidence": null,
+      "actor": null
+    },
+    "quality": {
+      "status": "pending",
+      "updatedAt": null,
+      "evidence": null,
+      "actor": null
+    },
+    "conformance": {
+      "status": "pending",
+      "updatedAt": null,
+      "evidence": null,
+      "actor": null
+    },
+    "memory": {
+      "status": "pending",
+      "updatedAt": null,
+      "evidence": null,
+      "actor": null
+    }
+  },
+  "history": [
+    {
+      "type": "transition",
+      "from": null,
+      "to": "understanding",
+      "at": "2026-12-23T11:00:33.584Z",
+      "reason": "SDD change created"
+    },
+    {
+      "type": "transition",
+      "from": "understanding",
+      "to": "researching",
+      "at": "2026-12-23T11:00:33.881Z",
+      "reason": "Review split into eight read-only slices plus dynamic checks in the main session"
+    },
+    {
+      "type": "transition",
+      "from": "researching",
+      "to": "specifying",
+      "at": "2026-12-23T11:45:45.380Z",
+      "reason": "Review delivered: 65 findings in findings/, four highs confirmed in the main session, real-app measurements recorded"
+    },
+    {
+      "type": "gate",
+      "gate": "spec",
+      "status": "approved",
+      "at": "2026-12-23T11:46:09.114Z",
+      "evidence": "spec.md: 58 verifiable requirements, each traced to a finding key in findings/*.md (65 findings, file:line evidence); research.md records the four highs re-read in the main session and the real-app measurements; sdd check green",
+      "actor": "user"
+    },
+    {
+      "type": "transition",
+      "from": "specifying",
+      "to": "planning",
+      "at": "2026-12-23T11:46:09.389Z",
+      "reason": "Spec approved; plan written by file ownership"
+    }
+  ]
+}

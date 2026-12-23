@@ -1,10 +1,10 @@
 //! User settings file (REQ-062, REQ-049).
 //!
 //! The file is untrusted input: it is size-checked before it is parsed (256 KB), its marker
-//! paths go through the same safety checks as rule patterns (`rules::resolve`, REQ-020), and a
-//! file that does not pass is rejected with a reason while the app keeps running with the
-//! default values. A file written by a newer format version is opened read-only and is never
-//! rewritten.
+//! paths go through the same safety checks as rule patterns (`rules::resolve`, REQ-020) when they
+//! are chosen, and a file that is not usable is rejected with a reason while the app keeps running
+//! with the default values. A bad marker never rejects the file: only its rules stay disabled. A
+//! file written by a newer format version is opened read-only and is never rewritten.
 //!
 //! Exposed over IPC by `ipc/app.rs` (`get_settings`, `set_settings`).
 
@@ -30,6 +30,10 @@ pub const CURRENT_VERSION: u32 = 7;
 const WELCOME_VERSION: u64 = 7;
 /// Longest accepted marker value, in characters.
 const MAX_MARKER_CHARS: usize = 1024;
+/// What a marker whose stored value cannot be used at all (not text, too long, control characters)
+/// is read as: not a path, so its rules stay disabled. Dropping it would let detection choose a
+/// folder in its place.
+const UNUSABLE_MARKER: &str = "?";
 
 /// The settings the app stores.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -218,6 +222,17 @@ pub fn normalized(settings: &Settings) -> Result<Settings, SettingsError> {
 /// # Errors
 /// The first marker that is unknown, too long or unsafe, or a bad exclusion.
 pub fn validate(settings: &Settings, ctx: &ValidationContext) -> Result<(), SettingsError> {
+    validate_changed(settings, &BTreeMap::new(), ctx)
+}
+
+/// [`validate`], except that a marker with the same value in `stored` is not checked again: its
+/// disk may be unplugged, or its folder protected since, and that must not block any other change.
+/// The rule resolver checks it every time it is used.
+fn validate_changed(
+    settings: &Settings,
+    stored: &BTreeMap<String, String>,
+    ctx: &ValidationContext,
+) -> Result<(), SettingsError> {
     normalized(settings)?;
     let mut configured = MarkerSettings::new();
     let mut used = Vec::new();
@@ -227,7 +242,7 @@ pub fn validate(settings: &Settings, ctx: &ValidationContext) -> Result<(), Sett
         if value.chars().count() > MAX_MARKER_CHARS {
             return Err(SettingsError::MarkerTooLong(name.clone()));
         }
-        if value.trim().is_empty() {
+        if value.trim().is_empty() || stored.get(name) == Some(value) {
             continue;
         }
         configured.set(marker, value);
@@ -253,17 +268,39 @@ pub fn validate(settings: &Settings, ctx: &ValidationContext) -> Result<(), Sett
 }
 
 /// Loads the settings file. Never fails: a missing file gives the defaults silently, and a file
-/// that is too big, malformed or with an invalid marker gives the defaults with the reason.
+/// that is too big, malformed or with an invalid field gives the defaults with the reason. No
+/// problem of a marker does: the rest of the file is honoured (audit 0.8.1, REQ-023).
 #[must_use]
-pub fn load(path: &Path, ctx: &ValidationContext) -> LoadOutcome {
-    match try_load(path, ctx) {
+pub fn load(path: &Path) -> LoadOutcome {
+    match try_load(path) {
         Ok(Some(outcome)) => outcome,
         Ok(None) => LoadOutcome::defaults(None, false),
         Err(error) => LoadOutcome::defaults(Some(error.to_string()), false),
     }
 }
 
-fn try_load(path: &Path, ctx: &ValidationContext) -> Result<Option<LoadOutcome>, SettingsError> {
+/// Makes the markers of a file readable whatever they hold: a name this build does not know is
+/// dropped (`{DriveD}` no longer exists since version 4), and a value that cannot be a folder
+/// becomes [`UNUSABLE_MARKER`].
+fn sanitize_markers(value: &mut serde_json::Value) {
+    let Some(markers) = value
+        .get_mut("markers")
+        .and_then(serde_json::Value::as_object_mut)
+    else {
+        return;
+    };
+    markers.retain(|name, _| Marker::from_name(name).is_some());
+    for folder in markers.values_mut() {
+        let usable = folder.as_str().is_some_and(|text| {
+            text.chars().count() <= MAX_MARKER_CHARS && !text.chars().any(char::is_control)
+        });
+        if !usable {
+            *folder = serde_json::Value::from(UNUSABLE_MARKER);
+        }
+    }
+}
+
+fn try_load(path: &Path) -> Result<Option<LoadOutcome>, SettingsError> {
     let file = match fs::File::open(path) {
         Ok(f) => f,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
@@ -292,13 +329,7 @@ fn try_load(path: &Path, ctx: &ValidationContext) -> Result<Option<LoadOutcome>,
     }
     let mut value: serde_json::Value =
         serde_json::from_slice(&bytes).map_err(|e| SettingsError::Malformed(e.to_string()))?;
-    // `{DriveD}` no longer exists (version 4): a value saved for it is dropped, not an error.
-    if let Some(markers) = value
-        .get_mut("markers")
-        .and_then(serde_json::Value::as_object_mut)
-    {
-        markers.remove("DriveD");
-    }
+    sanitize_markers(&mut value);
     let version = value
         .get("version")
         .and_then(serde_json::Value::as_u64)
@@ -319,7 +350,6 @@ fn try_load(path: &Path, ctx: &ValidationContext) -> Result<Option<LoadOutcome>,
     if version < WELCOME_VERSION {
         settings.welcome_seen = true;
     }
-    validate(&settings, ctx)?;
     let settings = normalized(&settings)?;
     Ok(Some(LoadOutcome {
         settings,
@@ -328,7 +358,8 @@ fn try_load(path: &Path, ctx: &ValidationContext) -> Result<Option<LoadOutcome>,
     }))
 }
 
-/// Validates and writes the settings atomically (temporary file, then rename).
+/// Validates and writes the settings atomically (temporary file, then rename). A marker is checked
+/// when it is not the one the file already holds.
 ///
 /// # Errors
 /// [`SettingsError::ReadOnly`] when the file came from a newer version, a validation error, or
@@ -342,7 +373,12 @@ pub fn save(
     if read_only {
         return Err(SettingsError::ReadOnly);
     }
-    validate(settings, ctx)?;
+    let on_disk = try_load(path);
+    let stored = match &on_disk {
+        Ok(Some(outcome)) => outcome.settings.markers.clone(),
+        _ => BTreeMap::new(),
+    };
+    validate_changed(settings, &stored, ctx)?;
     let mut to_write = normalized(settings)?;
     to_write.version = CURRENT_VERSION;
     // Version 0.6 rejects a language it does not know, and with it the whole file: what goes to
@@ -361,7 +397,11 @@ pub fn save(
         let _ = fs::remove_file(&tmp);
         SettingsError::Io(e.to_string())
     })?;
-    keep_rejected_copy(path, ctx);
+    // Only what was read and refused is kept aside. A file that could not be read at all (in use, no
+    // access, something else in its place) is left where it is: the save fails on its own.
+    if matches!(&on_disk, Err(error) if !matches!(error, SettingsError::Io(_))) {
+        keep_rejected_copy(path);
+    }
     fs::rename(&tmp, path).map_err(|e| {
         let _ = fs::remove_file(&tmp);
         SettingsError::Io(e.to_string())
@@ -383,12 +423,8 @@ pub const REJECTED_COPY_EXTENSION: &str = "json.bak";
 /// A settings file the app could not read (malformed, invalid or too big) is about to be replaced:
 /// it is moved aside first, so whoever edited it by hand can recover it. One copy only: a newer
 /// rejected file replaces the older copy. Best effort: a failure never blocks the save.
-fn keep_rejected_copy(path: &Path, ctx: &ValidationContext) {
-    // Only what was read and refused. A file that could not be read at all (in use, no access,
-    // something else in its place) is left where it is: the save fails on its own.
-    if matches!(try_load(path, ctx), Err(error) if !matches!(error, SettingsError::Io(_))) {
-        let _ = fs::rename(path, path.with_extension(REJECTED_COPY_EXTENSION));
-    }
+fn keep_rejected_copy(path: &Path) {
+    let _ = fs::rename(path, path.with_extension(REJECTED_COPY_EXTENSION));
 }
 
 #[cfg(test)]
@@ -433,7 +469,7 @@ mod tests {
     #[test]
     fn missing_file_gives_defaults_without_a_reason() {
         let dir = tempfile::tempdir().unwrap();
-        let out = load(&dir.path().join("settings.json"), &ctx());
+        let out = load(&dir.path().join("settings.json"));
         assert_eq!(out.settings, Settings::default());
         assert_eq!(out.rejected, None);
         assert!(!out.read_only);
@@ -446,7 +482,7 @@ mod tests {
         let mut s = Settings::default();
         s.markers.insert("Projects".into(), "D:\\Projects".into());
         save(&path, &s, &ctx(), false).unwrap();
-        let out = load(&path, &ctx());
+        let out = load(&path);
         assert_eq!(out.rejected, None);
         assert_eq!(out.settings, s);
     }
@@ -456,7 +492,7 @@ mod tests {
     fn ten_megabyte_file_is_rejected_with_reason() {
         let dir = tempfile::tempdir().unwrap();
         let path = write(dir.path(), &vec![b' '; 10 * 1024 * 1024]);
-        let out = load(&path, &ctx());
+        let out = load(&path);
         assert_eq!(out.settings, Settings::default());
         assert!(out.rejected.is_some_and(|r| r.contains("limit")));
     }
@@ -466,27 +502,74 @@ mod tests {
     fn malformed_json_is_rejected_with_reason() {
         let dir = tempfile::tempdir().unwrap();
         let path = write(dir.path(), b"{ \"version\": 1, ");
-        let out = load(&path, &ctx());
+        let out = load(&path);
         assert_eq!(out.settings, Settings::default());
         assert!(out.rejected.is_some_and(|r| r.contains("JSON")));
     }
 
-    // REQ-062 / REQ-020: invalid markers (drive root for Projects, unknown marker, missing
-    // folder, user profile, unknown field).
+    // An unknown field still rejects the file.
     #[test]
-    fn invalid_markers_are_rejected_with_reason() {
+    fn an_unknown_field_is_rejected_with_reason() {
         let dir = tempfile::tempdir().unwrap();
-        for body in [
-            r#"{"version":1,"markers":{"Projects":"C:\\"}}"#,
-            r#"{"version":1,"markers":{"Nope":"D:\\Projects"}}"#,
-            r#"{"version":1,"markers":{"Projects":"D:\\NoExiste"}}"#,
-            r#"{"version":1,"markers":{"Projects":"C:\\Users\\usuario"}}"#,
-            r#"{"version":1,"extra":true}"#,
+        let path = write(dir.path(), br#"{"version":1,"extra":true}"#);
+        let out = load(&path);
+        assert_eq!(out.settings, Settings::default());
+        assert!(out.rejected.is_some());
+    }
+
+    // Audit 0.8.1, REQ-023: no problem of a marker (drive root, missing folder, user profile, inside
+    // a protected zone, unknown name, unusable value) costs the user the rest of the file. The
+    // marker keeps its rules disabled, and never falls back to a detected folder.
+    #[test]
+    fn a_bad_marker_never_discards_the_rest_of_the_settings() {
+        let dir = tempfile::tempdir().unwrap();
+        let long = "D".repeat(MAX_MARKER_CHARS + 1);
+        let long = format!(r#""{long}""#);
+        for (value, kept) in [
+            (r#""C:\\""#, r"C:\"),
+            (r#""D:\\NoExiste""#, r"D:\NoExiste"),
+            (r#""C:\\Users\\usuario""#, r"C:\Users\usuario"),
+            (
+                r#""C:\\Users\\usuario\\Documents\\Projects""#,
+                r"C:\Users\usuario\Documents\Projects",
+            ),
+            (r#""D:\\Pro\njects""#, UNUSABLE_MARKER),
+            (long.as_str(), UNUSABLE_MARKER),
+            ("5", UNUSABLE_MARKER),
         ] {
+            let body = format!(
+                r#"{{"version":7,"markers":{{"Projects":{value},"Nope":"D:\\Projects"}},"updates_enabled":false,"crash_reports":"never","exclusions":["D:\\keep"]}}"#
+            );
             let path = write(dir.path(), body.as_bytes());
-            let out = load(&path, &ctx());
-            assert_eq!(out.settings, Settings::default(), "{body}");
-            assert!(out.rejected.is_some(), "{body}");
+            let out = load(&path);
+            assert_eq!(out.rejected, None, "{value}");
+            assert!(!out.settings.updates_enabled, "{value}");
+            assert_eq!(out.settings.crash_reports, CrashReports::Never, "{value}");
+            assert_eq!(out.settings.exclusions, [r"D:\keep"], "{value}");
+            assert_eq!(
+                out.settings.markers,
+                BTreeMap::from([("Projects".to_owned(), kept.to_owned())]),
+                "{value}"
+            );
+            assert!(
+                matches!(
+                    validate(&out.settings, &ctx()),
+                    Err(SettingsError::MarkerRejected { .. })
+                ),
+                "the rules of the marker must stay disabled: {value}"
+            );
+
+            // The rest can still be changed and saved with that marker in place...
+            let changed = Settings {
+                theme: Theme::Dark,
+                ..out.settings.clone()
+            };
+            save(&path, &changed, &ctx(), false).unwrap();
+            assert_eq!(load(&path).settings, changed, "{value}");
+            // ...while a new folder for it is still checked.
+            let mut other = changed.clone();
+            other.markers.insert("Projects".into(), r"D:\Other".into());
+            assert!(save(&path, &other, &ctx(), false).is_err(), "{value}");
         }
     }
 
@@ -496,7 +579,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let body = br#"{"version":99,"cosa":"nueva"}"#;
         let path = write(dir.path(), body);
-        let out = load(&path, &ctx());
+        let out = load(&path);
         assert!(out.read_only);
         assert_eq!(
             save(&path, &out.settings, &ctx(), out.read_only),
@@ -517,7 +600,7 @@ mod tests {
     fn version_one_file_migrates_with_updates_on() {
         let dir = tempfile::tempdir().unwrap();
         let path = write(dir.path(), br#"{"version":1,"markers":{}}"#);
-        let out = load(&path, &ctx());
+        let out = load(&path);
         assert_eq!(out.rejected, None);
         assert!(!out.read_only);
         assert!(out.settings.updates_enabled);
@@ -527,7 +610,7 @@ mod tests {
             dir.path(),
             br#"{"version":2,"markers":{},"updates_enabled":false}"#,
         );
-        assert!(!load(&path, &ctx()).settings.updates_enabled);
+        assert!(!load(&path).settings.updates_enabled);
     }
 
     // Migration 2 -> 3: a file without `language` loads with the language of the system; one that
@@ -540,7 +623,7 @@ mod tests {
             dir.path(),
             br#"{"version":2,"markers":{},"updates_enabled":true}"#,
         );
-        let out = load(&path, &ctx());
+        let out = load(&path);
         assert_eq!(out.rejected, None);
         assert_eq!(out.settings.language, Language::system());
         assert_eq!(out.settings.version, CURRENT_VERSION);
@@ -555,7 +638,7 @@ mod tests {
             ..Settings::default()
         };
         save(&path, &s, &ctx(), false).unwrap();
-        assert_eq!(load(&path, &ctx()).settings.language, other);
+        assert_eq!(load(&path).settings.language, other);
         assert_eq!(Language::read_from_settings(&path), Some(other));
     }
 
@@ -574,7 +657,7 @@ mod tests {
         assert_eq!(on_disk["language"], "en");
         assert_eq!(on_disk["exclusions"].as_array().map(Vec::len), Some(1));
         assert!(dir.path().join("language.json").exists());
-        let loaded = load(&path, &ctx());
+        let loaded = load(&path);
         assert_eq!(loaded.settings.language, Language::Fr);
         assert_eq!(loaded.settings.exclusions.len(), 1);
         let es = Settings {
@@ -583,14 +666,14 @@ mod tests {
         };
         save(&path, &es, &ctx(), false).unwrap();
         assert!(!dir.path().join("language.json").exists());
-        assert_eq!(load(&path, &ctx()).settings.language, Language::Es);
+        assert_eq!(load(&path).settings.language, Language::Es);
     }
 
     #[test]
     fn an_unknown_language_is_rejected_with_the_defaults() {
         let dir = tempfile::tempdir().unwrap();
         let path = write(dir.path(), br#"{"version":3,"language":"xx"}"#);
-        let out = load(&path, &ctx());
+        let out = load(&path);
         assert!(out.rejected.is_some());
         assert_eq!(out.settings, Settings::default());
     }
@@ -604,7 +687,7 @@ mod tests {
             ..Settings::default()
         };
         save(&path, &s, &ctx(), false).unwrap();
-        assert!(!load(&path, &ctx()).settings.updates_enabled);
+        assert!(!load(&path).settings.updates_enabled);
     }
 
     #[test]
@@ -643,7 +726,7 @@ mod tests {
             dir.path(),
             br#"{"version":3,"markers":{"DriveD":"D:\\","Projects":"D:\\Projects"},"updates_enabled":true,"language":"es"}"#,
         );
-        let out = load(&path, &ctx());
+        let out = load(&path);
         assert_eq!(out.rejected, None);
         assert!(!out.settings.markers.contains_key("DriveD"));
         assert_eq!(
@@ -664,7 +747,7 @@ mod tests {
                 ..Settings::default()
             };
             save(&path, &s, &ctx(), false).unwrap();
-            assert_eq!(load(&path, &ctx()).settings.theme, theme);
+            assert_eq!(load(&path).settings.theme, theme);
         }
     }
 
@@ -673,7 +756,7 @@ mod tests {
     fn version_four_file_gets_no_exclusions() {
         let dir = tempfile::tempdir().unwrap();
         let path = write(dir.path(), br#"{"version":4,"markers":{},"theme":"dark"}"#);
-        let out = load(&path, &ctx());
+        let out = load(&path);
         assert_eq!(out.rejected, None);
         assert!(out.settings.exclusions.is_empty());
         assert_eq!(out.settings.version, CURRENT_VERSION);
@@ -687,7 +770,7 @@ mod tests {
             dir.path(),
             br#"{"version":5,"markers":{},"updates_enabled":false,"language":"en","theme":"dark","exclusions":["%LOCALAPPDATA%\\Keep\\**"]}"#,
         );
-        let out = load(&path, &ctx());
+        let out = load(&path);
         assert_eq!(out.rejected, None);
         assert!(!out.read_only);
         let s = out.settings;
@@ -705,18 +788,14 @@ mod tests {
     #[test]
     fn an_older_file_has_seen_the_welcome_and_a_new_install_has_not() {
         let dir = tempfile::tempdir().unwrap();
-        assert!(
-            !load(&dir.path().join("none.json"), &ctx())
-                .settings
-                .welcome_seen
-        );
+        assert!(!load(&dir.path().join("none.json")).settings.welcome_seen);
         let old = write(dir.path(), br#"{"version":6,"markers":{},"language":"en"}"#);
-        assert!(load(&old, &ctx()).settings.welcome_seen);
+        assert!(load(&old).settings.welcome_seen);
         let fresh = Settings::default();
         assert!(!fresh.welcome_seen);
         save(&old, &fresh, &ctx(), false).unwrap();
         assert!(
-            !load(&old, &ctx()).settings.welcome_seen,
+            !load(&old).settings.welcome_seen,
             "format 7 keeps what was saved"
         );
         let seen = Settings {
@@ -724,7 +803,7 @@ mod tests {
             ..Settings::default()
         };
         save(&old, &seen, &ctx(), false).unwrap();
-        assert!(load(&old, &ctx()).settings.welcome_seen);
+        assert!(load(&old).settings.welcome_seen);
     }
 
     // A file the app could not read is moved aside before the next save replaces it.
@@ -733,10 +812,10 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let path = write(dir.path(), b"{ not json, edited by hand");
         let copy = path.with_extension(REJECTED_COPY_EXTENSION);
-        assert!(load(&path, &ctx()).rejected.is_some());
+        assert!(load(&path).rejected.is_some());
         save(&path, &Settings::default(), &ctx(), false).unwrap();
         assert_eq!(fs::read(&copy).unwrap(), b"{ not json, edited by hand");
-        assert_eq!(load(&path, &ctx()).rejected, None);
+        assert_eq!(load(&path).rejected, None);
 
         // A good file is replaced without a copy, and the old copy stays as it was.
         save(&path, &Settings::default(), &ctx(), false).unwrap();
@@ -757,7 +836,7 @@ mod tests {
         let path = dir.path().join("settings.json");
         save(&path, &Settings::default(), &ctx(), false).unwrap();
         assert!(!path.with_extension("json.tmp").exists());
-        assert_eq!(load(&path, &ctx()).settings, Settings::default());
+        assert_eq!(load(&path).settings, Settings::default());
     }
 
     // The new choices survive a save and reload, and bad values are rejected.
@@ -772,14 +851,14 @@ mod tests {
             ..Settings::default()
         };
         save(&path, &s, &ctx(), false).unwrap();
-        assert_eq!(load(&path, &ctx()).settings, s);
+        assert_eq!(load(&path).settings, s);
         for body in [
             r#"{"version":6,"material":"glass"}"#,
             r#"{"version":6,"crash_reports":"sometimes"}"#,
             r#"{"version":6,"accent":"red"}"#,
         ] {
             let bad = write(dir.path(), body.as_bytes());
-            assert!(load(&bad, &ctx()).rejected.is_some(), "{body}");
+            assert!(load(&bad).rejected.is_some(), "{body}");
         }
     }
 
@@ -797,7 +876,7 @@ mod tests {
             ..Settings::default()
         };
         save(&path, &s, &ctx(), false).unwrap();
-        let out = load(&path, &ctx());
+        let out = load(&path);
         assert_eq!(out.rejected, None);
         assert_eq!(
             out.settings.exclusions,
@@ -821,7 +900,7 @@ mod tests {
         }
         // A file edited by hand with a bad exclusion is rejected as a whole (defaults in use).
         let path = write(dir.path(), br#"{"version":5,"exclusions":["nope"]}"#);
-        let out = load(&path, &ctx());
+        let out = load(&path);
         assert!(out.rejected.is_some());
         assert_eq!(out.settings, Settings::default());
     }
@@ -830,7 +909,7 @@ mod tests {
     fn an_unknown_theme_is_rejected_with_the_defaults() {
         let dir = tempfile::tempdir().unwrap();
         let path = write(dir.path(), br#"{"version":4,"theme":"sepia"}"#);
-        let out = load(&path, &ctx());
+        let out = load(&path);
         assert!(out.rejected.is_some());
         assert_eq!(out.settings, Settings::default());
     }

@@ -12,6 +12,7 @@ use spacewise_rules::load::load_embedded;
 
 use super::clean::{read_log_file, with_mutex};
 use super::cleaned::letter_of;
+use super::elevated::RULE_STARTED;
 use super::error::IpcResult;
 use super::validate;
 use crate::state::AppState;
@@ -191,11 +192,14 @@ pub fn get_oplog(
             bytes: 0,
         };
         for n in 0..MAX_FILES {
-            let Some(text) = read_log_file(&log.file_path(n)) else {
+            let Some(lines) = read_log_file(&log.file_path(n)) else {
                 continue;
             };
-            for line in text.lines().rev() {
-                if let Ok(record) = serde_json::from_str(line) {
+            for line in lines.lines().rev() {
+                if let Ok(record) = serde_json::from_str::<Value>(line)
+                    // The trace of an admin rule that began: nothing was cleaned yet.
+                    && text(&record, "result") != Some(RULE_STARTED)
+                {
                     pager.line(record, line.len());
                 }
             }

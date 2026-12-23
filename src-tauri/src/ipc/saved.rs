@@ -139,16 +139,16 @@ fn header_for(volume: &Volume, serial: u64, path: &Path) -> Option<SavedHeader> 
 #[must_use]
 pub fn list_saved_scans(state: &AppState) -> Vec<SavedScanDto> {
     let dir = state.data_dir.scans_dir();
-    state
-        .platform
-        .volumes()
+    let volumes = state.platform.volumes();
+    volumes
         .iter()
         .filter_map(|volume| {
             let serial = state.platform.volume_serial(volume)?;
             let path = dir.join(persist::file_name(serial));
             let header = header_for(volume, serial, &path)?;
             let bytes = fs::metadata(&path).map(|m| m.len()).unwrap_or(0);
-            let cleaned = super::cleaned::since(state, volume.letter, header.meta.finished_at_ms);
+            let cleaned =
+                super::cleaned::since(state, &volumes, volume.letter, header.meta.finished_at_ms);
             Some(SavedScanDto::new(&header, bytes, cleaned))
         })
         .collect()

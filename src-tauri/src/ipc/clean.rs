@@ -46,7 +46,7 @@ use super::scan::{Loaded, with_rule_resolver};
 use super::validate;
 use crate::cleanup::NoExecutor;
 use crate::native_confirm;
-use crate::state::AppState;
+use crate::state::{AppState, RunKind, Running};
 
 /// Name the save dialog proposes.
 const EXPORT_NAME: &str = "spacewise-operaciones.jsonl";
@@ -124,9 +124,11 @@ pub struct PreviewSkippedDto {
     /// Id of the candidate in `get_recommendations`.
     pub candidate_id: u32,
     pub rule_id: String,
-    /// Stable reason: `tool_not_found`.
+    /// Stable reason: `tool_not_found`; `excluded_inside` or `protected_inside` (a tool would
+    /// clean the folder whole, and something inside must stay); `missing` (no longer on the disk).
     pub reason: &'static str,
-    /// Name of the tool of the rule (`pip`, `npm`...), for the sentence the screen shows.
+    /// Name of the tool of the rule (`pip`, `npm`...), for the sentence the screen shows; empty
+    /// when the reason is not about the tool.
     pub tool: String,
 }
 
@@ -146,7 +148,7 @@ pub struct PreviewDto {
     pub plan_id: String,
     pub items: Vec<PreviewItemDto>,
     pub total_bytes: u64,
-    /// Chosen candidates left out of the plan (their tool was not found).
+    /// Chosen candidates left out of the plan, each with its reason.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub skipped: Vec<PreviewSkippedDto>,
     /// Chosen candidates that go with the folder of another one, so they count once.
@@ -565,11 +567,23 @@ pub(super) struct RunSlot<'a> {
 
 impl<'a> RunSlot<'a> {
     pub(super) fn take(state: &'a AppState, token: &CancelToken) -> IpcResult<Self> {
+        Self::take_as(state, RunKind::Cleanup, token)
+    }
+
+    /// [`RunSlot::take`] for another kind of work: closing the window treats each one its way.
+    pub(super) fn take_as(
+        state: &'a AppState,
+        kind: RunKind,
+        token: &CancelToken,
+    ) -> IpcResult<Self> {
         let mut slot = state.lock_cleanup_run();
         if slot.is_some() {
             return Err(IpcError::busy("hay otra limpieza en curso"));
         }
-        *slot = Some(token.clone());
+        *slot = Some(Running {
+            kind,
+            cancel: token.clone(),
+        });
         Ok(Self { state })
     }
 }
@@ -600,6 +614,35 @@ fn rule_root(
     })
 }
 
+/// Whether nothing is at `path` any more. Asked with the `\\?\` prefix, which has no limit of 260
+/// characters; anything that cannot be told is not "gone".
+pub(super) fn is_gone(path: &str) -> bool {
+    let long = if path.as_bytes().get(1) == Some(&b':') {
+        format!(r"\\?\{path}")
+    } else {
+        path.to_owned()
+    };
+    matches!(std::fs::symlink_metadata(long), Err(e) if e.kind() == std::io::ErrorKind::NotFound)
+}
+
+/// Why a candidate does not enter a plan, before looking for its tool: it is no longer on the
+/// disk, or a tool would empty its folder whole although something inside must stay (the tool
+/// knows nothing of exclusions nor of protected entries).
+fn left_out_reason(candidate: &Candidate, rule: &Rule) -> Option<&'static str> {
+    if is_gone(&candidate.path) {
+        return Some("missing");
+    }
+    // Without a tool, the engine goes entry by entry and leaves those in place.
+    rule.program?;
+    if !candidate.excluded_entries.is_empty() {
+        Some("excluded_inside")
+    } else if candidate.protected_entries.is_empty() {
+        None
+    } else {
+        Some("protected_inside")
+    }
+}
+
 fn plan_error(error: &PlanError) -> IpcError {
     match error {
         PlanError::Identity(_) => IpcError::failed(
@@ -614,8 +657,9 @@ fn plan_error(error: &PlanError) -> IpcError {
 ///
 /// # Errors
 /// `InvalidArgument` (empty, repeated or too many ids), `Rejected` (not the live scan, REQ-084),
-/// `NotFound` (unknown candidate), `Rejected` (not executable), `Failed`. A candidate whose tool
-/// is missing is not an error: it is left out and listed in `skipped`. One inside the folder of
+/// `NotFound` (unknown candidate), `Rejected` (not executable), `Failed`. A candidate that is no
+/// longer there, whose tool is missing or whose tool would clean something that must stay is not
+/// an error: it is left out and listed in `skipped`. One inside the folder of
 /// another one of the plan is listed in `contained` and counts once (REQ-031 of 0.4).
 pub fn build_preview(
     state: &AppState,
@@ -686,6 +730,16 @@ pub fn build_preview(
                     .active()
                     .find(|r| r.id == candidate.rule_id)
                     .ok_or_else(|| IpcError::rejected("la regla del candidato no está activa"))?;
+                if let Some(reason) = left_out_reason(candidate, rule) {
+                    tracing::info!(rule = %rule.id, reason, "regla saltada en la vista previa");
+                    skipped.push(PreviewSkippedDto {
+                        candidate_id: id,
+                        rule_id: rule.id.clone(),
+                        reason,
+                        tool: String::new(),
+                    });
+                    continue;
+                }
                 let launch = if let Some(tool) = rule.program {
                     let argv = argv_for(rule, &candidate.path);
                     let preview = state
@@ -1166,8 +1220,8 @@ fn check_permanent(
 /// `NotFound` when no cleanup runs in this process.
 pub fn cancel_cleanup(state: &AppState) -> IpcResult<()> {
     match state.lock_cleanup_run().as_ref() {
-        Some(token) => {
-            token.cancel();
+        Some(running) => {
+            running.cancel.cancel();
             Ok(())
         }
         None => Err(IpcError::not_found("no hay una limpieza en curso")),
@@ -1394,12 +1448,15 @@ pub fn empty_recycle_bin(state: &AppState, letter: &str) -> IpcResult<EmptiedBin
 
 // ---- operations log ---------------------------------------------------------------------------
 
+/// The text of a log file. A line cut in the middle of a letter (a full disk) does not hide the
+/// rest: its bytes are replaced, and its reader skips it because it is not JSON.
 pub(super) fn read_log_file(path: &Path) -> Option<String> {
     let meta = std::fs::metadata(path).ok()?;
     if !meta.is_file() || meta.len() > MAX_LOG_FILE_BYTES {
         return None;
     }
-    std::fs::read_to_string(path).ok()
+    let bytes = std::fs::read(path).ok()?;
+    Some(String::from_utf8_lossy(&bytes).into_owned())
 }
 
 /// `export_oplog`: no arguments. Rust opens the native «Guardar como» and writes the log, oldest

@@ -18,7 +18,7 @@ use spacewise_cleaner::oplog::{MAX_FILES, format_utc};
 use spacewise_rules::candidates::Candidate;
 use spacewise_rules::policy::Actionability;
 use spacewise_scanner::tree::{NodeId, Tree};
-use spacewise_scanner::volumes::VolumeClass;
+use spacewise_scanner::volumes::{Volume, VolumeClass};
 
 use super::clean::read_log_file;
 use super::error::IpcResult;
@@ -158,12 +158,15 @@ pub(super) fn letter_of(path: &str) -> Option<char> {
     }
 }
 
-/// Items of the drive `letter` cleaned after `since_ms`, each path once.
-fn items_since(state: &AppState, letter: char, since_ms: u64) -> BTreeMap<Key, Item> {
+/// Items of the drive `letter` (one of `volumes`) cleaned after `since_ms`, each path once.
+fn items_since(
+    state: &AppState,
+    volumes: &[Volume],
+    letter: char,
+    since_ms: u64,
+) -> BTreeMap<Key, Item> {
     let session = session_start_ms();
-    let fixed = state
-        .platform
-        .volumes()
+    let fixed = volumes
         .iter()
         .any(|v| v.letter == letter && v.class == VolumeClass::Fixed);
     let since_ms = trusted_since(since_ms, fixed, session);
@@ -278,8 +281,13 @@ fn total(items: &BTreeMap<Key, Item>) -> u64 {
 }
 
 /// Items and bytes cleaned on a drive after `since_ms`, for a saved scan that is not in memory.
-pub(super) fn since(state: &AppState, letter: char, since_ms: u64) -> (u64, u64) {
-    let items = items_since(state, letter, since_ms);
+pub(super) fn since(
+    state: &AppState,
+    volumes: &[Volume],
+    letter: char,
+    since_ms: u64,
+) -> (u64, u64) {
+    let items = items_since(state, volumes, letter, since_ms);
     (items.len() as u64, total(&items))
 }
 
@@ -307,7 +315,7 @@ pub fn get_cleaned_since(state: &AppState, scan_id: u64) -> IpcResult<CleanedSin
     let loaded = state.hub.loaded(scan_id)?;
     let items = loaded
         .letter
-        .map(|l| items_since(state, l, loaded.finished_at_ms))
+        .map(|l| items_since(state, &state.platform.volumes(), l, loaded.finished_at_ms))
         .unwrap_or_default();
     let mut dto = CleanedSinceDto {
         scan_id,

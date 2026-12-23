@@ -216,8 +216,10 @@ fn req093_an_admin_rule_runs_after_the_dialog_and_is_logged() {
     let shown = cx.dialog.shown.lock().unwrap();
     assert!(shown[0].content.contains("no pasa por la Papelera"));
     assert!(shown[0].checkbox.is_none());
-    let log = oplog_lines(&cx);
-    assert_eq!(log.len(), 1);
+    let mut log = oplog_lines(&cx);
+    assert_eq!(log.len(), 2, "its start and its end");
+    let start = log.remove(0);
+    assert_eq!(start["result"], "elevated_rule_started");
     assert_eq!(log[0]["rule"], "wer-reports");
     let since = cleaned::get_cleaned_since(&cx.state, scan_id).expect("since");
     assert_eq!((since.ids, since.bytes), (vec![wer.id], 40_960));
@@ -329,7 +331,24 @@ fn req092_a_lost_helper_is_asked_nothing_else() {
     assert!(done.items.iter().all(|i| i.result == "failed"));
     // It may have deleted something before it was lost: never "nothing was deleted".
     assert_ne!(done.gain.kind, "none");
-    assert_eq!(oplog_lines(&cx).len(), 2);
+    let lines: Vec<(String, String)> = oplog_lines(&cx)
+        .iter()
+        .map(|l| {
+            (
+                l["rule"].as_str().unwrap().to_owned(),
+                l["result"].as_str().unwrap().to_owned(),
+            )
+        })
+        .collect();
+    let line = |rule: &str, result: &str| (rule.to_owned(), result.to_owned());
+    assert_eq!(
+        lines,
+        [
+            line("wer-reports", "elevated_rule_started"),
+            line("wer-reports", "failed"),
+            line("docker-vhdx", "failed"),
+        ]
+    );
 }
 
 #[test]
@@ -525,4 +544,32 @@ fn req094_the_saved_elevated_scan_is_the_base_of_the_next_one() {
     );
     let saved = persist::read_header(&file).expect("saved");
     assert_eq!(saved.meta.last_usn, Some(END.next_usn));
+}
+
+/// Audit 0.8.1, REQ-019: the app may die while the helper goes on alone. What was started is in the
+/// log before the helper is asked, and nobody takes that line for something cleaned.
+#[test]
+fn req019_a_rule_cut_half_way_leaves_its_start_and_counts_as_nothing() {
+    let (cx, _calls) = with_helper(cx(vec![YES]), |_| {});
+    let scan_id = scan(&cx, "C");
+    let id = candidate(&cx, scan_id, "wer-reports");
+    // The double has no answer scripted: it panics in the middle of the rule.
+    let cut = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        run_elevated_rules(&cx.state, scan_id, &[id], &|_| ())
+    }));
+    assert!(cut.is_err());
+    let log = oplog_lines(&cx);
+    assert_eq!(log.len(), 1);
+    assert_eq!(log[0]["rule"], "wer-reports");
+    assert_eq!(log[0]["result"], "elevated_rule_started");
+    assert_eq!(log[0]["size"], 0);
+
+    let since = cleaned::get_cleaned_since(&cx.state, scan_id).expect("since");
+    assert!(since.ids.is_empty() && since.bytes == 0);
+    assert_eq!(
+        cleaned::since(&cx.state, &cx.state.platform.volumes(), 'C', 0),
+        (0, 0)
+    );
+    let history = get_oplog(&cx.state, None, 0, 100).expect("page");
+    assert_eq!((history.total, history.runs.len()), (0, 0));
 }

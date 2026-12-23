@@ -15,6 +15,7 @@ fn nested(projects: &str, files: &[(&str, usize)]) -> (Cx, u64) {
             .expect("file");
     }
     let dir = cx.tree.root().join(projects);
+    make_old(&dir);
     cx.state
         .lock_settings()
         .settings

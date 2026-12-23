@@ -451,6 +451,32 @@ fn drive_name(letter: char, label: &str) -> String {
     }
 }
 
+/// Closing the window while a cleanup runs (REQ-019 of the 0.8.1 review). `true` is «Parar y cerrar»;
+/// going on is the default button. With `elevated`, it says that the rule that already began ends
+/// on its own.
+#[must_use]
+pub fn confirm_close_cleaning(
+    dialog: &dyn NativeDialog,
+    language: Language,
+    elevated: bool,
+) -> bool {
+    let content = if elevated {
+        "dialog.close_cleaning.content_elevated"
+    } else {
+        "dialog.close_cleaning.content"
+    };
+    let answer = dialog.show(&DialogSpec {
+        title: TITLE.to_owned(),
+        instruction: tr(language, "dialog.close_cleaning.instruction", &[]),
+        content: tr(language, content, &[]),
+        details: None,
+        checkbox: None,
+        primary: tr(language, "dialog.close_cleaning.primary", &[]),
+        cancel: tr(language, "dialog.close_cleaning.stay", &[]),
+    });
+    answer.primary
+}
+
 /// Emptying the Recycle Bin of a drive has its own confirmation, which names it (REQ-029;
 /// REQ-012 of 0.4).
 #[must_use]

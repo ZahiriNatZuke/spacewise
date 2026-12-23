@@ -1,0 +1,112 @@
+//! Audit 0.8.1: chosen candidates that stay out of the plan with their reason (REQ-001, REQ-008).
+
+use super::super::super::clean::PreviewSkippedDto;
+use super::*;
+
+const NUGET: &str = r"Users\usuario\.nuget\packages";
+
+fn skipped(candidate_id: u32, rule: &str, reason: &'static str) -> PreviewSkippedDto {
+    PreviewSkippedDto {
+        candidate_id,
+        rule_id: rule.to_owned(),
+        reason,
+        tool: String::new(),
+    }
+}
+
+fn with_nuget(extra: Option<&str>) -> (Cx, u64) {
+    let cx = cx(vec![]);
+    for rel in [Some(r"mipaquete\1.0.0\a.dll"), extra]
+        .into_iter()
+        .flatten()
+    {
+        cx.tree
+            .file(&format!(r"{NUGET}\{rel}"), &[7u8; 20_000])
+            .expect("file");
+    }
+    let scan_id = scan(&cx, "C");
+    (cx, scan_id)
+}
+
+fn preview_ids(cx: &Cx, scan_id: u64) -> (clean::PreviewDto, u32) {
+    let nuget = candidate(cx, scan_id, "nuget-cache");
+    let crash = candidate(cx, scan_id, "crashdumps");
+    let p = clean::build_preview(&cx.state, scan_id, &[nuget, crash]).expect("preview");
+    (p, nuget)
+}
+
+fn only_crashdumps(cx: &Cx, p: &clean::PreviewDto) {
+    let rules: Vec<&str> = p.items.iter().map(|i| i.rule_id.as_str()).collect();
+    assert_eq!(rules, ["crashdumps"]);
+    clean::run_cleanup(&cx.state, &p.plan_id, &all_ids(p), &[]).expect("run");
+    assert_eq!(cx.backend.command_calls.load(Ordering::SeqCst), 0);
+}
+
+#[test]
+fn req001_a_tool_with_nothing_kept_inside_enters_the_plan() {
+    let (cx, scan_id) = with_nuget(None);
+    let (p, _) = preview_ids(&cx, scan_id);
+    assert_eq!(p.items.len(), 2);
+    assert!(p.skipped.is_empty());
+}
+
+// The exclusion is saved after the scan: what counts is the list at the time of the preview.
+#[test]
+fn req001_a_tool_with_an_exclusion_inside_stays_out_with_its_reason() {
+    let (cx, scan_id) = with_nuget(Some(r"otro\1.0.0\b.dll"));
+    let package = cx.tree.root().join(NUGET).join("mipaquete");
+    save_exclusions(&cx, vec![package.to_string_lossy().into_owned()]);
+    let (p, nuget) = preview_ids(&cx, scan_id);
+    assert_eq!(
+        p.skipped,
+        [skipped(nuget, "nuget-cache", "excluded_inside")]
+    );
+    only_crashdumps(&cx, &p);
+}
+
+#[test]
+fn req001_a_tool_with_something_protected_inside_stays_out_with_its_reason() {
+    let (cx, scan_id) = with_nuget(Some(r"otro\.git\objeto"));
+    let (p, nuget) = preview_ids(&cx, scan_id);
+    assert_eq!(
+        p.skipped,
+        [skipped(nuget, "nuget-cache", "protected_inside")]
+    );
+    only_crashdumps(&cx, &p);
+}
+
+// An exclusion is what the person can change: it is the reason shown when there are both.
+#[test]
+fn req001_an_exclusion_is_named_before_a_protected_entry() {
+    let (cx, scan_id) = with_nuget(Some(r"otro\.git\objeto"));
+    let package = cx.tree.root().join(NUGET).join("mipaquete");
+    save_exclusions(&cx, vec![package.to_string_lossy().into_owned()]);
+    let (p, nuget) = preview_ids(&cx, scan_id);
+    assert_eq!(
+        p.skipped,
+        [skipped(nuget, "nuget-cache", "excluded_inside")]
+    );
+}
+
+#[test]
+fn req008_a_candidate_deleted_after_the_scan_leaves_the_rest_of_the_preview() {
+    let cx = cx(vec![]);
+    let scan_id = scan(&cx, "C");
+    let crash = candidate(&cx, scan_id, "crashdumps");
+    let d3d = candidate(&cx, scan_id, "d3d-shader-cache");
+    fs::remove_dir_all(cx.tree.root().join(D3D)).expect("remove");
+    let p = clean::build_preview(&cx.state, scan_id, &[d3d, crash]).expect("preview");
+    assert_eq!(p.skipped, [skipped(d3d, "d3d-shader-cache", "missing")]);
+    only_crashdumps(&cx, &p);
+}
+
+#[test]
+fn req008_a_path_over_260_characters_is_not_taken_for_a_missing_one() {
+    let tree = SyntheticTree::new().expect("tree");
+    let file = tree.long_path_file(400).expect("long path");
+    let path = file.to_string_lossy();
+    let path = path.trim_start_matches(r"\\?\");
+    assert!(path.len() > 260);
+    assert!(!clean::is_gone(path));
+    assert!(clean::is_gone(&format!("{path}.other")));
+}

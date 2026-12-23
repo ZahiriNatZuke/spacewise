@@ -569,3 +569,15 @@ fn a_saved_scan_follows_the_exclusions_saved_after_it_loaded() {
     let page = read::get_recommendations(&f.state, loaded.scan_id, 0, 50).expect("page");
     assert!(page.items.iter().any(|c| c.rule_id == "crashdumps"));
 }
+
+// Audit 0.8.1, REQ-025: the drives are read once, not again for every saved scan.
+#[test]
+fn listing_the_saved_scans_reads_the_drives_once() {
+    let f = fixture();
+    populate(&f.tree);
+    scan_and_wait(&f, "C");
+    scan_and_wait(&f, "R");
+    f.platform.volumes_calls.store(0, Ordering::SeqCst);
+    assert_eq!(saved::list_saved_scans(&f.state).len(), 2);
+    assert_eq!(f.platform.volumes_calls.load(Ordering::SeqCst), 1);
+}

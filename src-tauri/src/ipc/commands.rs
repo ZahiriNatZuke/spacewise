@@ -66,12 +66,14 @@ impl<R: Runtime> EventSink for TauriSink<R> {
     }
 }
 
-#[tauri::command]
+/// Reads every drive, and a network one may take long to answer: async pool.
+#[tauri::command(async)]
 pub fn list_drives(state: State<'_, AppState>) -> IpcResult<Vec<DriveDto>> {
     guard::run(|| Ok(read::list_drives(&state)))
 }
 
-#[tauri::command]
+/// Looks the drive up among all of them before starting: async pool.
+#[tauri::command(async)]
 pub fn start_scan<R: Runtime>(
     app: AppHandle<R>,
     state: State<'_, AppState>,
@@ -80,8 +82,8 @@ pub fn start_scan<R: Runtime>(
     guard::run(|| read::start_scan(&state, Arc::new(TauriSink(app)), &letter))
 }
 
-/// Map of a cloud virtual drive: names and sizes only.
-#[tauri::command]
+/// Map of a cloud virtual drive: names and sizes only (async pool, like `start_scan`).
+#[tauri::command(async)]
 pub fn start_cloud_scan<R: Runtime>(
     app: AppHandle<R>,
     state: State<'_, AppState>,
@@ -122,7 +124,8 @@ pub fn get_cleaned_since(state: State<'_, AppState>, scan_id: u64) -> IpcResult<
     guard::run(|| cleaned::get_cleaned_since(&state, scan_id))
 }
 
-#[tauri::command]
+/// Reads the drives and the operations log: async pool.
+#[tauri::command(async)]
 pub fn list_saved_scans(state: State<'_, AppState>) -> IpcResult<Vec<SavedScanDto>> {
     guard::run(|| Ok(saved::list_saved_scans(&state)))
 }

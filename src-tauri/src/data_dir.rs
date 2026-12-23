@@ -62,11 +62,17 @@ impl DataDir {
         self.root.parent().map(|local| local.join(id))
     }
 
-    /// Part of "Borrar datos locales" (REQ-049): deletes the default WebView2 profile without
+    /// The WebView2 profile of either layout: the one "Borrar datos locales" deletes.
+    fn profile_to_delete(&self) -> Option<PathBuf> {
+        self.webview_data_dir()
+            .or_else(|| self.webview_profile_dir())
+    }
+
+    /// Part of "Borrar datos locales" (REQ-049): deletes the WebView2 profile without
     /// following links. While the window is open WebView2 locks some files, so when anything is
     /// left a marker file is written in the data folder and the next start finishes the job.
     pub fn delete_webview_profile(&self) {
-        let Some(profile) = self.webview_profile_dir() else {
+        let Some(profile) = self.profile_to_delete() else {
             return;
         };
         if !remove_tree(&profile) {
@@ -82,7 +88,7 @@ impl DataDir {
         if !is_file {
             return;
         }
-        if let Some(profile) = self.webview_profile_dir()
+        if let Some(profile) = self.profile_to_delete()
             && !remove_tree(&profile)
         {
             return;
@@ -532,6 +538,37 @@ mod tests {
         dir.finish_pending_webview_cleanup();
         assert!(!profile.exists());
         assert!(!dir.root().join(WEBVIEW_PENDING_MARKER).exists());
+    }
+
+    // Audit 0.8.1, REQ-026: the profile of the portable layout is inside `data\`, open while the app
+    // deletes the data; the next start finishes it as in the installed layout.
+    #[cfg(windows)]
+    #[test]
+    fn a_locked_portable_webview_file_is_deleted_at_the_next_start() {
+        use std::os::windows::fs::OpenOptionsExt;
+        let tmp = tempfile::tempdir().unwrap();
+        let mut dir = DataDir::at_root(tmp.path().join("data"), DataMode::Portable);
+        dir.layout = shared::DataDirMode::Portable;
+        dir.ensure().unwrap();
+        let profile = dir.webview_data_dir().unwrap();
+        fs::create_dir_all(&profile).unwrap();
+        let locked = profile.join("locked");
+        fs::write(&locked, b"x").unwrap();
+        let held = fs::OpenOptions::new()
+            .read(true)
+            .share_mode(0)
+            .open(&locked)
+            .unwrap();
+        dir.delete_local_data(&[]).unwrap();
+        dir.delete_webview_profile();
+        assert!(dir.root().join(WEBVIEW_PENDING_MARKER).exists());
+        drop(held);
+        // What the person did after deleting stays.
+        fs::write(dir.settings_file(), b"{}").unwrap();
+        dir.finish_pending_webview_cleanup();
+        assert!(!profile.exists());
+        assert!(!dir.root().join(WEBVIEW_PENDING_MARKER).exists());
+        assert!(dir.settings_file().exists());
     }
 
     #[test]

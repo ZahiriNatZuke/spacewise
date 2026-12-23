@@ -27,7 +27,7 @@ use super::scan::{self, EventSink, ExclusionMatcher, Loaded, ScanMethod, require
 use super::validate;
 use crate::helper_client::{ElevatedSession, ElevationStatus};
 use crate::native_confirm::{self, ElevatedItem};
-use crate::state::AppState;
+use crate::state::{AppState, RunKind};
 
 /// The result of one rule.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -67,6 +67,10 @@ pub struct ElevatedReportDto {
     /// What the drive won, measured like in a normal cleanup (REQ-010 of 0.4).
     pub gain: GainDto,
 }
+
+/// Result token of the line written before the helper is asked to run a rule. If the app dies
+/// meanwhile the helper may go on alone, and this is the only trace: it says nothing was cleaned.
+pub const RULE_STARTED: &str = "elevated_rule_started";
 
 /// `plan_id` of the progress of an admin cleanup: it has no plan.
 pub const ADMIN_PLAN_ID: &str = "admin";
@@ -157,7 +161,7 @@ pub fn run_elevated_rules(
         ));
     }
     let cancel = CancelToken::new();
-    let _slot = RunSlot::take(state, &cancel)?;
+    let _slot = RunSlot::take_as(state, RunKind::Elevated, &cancel)?;
     let drive = single_drive(&chosen);
     let free = || drive.and_then(|letter| state.platform.free_bytes(letter));
     clean::with_mutex(state, |guard| {
@@ -186,6 +190,7 @@ pub fn run_elevated_rules(
                 let report = RuleReport::new(Outcome::Nothing);
                 ElevatedRuleResultDto::new(&rule.rule_id, "cancelled", &report)
             } else {
+                log_start(state, guard, rule);
                 let report = session.run_rule(&rule.rule_id).unwrap_or_else(|error| {
                     tracing::warn!(%error, rule = %rule.rule_id, "el ayudante no respondió");
                     lost = true;
@@ -337,6 +342,17 @@ fn dialog_items(chosen: &[Chosen]) -> IpcResult<Vec<ElevatedItem>> {
             })
         })
         .collect()
+}
+
+fn log_start(state: &AppState, guard: &CleanupGuard<'_>, rule: &Chosen) {
+    let record = OpRecord {
+        rule_id: rule.rule_id.clone(),
+        path: rule.path.clone(),
+        ..OpRecord::note(RULE_STARTED, None)
+    };
+    if let Err(error) = state.backend.oplog().append(guard, &record) {
+        tracing::warn!(%error, "no se pudo anotar el inicio de una regla de administrador");
+    }
 }
 
 fn log(state: &AppState, guard: &CleanupGuard<'_>, rule: &Chosen, item: &ElevatedRuleResultDto) {

@@ -41,6 +41,22 @@ pub struct SettingsState {
     pub rejected: Option<String>,
 }
 
+/// What runs in this process and must not be cut by closing the window.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RunKind {
+    /// A cleanup of this process: a plan, expert mode or duplicates.
+    Cleanup,
+    /// Rules the helper runs with admin: the one that started goes on without the app.
+    Elevated,
+}
+
+/// The work that holds the cleanup slot.
+#[derive(Debug, Clone)]
+pub struct Running {
+    pub kind: RunKind,
+    pub cancel: CancelToken,
+}
+
 /// State shared by the commands.
 pub struct AppState {
     pub data_dir: DataDir,
@@ -58,8 +74,8 @@ pub struct AppState {
     pub dialog: Arc<dyn NativeDialog>,
     /// Native «Guardar como» of the log export (REQ-034).
     pub save: Arc<dyn SaveDialog>,
-    /// Token of the cleanup running in this process, if any (`cancel_cleanup`).
-    pub cleanup_run: Mutex<Option<CancelToken>>,
+    /// The cleanup running in this process, if any (`cancel_cleanup`, closing the window).
+    pub cleanup_run: Mutex<Option<Running>>,
     /// Windows Task Scheduler folder `\Spacewise\` (REQ-067); tests inject the in-memory double.
     pub scheduler: Arc<dyn TaskScheduler + Send + Sync>,
     /// The `spacewise-cli.exe` the tasks point at: the installed one, or the portable one when it
@@ -120,7 +136,7 @@ impl AppState {
         log: Option<Arc<RotatingLog>>,
         platform: Arc<dyn Platform>,
     ) -> Self {
-        let mut outcome = settings::load(&data_dir.settings_file(), &platform.validation_context());
+        let mut outcome = settings::load(&data_dir.settings_file());
         if let Some(reason) = &outcome.rejected {
             tracing::warn!(%reason, "ajustes rechazados, se usan los valores por defecto");
         }
@@ -181,7 +197,7 @@ impl AppState {
     }
 
     /// The running-cleanup slot, recovering from a poisoned lock.
-    pub fn lock_cleanup_run(&self) -> MutexGuard<'_, Option<CancelToken>> {
+    pub fn lock_cleanup_run(&self) -> MutexGuard<'_, Option<Running>> {
         self.cleanup_run
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)

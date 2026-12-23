@@ -59,6 +59,7 @@ mod files;
 mod gain;
 mod history;
 mod manual;
+mod skipped;
 
 // ---- doubles ----------------------------------------------------------------------------------
 
@@ -266,10 +267,10 @@ impl CleanupBackend for FakeBackend {
         let mut preview = self.preview.lock().unwrap().clone().expect("preview set");
         if let Preview::Ready(plan) = &mut preview {
             // The plan builder checks the program of the rule: answer for the one asked.
-            plan.tool = if program == "pnpm" {
-                ToolId::Pnpm
-            } else {
-                ToolId::Uv
+            plan.tool = match program {
+                "pnpm" => ToolId::Pnpm,
+                "dotnet" => ToolId::Dotnet,
+                _ => ToolId::Uv,
             };
         }
         Ok(preview)
@@ -402,6 +403,37 @@ fn snapshot(root: &Path) -> Vec<(String, u64)> {
     walk(root, root, &mut out);
     out.sort();
     out
+}
+
+/// Dates everything under `dir` three days ago: what was created just now is too recent for the
+/// rules that keep the newest files (REQ-003 of the 0.8.1 review).
+fn make_old(dir: &Path) {
+    use std::os::windows::fs::{FileTimesExt, OpenOptionsExt};
+    const FILE_WRITE_ATTRIBUTES: u32 = 0x100;
+    const FILE_FLAG_BACKUP_SEMANTICS: u32 = 0x0200_0000;
+    for entry in fs::read_dir(dir).expect("dir").flatten() {
+        if entry.file_type().expect("type").is_dir() {
+            make_old(&entry.path());
+        }
+    }
+    let old = std::time::SystemTime::now() - std::time::Duration::from_secs(3 * 24 * 3600);
+    fs::OpenOptions::new()
+        .access_mode(FILE_WRITE_ATTRIBUTES)
+        .custom_flags(FILE_FLAG_BACKUP_SEMANTICS)
+        .open(dir)
+        .expect("open")
+        .set_times(fs::FileTimes::new().set_created(old).set_modified(old))
+        .expect("dates");
+    for entry in fs::read_dir(dir).expect("dir").flatten() {
+        if entry.file_type().expect("type").is_file() {
+            fs::OpenOptions::new()
+                .access_mode(FILE_WRITE_ATTRIBUTES)
+                .open(entry.path())
+                .expect("open")
+                .set_times(fs::FileTimes::new().set_created(old).set_modified(old))
+                .expect("dates");
+        }
+    }
 }
 
 fn preview(cx: &Cx, scan_id: u64, rules: &[&str]) -> clean::PreviewDto {
@@ -915,6 +947,85 @@ fn cancel_cleanup_stops_the_items_that_have_not_started() {
     );
     assert_eq!(cx.backend.file_calls().len(), 1);
     assert_eq!(clean::get_cleanup_busy(&cx.state), Ok(false));
+}
+
+// ---- closing the window while something runs (audit 0.8.1, REQ-019) ---------------------------------
+
+/// A cleanup of two items stopped in the first one, asked to close with `answer`: whether the
+/// window closes, whether it waited for the item, and the report.
+fn close_while_cleaning(
+    answer: DialogAnswer,
+) -> (Arc<ScriptedDialog>, bool, clean::CleanReportDto) {
+    let cx = cx(vec![answer]);
+    let scan_id = scan(&cx, "C");
+    let p = preview(&cx, scan_id, &["crashdumps", "d3d-shader-cache"]);
+    let (started_tx, started_rx) = channel();
+    let (go_tx, go_rx) = channel();
+    *cx.backend.hook.lock().unwrap() = Some(Hook {
+        started: started_tx,
+        go: Mutex::new(go_rx),
+    });
+    let state = Arc::clone(&cx.state);
+    let (plan, ids) = (p.plan_id.clone(), all_ids(&p));
+    let runner = thread::spawn(move || clean::run_cleanup(&state, &plan, &ids, &[]));
+    started_rx.recv_timeout(WAIT).expect("started");
+    let state = Arc::clone(&cx.state);
+    let (closes_tx, closes_rx) = channel();
+    let asker = thread::spawn(move || {
+        let closes = crate::window::ask_to_stop(&state, crate::state::RunKind::Cleanup);
+        closes_tx.send(closes).unwrap();
+    });
+    if answer.primary {
+        // The item in progress has not ended: the window is still there.
+        let early = closes_rx.recv_timeout(std::time::Duration::from_millis(300));
+        assert!(early.is_err(), "it closed in the middle of an item");
+        go_tx.send(()).unwrap();
+    }
+    let closes = closes_rx.recv_timeout(WAIT).expect("answer");
+    if !answer.primary {
+        go_tx.send(()).unwrap();
+    } else {
+        assert!(cx.state.lock_cleanup_run().is_none());
+    }
+    asker.join().unwrap();
+    let report = runner.join().expect("thread").expect("report");
+    (Arc::clone(&cx.dialog), closes, report)
+}
+
+#[test]
+fn stopping_to_close_waits_for_the_item_in_progress_and_starts_no_other() {
+    let (dialog, closes, report) = close_while_cleaning(YES);
+    assert!(closes && report.cancelled);
+    let results: Vec<&str> = report.items.iter().map(|i| i.result.as_str()).collect();
+    assert_eq!(results, ["moved_to_recycle_bin", "not_started"]);
+    let shown = dialog.shown.lock().unwrap();
+    assert_eq!(shown[0].instruction, "Hay una limpieza en curso");
+    assert_eq!(shown[0].primary, "Parar y cerrar");
+    assert_eq!(shown[0].cancel, "Seguir limpiando");
+}
+
+#[test]
+fn going_on_with_the_cleanup_keeps_the_window_and_cancels_nothing() {
+    let (_, closes, report) = close_while_cleaning(DialogAnswer::CANCELLED);
+    assert!(!closes && !report.cancelled);
+    assert!(
+        report
+            .items
+            .iter()
+            .all(|i| i.result == "moved_to_recycle_bin")
+    );
+}
+
+#[test]
+fn closing_during_an_admin_rule_says_it_ends_alone_and_does_not_wait_for_it() {
+    use crate::state::RunKind;
+    let cx = cx(vec![YES]);
+    let cancel = spacewise_cleaner::engine::CancelToken::new();
+    let _slot = clean::RunSlot::take_as(&cx.state, RunKind::Elevated, &cancel).expect("slot");
+    assert!(crate::window::ask_to_stop(&cx.state, RunKind::Elevated));
+    assert!(cancel.is_cancelled());
+    let shown = cx.dialog.shown.lock().unwrap();
+    assert!(shown[0].content.contains("terminará sola"));
 }
 
 // ---- REQ-076: unknown tools ----------------------------------------------------------------------

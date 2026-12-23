@@ -8,7 +8,9 @@ use tauri::{
     WebviewWindowBuilder, WindowEvent, webview::NewWindowResponse,
 };
 
+use crate::native_confirm;
 use crate::placement::{self, Rect, Saved, Screen};
+use crate::state::{AppState, RunKind};
 
 /// How long the hidden window waits for `splash_painted` (or `app_ready`) before it is shown
 /// anyway, in case the boot script fails.
@@ -34,6 +36,102 @@ pub struct PlacementForgotten(AtomicBool);
 pub fn forget_placement<R: Runtime>(app: &AppHandle<R>) {
     if let Some(forgotten) = app.try_state::<PlacementForgotten>() {
         forgotten.0.store(true, Ordering::SeqCst);
+    }
+}
+
+/// How far closing the window has got.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+enum CloseStage {
+    #[default]
+    Open,
+    /// The question is on screen, or the work is stopping.
+    Asking,
+    /// The person chose to close: nothing is asked again.
+    Agreed,
+}
+
+/// What a request to close the window does.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum CloseAction {
+    Close,
+    /// Hold the window and ask about the work that is running.
+    Ask(RunKind),
+    /// Hold the window: it was already asked.
+    Hold,
+}
+
+/// Decides a request to close with the work that is running, if any (REQ-019 of the 0.8.1 review).
+const fn close_action(running: Option<RunKind>, stage: CloseStage) -> CloseAction {
+    match (running, stage) {
+        (None, _) | (_, CloseStage::Agreed) => CloseAction::Close,
+        (Some(kind), CloseStage::Open) => CloseAction::Ask(kind),
+        (Some(_), CloseStage::Asking) => CloseAction::Hold,
+    }
+}
+
+/// How often it is checked whether the item in progress ended.
+const STOP_POLL: Duration = Duration::from_millis(50);
+
+/// Asks whether to stop what is running and close. On a yes it cancels it and waits for the item in
+/// progress; an admin rule is not waited for, because the helper ends it on its own and it can take
+/// hours. Returns whether the window closes. It blocks: never on the thread of the window.
+pub fn ask_to_stop(state: &AppState, kind: RunKind) -> bool {
+    let language = state.lock_settings().settings.language;
+    let elevated = kind == RunKind::Elevated;
+    if !native_confirm::confirm_close_cleaning(state.dialog.as_ref(), language, elevated) {
+        return false;
+    }
+    if let Some(running) = state.lock_cleanup_run().as_ref() {
+        running.cancel.cancel();
+    }
+    let cleaning = || {
+        let slot = state.lock_cleanup_run();
+        slot.as_ref().is_some_and(|r| r.kind == RunKind::Cleanup)
+    };
+    while cleaning() {
+        std::thread::sleep(STOP_POLL);
+    }
+    true
+}
+
+type SharedStage = std::sync::Arc<std::sync::Mutex<CloseStage>>;
+
+fn set_stage(stage: &SharedStage, to: CloseStage) {
+    *stage
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner) = to;
+}
+
+/// Whether a request to close is held. The question goes on a thread of its own: a dialog on the
+/// thread of the window would leave the app without answering.
+fn hold_close(window: &tauri::WebviewWindow, stage: &SharedStage) -> bool {
+    let running = window
+        .state::<AppState>()
+        .lock_cleanup_run()
+        .as_ref()
+        .map(|r| r.kind);
+    let now = *stage
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    match close_action(running, now) {
+        CloseAction::Close => false,
+        CloseAction::Hold => true,
+        CloseAction::Ask(kind) => {
+            set_stage(stage, CloseStage::Asking);
+            let (window, stage) = (window.clone(), SharedStage::clone(stage));
+            std::thread::spawn(move || {
+                if ask_to_stop(&window.state::<AppState>(), kind) {
+                    set_stage(&stage, CloseStage::Agreed);
+                    if let Err(error) = window.close() {
+                        tracing::warn!(%error, "no se pudo cerrar la ventana");
+                        set_stage(&stage, CloseStage::Open);
+                    }
+                } else {
+                    set_stage(&stage, CloseStage::Open);
+                }
+            });
+            true
+        }
     }
 }
 
@@ -196,7 +294,7 @@ fn current_place(window: &tauri::WebviewWindow) -> Option<Saved> {
     Some(Saved::new(at.x, at.y, size.width, size.height, false))
 }
 
-/// Follows the window and writes its placement when it closes. While it is maximized or minimized
+/// Follows the window, holds its close while something runs and writes its placement when it closes. While it is maximized or minimized
 /// the last normal place stays, so restoring it gives back what the user had.
 fn remember_placement(
     window: &tauri::WebviewWindow,
@@ -207,7 +305,14 @@ fn remember_placement(
     let was_maximized = AtomicBool::new(window.is_maximized().unwrap_or(false));
     let last = std::sync::Mutex::new(normal);
     let target = window.clone();
+    let stage = SharedStage::default();
     window.on_window_event(move |event| {
+        if let WindowEvent::CloseRequested { api, .. } = event
+            && hold_close(&target, &stage)
+        {
+            api.prevent_close();
+            return;
+        }
         let mut last = last
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
@@ -346,6 +451,20 @@ mod tests {
             r#"{"x":1,"y":2,"z":3}"#,
         ] {
             assert_eq!(parse_menu_point(bad), None, "{bad}");
+        }
+    }
+
+    // REQ-019 of the 0.8.1 review: without work the window closes as always; with it, it asks once.
+    #[test]
+    fn closing_asks_only_while_something_runs_and_only_once() {
+        use CloseStage::{Agreed, Asking, Open};
+        for stage in [Open, Asking, Agreed] {
+            assert_eq!(close_action(None, stage), CloseAction::Close, "{stage:?}");
+        }
+        for kind in [RunKind::Cleanup, RunKind::Elevated] {
+            assert_eq!(close_action(Some(kind), Open), CloseAction::Ask(kind));
+            assert_eq!(close_action(Some(kind), Asking), CloseAction::Hold);
+            assert_eq!(close_action(Some(kind), Agreed), CloseAction::Close);
         }
     }
 

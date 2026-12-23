@@ -235,10 +235,20 @@ pub fn pick_marker_folder(state: &AppState, marker: &str) -> IpcResult<PickedFol
         });
     };
     let mut new = get_settings(state).settings;
-    new.markers.insert(
+    let picked = std::collections::BTreeMap::from([(
         marker.name().to_owned(),
         folder.to_string_lossy().into_owned(),
-    );
+    )]);
+    // Always checked, also when it is the folder already stored: a save only checks what changed.
+    settings::validate(
+        &Settings {
+            markers: picked.clone(),
+            ..Settings::default()
+        },
+        &state.platform.validation_context(),
+    )
+    .map_err(map_error)?;
+    new.markers.extend(picked);
     let settings = set_settings(state, &new)?;
     Ok(PickedFolderDto {
         picked: true,
@@ -389,7 +399,7 @@ fn delete_under_locks(
         .data_dir
         .ensure()
         .map_err(|e| IpcError::failed(e.to_string()))?;
-    // The default WebView2 profile (installed layout); what stays locked is finished at next start.
+    // The WebView2 profile; what stays locked is finished at next start.
     state.data_dir.delete_webview_profile();
     {
         let mut held = state.lock_settings();

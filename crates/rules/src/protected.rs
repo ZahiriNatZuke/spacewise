@@ -333,6 +333,32 @@ pub const PROTECTED_RULES: &[Entry] = &[
     user_data(Rule::DriveRootChild("Downloads")),
 ];
 
+/// Where the folder at `path` really is, with every link on the way resolved. It is opened without
+/// access to its content. `None` when it does not exist or is on the network, where asking could
+/// block for long.
+#[cfg(windows)]
+fn real_location(path: &str) -> std::io::Result<Option<String>> {
+    use spacewise_scanner::volumes::DRIVE_REMOTE;
+
+    let on_drive = path.as_bytes().get(1) == Some(&b':');
+    let Some(drive) = path.get(..2).filter(|_| on_drive) else {
+        return Ok(None);
+    };
+    if spacewise_scanner::ffi::r#enum::drive_type(&format!("{drive}\\")) == DRIVE_REMOTE {
+        return Ok(None);
+    }
+    match std::fs::canonicalize(path) {
+        Ok(real) => Ok(Some(real.to_string_lossy().into_owned())),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(e) => Err(e),
+    }
+}
+
+#[cfg(not(windows))]
+fn real_location(_path: &str) -> std::io::Result<Option<String>> {
+    Ok(None)
+}
+
 /// A protected set built for this machine.
 pub struct ProtectedSet {
     /// Tree roots, sorted and deduplicated; `root_tiers[i]` is the tier of `roots[i]` (the
@@ -504,10 +530,10 @@ impl ProtectedSet {
         }
         set.warnings = warnings;
         let (personal, warnings) = folders.read_personal_folders();
-        for folder in personal {
-            set.add_root(&mut roots, &folder, Tier::UserData);
-        }
         set.warnings.extend(warnings);
+        for folder in personal {
+            set.add_personal_folder(&mut roots, &folder);
+        }
         // Sorted by path, then by tier (`System` first), so the dedup keeps the strongest tier.
         roots.sort();
         roots.dedup_by(|later, kept| later.0 == kept.0);
@@ -523,6 +549,32 @@ impl ProtectedSet {
     pub fn system_tier_only(mut self) -> Self {
         self.scope = Scope::SystemOnly;
         self
+    }
+
+    /// Adds a personal folder where its path says and where it really is, when a link leads to
+    /// another place. A whole drive is not protected, but it is said.
+    fn add_personal_folder(&mut self, roots: &mut Vec<(NormalizedPath, Tier)>, path: &str) {
+        const WHOLE_DRIVE: &str =
+            "a personal folder is a whole drive or share: it is not protected as a folder";
+        let depth = |set: &Self, path: &str| {
+            normalize(path, set.upcase.as_ref(), set.short.as_ref()).map_or(0, |p| p.depth())
+        };
+        if depth(self, path) == 0 {
+            self.warnings.push(WHOLE_DRIVE.to_owned());
+            return;
+        }
+        self.add_root(roots, path, Tier::UserData);
+        match real_location(path) {
+            Ok(Some(real)) if depth(self, &real) == 0 => {
+                self.warnings.push(WHOLE_DRIVE.to_owned());
+            }
+            Ok(Some(real)) => self.add_root(roots, &real, Tier::UserData),
+            Ok(None) => {}
+            Err(e) => self.warnings.push(format!(
+                "the real location of a personal folder could not be read (code {})",
+                e.raw_os_error().unwrap_or(-1)
+            )),
+        }
     }
 
     fn add_root(&self, roots: &mut Vec<(NormalizedPath, Tier)>, path: &str, tier: Tier) {

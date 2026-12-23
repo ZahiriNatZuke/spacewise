@@ -1373,6 +1373,7 @@ mod recent {
                 created: ticks(self.now, created),
                 written: ticks(self.now, written),
                 is_folder: path.extension().is_none(),
+                is_cloud: false,
             })
         }
     }

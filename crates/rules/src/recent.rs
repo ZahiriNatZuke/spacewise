@@ -5,8 +5,9 @@
 //! cannot be read. The scanned tree has no dates, so they are read from the disk, and they are
 //! read again when the cleanup runs.
 //!
-//! Dates inside a folder come from its listing. NTFS updates the listing of a file that is being
-//! written when the file is closed; the entry itself is asked directly.
+//! The listing of a folder answers first, because it is cheap. NTFS only updates it when a file is
+//! closed, so before calling a folder old every file in it is asked for its own dates. Asking
+//! opens no data and follows no link; a cloud file is not asked, because it stays anyway.
 
 use std::io;
 use std::path::{Path, PathBuf};
@@ -26,6 +27,8 @@ pub struct EntryDates {
     pub written: u64,
     /// A real folder, whose content counts too. Links are never entered.
     pub is_folder: bool,
+    /// Only in the cloud: never opened.
+    pub is_cloud: bool,
 }
 
 /// Where the dates come from. Production uses [`SystemDates`].
@@ -99,6 +102,7 @@ impl KeepRecent {
             return Age::Recent;
         }
         let mut pending = Vec::new();
+        let mut files = Vec::new();
         if dates.is_folder {
             pending.push(path.to_path_buf());
         }
@@ -115,8 +119,16 @@ impl KeepRecent {
                 }
                 if dates.is_folder {
                     pending.push(child);
+                } else if !dates.is_cloud {
+                    files.push(child);
                 }
             }
+        }
+        let still_written = |file: &PathBuf| {
+            cancelled() || source.entry(file).map_or(true, |dates| self.keeps(&dates))
+        };
+        if files.iter().any(still_written) {
+            return Age::Recent;
         }
         Age::Old
     }
@@ -134,6 +146,7 @@ mod system {
     use std::os::windows::fs::MetadataExt;
     use std::path::{Path, PathBuf};
 
+    use spacewise_scanner::cloud::is_cloud_only;
     use spacewise_scanner::reparse::{ATTR_DIRECTORY, ATTR_REPARSE_POINT};
 
     use super::{DateSource, EntryDates, SystemDates};
@@ -155,6 +168,7 @@ mod system {
             created: meta.creation_time(),
             written: meta.last_write_time(),
             is_folder: attributes & ATTR_DIRECTORY != 0 && attributes & ATTR_REPARSE_POINT == 0,
+            is_cloud: is_cloud_only(attributes),
         }
     }
 

@@ -362,7 +362,7 @@ fn recycle_contents(
         entries: entries.into_iter(),
     }];
     loop {
-        let keep = keep.filter(|_| stack.len() == 1);
+        let first_level = stack.len() == 1;
         let Some(top) = stack.last_mut() else {
             break;
         };
@@ -383,7 +383,7 @@ fn recycle_contents(
             report.keep_protected(listed_path);
             continue;
         }
-        if walk_delete::is_recent(keep, &listed_path) {
+        if first_level && walk_delete::is_recent(keep, &listed_path) {
             report.keep_recent(listed_path);
             continue;
         }
@@ -411,8 +411,11 @@ fn recycle_contents(
             report.keep_protected(listed_path);
             continue;
         }
-        // Another entry may have taken the name since it was looked at.
-        if keep.is_some_and(|keep| keep.keeps_open(target.file())) {
+        // It may be newer than what was looked at, at any depth. An inner folder is not asked:
+        // emptying it changes its own date.
+        if (first_level || !target.is_dir())
+            && keep.is_some_and(|keep| keep.keeps_open(target.file()))
+        {
             report.keep_recent(listed_path);
             continue;
         }

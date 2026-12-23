@@ -188,6 +188,33 @@ fn req003_the_recycle_bin_does_not_get_what_is_recent() {
     ));
 }
 
+/// An old folder with a file, three levels down, that a program opened long ago sharing delete and
+/// is still writing: only the file itself knows it was written now.
+#[test]
+fn req003_a_file_being_written_inside_an_old_folder_stays() {
+    use std::io::Write;
+
+    for requested in [Requested::PermanentDelete, Requested::Recycle] {
+        let sandbox = SandboxRoot::new();
+        let log = file(&sandbox, r"temp\app\a\b\log.txt");
+        let temp = sandbox.guard(&sandbox.path().join("temp"));
+        age(&temp);
+        let mut open = OpenOptions::new()
+            .append(true)
+            .share_mode(7)
+            .open(&log)
+            .unwrap();
+        open.write_all(b"still here").unwrap();
+
+        let outcome = clean("user-temp", &temp, &temp, requested);
+        if let CleanOutcome::Recycled(RecycleOutcome::Contents(report)) = &outcome {
+            report.recycled.iter().for_each(|p| remove_from_bin(p));
+        }
+        assert!(log.exists(), "{requested:?}: {outcome:?}");
+        drop(open);
+    }
+}
+
 /// The simulation looks again: an entry that became recent after the preview does not count.
 #[test]
 fn req003_the_simulation_counts_only_what_would_go_now() {

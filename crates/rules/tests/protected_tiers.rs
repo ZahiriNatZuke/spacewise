@@ -237,6 +237,8 @@ fn personal_folders_moved_elsewhere_are_user_data() {
     );
     assert_eq!(s.tier_of(r"D:\Datos\otra"), None);
     assert_eq!(s.tier_of(r"E:\otra"), None, "a whole drive is never added");
+    assert_eq!(s.warnings().len(), 1, "and it is said: {:?}", s.warnings());
+    assert!(!s.warnings()[0].contains("E:"), "without the path");
 }
 
 /// The real source locates the six folders of this user.
@@ -250,4 +252,30 @@ fn windows_says_where_the_personal_folders_are() {
     assert_eq!(paths.len() + warnings.len(), 6);
     let s = ProtectedSet::build_system();
     assert!(paths.iter().all(|p| p.len() <= 3 || s.is_protected(p)));
+}
+
+/// REQ-009: with a junction in the usual place, the folder it leads to is personal too.
+#[cfg(windows)]
+#[test]
+fn a_personal_folder_behind_a_junction_is_protected_where_it_is() {
+    use spacewise_rules::normalize::{NoShortNames, UnicodeUpCase};
+    use spacewise_rules::protected::FixedPersonalFolders;
+    use spacewise_testkit::tree::SyntheticTree;
+
+    let tree = SyntheticTree::new().unwrap();
+    let docs = tree.dir("drive/Docs").unwrap();
+    let link = tree.junction("Documents", &docs).unwrap();
+    let real = std::fs::canonicalize(&docs).unwrap();
+    let s = ProtectedSet::build_with_folders(
+        &MapEnv::new(&[]),
+        &FixedSyncRoots::default(),
+        &FixedPersonalFolders(vec![link.to_str().unwrap().to_owned()]),
+        Box::new(UnicodeUpCase),
+        Box::new(NoShortNames),
+    );
+    for folder in [&link, &real] {
+        let file = folder.join("contrato.pdf");
+        assert_eq!(s.tier_of(file.to_str().unwrap()), Some(UserData));
+    }
+    assert!(s.warnings().is_empty(), "{:?}", s.warnings());
 }

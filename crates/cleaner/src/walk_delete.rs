@@ -230,11 +230,23 @@ pub fn delete_contents(dir: &File, ctx: &Context<'_>) -> WalkReport {
     delete_contents_keeping(dir, ctx, None)
 }
 
-/// [`delete_contents`] that also leaves the entries right below `dir` that `keep` keeps.
+/// [`delete_contents`] that also leaves the entries right below `dir` that `keep` keeps, and any
+/// file deeper down that turns out to be recent.
 pub(crate) fn delete_contents_keeping(
     dir: &File,
     ctx: &Context<'_>,
     keep: Option<KeepRecent>,
+) -> WalkReport {
+    delete_contents_watched(dir, ctx, keep, &mut |_| {})
+}
+
+/// [`delete_contents_keeping`] that tells `checked` each entry right below `dir` once it was found
+/// old, before anything in it is touched. Tests use it to change the folder in between.
+fn delete_contents_watched(
+    dir: &File,
+    ctx: &Context<'_>,
+    keep: Option<KeepRecent>,
+    checked: &mut dyn FnMut(&Path),
 ) -> WalkReport {
     let mut report = WalkReport::default();
     let root = match dispose::reopen_for_walk(dir) {
@@ -266,7 +278,7 @@ pub(crate) fn delete_contents_keeping(
     }];
 
     loop {
-        let keep = keep.filter(|_| stack.len() == 1);
+        let first_level = stack.len() == 1;
         let Some(top) = stack.last_mut() else {
             break;
         };
@@ -306,10 +318,13 @@ pub(crate) fn delete_contents_keeping(
             top.kept = true;
             continue;
         }
-        if is_recent(keep, &entry_path(&top.path, &entry)) {
+        if first_level && is_recent(keep, &entry_path(&top.path, &entry)) {
             report.kept_recent += 1;
             top.kept = true;
             continue;
+        }
+        if first_level {
+            checked(&entry_path(&top.path, &entry));
         }
         let child = match dispose::open_child(&top.dir, &entry.name, is_plain_dir(entry.attributes))
         {
@@ -348,8 +363,11 @@ pub(crate) fn delete_contents_keeping(
             top.kept = true;
             continue;
         }
-        // Another entry may have taken the name since it was looked at.
-        if keep.is_some_and(|keep| keep.keeps_open(&child)) {
+        // It may be newer than what was looked at, at any depth. An inner folder is not asked:
+        // emptying it changes its own date.
+        if (first_level || !is_plain_dir(attributes))
+            && keep.is_some_and(|keep| keep.keeps_open(&child))
+        {
             report.kept_recent += 1;
             top.kept = true;
             continue;
@@ -392,4 +410,84 @@ pub(crate) fn delete_contents_keeping(
         }
     }
     report
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::expect_used, clippy::unwrap_used)]
+
+    use std::fs::{self, FileTimes};
+    use std::os::windows::fs::FileTimesExt;
+    use std::time::{Duration, SystemTime};
+
+    use spacewise_rules::ffi::system::{SystemShortNames, SystemUpCase};
+    use spacewise_rules::load::load_embedded;
+    use spacewise_rules::protected::{FixedSyncRoots, MapEnv, ProtectedSet};
+    use spacewise_testkit::sandbox::SandboxRoot;
+
+    use super::*;
+    use crate::revalidate::SystemVolumes;
+
+    fn make_old(path: &Path) {
+        let then = SystemTime::now() - Duration::from_secs(48 * 3600);
+        OpenOptions::new()
+            .access_mode(0x100) // FILE_WRITE_ATTRIBUTES
+            .custom_flags(FILE_FLAG_BACKUP_SEMANTICS.0)
+            .open(path)
+            .unwrap()
+            .set_times(FileTimes::new().set_created(then).set_modified(then))
+            .unwrap();
+    }
+
+    /// REQ-003: what a program creates inside an old folder after the folder was looked at stays,
+    /// at any depth, with the folders above it.
+    #[test]
+    fn a_file_created_after_the_check_stays() {
+        let sandbox = SandboxRoot::new();
+        let temp = sandbox.guard(&sandbox.path().join("temp"));
+        let deep = temp.join(r"app\a\b");
+        fs::create_dir_all(&deep).unwrap();
+        fs::write(deep.join("old.tmp"), b"old").unwrap();
+        for path in [
+            &deep.join("old.tmp"),
+            &deep,
+            &temp.join(r"app\a"),
+            &temp.join("app"),
+        ] {
+            make_old(path);
+        }
+        let protected = ProtectedSet::build(
+            &MapEnv::new(&[("SystemRoot", r"C:\Windows")]),
+            &FixedSyncRoots::default(),
+            Box::new(SystemUpCase),
+            Box::new(SystemShortNames),
+        );
+        let ctx = Context {
+            protected: &protected,
+            upcase: &SystemUpCase,
+            short: &SystemShortNames,
+            volumes: &SystemVolumes,
+        };
+        let rules = load_embedded().unwrap();
+        let rule = rules.active().find(|r| r.id == "user-temp").unwrap();
+        let dir = OpenOptions::new()
+            .read(true)
+            .custom_flags(FILE_FLAG_BACKUP_SEMANTICS.0)
+            .open(&temp)
+            .unwrap();
+        let mut told = 0;
+        let report = delete_contents_watched(
+            &dir,
+            &ctx,
+            KeepRecent::of(rule, SystemTime::now()),
+            &mut |_| {
+                told += 1;
+                fs::write(deep.join("new.tmp"), b"new").unwrap();
+            },
+        );
+        assert_eq!(told, 1);
+        assert_eq!(fs::read(deep.join("new.tmp")).unwrap(), b"new");
+        assert!(!deep.join("old.tmp").exists());
+        assert_eq!((report.kept_recent, report.failed), (1, 0), "{report:?}");
+    }
 }

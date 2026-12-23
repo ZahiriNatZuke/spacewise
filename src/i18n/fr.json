@@ -734,6 +734,10 @@
       "rowBin": "Dans la Corbeille.",
       "rowBinEmpty": "Passé par la Corbeille, maintenant vide.",
       "rowForever": "Supprimé définitivement.",
+      "kept": {
+        "one": "{count} élément récent, protégé ou du cloud a été laissé volontairement.",
+        "other": "{count} éléments récents, protégés ou du cloud ont été laissés volontairement."
+      },
       "rowClean": "Il avait déjà disparu ou il n’y avait rien à nettoyer.",
       "waiting": "Non démarré : {names}.",
       "adviceInUse": "Fermez le programme qui l’utilise et réessayez.",

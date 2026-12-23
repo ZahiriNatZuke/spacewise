@@ -243,7 +243,10 @@ fn item_results() -> Vec<ItemResult> {
             kept_paths: vec![PathBuf::from(format!(r"{HOME}\Downloads\old\keep"))],
             failed_paths: Vec::new(),
         },
-        ItemResult::Freed { entries: 1 },
+        ItemResult::Freed {
+            entries: 1,
+            kept: 1,
+        },
         ItemResult::PartiallyFreed {
             deleted: 1,
             failed: 1,

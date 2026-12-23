@@ -734,6 +734,10 @@
       "rowBin": "In the Recycle Bin.",
       "rowBinEmpty": "Went through the Recycle Bin, now empty.",
       "rowForever": "Deleted forever.",
+      "kept": {
+        "one": "{count} recent, protected or cloud item was left on purpose.",
+        "other": "{count} recent, protected or cloud items were left on purpose."
+      },
       "rowClean": "It was already gone or there was nothing to clean.",
       "waiting": "Not started: {names}.",
       "adviceInUse": "Close the program using it and try again.",

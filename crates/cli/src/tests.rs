@@ -1386,6 +1386,99 @@ fn a_tool_is_not_left_out_for_the_names_its_packages_bring() {
     assert_eq!(fx.exec.commands.borrow().len(), 2);
 }
 
+/// The saved plan of `nuget-cache`, once `change` touches the disk, the rules or the plan itself.
+fn load_changed_plan(change: impl FnOnce(&mut Fx, &mut serde_json::Value)) -> (Built, Fx) {
+    let mut fx = Fx::new();
+    fx.tree
+        .file(r"usuario\.nuget\packages\otro\a.bin", &vec![7u8; 30 * KB])
+        .unwrap();
+    let plan_id = with_dotnet(&fx, |runner| {
+        let args = PlanArgs {
+            target: fx.target(),
+        };
+        let out = crate::plan::run(&args, &fx.rules, Some(runner), fx.data.data_root()).unwrap();
+        out.plan_id
+    });
+    let file = plans_dir(fx.data.data_root()).join(format!("{plan_id}.json"));
+    let mut plan: serde_json::Value =
+        serde_json::from_str(&fs::read_to_string(&file).unwrap()).unwrap();
+    change(&mut fx, &mut plan);
+    fs::write(&file, plan.to_string()).unwrap();
+    let built = with_dotnet(&fx, |runner| {
+        load_plan(fx.data.data_root(), &plan_id, Some(runner), &fx.rules).unwrap()
+    });
+    (built, fx)
+}
+
+/// Security review: the folder of the tool was swapped for a link after the plan was saved, so the
+/// tool would empty another one.
+#[test]
+fn a_saved_plan_whose_tool_folder_is_now_a_link_is_dropped() {
+    let (built, _) = load_changed_plan(|_, _| {});
+    assert_eq!(built.items.len(), 1, "{:?}", built.warnings);
+    let (built, _fx) = load_changed_plan(|fx, _| {
+        let packages = fx.tree.root().join(r"usuario\.nuget\packages");
+        let other = fx.tree.root().join("other");
+        fs::rename(&packages, &other).unwrap();
+        fx.rules.exclusions = exclude(fx, r"other\otro");
+        let done = std::process::Command::new("cmd")
+            .args(["/C", "mklink", "/J"])
+            .arg(&packages)
+            .arg(&other)
+            .output()
+            .unwrap();
+        assert!(done.status.success());
+    });
+    assert!(built.items.is_empty(), "{:?}", built.items);
+    assert!(
+        built.warnings[0].contains("could not be checked"),
+        "{:?}",
+        built.warnings
+    );
+}
+
+/// Security review: the path of a tool item is not trusted either. An empty folder would pass every
+/// check, and the tool would empty its real cache.
+#[test]
+fn a_saved_plan_whose_tool_folder_is_not_of_its_rule_is_dropped() {
+    let (built, _fx) = load_changed_plan(|fx, plan| {
+        let empty = fx.tree.dir("empty").unwrap();
+        plan["items"][0]["path"] = empty.to_string_lossy().into_owned().into();
+    });
+    assert!(built.items.is_empty(), "{:?}", built.items);
+    assert!(
+        built.warnings[0].contains("not under a root of rule"),
+        "{:?}",
+        built.warnings
+    );
+}
+
+/// Security review: `dotnet nuget locals all --clear` empties more folders than the one of the
+/// rule. What the user excluded in any of them holds the tool back.
+#[test]
+fn a_tool_is_left_out_for_an_exclusion_in_another_folder_it_empties() {
+    let other = r"usuario\AppData\Local\NuGet\v3-cache\feed";
+    let (built, fx) = load_changed_plan(|fx, _| {
+        fx.tree.file(&format!(r"{other}\a.dat"), b"x").unwrap();
+    });
+    assert_eq!(built.items.len(), 1, "{:?}", built.warnings);
+    drop(fx);
+
+    let (built, fx) = load_changed_plan(|fx, _| {
+        fx.tree.file(&format!(r"{other}\a.dat"), b"x").unwrap();
+        fx.rules.exclusions = exclude(fx, other);
+    });
+    let says = |w: &[String]| w.iter().any(|w| w.contains("left out (excluded_inside)"));
+    assert!(built.items.is_empty(), "{:?}", built.items);
+    assert!(says(&built.warnings), "{:?}", built.warnings);
+    with_dotnet(&fx, |runner| {
+        let scanned = scan_target(&fx.target()).unwrap();
+        let built = build_items(&scanned, &fx.rules, Some(runner), None).unwrap();
+        assert!(built.items.iter().all(|i| i.rule_id != "nuget-cache"));
+        assert!(says(&built.warnings), "{:?}", built.warnings);
+    });
+}
+
 /// REQ-020: a tool that ends with an error or is stopped is skipped, with a warning that names
 /// the rule.
 #[test]

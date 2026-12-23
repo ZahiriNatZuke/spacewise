@@ -1572,6 +1572,30 @@ mod recent {
         assert_eq!(plan[0].on_disk, temp.freeable_bytes(), "the plan agrees");
     }
 
+    /// REQ-003: with nothing left to clean the row is not offered; what another rule or the
+    /// protected list explains still is.
+    #[test]
+    fn req003_a_temp_folder_with_only_recent_entries_is_not_offered() {
+        let mut b = Builder::new(r"C:\");
+        b.file(&format!(r"{LOCAL}\Temp\new.tmp"), MIB);
+        b.file(&format!(r"{LOCAL}\Temp\wsl-crashes\a.dmp"), 2 * MIB);
+        let tree = b.finish();
+        let now = Some((0, 0));
+        let report = run_dated(&tree, &[("new.tmp", now), ("wsl-crashes", now)]);
+        assert!(find(&report, "user-temp").is_empty());
+        let crashes = find(&report, "wsl-crashes")[0];
+        assert_eq!(
+            (crashes.freeable_bytes(), crashes.nested_in),
+            (2 * MIB, None)
+        );
+
+        let mut b = Builder::new(r"C:\");
+        b.file(&format!(r"{LOCAL}\Temp\.git\a.pack"), MIB);
+        let report = run_dated(&b.finish(), &[]);
+        let temp = find(&report, "user-temp")[0];
+        assert!(temp.protected_inside && temp.freeable_bytes() == 0);
+    }
+
     /// Another rule that designates a recent folder cleans it on its own, counted once.
     #[test]
     fn req003_a_recent_folder_with_its_own_rule_is_not_part_of_temp() {

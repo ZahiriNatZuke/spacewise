@@ -24,6 +24,7 @@ el test y la especificación a la vez.
 | `command` | texto | Para `command`: el comando oficial tal como se muestra al usuario. Para `delete`/`recycle` puede ir vacío. |
 | `program` | texto | Ejecutable que la app lanza para una regla `command` ejecutable (por ejemplo `uv`). |
 | `argv` | array de texto | Argumentos fijos que se pasan a `program`. No pasan por una shell ni se concatenan. |
+| `also_cleans` | array de carpetas | Opcional, solo con `program`: otras carpetas que esa herramienta vacía además de `path_patterns`. Forma `%VARIABLE%\carpeta`, sin comodines ni marcadores. No suman al tamaño; si alguna guarda algo excluido o una carpeta protegida, la herramienta no se ejecuta. |
 | `requires_admin` | booleano | `true` si la limpieza necesita permisos de administrador. |
 | `regenerates` | booleano | `true` si la herramienta o la app vuelven a crear lo borrado sin pérdida. |
 | `notes` | texto | Explicación para el usuario y advertencias (por ejemplo el tamaño engañoso de los hardlinks). |
@@ -87,6 +88,7 @@ Ejemplo válido: `%LOCALAPPDATA%\uv\cache`.
 2. Si el espacio se comparte con hardlinks, explícalo en `notes` y mide sin contar dos veces el mismo archivo.
 3. Usa solo `%VARIABLE%` y marcadores de la lista cerrada.
 4. Si la limpieza es un comando oficial, usa `command` con `program` y `argv` fijos, o déjala como `guide_only`.
+   Comprueba qué carpetas vacía el comando y pon en `also_cleans` las que no estén en `path_patterns`.
 5. Ejecuta los tests de reglas y el validador del seed antes de abrir el cambio. Si cambia un recuento, actualiza
    también la especificación.
 6. No añadas rutas que contengan nombres de personas, inventarios reales ni datos del equipo de nadie.

@@ -734,6 +734,10 @@
       "rowBin": "Nel Cestino.",
       "rowBinEmpty": "È passato dal Cestino, ora vuoto.",
       "rowForever": "Eliminato per sempre.",
+      "kept": {
+        "one": "{count} elemento recente, protetto o del cloud è stato lasciato di proposito.",
+        "other": "{count} elementi recenti, protetti o del cloud sono stati lasciati di proposito."
+      },
       "rowClean": "Era già sparito oppure non c’era nulla da pulire.",
       "waiting": "Non avviato: {names}.",
       "adviceInUse": "Chiudi il programma che lo usa e riprova.",

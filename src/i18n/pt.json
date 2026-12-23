@@ -734,6 +734,10 @@
       "rowBin": "Na Lixeira.",
       "rowBinEmpty": "Passou pela Lixeira, que agora está vazia.",
       "rowForever": "Apagado para sempre.",
+      "kept": {
+        "one": "{count} item recente, protegido ou da nuvem foi mantido de propósito.",
+        "other": "{count} itens recentes, protegidos ou da nuvem foram mantidos de propósito."
+      },
       "rowClean": "Já não existia ou não havia nada para limpar.",
       "waiting": "Não iniciado: {names}.",
       "adviceInUse": "Feche o programa que o está usando e tente de novo.",

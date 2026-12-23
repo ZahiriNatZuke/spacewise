@@ -145,6 +145,44 @@ fn command_without_program_nor_guide_only_is_rejected_with_its_id() {
 }
 
 #[test]
+fn also_cleans_is_a_list_of_fixed_folders_of_a_tool() {
+    let rule = |exec: &str, folder: &str| {
+        let text = seed_with(&[format!(
+            r#"{{"id":"more","name_es":"n","name_en":"n","loss_es":"l","loss_en":"l","category":"c",
+            "path_patterns":["x"],"risk":"seguro",{exec},"also_cleans":[{}],
+            "requires_admin":false,"regenerates":true}}"#,
+            serde_json::Value::from(folder)
+        )]);
+        parse_seed(&text).expect("parses").remove(0)
+    };
+    let tool = r#""method":"command","program":"npm","argv":["x"]"#;
+    assert!(rule(tool, r"%TEMP%\a\b-1").is_ok());
+    for folder in [
+        "",
+        r"C:\a",
+        "%TEMP%",
+        r"%TEMP%\",
+        r"%TEMP%\*",
+        r"%TEMP%\..\a",
+        r"%TEMP%\%A%",
+        r"%A B%\a",
+        r"{Projects}\a",
+    ] {
+        assert!(rule(tool, folder).is_err(), "{folder}");
+    }
+    let err = rule(r#""method":"delete""#, r"%TEMP%\a").expect_err("no tool");
+    assert!(err.reason.contains("also_cleans"), "{}", err.reason);
+
+    let set = load_embedded().expect("embedded");
+    let with: Vec<(&str, usize)> = set
+        .active()
+        .filter(|r| !r.also_cleans.is_empty())
+        .map(|r| (r.id.as_str(), r.also_cleans.len()))
+        .collect();
+    assert_eq!(with, [("nuget-cache", 3), ("cargo-registry", 1)]);
+}
+
+#[test]
 fn cwd_levels_up_is_rejected() {
     let text = seed_with(&[
         r#"{"id":"with-cwd","name_es":"n","name_en":"n","loss_es":"l","loss_en":"l","category":"c",

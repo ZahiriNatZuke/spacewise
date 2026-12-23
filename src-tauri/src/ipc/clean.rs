@@ -18,6 +18,7 @@ use spacewise_cleaner::engine::{
     CancelToken, Cleaner, ConfirmError, ConfirmRequest, DriveReading, EmptyBinError, ItemStart,
     RejectedRequest,
 };
+use spacewise_cleaner::kept_inside::{KeptInside, kept_in_other_folders};
 use spacewise_cleaner::live::LiveUpdate;
 use spacewise_cleaner::lock::{CleanupGuard, TryAcquire};
 use spacewise_cleaner::manual::scan_bytes_at;
@@ -434,7 +435,12 @@ fn clean_item_dto(i: &ItemReport) -> CleanItemDto {
         result: i.result.token(),
         untrusted_after,
         contents_recycled: contents.map(|c| c.0),
-        contents_kept: contents.map(|c| c.1),
+        // A permanent delete that left entries in place on purpose (recent, protected, cloud) says
+        // how many, like the Recycle Bin path does.
+        contents_kept: match &i.result {
+            ItemResult::Freed { kept, .. } if *kept > 0 => Some(*kept),
+            _ => contents.map(|c| c.1),
+        },
         contents_failed: left,
         contents_bytes: i.measured_bytes,
         reasons: not_run_reasons(&i.result),
@@ -741,7 +747,28 @@ pub fn build_preview(
                     .active()
                     .find(|r| r.id == candidate.rule_id)
                     .ok_or_else(|| IpcError::rejected("la regla del candidato no está activa"))?;
-                if let Some(reason) = left_out_reason(candidate, rule) {
+                let reason = left_out_reason(candidate, rule).or_else(|| {
+                    // The scan says what the folder of the candidate holds; the other folders of
+                    // its tool are read now. The engine reads them all again before the launch.
+                    rule.program?;
+                    let kept = kept_in_other_folders(
+                        &rule_env.protected,
+                        excluded.set(),
+                        (
+                            (rule_env.upcase)().as_ref(),
+                            (rule_env.short_names)().as_ref(),
+                        ),
+                        rule_env.env.as_ref(),
+                        &rule.id,
+                        &|| false,
+                    )?;
+                    match kept {
+                        KeptInside::Excluded => Some("excluded_inside"),
+                        KeptInside::Protected => Some("protected_inside"),
+                        KeptInside::Unreadable => None,
+                    }
+                });
+                if let Some(reason) = reason {
                     tracing::info!(rule = %rule.id, reason, "regla saltada en la vista previa");
                     skipped.push(PreviewSkippedDto {
                         candidate_id: id,

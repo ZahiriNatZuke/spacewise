@@ -159,8 +159,34 @@ fn req003_a_permanent_delete_keeps_what_is_recent() {
         panic!("expected a partial delete, got {outcome:?}");
     };
     assert_eq!((report.kept_recent, report.failed), (3, 0), "{report:?}");
+    // What stays on purpose is no failure: it worked, and it says how much stayed.
+    let result = ItemResult::from_clean(outcome);
+    assert_eq!(result.token(), "freed");
+    assert_eq!(result.detail().as_deref(), Some("entries=5 kept=3"));
     assert_eq!(names(&temp), KEPT);
     assert!(temp.join(r"live-folder\a\b\c.tmp").exists());
+}
+
+/// With something that really could not be deleted, it is still in part and says so.
+#[test]
+fn req003_a_real_failure_next_to_what_is_recent_is_still_a_failure() {
+    let sandbox = SandboxRoot::new();
+    let temp = temp(&sandbox);
+    let in_use = temp.join("old.tmp");
+    let _open = OpenOptions::new()
+        .read(true)
+        .share_mode(1)
+        .open(&in_use)
+        .unwrap();
+    let outcome = clean("user-temp", &temp, &temp, Requested::PermanentDelete);
+    assert_eq!(
+        ItemResult::from_clean(outcome),
+        ItemResult::PartiallyFreed {
+            deleted: 4,
+            failed: 1
+        }
+    );
+    assert!(in_use.exists());
 }
 
 #[test]

@@ -315,14 +315,16 @@ pub fn run_free_up(
         }
         // The sync client drops the local copies on its own; give it a moment before measuring.
         let start = Instant::now();
-        while !cancel.is_cancelled()
-            && dehydrate::pending(fs.as_ref(), &results) > 0
-            && start.elapsed() < SETTLE
-        {
+        let dehydrate::Progress {
+            freed_bytes: freed,
+            pending,
+        } = loop {
+            let now = dehydrate::measure(fs.as_ref(), &results);
+            if cancel.is_cancelled() || now.pending == 0 || start.elapsed() >= SETTLE {
+                break now;
+            }
             std::thread::sleep(POLL);
-        }
-        let freed = dehydrate::freed_bytes(fs.as_ref(), &results);
-        let pending = dehydrate::pending(fs.as_ref(), &results);
+        };
         for r in &results {
             let record = OpRecord {
                 rule_id: FREE_UP_RULE.to_owned(),

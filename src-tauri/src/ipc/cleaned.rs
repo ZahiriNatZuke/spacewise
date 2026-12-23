@@ -79,6 +79,8 @@ impl Done {
     fn parse(result: &str, detail: &str) -> Option<Self> {
         let count = |name: &str| count(detail, name);
         match result {
+            // Everything in it stayed on purpose: nothing was cleaned.
+            "freed" if number(detail, "entries") == Some(0) && count("kept") > 0 => None,
             "freed" => Some(Self::Freed),
             "partially_freed" => (count("deleted") > count("failed")).then_some(Self::Mostly),
             "moved_to_recycle_bin" => Some(Self::Recycled),

@@ -531,8 +531,10 @@ impl ProtectedSet {
         set.warnings = warnings;
         let (personal, warnings) = folders.read_personal_folders();
         set.warnings.extend(warnings);
+        let profile = expand_template("%USERPROFILE%", env)
+            .and_then(|p| normalize(&p, set.upcase.as_ref(), set.short.as_ref()).ok());
         for folder in personal {
-            set.add_personal_folder(&mut roots, &folder);
+            set.add_personal_folder(&mut roots, &folder, profile.as_ref());
         }
         // Sorted by path, then by tier (`System` first), so the dedup keeps the strongest tier.
         roots.sort();
@@ -552,23 +554,40 @@ impl ProtectedSet {
     }
 
     /// Adds a personal folder where its path says and where it really is, when a link leads to
-    /// another place. A whole drive is not protected, but it is said.
-    fn add_personal_folder(&mut self, roots: &mut Vec<(NormalizedPath, Tier)>, path: &str) {
+    /// another place. A whole drive, or a folder that holds the whole `profile`, is not protected,
+    /// but it is said: it would switch off every cleanup in it.
+    fn add_personal_folder(
+        &mut self,
+        roots: &mut Vec<(NormalizedPath, Tier)>,
+        path: &str,
+        profile: Option<&NormalizedPath>,
+    ) {
         const WHOLE_DRIVE: &str =
             "a personal folder is a whole drive or share: it is not protected as a folder";
-        let depth = |set: &Self, path: &str| {
-            normalize(path, set.upcase.as_ref(), set.short.as_ref()).map_or(0, |p| p.depth())
+        const WHOLE_PROFILE: &str =
+            "a personal folder holds the whole user profile: it is not protected as a folder";
+        let too_wide = |set: &Self, path: &str| {
+            let Ok(p) = normalize(path, set.upcase.as_ref(), set.short.as_ref()) else {
+                return Some(WHOLE_DRIVE);
+            };
+            if p.depth() == 0 {
+                Some(WHOLE_DRIVE)
+            } else if profile.is_some_and(|profile| profile.starts_with(&p)) {
+                Some(WHOLE_PROFILE)
+            } else {
+                None
+            }
         };
-        if depth(self, path) == 0 {
-            self.warnings.push(WHOLE_DRIVE.to_owned());
+        if let Some(warning) = too_wide(self, path) {
+            self.warnings.push(warning.to_owned());
             return;
         }
         self.add_root(roots, path, Tier::UserData);
         match real_location(path) {
-            Ok(Some(real)) if depth(self, &real) == 0 => {
-                self.warnings.push(WHOLE_DRIVE.to_owned());
-            }
-            Ok(Some(real)) => self.add_root(roots, &real, Tier::UserData),
+            Ok(Some(real)) => match too_wide(self, &real) {
+                Some(warning) => self.warnings.push(warning.to_owned()),
+                None => self.add_root(roots, &real, Tier::UserData),
+            },
             Ok(None) => {}
             Err(e) => self.warnings.push(format!(
                 "the real location of a personal folder could not be read (code {})",
@@ -841,7 +860,8 @@ fn glob_pieces(component: &str) -> Vec<Piece> {
 }
 
 /// Expands `%VAR%` tokens. `None` when any variable is missing or empty.
-fn expand_template(template: &str, env: &dyn EnvSource) -> Option<String> {
+#[must_use]
+pub fn expand_template(template: &str, env: &dyn EnvSource) -> Option<String> {
     let mut out = String::new();
     let mut rest = template;
     while let Some(start) = rest.find('%') {

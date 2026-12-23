@@ -13,13 +13,14 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::SystemTime;
 
+use spacewise_rules::protected::ProcessEnv;
 use spacewise_rules::recent::KeepRecent;
 
 use crate::command::{CommandError, RunExpectation, RunOutcome, Runner};
 use crate::decide::{self, Order, Requested};
 use crate::delete::{CleanOutcome, clean_item};
 use crate::dry_run::{CleanReport, ItemReport, ItemResult};
-use crate::kept_inside::{KeptInside, kept_inside};
+use crate::kept_inside::{KeptInside, kept_from_tool};
 use crate::live::{LiveSink, LiveUpdate};
 use crate::lock::{CleanupGuard, CleanupLock, LockError, TryAcquire};
 use crate::oplog::{OpAction, OpLog, OpRecord};
@@ -111,7 +112,7 @@ pub trait Executor {
         None
     }
 
-    /// What the folder of a command item holds now that its tool must not delete. Asked right
+    /// What the folders that the tool of a command item empties hold now and it must not delete. Asked right
     /// before the launch, with the cleanup mutex held (REQ-001 of the 0.8.1 review).
     fn kept_inside(&self, _item: &PlannedItem, _cancel: &CancelToken) -> Option<KeptInside> {
         None
@@ -161,11 +162,13 @@ impl Executor for SystemExecutor<'_> {
     }
 
     fn kept_inside(&self, item: &PlannedItem, cancel: &CancelToken) -> Option<KeptInside> {
-        kept_inside(
+        // The environment the tool runs with is taken from this one.
+        kept_from_tool(
             self.ctx.protected,
             self.ctx.protected.exclusions(),
             (self.ctx.upcase, self.ctx.short),
-            Path::new(&item.path),
+            &ProcessEnv,
+            (&item.rule_id, Path::new(&item.path)),
             &|| cancel.is_cancelled(),
         )
     }

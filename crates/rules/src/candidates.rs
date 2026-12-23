@@ -565,10 +565,24 @@ pub fn build_candidates_with_dates(
         }
     }
 
+    // REQ-003: with everything in it recent, a rule has nothing to clean and is not offered. What
+    // frees nothing for another reason stays, because the row says why.
+    let offered: Vec<bool> = pending
+        .iter()
+        .zip(&estimates)
+        .map(|((candidate, _), e)| {
+            candidate.recent_entries.is_empty()
+                || e.on_disk > 0
+                || e.logical > 0
+                || e.shared_files > 0
+                || e.unreadable_files > 0
+        })
+        .collect();
     let mut ordered: Vec<(usize, Candidate)> = pending
         .into_iter()
         .zip(estimates)
         .enumerate()
+        .filter(|(i, _)| offered[*i])
         .map(|(i, ((mut candidate, _), estimate))| {
             candidate.estimate = estimate;
             (i, candidate)
@@ -589,7 +603,12 @@ pub fn build_candidates_with_dates(
     report.candidates = ordered
         .into_iter()
         .map(|(i, mut candidate)| {
-            candidate.nested_in = container[i].map(|outer| final_index[outer]);
+            // One inside a folder that is not offered goes to the next one around it.
+            let mut outer = container[i];
+            while let Some(at) = outer.filter(|&at| !offered[at]) {
+                outer = container[at];
+            }
+            candidate.nested_in = outer.map(|at| final_index[at]);
             candidate
         })
         .collect();

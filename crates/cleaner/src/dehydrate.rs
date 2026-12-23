@@ -377,26 +377,29 @@ fn requested_now<'r>(
     out
 }
 
-/// Bytes actually freed so far: for each requested file, what the preview showed on the disk
-/// minus what the disk holds now (`AllocationSize` from a fresh listing). A file the sync engine
-/// has not reached yet counts 0.
-#[must_use]
-pub fn freed_bytes(fs: &dyn PlaceholderFs, results: &[FileResult]) -> u64 {
-    requested_now(fs, results)
-        .iter()
-        .map(|(r, now)| r.bytes.saturating_sub(now.allocation_size))
-        .fold(0u64, u64::saturating_add)
+/// Where the requested files are now, from one listing of each folder.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Progress {
+    /// Bytes freed so far: for each file, what the preview showed on the disk minus what the disk
+    /// holds now (`AllocationSize`). A file the sync engine has not reached yet counts 0.
+    pub freed_bytes: u64,
+    /// Files that still hold data on the disk.
+    pub pending: usize,
 }
 
-/// The requested files that still hold data on the disk.
+/// Measures the requested files of `results`.
 #[must_use]
-pub fn pending(fs: &dyn PlaceholderFs, results: &[FileResult]) -> usize {
-    requested_now(fs, results)
-        .iter()
-        .filter(|(_, now)| {
-            now.allocation_size > 0 && !spacewise_scanner::cloud::is_cloud_only(now.attributes)
-        })
-        .count()
+pub fn measure(fs: &dyn PlaceholderFs, results: &[FileResult]) -> Progress {
+    let mut progress = Progress::default();
+    for (r, now) in requested_now(fs, results) {
+        progress.freed_bytes = progress
+            .freed_bytes
+            .saturating_add(r.bytes.saturating_sub(now.allocation_size));
+        if now.allocation_size > 0 && !spacewise_scanner::cloud::is_cloud_only(now.attributes) {
+            progress.pending += 1;
+        }
+    }
+    progress
 }
 
 /// The system file system (Cloud Files API and `SetFileAttributesW`).
@@ -701,10 +704,12 @@ mod tests {
         assert!(results.iter().all(|r| r.outcome == Outcome::Requested));
         assert_eq!(fs.take_listings(), Vec::<PathBuf>::new());
         let both = [r"C:\OneDrive\A", r"C:\OneDrive\B"].map(PathBuf::from);
-        assert_eq!(pending(&fs, &results), 100);
-        assert_eq!(fs.take_listings(), both);
-        assert_eq!(freed_bytes(&fs, &results), 0);
-        assert_eq!(fs.take_listings(), both);
+        let none_yet = Progress {
+            freed_bytes: 0,
+            pending: 100,
+        };
+        assert_eq!(measure(&fs, &results), none_yet);
+        assert_eq!(fs.take_listings(), both, "both figures in one pass");
     }
 
     /// On the real file system, one entry alone says the same as the listing of its folder.
@@ -756,7 +761,10 @@ mod tests {
                 outcome: Outcome::Skipped("pinned"),
             },
         ];
-        assert_eq!(freed_bytes(&fs, &results), 8192);
-        assert_eq!(pending(&fs, &results), 1);
+        let half = Progress {
+            freed_bytes: 8192,
+            pending: 1,
+        };
+        assert_eq!(measure(&fs, &results), half);
     }
 }

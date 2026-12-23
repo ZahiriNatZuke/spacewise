@@ -222,6 +222,11 @@
       "all",
       "--clear"
     ],
+    "also_cleans": [
+      "%LOCALAPPDATA%\\NuGet\\v3-cache",
+      "%LOCALAPPDATA%\\NuGet\\plugins-cache",
+      "%TEMP%\\NuGetScratch"
+    ],
     "requires_admin": false,
     "regenerates": true,
     "notes": "0,4 GB."
@@ -247,6 +252,9 @@
     "argv": [
       "cache",
       "-a"
+    ],
+    "also_cleans": [
+      "%USERPROFILE%\\.cargo\\git"
     ],
     "requires_admin": false,
     "regenerates": true,

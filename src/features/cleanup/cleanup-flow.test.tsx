@@ -658,6 +658,33 @@ describe('progreso y resultado', () => {
     expect(screen.queryByText(/^Sin empezar:/)).toBeNull();
   });
 
+  it('lo que se quedó a propósito al borrar para siempre no es un fallo (REQ-003)', async () => {
+    const run = held();
+    const env = await open({}, run.override);
+    await running(env);
+    await run.finish((report) => {
+      report.items = [
+        {
+          ...report.items[0]!,
+          action: 'permanent_delete',
+          result: 'freed',
+          contents_kept: 3,
+          disk_freed: 5_000_000,
+        },
+      ];
+      report.moved_to_recycle_bin_bytes = 0;
+      report.gain = { kind: 'measured', bytes: 5_000_000, incomplete: false };
+    });
+    await screen.findByRole('list', { name: 'Limpiadas' });
+    const row = document.querySelector<HTMLElement>('.confirm-row')!;
+    expect(row.dataset['state']).toBe('done');
+    expect(row.textContent).toContain('Borrado para siempre.');
+    const main = document.querySelector('main')!.textContent;
+    expect(main).not.toMatch(/no se (limpió|pudo limpiar)/i);
+    expect(screen.queryByRole('button', { name: 'Reintentar lo que falló' })).toBeNull();
+    expect(row.textContent).toContain('3 elementos recientes, protegidos o de la nube');
+  });
+
   it('una carpeta con algo en uso se limpia a medias y no dice que no se limpió nada (REQ-011)', async () => {
     const run = held();
     const env = await open({}, run.override);

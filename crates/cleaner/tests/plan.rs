@@ -1317,7 +1317,7 @@ fn permanent_delete_through_the_engine_needs_the_confirmation_and_deletes_on_the
     req.permanent_confirmed = true;
     let report = cleaner.confirm(&req, &CancelToken::new()).unwrap();
     assert!(
-        matches!(report.items[0].result, ItemResult::Freed { entries } if entries >= 4),
+        matches!(report.items[0].result, ItemResult::Freed { entries, .. } if entries >= 4),
         "{:?}",
         report.items[0].result
     );

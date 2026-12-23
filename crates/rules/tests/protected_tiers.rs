@@ -239,6 +239,22 @@ fn personal_folders_moved_elsewhere_are_user_data() {
     assert_eq!(s.tier_of(r"E:\otra"), None, "a whole drive is never added");
     assert_eq!(s.warnings().len(), 1, "and it is said: {:?}", s.warnings());
     assert!(!s.warnings()[0].contains("E:"), "without the path");
+
+    // A folder that holds the whole profile would switch off every cleanup of the profile.
+    for whole in [r"C:\Users\usuario", r"C:\Users\USUARIO\", r"C:\Users"] {
+        let s = build(&[whole]);
+        assert_eq!(
+            s.tier_of(r"C:\Users\usuario\AppData\Local\Temp"),
+            None,
+            "{whole}"
+        );
+        assert_eq!(s.warnings().len(), 1, "{whole}: {:?}", s.warnings());
+        assert!(!s.warnings()[0].contains("Users"), "without the path");
+        assert_eq!(
+            s.tier_of(r"C:\Users\usuario\Documents\a.txt"),
+            Some(UserData)
+        );
+    }
 }
 
 /// The real source locates the six folders of this user.

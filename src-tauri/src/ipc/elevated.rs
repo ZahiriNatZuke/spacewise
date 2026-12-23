@@ -171,6 +171,8 @@ pub fn run_elevated_rules(
         // for a while.
         refuse_excluded_on_disk(state, &loaded, &chosen)?;
         let mut session = open(state, &scope)?;
+        // And once more: the prompt of Windows waits for as long as the person takes.
+        refuse_excluded_on_disk(state, &loaded, &chosen)?;
         let mut items = Vec::with_capacity(chosen.len());
         let mut lost = false;
         let count = |n: usize| u32::try_from(n).unwrap_or(u32::MAX);
@@ -193,6 +195,14 @@ pub fn run_elevated_rules(
             } else if cancel.is_cancelled() {
                 let report = RuleReport::new(Outcome::Nothing);
                 ElevatedRuleResultDto::new(&rule.rule_id, "cancelled", &report)
+            } else if at > 0
+                && let Err(error) =
+                    refuse_excluded_on_disk(state, &loaded, std::slice::from_ref(rule))
+            {
+                // The rules before it may have taken a while. Those are done: only this one stops.
+                tracing::warn!(%error, rule = %rule.rule_id, "regla de administrador no ejecutada");
+                let report = RuleReport::new(Outcome::Failed);
+                ElevatedRuleResultDto::new(&rule.rule_id, "failed", &report)
             } else {
                 log_start(state, guard, rule);
                 let report = session.run_rule(&rule.rule_id).unwrap_or_else(|error| {

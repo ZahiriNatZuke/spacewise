@@ -187,6 +187,34 @@ fn req001_something_protected_created_after_the_preview_stops_the_tool() {
     assert_eq!(result, "command_not_run:protected_inside");
 }
 
+// Security review: `dotnet nuget locals all --clear` empties more folders than the one of the rule.
+#[test]
+fn req001_an_exclusion_in_another_folder_a_tool_empties_stops_it() {
+    let other = r"Users\usuario\AppData\Local\NuGet\v3-cache\feed";
+    let save = |cx: &Cx| {
+        let folder = cx.tree.root().join(other);
+        save_exclusions(cx, vec![folder.to_string_lossy().into_owned()]);
+    };
+    let (cx, scan_id) = with_nuget(&[]);
+    save(&cx);
+    // Created after the preview: only the check before the launch sees it.
+    let result = run_nuget(&cx, scan_id, || {
+        cx.tree
+            .file(&format!(r"{other}\a.dat"), b"x")
+            .expect("file");
+    });
+    assert_eq!(cx.backend.command_calls.load(Ordering::SeqCst), 0);
+    assert_eq!(result, "command_not_run:excluded_inside");
+    // Now the preview says it.
+    let (p, nuget) = preview_ids(&cx, scan_id);
+    assert_eq!(
+        p.skipped,
+        [skipped(nuget, "nuget-cache", "excluded_inside")]
+    );
+    save_exclusions(&cx, vec![]);
+    assert_eq!(run_nuget(&cx, scan_id, || {}), "command_ran");
+}
+
 #[test]
 fn req001_with_nothing_kept_on_the_disk_the_tool_runs() {
     let (cx, scan_id) = with_nuget(&[]);

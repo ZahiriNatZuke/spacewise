@@ -41,16 +41,19 @@ pub enum ItemResult {
         /// Paths of the entries that stayed or are not verifiably in the bin.
         failed_paths: Vec<PathBuf>,
     },
-    /// Deleted for good: the space is free (REQ-050).
+    /// Deleted for good: the space is free (REQ-050). Nothing failed; what stayed did so on
+    /// purpose and was never in the size of the item.
     Freed {
         /// Entries deleted, the item included.
         entries: u64,
+        /// Protected or recent entries and cloud files left in place on purpose.
+        kept: u64,
     },
-    /// Some entries of a folder were deleted and some stayed.
+    /// Some entries of a folder were deleted and some could not be.
     PartiallyFreed {
         /// Entries deleted.
         deleted: u64,
-        /// Entries that stayed.
+        /// Entries that could not be deleted.
         failed: u64,
     },
     /// The Recycle Bin could not take it; it stays where it was.
@@ -156,7 +159,15 @@ impl ItemResult {
                     failed_paths: r.failed_paths,
                 }
             }
-            CleanOutcome::Deleted(DeleteOutcome::Deleted { entries }) => Self::Freed { entries },
+            CleanOutcome::Deleted(DeleteOutcome::Deleted { entries }) => {
+                Self::Freed { entries, kept: 0 }
+            }
+            CleanOutcome::Deleted(DeleteOutcome::Partial(report)) if report.failed == 0 => {
+                Self::Freed {
+                    entries: report.deleted,
+                    kept: report.kept_protected + report.kept_cloud + report.kept_recent,
+                }
+            }
             CleanOutcome::Deleted(DeleteOutcome::Partial(report)) => Self::PartiallyFreed {
                 deleted: report.deleted,
                 failed: report.failed,
@@ -263,7 +274,8 @@ impl ItemResult {
                 failed,
                 ..
             } => Some(format!("recycled={recycled} kept={kept} failed={failed}")),
-            Self::Freed { entries } => Some(format!("entries={entries}")),
+            Self::Freed { entries, kept: 0 } => Some(format!("entries={entries}")),
+            Self::Freed { entries, kept } => Some(format!("entries={entries} kept={kept}")),
             Self::PartiallyFreed { deleted, failed } => {
                 Some(format!("deleted={deleted} failed={failed}"))
             }
@@ -452,7 +464,7 @@ impl CleanReport {
     pub fn freed_bytes(&self) -> u64 {
         self.items
             .iter()
-            .filter(|i| matches!(i.result, ItemResult::Freed { .. }))
+            .filter(|i| matches!(i.result, ItemResult::Freed { entries, .. } if entries > 0))
             .map(|i| i.size_on_disk)
             .sum()
     }

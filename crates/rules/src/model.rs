@@ -124,6 +124,11 @@ pub struct Rule {
     /// Fixed arguments for `program`.
     #[serde(default)]
     pub argv: Option<Vec<String>>,
+    /// Other folders that `program` empties besides `path_patterns`: `%VAR%\folder`, without
+    /// wildcards nor markers. They add nothing to the size; what must stay in them holds the tool
+    /// back just the same.
+    #[serde(default)]
+    pub also_cleans: Vec<String>,
     /// The rule only shows a guide; the app never runs anything for it.
     #[serde(default)]
     pub guide_only: bool,
@@ -173,6 +178,22 @@ fn check_len(field: &str, value: &str, max: usize) -> Result<(), String> {
     Ok(())
 }
 
+/// True for `%VAR%\folder\...`: one variable at the start and plain names after it.
+fn is_fixed_folder(template: &str) -> bool {
+    let Some((name, rest)) = template.strip_prefix('%').and_then(|t| t.split_once("%\\")) else {
+        return false;
+    };
+    let plain = |part: &str| {
+        !part.is_empty()
+            && part != "."
+            && part != ".."
+            && !part.contains(['*', '?', '%', '{', '/', ':'])
+    };
+    !name.is_empty()
+        && name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_')
+        && rest.split('\\').all(plain)
+}
+
 /// Checks one already-parsed rule against the schema limits and the command contract.
 pub fn validate_rule(rule: &Rule) -> Result<(), String> {
     let id_ok = !rule.id.is_empty()
@@ -203,6 +224,21 @@ pub fn validate_rule(rule: &Rule) -> Result<(), String> {
     }
     for pattern in &rule.path_patterns {
         check_len("path_patterns item", pattern, MAX_PATTERN_LEN)?;
+    }
+    if !rule.also_cleans.is_empty() {
+        if rule.program.is_none() || rule.also_cleans.len() > MAX_PATH_PATTERNS {
+            return Err(format!(
+                "`also_cleans` needs `program` and at most {MAX_PATH_PATTERNS} items"
+            ));
+        }
+        for folder in &rule.also_cleans {
+            check_len("also_cleans item", folder, MAX_PATTERN_LEN)?;
+            if !is_fixed_folder(folder) {
+                return Err(
+                    "`also_cleans` items must be `%VAR%\\folder`, without wildcards".to_owned(),
+                );
+            }
+        }
     }
     if let Some(command) = &rule.command {
         check_len("command", command, MAX_COMMAND_LEN)?;

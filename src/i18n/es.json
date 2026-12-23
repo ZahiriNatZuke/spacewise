@@ -734,6 +734,10 @@
       "rowBin": "En la Papelera.",
       "rowBinEmpty": "Pasó por la Papelera, que ya está vacía.",
       "rowForever": "Borrado para siempre.",
+      "kept": {
+        "one": "{count} elemento reciente, protegido o de la nube se dejó a propósito.",
+        "other": "{count} elementos recientes, protegidos o de la nube se dejaron a propósito."
+      },
       "rowClean": "Ya no estaba o no había nada que limpiar.",
       "waiting": "Sin empezar: {names}.",
       "adviceInUse": "Cierra el programa que lo usa y reintenta.",

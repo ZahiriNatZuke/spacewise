@@ -239,11 +239,12 @@ impl Executor for Recording<'_> {
         let list = read_from_settings(&self.0.settings_file).expect("settings");
         let exclusions =
             ExclusionSet::compile(&list, &env, &UnicodeUpCase, &NoShortNames).expect("exclusions");
-        spacewise_cleaner::kept_inside::kept_inside(
+        spacewise_cleaner::kept_inside::kept_from_tool(
             &ProtectedSet::build_basic(&env, &FixedSyncRoots::default()),
             &exclusions,
             (&UnicodeUpCase, &NoShortNames),
-            Path::new(&item.path),
+            &env,
+            (&item.rule_id, Path::new(&item.path)),
             &|| cancel.is_cancelled(),
         )
     }
@@ -1839,6 +1840,7 @@ fn what_was_cleaned_since_a_scan_comes_from_the_log_for_live_and_saved_scans() {
 
     // Partial results: hidden only when most of it went, and never taken off the bar.
     for (result, detail, hidden, bytes) in [
+        ("freed", "entries=0 kept=2", false, 0),
         ("partially_freed", "deleted=9 failed=1", true, 0),
         ("partially_freed", "deleted=1 failed=9", false, 0),
         (

@@ -533,6 +533,7 @@ export interface CleanItemDto {
   untrusted_after?: string;
   /** Only `contents_moved_to_recycle_bin`: entries sent to the bin, left in place, not taken. */
   contents_recycled?: number;
+  /** Also `freed`: what stayed on purpose (recent, protected or in the cloud). */
   contents_kept?: number;
   /** Only `contents_moved_to_recycle_bin`, when the scan could measure it: bytes sent. */
   contents_bytes?: number;

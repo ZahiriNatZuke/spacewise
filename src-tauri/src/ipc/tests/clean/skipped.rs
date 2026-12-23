@@ -110,3 +110,69 @@ fn req008_a_path_over_260_characters_is_not_taken_for_a_missing_one() {
     assert!(!clean::is_gone(path));
     assert!(clean::is_gone(&format!("{path}.other")));
 }
+
+/// Runs a plan with only `nuget-cache` and returns the result of its item.
+fn run_nuget(cx: &Cx, scan_id: u64, before_run: impl FnOnce()) -> String {
+    let p = preview(cx, scan_id, &["nuget-cache"]);
+    assert_eq!(p.items.len(), 1, "the scan did not see it: {:?}", p.skipped);
+    before_run();
+    let report = clean::run_cleanup(&cx.state, &p.plan_id, &all_ids(&p), &[]).expect("run");
+    report.items[0].result.clone()
+}
+
+// Security review: the plan comes from the scan in memory; the folder is read again right before
+// the tool is launched.
+#[test]
+fn req001_a_folder_created_after_the_scan_and_excluded_stops_the_tool() {
+    let (cx, scan_id) = with_nuget(None);
+    cx.tree
+        .file(&format!(r"{NUGET}\nuevo\a.dll"), &[7u8; 100])
+        .expect("file");
+    let package = cx.tree.root().join(NUGET).join("nuevo");
+    save_exclusions(&cx, vec![package.to_string_lossy().into_owned()]);
+    let result = run_nuget(&cx, scan_id, || {});
+    assert_eq!(cx.backend.command_calls.load(Ordering::SeqCst), 0);
+    assert_eq!(result, "command_not_run:excluded_inside");
+}
+
+#[test]
+fn req001_something_protected_created_after_the_preview_stops_the_tool() {
+    let (cx, scan_id) = with_nuget(None);
+    let result = run_nuget(&cx, scan_id, || {
+        cx.tree
+            .file(&format!(r"{NUGET}\nuevo\.git\HEAD"), b"x")
+            .expect("file");
+    });
+    assert_eq!(cx.backend.command_calls.load(Ordering::SeqCst), 0);
+    assert_eq!(result, "command_not_run:protected_inside");
+}
+
+#[test]
+fn req001_with_nothing_kept_on_the_disk_the_tool_runs() {
+    let (cx, scan_id) = with_nuget(None);
+    assert_eq!(run_nuget(&cx, scan_id, || {}), "command_ran");
+    assert_eq!(cx.backend.command_calls.load(Ordering::SeqCst), 1);
+}
+
+// Security review: a plan built with the old list cannot run while the trees are recomputed.
+#[test]
+fn a_plan_is_gone_before_the_new_exclusions_are_applied_to_the_trees() {
+    let (cx, scan_id) = with_nuget(None);
+    let p = preview(&cx, scan_id, &["nuget-cache"]);
+    let platform = Arc::clone(&cx.backend.platform);
+    let calls = platform.rule_env_calls.load(Ordering::SeqCst);
+    platform.gate.set(false);
+    let result = thread::scope(|s| {
+        let saving = s.spawn(|| save_exclusions(&cx, vec![r"D:\other".to_owned()]));
+        let start = std::time::Instant::now();
+        while platform.rule_env_calls.load(Ordering::SeqCst) == calls && start.elapsed() < WAIT {
+            thread::sleep(std::time::Duration::from_millis(5));
+        }
+        let result = clean::run_cleanup(&cx.state, &p.plan_id, &all_ids(&p), &[]);
+        platform.gate.set(true);
+        saving.join().expect("save");
+        result
+    });
+    assert_eq!(code(result), ErrorCode::Rejected);
+    assert_eq!(cx.backend.command_calls.load(Ordering::SeqCst), 0);
+}

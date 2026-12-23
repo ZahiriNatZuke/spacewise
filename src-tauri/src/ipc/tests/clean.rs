@@ -60,6 +60,7 @@ mod gain;
 mod history;
 mod manual;
 mod skipped;
+mod slots;
 mod update;
 
 // ---- doubles ----------------------------------------------------------------------------------
@@ -85,6 +86,8 @@ struct FakeBin {
     /// Something else goes to the bin once its size was asked: the dialog shows the first figure.
     grows: AtomicBool,
     queried: AtomicU32,
+    /// Stops the emptying until the test lets it go.
+    hook: Mutex<Option<Hook>>,
 }
 
 impl RecycleBin for FakeBin {
@@ -110,6 +113,10 @@ impl RecycleBin for FakeBin {
     }
 
     fn empty(&self, root: &BinRoot) -> Result<(), i32> {
+        if let Some(hook) = self.hook.lock().unwrap().take() {
+            hook.started.send(()).unwrap();
+            let _ = hook.go.lock().unwrap().recv_timeout(WAIT);
+        }
         self.emptied.fetch_add(1, Ordering::SeqCst);
         self.letters.lock().unwrap().push(root.letter());
         Ok(())
@@ -127,6 +134,7 @@ struct FakeBackend {
     lock_name: String,
     oplog: OpLog,
     approvals: ApprovalStore,
+    settings_file: PathBuf,
     bin: FakeBin,
     platform: Arc<TestPlatform>,
     /// Run the real engine (revalidation and delete) instead of the recording executor.
@@ -165,6 +173,7 @@ impl FakeBackend {
             lock_name,
             oplog: OpLog::new(data.join("operations")),
             approvals: ApprovalStore::at(data.join("approved-tools.txt")),
+            settings_file: data.join("settings.json"),
             bin: FakeBin::default(),
             platform: Arc::clone(platform),
             real_engine: AtomicBool::new(false),
@@ -217,6 +226,26 @@ impl Executor for Recording<'_> {
         CleanOutcome::Recycled(RecycleOutcome::Recycled {
             bin_path: PathBuf::from("papelera-doble"),
         })
+    }
+
+    /// The real check, with the exclusions saved in the settings file.
+    fn kept_inside(
+        &self,
+        item: &PlannedItem,
+        cancel: &spacewise_cleaner::engine::CancelToken,
+    ) -> Option<spacewise_cleaner::kept_inside::KeptInside> {
+        use spacewise_rules::exclusions::{ExclusionSet, read_from_settings};
+        let env = self.0.platform.map_env();
+        let list = read_from_settings(&self.0.settings_file).expect("settings");
+        let exclusions =
+            ExclusionSet::compile(&list, &env, &UnicodeUpCase, &NoShortNames).expect("exclusions");
+        spacewise_cleaner::kept_inside::kept_inside(
+            &ProtectedSet::build_basic(&env, &FixedSyncRoots::default()),
+            &exclusions,
+            (&UnicodeUpCase, &NoShortNames),
+            Path::new(&item.path),
+            &|| cancel.is_cancelled(),
+        )
     }
 
     fn run_command(

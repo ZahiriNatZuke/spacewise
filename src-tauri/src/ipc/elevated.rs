@@ -8,6 +8,7 @@ use std::sync::Arc;
 
 use serde::Serialize;
 use spacewise_cleaner::engine::CancelToken;
+use spacewise_cleaner::kept_inside::{KeptInside, excluded_in_pattern};
 use spacewise_cleaner::lock::CleanupGuard;
 use spacewise_cleaner::oplog::{OpAction, OpRecord};
 use spacewise_helper::client::HelperError;
@@ -147,7 +148,7 @@ pub fn run_elevated_rules(
     if ids.is_empty() {
         return Err(IpcError::invalid("no se eligió ningún candidato"));
     }
-    let chosen = chosen_rules(state, scan_id, ids)?;
+    let (loaded, chosen) = chosen_rules(state, scan_id, ids)?;
     if clean::get_cleanup_busy(state)? {
         return Err(IpcError::busy("hay otra limpieza en curso"));
     }
@@ -166,6 +167,9 @@ pub fn run_elevated_rules(
     let free = || drive.and_then(|letter| state.platform.free_bytes(letter));
     clean::with_mutex(state, |guard| {
         let scope = Scope::rules(chosen.iter().map(|c| c.rule_id.clone()));
+        // Again, with the mutex held and right before asking Windows: the dialog may have been open
+        // for a while.
+        refuse_excluded_on_disk(state, &loaded, &chosen)?;
         let mut session = open(state, &scope)?;
         let mut items = Vec::with_capacity(chosen.len());
         let mut lost = false;
@@ -224,7 +228,11 @@ pub fn run_elevated_rules(
 
 /// The rules of the candidates, each once, in the order of the list. Only the live scan of this
 /// session can originate them (REQ-084).
-fn chosen_rules(state: &AppState, scan_id: u64, ids: &[u32]) -> IpcResult<Vec<Chosen>> {
+fn chosen_rules(
+    state: &AppState,
+    scan_id: u64,
+    ids: &[u32],
+) -> IpcResult<(Arc<Loaded>, Vec<Chosen>)> {
     let loaded = require_live_scan(state, scan_id)?;
     let report = loaded.report();
     let mut chosen: Vec<Chosen> = Vec::new();
@@ -259,7 +267,8 @@ fn chosen_rules(state: &AppState, scan_id: u64, ids: &[u32]) -> IpcResult<Vec<Ch
         ));
     }
     refuse_excluded_rules(state, &loaded, &chosen)?;
-    Ok(chosen)
+    refuse_excluded_on_disk(state, &loaded, &chosen)?;
+    Ok((loaded, chosen))
 }
 
 /// The drive of the rules, when all of them are on the same one.
@@ -306,6 +315,45 @@ fn refuse_excluded_rules(state: &AppState, loaded: &Loaded, chosen: &[Chosen]) -
             "«{name}» limpiaría rutas que excluiste en Ajustes; no se ejecuta"
         ))),
         None => Ok(()),
+    }
+}
+
+/// [`refuse_excluded_rules`] over the folders as they are on the disk now: the scan in memory does
+/// not know what was created since, and the helper deletes for good. A folder this user cannot read
+/// refuses the rule only when an exclusion could match something in it.
+fn refuse_excluded_on_disk(state: &AppState, loaded: &Loaded, chosen: &[Chosen]) -> IpcResult<()> {
+    let patterns = state.lock_settings().settings.exclusions.clone();
+    let excluded = loaded.exclusion_env.matcher(&patterns);
+    if excluded.is_empty() {
+        return Ok(());
+    }
+    let rules = load_embedded().map_err(|e| IpcError::failed(e.0))?;
+    let kept = scan::with_rule_resolver(
+        state.platform.as_ref(),
+        &loaded.settings,
+        |resolver, rule_env| {
+            let (upcase, short) = ((rule_env.upcase)(), (rule_env.short_names)());
+            chosen.iter().find_map(|c| {
+                let rule = rules.active().find(|r| r.id == c.rule_id)?;
+                rule.path_patterns
+                    .iter()
+                    .flat_map(|p| resolver.expand_drives(p))
+                    .filter_map(|pattern| resolver.resolve_display_only(&pattern).ok())
+                    .find_map(|m| {
+                        excluded_in_pattern(excluded.set(), upcase.as_ref(), short.as_ref(), &m)
+                    })
+                    .map(|why| (rule.name_es.clone(), why))
+            })
+        },
+    );
+    match kept {
+        None => Ok(()),
+        Some((name, KeptInside::Unreadable)) => Err(IpcError::rejected(format!(
+            "no se pudo comprobar si «{name}» limpiaría rutas que excluiste en Ajustes; no se ejecuta"
+        ))),
+        Some((name, _)) => Err(IpcError::rejected(format!(
+            "«{name}» limpiaría rutas que excluiste en Ajustes; no se ejecuta"
+        ))),
     }
 }
 

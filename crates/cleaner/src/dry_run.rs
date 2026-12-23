@@ -9,6 +9,7 @@ use std::path::PathBuf;
 use crate::command::{CommandError, RunOutcome};
 use crate::decide::{RejectReason, SkipReason};
 use crate::delete::{CleanOutcome, DeleteOutcome};
+use crate::kept_inside::KeptInside;
 use crate::oplog::{OpAction, OpRecord};
 use crate::plan::{PlanId, PlannedAction, PlannedItem};
 use crate::recycle::{NotRecycledReason, RecycleOutcome};
@@ -108,6 +109,10 @@ pub enum CommandNotRun {
     InUse,
     /// The person stopped the cleanup while the tool ran.
     Cancelled,
+    /// Its folder holds something the user excluded, and the tool would empty it whole.
+    ExcludedInside,
+    /// Its folder holds something protected, or could not be read whole.
+    ProtectedInside,
 }
 
 impl CommandNotRun {
@@ -122,6 +127,8 @@ impl CommandNotRun {
             Self::NoRunner => "no_runner",
             Self::InUse => "tool_in_use",
             Self::Cancelled => "cancelled",
+            Self::ExcludedInside => "excluded_inside",
+            Self::ProtectedInside => "protected_inside",
         }
     }
 }
@@ -162,6 +169,29 @@ impl ItemResult {
             CleanOutcome::Skipped(r) => Self::Skipped(r),
             CleanOutcome::Rejected(r) => Self::Rejected(r),
             CleanOutcome::HandleUnreadable(code) => Self::Failed(code),
+        }
+    }
+
+    /// A command that was not launched because of what its folder holds.
+    #[must_use]
+    pub fn from_kept_inside(kept: KeptInside) -> Self {
+        let (reason, detail) = match kept {
+            KeptInside::Excluded => (
+                CommandNotRun::ExcludedInside,
+                "its folder holds paths the user excluded: not launched",
+            ),
+            KeptInside::Protected => (
+                CommandNotRun::ProtectedInside,
+                "its folder holds protected files or folders: not launched",
+            ),
+            KeptInside::Unreadable => (
+                CommandNotRun::ProtectedInside,
+                "its folder could not be read whole: not launched",
+            ),
+        };
+        Self::CommandNotRun {
+            reason,
+            detail: detail.to_owned(),
         }
     }
 

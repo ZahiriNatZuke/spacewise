@@ -7,12 +7,13 @@ use std::path::Path;
 use std::time::{Duration, Instant};
 
 use serde::Serialize;
-use spacewise_cleaner::dehydrate::{self, Candidate, FileResult, FolderGroup, Outcome};
+use spacewise_cleaner::dehydrate::{self, FileResult, FolderGroup, Outcome};
+use spacewise_cleaner::engine;
 use spacewise_cleaner::oplog::{OpAction, OpRecord};
 use spacewise_scanner::cancel::CancelToken;
 use spacewise_scanner::syncroots::{SyncRoot, is_within};
 
-use super::clean::with_mutex;
+use super::clean::{RunSlot, with_mutex};
 use super::error::{IpcError, IpcResult};
 use super::scan::require_live_scan;
 use super::validate;
@@ -292,25 +293,32 @@ pub fn run_free_up(
             "se canceló la confirmación; no se liberó nada",
         ));
     }
+    let cancel = engine::CancelToken::new();
+    let _slot = RunSlot::take(state, &cancel)?;
     with_mutex(state, |guard| {
         let fs = state.cloud.placeholders();
         let mut results: Vec<FileResult> = Vec::new();
         for (root, group) in &chosen {
-            let files: Vec<Candidate> = group
-                .files
-                .iter()
-                .filter(|c| is_within(&c.path, &root.path))
-                .cloned()
-                .collect();
-            results.extend(dehydrate::free_up(
-                fs.as_ref(),
-                Path::new(&root.path),
-                &files,
-            ));
+            // One by one, so stopping does not wait for the whole folder.
+            for file in &group.files {
+                if cancel.is_cancelled() {
+                    break;
+                }
+                if is_within(&file.path, &root.path) {
+                    results.extend(dehydrate::free_up(
+                        fs.as_ref(),
+                        Path::new(&root.path),
+                        std::slice::from_ref(file),
+                    ));
+                }
+            }
         }
         // The sync client drops the local copies on its own; give it a moment before measuring.
         let start = Instant::now();
-        while dehydrate::pending(fs.as_ref(), &results) > 0 && start.elapsed() < SETTLE {
+        while !cancel.is_cancelled()
+            && dehydrate::pending(fs.as_ref(), &results) > 0
+            && start.elapsed() < SETTLE
+        {
             std::thread::sleep(POLL);
         }
         let freed = dehydrate::freed_bytes(fs.as_ref(), &results);

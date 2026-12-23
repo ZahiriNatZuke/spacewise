@@ -579,6 +579,13 @@ impl ExclusionSet {
         normalize(path, upcase, short).map_or(true, |p| self.is_excluded(&p))
     }
 
+    /// Whether an entry below `path` can still be excluded. `true` also when `path` itself is.
+    #[must_use]
+    pub fn can_match_below(&self, path: &NormalizedPath) -> bool {
+        let at = self.advance(&self.start(), path.as_str());
+        at.accepted || !at.live.is_empty()
+    }
+
     /// The patterns before any component.
     fn start(&self) -> Progress {
         let mut live = Vec::with_capacity(self.patterns.len());

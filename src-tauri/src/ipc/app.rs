@@ -175,6 +175,9 @@ fn store_settings(
         // Recorded under the settings lock: two saves record their lists in the order they wrote
         // them, and the newest one is the one applied.
         state.hub.set_exclusions(stored.exclusions.clone());
+        // Already now: recomputing the trees takes a while, and no plan built with the old list may
+        // run meanwhile. The ones built while it lasts go after it.
+        state.plans.clear();
     }
     held.settings = stored;
     held.rejected = None;

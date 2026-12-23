@@ -19,6 +19,7 @@ use crate::command::{CommandError, RunExpectation, RunOutcome, Runner};
 use crate::decide::{self, Order, Requested};
 use crate::delete::{CleanOutcome, clean_item};
 use crate::dry_run::{CleanReport, ItemReport, ItemResult};
+use crate::kept_inside::{KeptInside, kept_inside};
 use crate::live::{LiveSink, LiveUpdate};
 use crate::lock::{CleanupGuard, CleanupLock, LockError, TryAcquire};
 use crate::oplog::{OpAction, OpLog, OpRecord};
@@ -110,6 +111,12 @@ pub trait Executor {
         None
     }
 
+    /// What the folder of a command item holds now that its tool must not delete. Asked right
+    /// before the launch, with the cleanup mutex held (REQ-001 of the 0.8.1 review).
+    fn kept_inside(&self, _item: &PlannedItem, _cancel: &CancelToken) -> Option<KeptInside> {
+        None
+    }
+
     /// Runs the command of a plan item (T16/T40), comparing the hash to the stored one.
     ///
     /// # Errors
@@ -151,6 +158,16 @@ impl Executor for SystemExecutor<'_> {
         // Only what a rule keeps by age changes on its own between the preview and now.
         let keep = KeepRecent::of(decide::embedded_rule(&item.rule_id)?, SystemTime::now())?;
         walk_delete::simulated_bytes(self.ctx, Path::new(&item.path), Some(keep)).ok()
+    }
+
+    fn kept_inside(&self, item: &PlannedItem, cancel: &CancelToken) -> Option<KeptInside> {
+        kept_inside(
+            self.ctx.protected,
+            self.ctx.protected.exclusions(),
+            (self.ctx.upcase, self.ctx.short),
+            Path::new(&item.path),
+            &|| cancel.is_cancelled(),
+        )
     }
 
     fn run_command(
@@ -452,6 +469,13 @@ impl<'a> Cleaner<'a> {
         live: Option<&ItemLive<'_>>,
     ) -> ItemResult {
         if let Some(command) = &item.command {
+            if let Some(kept) = self.executor.kept_inside(item, cancel) {
+                return if cancel.is_cancelled() {
+                    ItemResult::from_command(Err(CommandError::Cancelled))
+                } else {
+                    ItemResult::from_kept_inside(kept)
+                };
+            }
             let told = live.map(|live| move |update: &LiveUpdate<'_>| live(item, update));
             let expect = RunExpectation {
                 sha256: command.sha256.clone(),

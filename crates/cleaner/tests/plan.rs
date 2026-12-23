@@ -1107,6 +1107,22 @@ fn a_command_whose_hash_changed_since_the_preview_is_not_launched() {
     };
     let cleaner = Cleaner::new(&e.lock, &e.log, &exec);
 
+    // Something protected appeared in its folder after the preview: the tool does not launch
+    // (REQ-001 of the 0.8.1 review).
+    let folder = tempfile::tempdir().unwrap();
+    fs::write(folder.path().join(".env"), b"x").unwrap();
+    let mut held = items.clone();
+    held[0].path = folder.path().to_string_lossy().into_owned();
+    let id = cleaner.plans.insert(held);
+    let report = cleaner
+        .confirm(&request(&id, &[0], &[]), &CancelToken::new())
+        .unwrap();
+    assert_eq!(
+        report.items[0].result.token(),
+        "command_not_run:protected_inside"
+    );
+    fs::remove_file(e.log.file_path(0)).unwrap();
+
     // The tool is replaced after the preview: another hash, so it does not launch.
     let id = cleaner.plans.insert(items.clone());
     *verifier.sha.borrow_mut() = "bbbb".to_owned();

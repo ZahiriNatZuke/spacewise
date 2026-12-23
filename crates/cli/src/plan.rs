@@ -15,6 +15,7 @@ use std::path::{Path, PathBuf};
 use clap::Args;
 use serde::{Deserialize, Serialize};
 use spacewise_cleaner::command::{LaunchPlan, Preview, Runner, tool_name};
+use spacewise_cleaner::kept_inside::{KeptInside, kept_inside};
 use spacewise_cleaner::plan::{MAX_STORED_PLANS, PlanBuilder, PlanStore, PlannedItem};
 use spacewise_cleaner::pnpm_store::argv_for;
 use spacewise_cleaner::revalidate::FileIdentity;
@@ -33,7 +34,7 @@ use spacewise_rules::resolve::{MarkerSettings, Resolver};
 use spacewise_scanner::cancel::CancelToken;
 use spacewise_scanner::progress::{Progress, SystemClock};
 use spacewise_scanner::strategy::{ScanStrategy, SystemProbe, select_strategy};
-use spacewise_scanner::tree::{NodeId, ROOT, Tree};
+use spacewise_scanner::tree::{NodeId, Tree};
 use spacewise_scanner::volumes::{self, VolumeClass};
 use spacewise_scanner::walk::{ScanConfig, scan};
 
@@ -195,56 +196,45 @@ fn rule_root(
     })
 }
 
+const EXCLUDED_INSIDE: &str = "left out (excluded_inside): it holds paths you excluded";
+const PROTECTED_INSIDE: &str = "left out (protected_inside): it holds protected files or folders";
+
 /// Why a tool cannot run: it empties its whole folder, so it cannot spare anything inside it
 /// (REQ-001).
 fn tool_blocked_by(c: &Candidate) -> Option<&'static str> {
     if !c.excluded_entries.is_empty() {
-        Some("left out (excluded_inside): it holds paths you excluded")
+        Some(EXCLUDED_INSIDE)
     } else if !c.protected_entries.is_empty() {
-        Some("left out (protected_inside): it holds protected files or folders")
+        Some(PROTECTED_INSIDE)
     } else {
         None
     }
 }
 
-/// [`tool_blocked_by`] for an item of a stored plan, which keeps no entries: its folder is scanned
-/// again and checked with today's exclusions. A folder that cannot be checked is left out.
+/// [`tool_blocked_by`] for an item of a stored plan, which keeps no entries: its folder is read
+/// again and checked with today's exclusions. A folder that cannot be checked is left out. The
+/// engine checks once more right before the launch.
 fn stored_tool_blocked_by(
-    set: &RuleSet,
-    rule_id: &str,
     path: &str,
     env: &RuleEnv,
-    resolver: &Resolver<'_>,
     upcase: &dyn UpCase,
     short: &dyn ShortNames,
 ) -> Option<&'static str> {
     const UNCHECKED: &str = "dropped: its folder could not be checked";
-    let Ok(scanned) = scan_target(path) else {
+    if !Path::new(path).is_dir() {
         return Some(UNCHECKED);
-    };
-    let report = build_candidates(&CandidateInputs {
-        rules: set,
-        resolver,
-        protected: &env.protected,
-        tree: &scanned.tree,
-        volume: scanned.volume,
-        upcase,
-        links: env.links.as_ref(),
-        cancelled: &|| false,
-    });
-    let report = exclusions::apply_to_report(
-        report,
-        &scanned.tree,
+    }
+    match kept_inside(
+        &env.protected,
         &env.exclusions,
-        upcase,
-        short,
-        env.links.as_ref(),
-    );
-    report
-        .candidates
-        .iter()
-        .find(|c| c.rule_id == rule_id && c.node == ROOT)
-        .map_or(Some(UNCHECKED), tool_blocked_by)
+        (upcase, short),
+        Path::new(path),
+        &|| false,
+    )? {
+        KeptInside::Excluded => Some(EXCLUDED_INSIDE),
+        KeptInside::Protected => Some(PROTECTED_INSIDE),
+        KeptInside::Unreadable => Some(UNCHECKED),
+    }
 }
 
 /// Builds the plan items of a scan: the executable `seguro` candidates, limited to `only` when
@@ -577,15 +567,9 @@ pub fn load_plan(
                 warnings.push(format!("rule `{}`: no command runner", item.rule_id));
                 continue;
             };
-            if let Some(reason) = stored_tool_blocked_by(
-                &set,
-                &item.rule_id,
-                &item.path,
-                env,
-                &resolver,
-                upcase.as_ref(),
-                short.as_ref(),
-            ) {
+            if let Some(reason) =
+                stored_tool_blocked_by(&item.path, env, upcase.as_ref(), short.as_ref())
+            {
                 warnings.push(format!("rule `{}`: {reason}", item.rule_id));
                 continue;
             }

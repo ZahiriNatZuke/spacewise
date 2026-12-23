@@ -1420,6 +1420,8 @@ pub fn empty_recycle_bin(state: &AppState, letter: &str) -> IpcResult<EmptiedBin
             "se canceló la confirmación; la Papelera no se vació",
         ));
     }
+    // Closing the window asks and waits: Windows cannot be told to stop half way.
+    let _slot = RunSlot::take(state, &CancelToken::new())?;
     let lock = state.backend.lock().map_err(IpcError::failed)?;
     let cleaner = Cleaner::with_plans(
         lock,

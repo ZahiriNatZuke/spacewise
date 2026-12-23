@@ -573,3 +573,29 @@ fn req019_a_rule_cut_half_way_leaves_its_start_and_counts_as_nothing() {
     let history = get_oplog(&cx.state, None, 0, 100).expect("page");
     assert_eq!((history.total, history.runs.len()), (0, 0));
 }
+
+/// Security review: the helper deletes for good, and the scan in memory does not know what was
+/// created since. The folders of the rule are read again before asking for permission.
+#[test]
+fn req001_an_admin_rule_stops_for_an_excluded_folder_created_after_the_scan() {
+    let (cx, calls) = with_helper(cx(vec![YES, YES]), |h| {
+        h.reports = Mutex::new(VecDeque::from([Ok(report(RuleOutcome::Done, 40_960))]));
+    });
+    let scan_id = scan(&cx, "C");
+    let id = candidate(&cx, scan_id, "wer-reports");
+    let new = format!(r"{WER}\nuevo");
+    cx.state.lock_settings().settings.exclusions =
+        vec![cx.tree.root().join(&new).to_string_lossy().into_owned()];
+    // Excluded but not there yet: nothing to keep. Then it is created.
+    cx.tree
+        .file(&format!(r"{new}\informe.wer"), b"x")
+        .expect("file");
+    let err = run_elevated_rules(&cx.state, scan_id, &[id], &|_| ()).expect_err("excluded");
+    assert_eq!(err.code, ErrorCode::Rejected);
+    assert!(asked(&calls).is_empty(), "nobody was asked for permission");
+    assert!(oplog_lines(&cx).is_empty());
+
+    fs::remove_dir_all(cx.tree.root().join(&new)).expect("remove");
+    let done = run_elevated_rules(&cx.state, scan_id, &[id], &|_| ()).expect("run");
+    assert_eq!(done.items[0].result, "done");
+}

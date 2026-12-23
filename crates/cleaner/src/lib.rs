@@ -12,6 +12,7 @@ pub mod dupes;
 pub mod engine;
 pub mod env;
 pub mod ffi;
+pub mod kept_inside;
 pub mod language;
 pub mod live;
 pub mod local_data;

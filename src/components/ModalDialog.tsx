@@ -44,7 +44,8 @@ export function ModalDialog({ title, children, actions, step, onDismiss }: Modal
     const onKeyDown = (event: globalThis.KeyboardEvent) => {
       if (onTop() !== box) return;
       // The popover of the guided tour has its own keys.
-      if (event.target instanceof Element && event.target.closest('.driver-popover') !== null) return;
+      if (event.target instanceof Element && event.target.closest('.driver-popover') !== null)
+        return;
       if (event.key === 'Escape' && dismiss.current !== undefined) {
         event.preventDefault();
         event.stopPropagation();

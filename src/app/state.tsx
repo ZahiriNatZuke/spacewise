@@ -222,9 +222,7 @@ function replacedLetters(state: AppState, drives: readonly DriveDto[]): Set<stri
         (old) =>
           !drives.some(
             (d) =>
-              d.letter === old.letter &&
-              d.total_bytes === old.total_bytes &&
-              d.label === old.label,
+              d.letter === old.letter && d.total_bytes === old.total_bytes && d.label === old.label,
           ),
       )
       .map((old) => old.letter),

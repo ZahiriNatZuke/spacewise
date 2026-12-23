@@ -1,6 +1,12 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 
-import type { CandidateDto, IpcApi, PreviewDto, PreviewSkippedDto, ReasonDto } from '../../ipc/types';
+import type {
+  CandidateDto,
+  IpcApi,
+  PreviewDto,
+  PreviewSkippedDto,
+  ReasonDto,
+} from '../../ipc/types';
 import { isExecutable } from './cleanup-model';
 
 /**

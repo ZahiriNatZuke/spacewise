@@ -60,7 +60,11 @@ function gate() {
 }
 
 /** `cache-npm` needs a permission from the moment the flag is set: it shows in the confirmation. */
-function askingForNpm(api: IpcApi, asks: () => boolean, hold: ReturnType<typeof gate>): Partial<IpcApi> {
+function askingForNpm(
+  api: IpcApi,
+  asks: () => boolean,
+  hold: ReturnType<typeof gate>,
+): Partial<IpcApi> {
   return {
     buildPreview: async (scan, ids) => {
       const preview = await api.buildPreview(scan, ids);
@@ -125,13 +129,13 @@ describe('starting a cleanup drops the pending preparation (REQ-034)', () => {
     const slow: IpcApi = {
       ...api,
       buildPreview: () =>
-        new Promise((resolve) => (answer = () => resolve({ plan_id: '', items: [], total_bytes: 0 }))),
+        new Promise(
+          (resolve) => (answer = () => resolve({ plan_id: '', items: [], total_bytes: 0 })),
+        ),
       runCleanup: () => new Promise(() => undefined),
       runElevatedRules: () => new Promise(() => undefined),
     };
-    const { result } = renderHook(() =>
-      useCleanup(slow, dispatch, vi.fn(), vi.fn(), () => 0),
-    );
+    const { result } = renderHook(() => useCleanup(slow, dispatch, vi.fn(), vi.fn(), () => 0));
     const drive = { letter: 'C' } as DriveDto;
     const input = { drive, scanId: 1, candidates: [], ids: [0] };
     act(() => result.current.prepare(input, 0));
@@ -174,7 +178,9 @@ describe('the «more» button of the file list (REQ-039)', () => {
     await within(dialog).findByRole('button', { name: /^Ver más/ });
     hold.close();
     await env.user.type(within(dialog).getByRole('searchbox'), 'bloque');
-    await waitFor(() => expect(within(dialog).queryByRole('button', { name: /^Ver más/ })).toBeNull());
+    await waitFor(() =>
+      expect(within(dialog).queryByRole('button', { name: /^Ver más/ })).toBeNull(),
+    );
     await hold.open();
     await within(dialog).findByRole('button', { name: /^Ver más/ });
   });
@@ -208,13 +214,13 @@ describe('candidates left out of the preview (REQ-001, REQ-008)', () => {
     async (reason) => {
       const env = await open({}, (api) => leaving(api, reason));
       await waitFor(() =>
-        expect(
-          document.querySelector('.clean-row[data-rule="cache-npm"]')!.textContent,
-        ).toMatch(texts[reason]),
+        expect(document.querySelector('.clean-row[data-rule="cache-npm"]')!.textContent).toMatch(
+          texts[reason],
+        ),
       );
-      expect(screen.getByRole<HTMLInputElement>('checkbox', { name: /Caché de npm/ }).disabled).toBe(
-        true,
-      );
+      expect(
+        screen.getByRole<HTMLInputElement>('checkbox', { name: /Caché de npm/ }).disabled,
+      ).toBe(true);
       expect(document.body.textContent).not.toContain('no está instalado');
       // A candidate chosen before the check answered still reaches the confirmation.
       expect(env.count('run_cleanup')).toBe(0);
@@ -265,7 +271,9 @@ describe('buttons that confirm a deletion (REQ-052)', () => {
     await env.user.click(within(foot()).getByRole('button', { name: /borrado definitivo/ }));
     const forever = within(screen.getByRole('dialog')).getByRole('button', { name: 'Continuar' });
     expect(forever.className).toBe('btn-danger');
-    await env.user.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Cancelar' }));
+    await env.user.click(
+      within(screen.getByRole('dialog')).getByRole('button', { name: 'Cancelar' }),
+    );
     await env.user.click(screen.getByRole('button', { name: 'Volver a elegir' }));
     await env.user.click(await screen.findByRole('button', { name: 'Vaciar la Papelera…' }));
     const empty = within(await screen.findByRole('dialog')).getByRole('button', { name: 'Vaciar' });

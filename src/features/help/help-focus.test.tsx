@@ -19,9 +19,7 @@ function Opener() {
 
 /** Where each element is in a window 1100 px wide: the panel takes the right 420 px. */
 function at(element: Element, left: number, width: number, top = 100) {
-  vi.spyOn(element, 'getBoundingClientRect').mockReturnValue(
-    new DOMRect(left, top, width, 30),
-  );
+  vi.spyOn(element, 'getBoundingClientRect').mockReturnValue(new DOMRect(left, top, width, 30));
 }
 
 function setup() {

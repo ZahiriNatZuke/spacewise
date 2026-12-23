@@ -257,7 +257,9 @@ function Copies({
 }) {
   const { t, date } = useI18n();
   const { picked, removed, sending } = duplicates;
-  const { staying } = groupPicked(group, g, picked, removed);
+  // Counted once per open group; the foot gets the same totals (REQ-042).
+  const totals = groupPicked(group, g, picked, removed);
+  const { staying } = totals;
   return (
     <>
       <ul>
@@ -296,29 +298,26 @@ function Copies({
           );
         })}
       </ul>
-      <GroupFoot group={group} index={g} duplicates={duplicates} />
+      <GroupFoot total={group.copies.length} picked={totals} />
     </>
   );
 }
 
 /** Pie de un grupo abierto: cuántas copias se van, cuántas se quedan y cuánto libera. */
 function GroupFoot({
-  group,
-  index,
-  duplicates: { picked, removed },
+  total,
+  picked: { count, size, staying },
 }: {
-  group: DuplicateGroupDto;
-  index: number;
-  duplicates: Duplicates;
+  total: number;
+  picked: ReturnType<typeof groupPicked>;
 }) {
   const { t, bytes, number } = useI18n();
-  const { count, size, staying } = groupPicked(group, index, picked, removed);
   return (
     <p className="duplicates-group-foot">
       <span>
         {t('duplicates.groupPicked', {
           count: number(count),
-          total: number(group.copies.length),
+          total: number(total),
           staying: number(staying),
         })}
       </span>

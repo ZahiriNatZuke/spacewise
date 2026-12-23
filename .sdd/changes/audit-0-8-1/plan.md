@@ -59,47 +59,47 @@ otro carril sin que esté en el contrato de abajo.
   - Files or modules: `src/ipc/types.ts`, `src/ipc/client.ts`, `src/ipc/mock.ts`, `src/ipc/__contract__`, `src-tauri/src/ipc/tests/contract.rs`; `Outcome::Started` en `crates/cleaner/src/scheduled_store.rs` y su paso por `scheduled_ipc.rs`; el campo `recent_entries` (vacío) en `crates/rules/src/candidates.rs` y en todos los literales de `Candidate` (también `crates/cli/src/plan.rs`); mover `delete_local_data` de `src-tauri/src/data_dir.rs` a `crates/cleaner/src/local_data.rs` sin cambiar lo que hace; claves nuevas en los cinco catálogos de `src/i18n` y de `crates/cleaner/src/texts`. Solo tipos, variantes, nombres y textos: ningún comportamiento nuevo
   - Verification: `cargo test --workspace`, `pnpm vitest run --maxWorkers=2`, `pnpm tsc -b --noEmit`, `node scripts/check-i18n-keys.mjs`: todo en verde como antes; commit propio antes de lanzar a nadie
   - Depends on: none
-- [ ] T1 — Reglas y borrado de temporales (REQ-003, REQ-006, REQ-007, REQ-009, REQ-011, REQ-012)
+- [x] T1 — Reglas y borrado de temporales (REQ-003, REQ-006, REQ-007, REQ-009, REQ-011, REQ-012)
   - Files or modules: `crates/rules/**`, `docs/rules/**`, `crates/cleaner/src/{walk_delete,recycle,dry_run,engine,command,pnpm_store}.rs` y sus pruebas en `crates/cleaner/tests/`; textos de reglas en `src-tauri/src/rule_texts.rs` y `src/features/rule-texts.ts` para las dos reglas nuevas
   - Verification: `cargo test -p spacewise-rules -p spacewise-cleaner`; `node scripts/fixtures/run.mjs`
   - Depends on: T0
-- [ ] T2 — Duplicados, freno, nube y verificación de herramientas (REQ-002, REQ-004, REQ-005, REQ-008, REQ-010, REQ-013)
+- [x] T2 — Duplicados, freno, nube y verificación de herramientas (REQ-002, REQ-004, REQ-005, REQ-008, REQ-010, REQ-013)
   - Files or modules: `crates/cleaner/src/{manual,dupes,unattended,dehydrate,plan}.rs`, `crates/cleaner/src/verify/**`, `crates/cleaner/src/ffi/cfapi.rs` y sus pruebas. De REQ-008, solo la ruta con prefijo en `plan.rs` (`add_file_probing`)
   - Verification: `cargo test -p spacewise-cleaner`
   - Depends on: T1 (mismo crate)
-- [ ] T3 — Motor de análisis y registro (REQ-014, REQ-015, REQ-016, REQ-017)
+- [x] T3 — Motor de análisis y registro (REQ-014, REQ-015, REQ-016, REQ-017)
   - Files or modules: `crates/scanner/**`, `crates/diaglog/**`
   - Verification: `cargo test -p spacewise-scanner -p spacewise-diaglog`
   - Depends on: T0
-- [ ] T4 — CLI y resultados de tareas (REQ-001, REQ-020, REQ-021, REQ-022, REQ-030, REQ-054)
+- [x] T4 — CLI y resultados de tareas (REQ-001, REQ-020, REQ-021, REQ-022, REQ-030, REQ-054)
   - Files or modules: `crates/cli/**` (menos `tasks.rs`, que es de T6), `crates/cleaner/src/scheduled_store.rs`, `crates/cleaner/src/local_data.rs`, `crates/cleaner/src/texts/*.json`. De REQ-001, la parte del CLI (`plan.rs`); de REQ-030, la orden `data clear`; de REQ-022, escribir `started` y sobrescribirlo
   - Verification: `cargo test -p spacewise-cli`; `cargo test -p spacewise-cleaner scheduled`
   - Depends on: T3 (carril), T0
-- [ ] T5 — Comandos de la app, ajustes y cierre (REQ-001, REQ-003, REQ-008, REQ-019, REQ-023, REQ-024, REQ-025, REQ-026, REQ-027)
+- [x] T5 — Comandos de la app, ajustes y cierre (REQ-001, REQ-003, REQ-008, REQ-019, REQ-023, REQ-024, REQ-025, REQ-026, REQ-027)
   - Files or modules: `src-tauri/src/ipc/**` (menos `remove_user_tasks` y `remove_portable_tasks` de `ipc/app.rs`, que son de T6), `src-tauri/src/{settings,window,data_dir,state,native_confirm,cleanup}.rs`. De REQ-001 y REQ-008, la vista previa de la app; de REQ-003, el motivo `recent` en `plan_files.rs`; de REQ-024 y REQ-025, el lado Rust
   - Verification: `cargo test -p spacewise-app`
   - Depends on: T0
-- [ ] T6 — Actualización, portable y tareas de otra copia (REQ-018, REQ-022, REQ-028, REQ-029, REQ-033)
+- [x] T6 — Actualización, portable y tareas de otra copia (REQ-018, REQ-022, REQ-028, REQ-029, REQ-033)
   - Files or modules: `src-tauri/src/{updater,updater_ipc,portable_update,scheduled_ipc,main}.rs`, `crates/scheduler/**`, `crates/cli/src/tasks.rs` con `run_tasks` de `portable.rs` y su llamada en `main.rs`, y `remove_user_tasks` y `remove_portable_tasks` en `src-tauri/src/ipc/app.rs`. De REQ-022, no marcar visto un `started`; de REQ-029, todo el lado Rust, también el `Busy` de `run_cleanup`
   - Verification: `cargo test -p spacewise-app`; `cargo test -p spacewise-scheduler -p spacewise-cli tasks`
   - Depends on: T5 (mismo crate), T4 (comparten `crates/cli`)
-- [ ] T7 — Instalador, comprobaciones y servicio de informes (REQ-030, REQ-031, REQ-032, REQ-053)
+- [x] T7 — Instalador, comprobaciones y servicio de informes (REQ-030, REQ-031, REQ-032, REQ-053)
   - Files or modules: `src-tauri/nsis/**`, `scripts/**` (menos `known-tools`), `services/reports/**`. De REQ-030, llamar a `data clear --yes` tras `CheckIfAppIsRunning` y `tasks remove-all`; de REQ-053, solo la prueba del nombre del instalador
   - Verification: `pnpm check:scripts`; `pnpm test:reports`
   - Depends on: T0
-- [ ] T8 — Interfaz: Limpieza, actualización, armazón, diálogos, Ayuda y estilos (REQ-001, REQ-003, REQ-008, REQ-025, REQ-029, REQ-034, REQ-037, REQ-039, REQ-041, REQ-043, REQ-044, REQ-045, REQ-048, REQ-050, REQ-052)
+- [x] T8 — Interfaz: Limpieza, actualización, armazón, diálogos, Ayuda y estilos (REQ-001, REQ-003, REQ-008, REQ-025, REQ-029, REQ-034, REQ-037, REQ-039, REQ-041, REQ-043, REQ-044, REQ-045, REQ-048, REQ-050, REQ-052)
   - Files or modules: `src/features/{cleanup,update,crash,help}/**`, `src/app/**`, `src/components/**`, `src/styles/**`, `e2e/dialog-keys.spec.ts`, `e2e/buttons.spec.ts`. De REQ-045, «Quitar» en `ReviewScreen`; de REQ-001, REQ-003 y REQ-008, pintar los motivos nuevos; de REQ-025, no releer discos con una lectura en curso; de REQ-052, el estilo único de borrado. No toca `src/ipc/**`
   - Verification: `pnpm vitest run <sus pruebas> --maxWorkers=2`, `pnpm tsc -b --noEmit`, `pnpm eslint .`, los dos e2e citados
   - Depends on: T0
-- [ ] T9 — Interfaz: Resumen, mapa, Programar, Ajustes, Historial, Duplicados y Nube (REQ-022, REQ-024, REQ-035, REQ-036, REQ-038, REQ-040, REQ-042, REQ-045, REQ-046, REQ-047, REQ-049, REQ-051, REQ-052)
+- [x] T9 — Interfaz: Resumen, mapa, Programar, Ajustes, Historial, Duplicados y Nube (REQ-022, REQ-024, REQ-035, REQ-036, REQ-038, REQ-040, REQ-042, REQ-045, REQ-046, REQ-047, REQ-049, REQ-051, REQ-052)
   - Files or modules: `src/features/{summary,explorer,schedule,settings,history,duplicates,cloud}/**`, `e2e/focus-flows.spec.ts`. De REQ-022, pintar «en curso» o «interrumpida» a partir de `started`; de REQ-052, la altura de `.link-btn` (`summary.css`). No toca `src/ipc/**`
   - Verification: como T8, con `e2e/focus-flows.spec.ts`
   - Depends on: T0
-- [ ] T10 — Documentos y textos (REQ-053, REQ-055, REQ-056)
+- [x] T10 — Documentos y textos (REQ-053, REQ-055, REQ-056)
   - Files or modules: `docs/guide.*.md`, `docs/privacy.*.md`, `docs/signing.*.md`, `docs/security/**`, `docs/rules/README.md`, `README*.md`, y el texto de claves existentes en `src/i18n/*.json` (`tour.step.clean-bin`, `welcome.never`, `cleanup.elevated.detail`, `schedule.result.movedBytes`); pruebas de `src/features/tour` y `src/i18n`
   - Verification: `node scripts/check-i18n-keys.mjs`; pruebas de la guía y del recorrido en vitest
   - Depends on: T0
-- [ ] T11 — Costuras, batería completa y medición (REQ-001, REQ-057)
+- [x] T11 — Costuras, batería completa y medición (REQ-001, REQ-057)
   - Files or modules: lo que los informes pidan entre paquetes; `e2e/installed/audit.mjs`; `CHANGELOG.md` (`## [Unreleased]`)
   - Verification: todos los comandos de `.sdd/project.json`; `node e2e/installed/journey.mjs` y `audit.mjs` sobre `target/release`; contar en esta PC las cachés de herramientas que quedan fuera por `protected_inside`; capturas en claro y oscuro de lo que cambió; en la app compilada, cerrar con y sin limpieza en curso
   - Depends on: T1, T2, T3, T4, T5, T6, T7, T8, T9, T10

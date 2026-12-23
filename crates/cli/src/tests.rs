@@ -1250,7 +1250,8 @@ fn exclude(fx: &Fx, rel: &str) -> spacewise_rules::exclusions::ExclusionSet {
 
 /// What `plan`, `clean <plan_id>` and a scheduled task do with `nuget-cache` once `change` puts
 /// something that must stay inside the folder, after the plan and the approval were saved.
-fn assert_tool_left_out(change: impl FnOnce(&mut Fx), reason: &str) {
+/// `said_by_scan`: a new scan still offers the folder and says why it is left out.
+fn assert_tool_left_out(change: impl FnOnce(&mut Fx), reason: &str, said_by_scan: bool) {
     let mut fx = Fx::new();
     fx.tree
         .file(r"usuario\.nuget\packages\otro\a.bin", &vec![7u8; 30 * KB])
@@ -1289,7 +1290,12 @@ fn assert_tool_left_out(change: impl FnOnce(&mut Fx), reason: &str) {
             "{:?}",
             built.items
         );
-        assert!(built.warnings.iter().any(left_out), "{:?}", built.warnings);
+        assert_eq!(
+            built.warnings.iter().any(left_out),
+            said_by_scan,
+            "{:?}",
+            built.warnings
+        );
 
         let saved = load_plan(fx.data.data_root(), &plan_id, Some(runner), &fx.rules).unwrap();
         assert!(saved.items.is_empty(), "{:?}", saved.items);
@@ -1298,8 +1304,9 @@ fn assert_tool_left_out(change: impl FnOnce(&mut Fx), reason: &str) {
         assert!(matches!(done, Err(CleanFail::Other(_))), "{done:?}");
 
         let result = run_task("nuget", &fx.services(Some(runner)));
-        assert!(
+        assert_eq!(
             result.warnings.iter().any(left_out),
+            said_by_scan,
             "{:?}",
             result.warnings
         );
@@ -1318,20 +1325,65 @@ fn a_tool_with_an_exclusion_inside_is_left_out() {
     assert_tool_left_out(
         |fx| fx.rules.exclusions = exclude(fx, r"usuario\.nuget\packages\mipaquete"),
         "excluded_inside",
+        true,
     );
 }
 
-/// REQ-001: the same with a protected entry inside.
+/// REQ-001: the same when a folder inside turns into a protected place (here, a cloud folder). A
+/// new scan does not even offer a folder that holds one.
 #[test]
 fn a_tool_with_a_protected_entry_inside_is_left_out() {
     assert_tool_left_out(
         |fx| {
-            fx.tree
-                .file(r"usuario\.nuget\packages\mipaquete\.env", b"x")
-                .unwrap();
+            let cloud = fx.tree.root().join(r"usuario\.nuget\packages\mipaquete");
+            fx.rules.protected.protect(&cloud.to_string_lossy());
         },
         "protected_inside",
+        false,
     );
+}
+
+/// REQ-001: a `.git`, a `secrets` or a `.env` of a package is the content of the cache: the tool
+/// enters the plan and runs, from a saved plan and from a scheduled task.
+#[test]
+fn a_tool_is_not_left_out_for_the_names_its_packages_bring() {
+    let fx = Fx::new();
+    for (rel, len) in [
+        (r"otro\a.bin", 30 * KB),
+        (r"otro\.git\HEAD", KB),
+        (r"otro\secrets\k.js", KB),
+        (r"otro\.env.local", KB),
+    ] {
+        fx.tree
+            .file(&format!(r"usuario\.nuget\packages\{rel}"), &vec![7u8; len])
+            .unwrap();
+    }
+    with_dotnet(&fx, |runner| {
+        let scanned = scan_target(&fx.target()).unwrap();
+        let built = build_items(&scanned, &fx.rules, Some(runner), None).unwrap();
+        assert!(
+            built.items.iter().any(|i| i.rule_id == "nuget-cache"),
+            "{:?}",
+            built.warnings
+        );
+        let mut task = fx.task("nuget", TaskMode::Clean, &["nuget-cache"]);
+        fx.approve(&mut task, Some(runner));
+        fx.write_tasks(&[task]);
+        let out = crate::plan::run(
+            &PlanArgs {
+                target: fx.target(),
+            },
+            &fx.rules,
+            Some(runner),
+            fx.data.data_root(),
+        )
+        .unwrap();
+        run_plan(&out.plan_id, false, &fx.services(Some(runner))).unwrap();
+        assert_eq!(fx.exec.commands.borrow().len(), 1);
+        let result = run_task("nuget", &fx.services(Some(runner)));
+        assert_eq!(result.items_done, 1, "{result:?}");
+    });
+    assert_eq!(fx.exec.commands.borrow().len(), 2);
 }
 
 /// REQ-020: a tool that ends with an error or is stopped is skipped, with a warning that names

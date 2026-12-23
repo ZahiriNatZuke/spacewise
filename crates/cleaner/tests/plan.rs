@@ -1142,7 +1142,13 @@ fn a_command_whose_hash_changed_since_the_preview_is_not_launched() {
 
     let host = machine.host(&[&machine.bin]);
     let r = runner(&host, &verifier);
-    let set = protected();
+    // Something protected appeared in its folder after the preview: the tool does not launch
+    // (REQ-001 of the 0.8.1 review).
+    let folder = tempfile::tempdir().unwrap();
+    let cloud = folder.path().join("cloud");
+    fs::create_dir(&cloud).unwrap();
+    let mut set = protected();
+    set.protect(&cloud.to_string_lossy());
     let ctx = Context {
         protected: &set,
         upcase: &SystemUpCase,
@@ -1157,10 +1163,6 @@ fn a_command_whose_hash_changed_since_the_preview_is_not_launched() {
     };
     let cleaner = Cleaner::new(&e.lock, &e.log, &exec);
 
-    // Something protected appeared in its folder after the preview: the tool does not launch
-    // (REQ-001 of the 0.8.1 review).
-    let folder = tempfile::tempdir().unwrap();
-    fs::write(folder.path().join(".env"), b"x").unwrap();
     let mut held = items.clone();
     held[0].path = folder.path().to_string_lossy().into_owned();
     let id = cleaner.plans.insert(held);

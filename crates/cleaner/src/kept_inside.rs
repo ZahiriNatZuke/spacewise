@@ -5,6 +5,10 @@
 //! is not enough: something may have been created or excluded since. The folder is read again from
 //! the disk, right before the launch, by the app and by the CLI.
 //!
+//! Inside the folder of a tool only a protected place counts (a cloud folder, a personal folder).
+//! A name protected anywhere (`.git`, `secrets`, `.env`) came with a package: it is the content
+//! the tool deletes. The folder itself takes the full check.
+//!
 //! Folders are opened only to be listed, links are never entered and cloud files are judged by
 //! their name, never opened. The walk stops at the first thing that must stay.
 
@@ -37,7 +41,7 @@ use crate::walk_delete::{is_cloud_entry, is_plain_dir};
 pub enum KeptInside {
     /// It is, or holds, something the user excluded.
     Excluded,
-    /// It is, or holds, something protected.
+    /// It is protected, or holds a protected place.
     Protected,
     /// Part of it could not be read: nobody can say what it holds.
     Unreadable,
@@ -62,13 +66,18 @@ pub fn kept_inside(
     folder: &Path,
     cancelled: &dyn Fn() -> bool,
 ) -> Option<KeptInside> {
-    walk(folder, cancelled, &|path| {
+    walk(folder, cancelled, &|path, is_root| {
         let Ok(path) = normalize(&path.to_string_lossy(), upcase, short) else {
             return Verdict::Stop(KeptInside::Protected);
         };
+        let is_protected = if is_root {
+            protected.is_protected_normalized(&path)
+        } else {
+            protected.is_place_protected_normalized(&path)
+        };
         if exclusions.is_excluded(&path) {
             Verdict::Stop(KeptInside::Excluded)
-        } else if protected.is_protected_normalized(&path) {
+        } else if is_protected {
             Verdict::Stop(KeptInside::Protected)
         } else {
             Verdict::Enter
@@ -125,7 +134,9 @@ pub fn excluded_in_pattern(
         }
         found = next;
     }
-    found.iter().find_map(|path| walk(path, &|| false, &judge))
+    found
+        .iter()
+        .find_map(|path| walk(path, &|| false, &|path, _| judge(path)))
 }
 
 fn gone(e: &io::Error) -> bool {
@@ -156,11 +167,14 @@ struct Frame {
     entries: std::vec::IntoIter<DirEntry>,
 }
 
+/// Judges a path; the flag says whether it is the folder the walk started from.
+type Judge<'a> = &'a dyn Fn(&Path, bool) -> Verdict;
+
 /// The first verdict that stops, for any of the names of an entry; else whether to enter it.
-fn judge_all(judge: &dyn Fn(&Path) -> Verdict, paths: &[PathBuf]) -> Verdict {
+fn judge_all(judge: Judge<'_>, paths: &[PathBuf]) -> Verdict {
     let mut out = Verdict::Pass;
     for path in paths {
-        match judge(path) {
+        match judge(path, false) {
             Verdict::Stop(why) => return Verdict::Stop(why),
             Verdict::Enter => out = Verdict::Enter,
             Verdict::Pass => {}
@@ -169,12 +183,8 @@ fn judge_all(judge: &dyn Fn(&Path) -> Verdict, paths: &[PathBuf]) -> Verdict {
     out
 }
 
-fn walk(
-    root: &Path,
-    cancelled: &dyn Fn() -> bool,
-    judge: &dyn Fn(&Path) -> Verdict,
-) -> Option<KeptInside> {
-    match judge(root) {
+fn walk(root: &Path, cancelled: &dyn Fn() -> bool, judge: Judge<'_>) -> Option<KeptInside> {
+    match judge(root, true) {
         Verdict::Stop(why) => return Some(why),
         Verdict::Pass => return None,
         Verdict::Enter => {}
@@ -199,7 +209,7 @@ fn walk(
         .as_os_str()
         .eq_ignore_ascii_case(strip_verbatim(root).as_os_str())
     {
-        if let Verdict::Stop(why) = judge(&real) {
+        if let Verdict::Stop(why) = judge(&real, true) {
             return Some(why);
         }
         paths.push(real);
@@ -277,9 +287,14 @@ mod tests {
     }
 
     fn check(folder: &Path, patterns: &[String]) -> Option<KeptInside> {
+        check_synced(folder, patterns, &[])
+    }
+
+    /// [`check`] with cloud folders in `synced`: protected for where they are.
+    fn check_synced(folder: &Path, patterns: &[String], synced: &[&Path]) -> Option<KeptInside> {
         let protected = ProtectedSet::build_basic(
             &MapEnv::new(&[("USERPROFILE", r"C:\Users\usuario")]),
-            &FixedSyncRoots::default(),
+            &FixedSyncRoots(synced.iter().map(|path| text(path)).collect()),
         );
         let names: (&dyn UpCase, &dyn ShortNames) = (&UnicodeUpCase, &NoShortNames);
         kept_inside(&protected, &exclude(patterns), names, folder, &|| false)
@@ -312,8 +327,35 @@ mod tests {
         let deep = text(&cache.join(r"a\b\c.bin"));
         assert_eq!(check(&cache, &[deep]), Some(KeptInside::Excluded));
         assert_eq!(check(&cache, &[text(&cache)]), Some(KeptInside::Excluded));
-        fs::write(cache.join(r"a\.env"), b"x").unwrap();
-        assert_eq!(check(&cache, &[]), Some(KeptInside::Protected));
+        let synced = cache.join(r"a\b");
+        assert_eq!(
+            check_synced(&cache, &[], &[&synced]),
+            Some(KeptInside::Protected)
+        );
+        // An exclusion is what the person can change: it is said first.
+        assert_eq!(
+            check_synced(&cache, &[text(&synced)], &[&synced]),
+            Some(KeptInside::Excluded)
+        );
+    }
+
+    // They are the content of the tool; a folder with one of those names is not emptied, though.
+    #[test]
+    fn a_name_protected_anywhere_counts_for_the_folder_and_not_for_what_it_holds() {
+        let (_tmp, cache) = cache();
+        for dir in [r"a\.git", r"a\secrets", r"a\.ssh", r"steamapps\common"] {
+            fs::create_dir_all(cache.join(dir)).unwrap();
+        }
+        fs::write(cache.join(r"a\.env.local"), b"x").unwrap();
+        assert_eq!(check(&cache, &[]), None);
+        assert_eq!(
+            check(&cache.join(r"a\secrets"), &[]),
+            Some(KeptInside::Protected)
+        );
+        assert_eq!(
+            check(&cache.join(r"a\.git"), &[]),
+            Some(KeptInside::Protected)
+        );
     }
 
     #[test]
@@ -321,9 +363,10 @@ mod tests {
         let (tmp, cache) = cache();
         assert_eq!(check(&tmp.path().join("gone"), &[]), None);
         let outside = tmp.path().join("outside");
-        fs::create_dir_all(outside.join(".git")).unwrap();
+        let synced = outside.join("cloud");
+        fs::create_dir_all(&synced).unwrap();
         junction(&cache.join("link"), &outside);
-        assert_eq!(check(&cache, &[]), None);
+        assert_eq!(check_synced(&cache, &[], &[&synced]), None);
         // The link itself can be excluded by its name.
         let link = text(&cache.join("link"));
         assert_eq!(check(&cache, &[link]), Some(KeptInside::Excluded));

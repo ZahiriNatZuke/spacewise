@@ -423,7 +423,9 @@ pub fn build_candidates_with_dates(
     }
 
     // REQ-030: protected entries inside an executable candidate stay; the candidate is then
-    // cleaned entry by entry and the protected subtrees free nothing.
+    // cleaned entry by entry and the protected subtrees free nothing. A tool empties its folder
+    // whole: only a place the list protects holds it back, never a name that a package brings, so
+    // it has its own marks and the ones another candidate left by name do not count.
     let mut excluded: HashSet<NodeId> = HashSet::new();
     let pending_total = pending.len();
     for (done, (candidate, on_protected)) in pending.iter_mut().enumerate() {
@@ -434,14 +436,18 @@ pub fn build_candidates_with_dates(
         if *on_protected || candidate.actionability != Actionability::Executable {
             continue;
         }
-        if mark_protected_below(
+        let is_tool = candidate.method == Method::Command;
+        let mut own = HashSet::new();
+        let found = mark_protected_below(
             inputs.tree,
             candidate.node,
-            inputs.protected,
-            &mut excluded,
+            (inputs.protected, is_tool),
+            if is_tool { &mut own } else { &mut excluded },
             &mut candidate.protected_entries,
             inputs.cancelled,
-        ) {
+        );
+        excluded.extend(own);
+        if found {
             candidate.protected_inside = true;
             candidate.contents_only = true;
         }
@@ -490,8 +496,28 @@ pub fn build_candidates_with_dates(
     let joint: Vec<usize> = (0..pending.len())
         .filter(|&i| container[i].is_none() && !pending[i].1 && !kept_outside[i])
         .collect();
-    let mut left_out = excluded.clone();
+    let tools: HashSet<NodeId> = joint
+        .iter()
+        .map(|&i| &pending[i].0)
+        .filter(|c| c.method == Method::Command)
+        .map(|c| c.node)
+        .collect();
+    let in_a_tool = |mut node: NodeId| {
+        while let Some(parent) = inputs.tree.parent(node) {
+            if tools.contains(&parent) {
+                return true;
+            }
+            node = parent;
+        }
+        false
+    };
+    let mut left_out: HashSet<NodeId> = excluded
+        .iter()
+        .copied()
+        .filter(|&n| !in_a_tool(n))
+        .collect();
     for &i in &joint {
+        left_out.extend(&pending[i].0.protected_entries);
         left_out.extend(&pending[i].0.recent_entries);
     }
     let roots: Vec<NodeId> = joint.iter().map(|&i| pending[i].0.node).collect();
@@ -514,10 +540,16 @@ pub fn build_candidates_with_dates(
             estimates[i] = estimate::estimate_from_tree(inputs.tree, candidate.node);
         } else if container[i].is_some() || kept_outside[i] {
             let own: HashSet<NodeId>;
-            let left_out = if candidate.recent_entries.is_empty() {
+            let is_tool = candidate.method == Method::Command;
+            let left_out = if candidate.recent_entries.is_empty() && !is_tool {
                 &excluded
             } else {
-                own = excluded
+                let kept: Vec<NodeId> = if is_tool {
+                    candidate.protected_entries.clone()
+                } else {
+                    excluded.iter().copied().collect()
+                };
+                own = kept
                     .iter()
                     .chain(&candidate.recent_entries)
                     .copied()
@@ -591,11 +623,12 @@ fn recent_below(
 
 /// Adds to `excluded` the topmost protected entries below `node` (not `node` itself), lists
 /// them in `entries` (also those another candidate already marked) and says whether there is
-/// any. A protected subtree is not walked further.
+/// any. A protected subtree is not walked further. With `only_places`, a name the list protects
+/// anywhere does not count.
 fn mark_protected_below(
     tree: &Tree,
     node: NodeId,
-    protected: &ProtectedSet,
+    (protected, only_places): (&ProtectedSet, bool),
     excluded: &mut HashSet<NodeId>,
     entries: &mut Vec<NodeId>,
     cancelled: &(dyn Fn() -> bool + Sync),
@@ -624,6 +657,8 @@ fn mark_protected_below(
                     .and_then(Option::as_ref)
                     .and_then(|p| protected.normalize_child(p, &tree.name_lossy(id)));
                 let hit = match &own {
+                    Some(path) if only_places => protected.is_place_protected_normalized(path),
+                    None if only_places => protected.is_place_protected(&tree.path(id)),
                     Some(path) => protected.is_protected_normalized(path),
                     None => protected.is_protected(&tree.path(id)),
                 };

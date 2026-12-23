@@ -14,10 +14,11 @@ use spacewise_rules::estimate::{
     FileNote, FileShare, LinkSource, PlanRoot, estimate_one, estimate_plan, estimate_selection,
     estimate_selection_total,
 };
+use spacewise_rules::exclusions::ExclusionSet;
 use spacewise_rules::ffi::links::LinkInfo;
 use spacewise_rules::load::{load_embedded, load_seed_str};
 use spacewise_rules::model::Method;
-use spacewise_rules::normalize::{UnicodeUpCase, normalize_basic};
+use spacewise_rules::normalize::{NoShortNames, UnicodeUpCase, normalize_basic};
 use spacewise_rules::policy::{Actionability, InformativeReason};
 use spacewise_rules::protected::{FixedSyncRoots, MapEnv, ProtectedSet};
 use spacewise_rules::resolve::{MarkerSettings, Resolver};
@@ -185,13 +186,24 @@ fn run_with(
 ) -> CandidateReport {
     let env = MapEnv::new(ENV);
     let protected = ProtectedSet::build_basic(&env, &FixedSyncRoots::default());
+    run_protected(seed, tree, volume, links, &env, &protected)
+}
+
+fn run_protected(
+    seed: Option<&str>,
+    tree: &Tree,
+    volume: VolumeClass,
+    links: &dyn LinkSource,
+    env: &MapEnv,
+    protected: &ProtectedSet,
+) -> CandidateReport {
     let probe = DirsProbe::new(&[r"C:\Users\usuario", r"D:\", r"D:\Projects"]);
-    let resolver = Resolver::new(&env, &protected, &probe, &MarkerSettings::new());
+    let resolver = Resolver::new(env, protected, &probe, &MarkerSettings::new());
     let rules = seed.map_or_else(|| load_embedded().unwrap(), |s| load_seed_str(s).unwrap());
     build_candidates(&CandidateInputs {
         rules: &rules,
         resolver: &resolver,
-        protected: &protected,
+        protected,
         tree,
         volume,
         upcase: &UnicodeUpCase,
@@ -1042,6 +1054,80 @@ fn req030_a_candidate_with_protected_entries_inside_is_cleaned_only_entry_by_ent
 
 // The protected entries are found however deep they lie, with names that the normalization
 // changes (trailing dots and spaces, mixed case).
+/// Files with names the list protects anywhere, inside `folder`.
+fn add_protected_names(b: &mut Builder, folder: &str) {
+    for rel in [r"pkg\.git\HEAD", r"pkg\secrets\k.js", r"pkg\.env.local"] {
+        b.file(&format!(r"{folder}\{rel}"), MIB);
+    }
+}
+
+// A package in the cache of a tool may bring a `.git`, a `secrets` or a `.env`: they are the
+// content the tool came to delete. The same names stay in place inside a rule that deletes files.
+#[test]
+fn req001_a_protected_name_holds_back_a_file_rule_but_not_a_tool() {
+    let mut b = Builder::new(r"C:\");
+    for folder in ["npm-cache", "Temp"] {
+        let folder = format!(r"{LOCAL}\{folder}");
+        b.file(&format!(r"{folder}\a.bin"), 10 * MIB);
+        add_protected_names(&mut b, &folder);
+    }
+    let report = run(&b.finish(), VolumeClass::Fixed);
+    let npm = find(&report, "npm-cache")[0];
+    assert!(npm.protected_entries.is_empty(), "{npm:?}");
+    assert!(!npm.protected_inside);
+    assert_eq!(npm.freeable_bytes(), 13 * MIB, "the tool deletes them too");
+    let temp = find(&report, "user-temp")[0];
+    assert_eq!(temp.protected_entries.len(), 3, "{temp:?}");
+    assert!(temp.protected_inside);
+    assert_eq!(temp.freeable_bytes(), 10 * MIB);
+}
+
+// `%TEMP%` inside the cache: what the file rule leaves in place says nothing about the tool, in
+// the reason nor in the size.
+#[test]
+fn req001_what_another_rule_left_by_name_does_not_count_for_the_tool_around_it() {
+    let temp = r"C:\Users\usuario\AppData\Local\npm-cache\tmp";
+    let pairs: Vec<(&str, &str)> = ENV
+        .iter()
+        .map(|&(k, v)| if k == "TEMP" { (k, temp) } else { (k, v) })
+        .collect();
+    let env = MapEnv::new(&pairs);
+    let protected = ProtectedSet::build_basic(&env, &FixedSyncRoots::default());
+    let mut b = Builder::new(r"C:\");
+    b.file(&format!(r"{LOCAL}\npm-cache\tmp\a.bin"), 10 * MIB);
+    add_protected_names(&mut b, &format!(r"{LOCAL}\npm-cache\tmp"));
+    let tree = b.finish();
+    let links = FakeLinks::default();
+    let report = run_protected(None, &tree, VolumeClass::Fixed, &links, &env, &protected);
+    let npm = find(&report, "npm-cache")[0];
+    assert!(npm.protected_entries.is_empty(), "{npm:?}");
+    assert_eq!(npm.freeable_bytes(), 13 * MIB);
+    let temp = find(&report, "user-temp")[0];
+    assert!(temp.nested_in.is_some());
+    assert_eq!(temp.protected_entries.len(), 3);
+    assert_eq!(temp.freeable_bytes(), 10 * MIB);
+}
+
+// What the list protects for where it is still counts for a tool.
+#[test]
+fn req001_a_protected_place_inside_the_folder_of_a_tool_counts() {
+    let env = MapEnv::new(ENV);
+    let keep = format!(r"C:\{LOCAL}\npm-cache\keep");
+    let exclusions = ExclusionSet::compile(&[keep], &env, &UnicodeUpCase, &NoShortNames).unwrap();
+    let protected =
+        ProtectedSet::build_basic(&env, &FixedSyncRoots::default()).with_exclusions(exclusions);
+    let mut b = Builder::new(r"C:\");
+    b.file(&format!(r"{LOCAL}\npm-cache\a.bin"), 10 * MIB);
+    b.file(&format!(r"{LOCAL}\npm-cache\keep\b.bin"), MIB);
+    let tree = b.finish();
+    let links = FakeLinks::default();
+    let report = run_protected(None, &tree, VolumeClass::Fixed, &links, &env, &protected);
+    let npm = find(&report, "npm-cache")[0];
+    assert_eq!(npm.protected_entries.len(), 1);
+    assert!(npm.protected_inside);
+    assert_eq!(npm.freeable_bytes(), 10 * MIB);
+}
+
 #[test]
 fn req030_protected_entries_deep_inside_a_candidate_are_found() {
     let mut b = Builder::new(r"C:\");

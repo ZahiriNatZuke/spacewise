@@ -116,6 +116,8 @@ struct TestPlatform {
     network: AtomicBool,
     /// Folder of the tree the rules also find as a folder (the `{Projects}` of a test).
     known_dir: Mutex<Option<PathBuf>>,
+    /// Folder of the tree that is the OneDrive folder (`%OneDrive%`).
+    one_drive: Mutex<Option<PathBuf>>,
     /// Answers of `free_bytes`, in order; `None` once they run out.
     free: Mutex<VecDeque<Option<u64>>>,
     /// The drive was pulled out while it was read.
@@ -137,6 +139,7 @@ impl TestPlatform {
             network: AtomicBool::new(false),
             cloud: AtomicBool::new(false),
             known_dir: Mutex::new(None),
+            one_drive: Mutex::new(None),
             free: Mutex::new(VecDeque::new()),
             gone: AtomicBool::new(false),
         })
@@ -146,7 +149,7 @@ impl TestPlatform {
         let profile = self.root.join("Users").join("usuario");
         let local = profile.join("AppData").join("Local");
         let s = |p: &Path| p.to_string_lossy().into_owned();
-        vec![
+        let mut pairs = vec![
             ("USERPROFILE".into(), s(&profile)),
             (
                 "APPDATA".into(),
@@ -159,7 +162,11 @@ impl TestPlatform {
             ("ProgramData".into(), s(&self.root.join("ProgramData"))),
             ("ProgramFiles".into(), r"C:\Program Files".into()),
             ("ProgramFiles(x86)".into(), r"C:\Program Files (x86)".into()),
-        ]
+        ];
+        if let Some(path) = &*self.one_drive.lock().expect("one drive") {
+            pairs.push(("OneDrive".into(), s(path)));
+        }
+        pairs
     }
 
     fn map_env(&self) -> MapEnv {

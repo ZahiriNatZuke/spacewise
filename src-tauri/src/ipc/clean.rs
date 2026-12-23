@@ -637,8 +637,9 @@ pub(super) fn is_gone(path: &str) -> bool {
 
 /// Why a candidate does not enter a plan, before looking for its tool: it is no longer on the
 /// disk, or a tool would empty its folder whole although something inside must stay (the tool
-/// knows nothing of exclusions nor of protected entries).
-fn left_out_reason(candidate: &Candidate, rule: &Rule) -> Option<&'static str> {
+/// knows nothing of exclusions nor of protected entries). For a tool, `protected_entries` are only
+/// places: a protected name that a package brings (`.git`, `.env`) is the content of the tool.
+pub(super) fn left_out_reason(candidate: &Candidate, rule: &Rule) -> Option<&'static str> {
     if is_gone(&candidate.path) {
         return Some("missing");
     }

@@ -200,7 +200,8 @@ const EXCLUDED_INSIDE: &str = "left out (excluded_inside): it holds paths you ex
 const PROTECTED_INSIDE: &str = "left out (protected_inside): it holds protected files or folders";
 
 /// Why a tool cannot run: it empties its whole folder, so it cannot spare anything inside it
-/// (REQ-001).
+/// (REQ-001). Its `protected_entries` are only places: a protected name that a package brings
+/// (`.git`, `.env`) is the content of the tool.
 fn tool_blocked_by(c: &Candidate) -> Option<&'static str> {
     if !c.excluded_entries.is_empty() {
         Some(EXCLUDED_INSIDE)

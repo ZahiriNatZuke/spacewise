@@ -646,15 +646,34 @@ impl ProtectedSet {
 
     /// True when an entry of `tier` protects `p`.
     fn matches(&self, p: &NormalizedPath, tier: Tier) -> bool {
+        self.matches_place(p, tier) || self.matches_name(p, tier)
+    }
+
+    /// The entries that protect a place: trees (with the sync roots and the personal folders),
+    /// patterns with a base and the folders at the root of a drive.
+    fn matches_place(&self, p: &NormalizedPath, tier: Tier) -> bool {
         if self.tree_protects(p, tier)
             || self.globs.iter().any(|(g, t)| *t == tier && g.is_within(p))
         {
             return true;
         }
+        if p.as_str().starts_with("\\\\") {
+            return false;
+        }
+        let first = p.as_str().split('\\').filter(|c| !c.is_empty()).nth(1);
+        first.is_some_and(|name| {
+            self.drive_children
+                .iter()
+                .any(|(c, t)| *t == tier && c == name)
+        })
+    }
+
+    /// The entries that protect a name wherever it is (`.git`, `secrets`, `.env*`,
+    /// `steamapps\common`).
+    fn matches_name(&self, p: &NormalizedPath, tier: Tier) -> bool {
         let comps: Vec<&str> = p.as_str().split('\\').filter(|c| !c.is_empty()).collect();
-        let is_unc = p.as_str().starts_with("\\\\");
         // Skip the root parts (`C:` or `SERVER`, `SHARE`) for the component rules.
-        let skip = if is_unc { 2 } else { 1 };
+        let skip = if p.as_str().starts_with("\\\\") { 2 } else { 1 };
         let below: &[&str] = comps.get(skip..).unwrap_or(&[]);
         if below.iter().any(|c| {
             self.components.iter().any(|(x, t)| *t == tier && x == c)
@@ -665,19 +684,11 @@ impl ProtectedSet {
         }) {
             return true;
         }
-        if below.windows(2).any(|w| {
+        below.windows(2).any(|w| {
             self.pairs
                 .iter()
                 .any(|(a, b, t)| *t == tier && a == w[0] && b == w[1])
-        }) {
-            return true;
-        }
-        !is_unc
-            && !below.is_empty()
-            && self
-                .drive_children
-                .iter()
-                .any(|(c, t)| *t == tier && c == below[0])
+        })
     }
 
     /// Tiers enforced now, strongest first.
@@ -723,6 +734,24 @@ impl ProtectedSet {
             return true;
         }
         self.enforced().iter().any(|&t| self.matches(p, t))
+    }
+
+    /// True when the path is protected for where it is (or excluded), not only for a name that is
+    /// protected anywhere; also when it cannot be normalized (fail closed). It is the question for
+    /// what lies inside the folder a tool empties: a `.git` or a `.env` there came with a package
+    /// and is the content of the tool. The folder itself takes [`Self::is_protected`].
+    #[must_use]
+    pub fn is_place_protected(&self, path: &str) -> bool {
+        match normalize(path, self.upcase.as_ref(), self.short.as_ref()) {
+            Ok(p) => self.is_place_protected_normalized(&p),
+            Err(_) => true,
+        }
+    }
+
+    /// Same as [`Self::is_place_protected`] for an already normalized path.
+    #[must_use]
+    pub fn is_place_protected_normalized(&self, p: &NormalizedPath) -> bool {
+        self.exclusions.is_excluded(p) || self.enforced().iter().any(|&t| self.matches_place(p, t))
     }
 
     /// The tier of the path (REQ-089): `System` when any system entry matches, else `UserData`
@@ -852,6 +881,45 @@ mod tests {
     fn set(sync: &[&str]) -> ProtectedSet {
         let sync = FixedSyncRoots(sync.iter().map(|s| (*s).to_owned()).collect());
         ProtectedSet::build_basic(&env(), &sync)
+    }
+
+    #[test]
+    fn a_name_protected_anywhere_is_not_a_protected_place() {
+        let s = set(&[r"E:\Sync"]);
+        for path in [
+            r"D:\cache\pkg\.git\HEAD",
+            r"D:\cache\pkg\.ssh",
+            r"D:\cache\pkg\secrets\k.js",
+            r"D:\cache\pkg\.env.local",
+            r"D:\cache\steamapps\common\game",
+            r"\\server\share\.git",
+        ] {
+            assert!(s.is_protected(path), "{path}");
+            assert!(!s.is_place_protected(path), "{path}");
+        }
+        for path in [
+            r"E:\Sync\.git",
+            r"C:\Users\usuario\Documents\a.txt",
+            r"C:\Users\usuario\.ssh\config",
+            r"C:\Users\usuario\AppData\Local\Packages\App_1\LocalState\a",
+            r"D:\Downloads\a.zip",
+            r"cache\without\drive",
+        ] {
+            assert!(s.is_protected(path), "{path}");
+            assert!(s.is_place_protected(path), "{path}");
+        }
+        for path in [r"D:\", r"D:\cache\Downloads", r"\\server\share\Downloads"] {
+            assert!(!s.is_place_protected(path), "{path}");
+        }
+        let excluded = ExclusionSet::compile(
+            &[r"D:\cache\keep".to_owned()],
+            &env(),
+            &UnicodeUpCase,
+            &NoShortNames,
+        )
+        .unwrap();
+        let s = s.with_exclusions(excluded);
+        assert!(s.is_place_protected(r"D:\cache\keep\a"));
     }
 
     /// A source that read one root and could not read another (H12): the readable root still

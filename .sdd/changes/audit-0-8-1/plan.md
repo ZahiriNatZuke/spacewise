@@ -103,7 +103,7 @@ otro carril sin que esté en el contrato de abajo.
   - Files or modules: lo que los informes pidan entre paquetes; `e2e/installed/audit.mjs`; `CHANGELOG.md` (`## [Unreleased]`)
   - Verification: todos los comandos de `.sdd/project.json`; `node e2e/installed/journey.mjs` y `audit.mjs` sobre `target/release`; contar en esta PC las cachés de herramientas que quedan fuera por `protected_inside`; capturas en claro y oscuro de lo que cambió; en la app compilada, cerrar con y sin limpieza en curso
   - Depends on: T1, T2, T3, T4, T5, T6, T7, T8, T9, T10
-- [ ] T12 — Versión 0.9.0 y publicación (REQ-058)
+- [x] T12 — Versión 0.9.0 y publicación (REQ-058)
   - Files or modules: manifiestos, `CHANGELOG.md`, `README*.md`; PR, etiqueta `v0.9.0`
   - Verification: `check-exact-versions.mjs`; CI del PR y de `main`; tras publicar, sumas, firmas (`verify-signature.mjs`) y `audit.mjs` sobre la portable descargada
   - Depends on: T11

@@ -5,7 +5,8 @@
 - Level: deep
 - Judges: result-reviewer-A (de la especificación al código), result-reviewer-B (del cambio a la especificación: regresiones y compatibilidad con la 0.8.1)
 - Security reviewer: yes — cuatro pasadas de `personal-security-reviewer`: comandos y cierre de la app; actualización, CLI e instalador; reglas y motor de limpieza; y los arreglos de segunda vuelta
-- Verdict: los dos jueces, «aprobado con seguimiento», sin hallazgos bloqueantes; todo el seguimiento pedido antes de publicar está hecho
+- Verdict: conforms-with-notes
+- Notes on the verdict: los dos jueces, «aprobado con seguimiento», sin hallazgos bloqueantes; todo el seguimiento pedido antes de publicar está hecho
 
 ## Specification comparison
 
@@ -68,7 +69,7 @@
 | REQ-055 | sí | sí |  |
 | REQ-056 | sí | sí |  |
 | REQ-057 | sí | sí | Medido sobre la app compilada; los jueces no lo reprodujeron. |
-| REQ-058 | parcial (versión 0.9.0 en manifiestos) | pendiente | Pendiente de publicar: `skip` en `verification.md` hasta que la release exista. |
+| REQ-058 | sí | sí | Publicada el 2026-12-23; sumas, firmas y portable descargada comprobadas. |
 
 ## Findings
 
@@ -88,16 +89,16 @@ decides and the decision goes in Resolution). -->
 | B4 | REQ-003: «Archivos temporales» podía salir marcado con 0 B | no lo miró | menor | suspected | Corregido: el filtro de tamaño cero va después de descontar lo reciente |
 | B5 | REQ-009: una carpeta personal que apunta al perfil entero lo protegía todo sin avisar | no lo miró | menor | suspected | Corregido: aviso y no protege, como la raíz de unidad |
 | B6 | Posible fallo de formato | no lo miró | menor, sin confirmar | suspected | No se reproduce: `pnpm prettier --check .` limpio sobre el árbol final |
-| S1–S8 | Tres primeras pasadas de seguridad: carpeta excluida creada tras el análisis; plan viejo durante el recálculo; cierre sin preguntar en nube y Papelera; cancelar la desinstalación borraba las tareas; `data clear` sin bloqueo; fichero en escritura dentro de una carpeta antigua; fichero creado durante el borrado; carpeta personal tras una unión | — | — | confirmed (revisor de seguridad) | Los ocho corregidos con su prueba |
-| S9 | Carpeta de herramienta convertida en enlace pasaba la comprobación | — | — | confirmed (revisor de seguridad) | Corregido: una raíz que es un punto de reanálisis no se limpia con la herramienta |
-| S10 | `dotnet nuget locals all` y `cargo cache -a` vacían carpetas que nadie comprobaba | — | — | confirmed (revisor de seguridad; medido en esta PC) | Corregido: campo `also_cleans` en el catálogo; se comprueban antes de lanzar, en app y CLI |
-| S11 | Uniones internas que la herramienta podría seguir | — | — | confirmed (revisor de seguridad) | Corregido: una unión que sale de la carpeta, o que no se resuelve, para la herramienta. Excepción: los enlaces directos de `projects` del almacén de pnpm, que apuntan a los proyectos que lo usan |
-| S12 | Hueco durante el UAC | — | — | confirmed (revisor de seguridad) | Corregido: la comprobación se repite tras abrir el ayudante y antes de cada regla |
-| S13 | Un plan guardado del CLI alterado pasaba la comprobación | — | — | confirmed (revisor de seguridad) | Corregido: la ruta de una herramienta debe ser de su regla |
-| S14 | El desinstalador podía encontrar el bloqueo ocupado por una tarea | — | — | confirmed (revisor de seguridad) | Corregido: segunda espera tras retirar las tareas; `check-nsis-exec` la exige |
+| S1–S8 | Tres primeras pasadas de seguridad: carpeta excluida creada tras el análisis; plan viejo durante el recálculo; cierre sin preguntar en nube y Papelera; cancelar la desinstalación borraba las tareas; `data clear` sin bloqueo; fichero en escritura dentro de una carpeta antigua; fichero creado durante el borrado; carpeta personal tras una unión | — | — | confirmed | Los ocho corregidos con su prueba |
+| S9 | Carpeta de herramienta convertida en enlace pasaba la comprobación | — | — | confirmed | Corregido: una raíz que es un punto de reanálisis no se limpia con la herramienta |
+| S10 | `dotnet nuget locals all` y `cargo cache -a` vacían carpetas que nadie comprobaba | — | — | confirmed | Corregido: campo `also_cleans` en el catálogo; se comprueban antes de lanzar, en app y CLI |
+| S11 | Uniones internas que la herramienta podría seguir | — | — | confirmed | Corregido: una unión que sale de la carpeta, o que no se resuelve, para la herramienta. Excepción: los enlaces directos de `projects` del almacén de pnpm, que apuntan a los proyectos que lo usan |
+| S12 | Hueco durante el UAC | — | — | confirmed | Corregido: la comprobación se repite tras abrir el ayudante y antes de cada regla |
+| S13 | Un plan guardado del CLI alterado pasaba la comprobación | — | — | confirmed | Corregido: la ruta de una herramienta debe ser de su regla |
+| S14 | El desinstalador podía encontrar el bloqueo ocupado por una tarea | — | — | confirmed | Corregido: segunda espera tras retirar las tareas; `check-nsis-exec` la exige |
 
 ## Required follow-up
 
-- Publicar la 0.9.0 y comprobar sumas, firmas y la portable descargada (REQ-058, T12).
+- Ninguno pendiente dentro de este cambio: la 0.9.0 está publicada y comprobada.
 - Para el dueño, fuera de este cambio: probar con UAC real una limpieza de administrador y el desinstalador; desplegar el servicio de informes; pruebas con Narrador.
 - Aceptado sin arreglo: A4 y A5.

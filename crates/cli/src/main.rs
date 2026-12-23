@@ -184,7 +184,11 @@ fn data_command(command: &data::DataCommand) -> ExitCode {
         Ok(d) => d,
         Err(e) => return fail(&e),
     };
-    match data::run(command, env.data_root()) {
+    let lock = match spacewise_cleaner::lock::CleanupLock::for_current_user() {
+        Ok(lock) => lock,
+        Err(e) => return fail(&e.to_string()),
+    };
+    match data::run(command, env.data_root(), &lock) {
         Ok(()) => ExitCode::SUCCESS,
         Err(data::DataFail::Usage(m)) => usage(&m),
         Err(data::DataFail::Failed(e)) => fail(&e),

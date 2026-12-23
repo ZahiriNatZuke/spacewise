@@ -63,7 +63,8 @@ enum CloseAction {
 /// Decides a request to close with the work that is running, if any (REQ-019 of the 0.8.1 review).
 const fn close_action(running: Option<RunKind>, stage: CloseStage) -> CloseAction {
     match (running, stage) {
-        (None, _) | (_, CloseStage::Agreed) => CloseAction::Close,
+        // A download is dropped and nothing was installed: there is nothing to ask.
+        (None | Some(RunKind::Update), _) | (_, CloseStage::Agreed) => CloseAction::Close,
         (Some(kind), CloseStage::Open) => CloseAction::Ask(kind),
         (Some(_), CloseStage::Asking) => CloseAction::Hold,
     }
@@ -460,6 +461,9 @@ mod tests {
         use CloseStage::{Agreed, Asking, Open};
         for stage in [Open, Asking, Agreed] {
             assert_eq!(close_action(None, stage), CloseAction::Close, "{stage:?}");
+            // An update is not a cleanup (REQ-029).
+            let update = close_action(Some(RunKind::Update), stage);
+            assert_eq!(update, CloseAction::Close, "{stage:?}");
         }
         for kind in [RunKind::Cleanup, RunKind::Elevated] {
             assert_eq!(close_action(Some(kind), Open), CloseAction::Ask(kind));

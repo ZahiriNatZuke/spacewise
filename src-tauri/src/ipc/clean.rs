@@ -44,6 +44,7 @@ use super::error::{IpcError, IpcResult};
 use super::plan_files::PlanSource;
 use super::scan::{Loaded, with_rule_resolver};
 use super::validate;
+use crate::cleanup::CleanupBackend;
 use crate::cleanup::NoExecutor;
 use crate::native_confirm;
 use crate::state::{AppState, RunKind, Running};
@@ -527,7 +528,16 @@ pub(super) fn with_mutex<T>(
     state: &AppState,
     body: impl FnOnce(&CleanupGuard<'_>) -> IpcResult<T>,
 ) -> IpcResult<T> {
-    let lock = state.backend.lock().map_err(IpcError::failed)?;
+    with_backend_mutex(state.backend.as_ref(), body)
+}
+
+/// [`with_mutex`] without the rest of the state, for a thread of its own (an update holds it from
+/// the download to the installer).
+pub(crate) fn with_backend_mutex<T>(
+    backend: &dyn CleanupBackend,
+    body: impl FnOnce(&CleanupGuard<'_>) -> IpcResult<T>,
+) -> IpcResult<T> {
+    let lock = backend.lock().map_err(IpcError::failed)?;
     match lock
         .try_acquire()
         .map_err(|e| IpcError::failed(e.to_string()))?
@@ -539,7 +549,7 @@ pub(super) fn with_mutex<T>(
                     "mutex_abandoned",
                     Some("the previous cleanup died without releasing the mutex".to_owned()),
                 );
-                if let Err(error) = state.backend.oplog().append(&guard, &note) {
+                if let Err(error) = backend.oplog().append(&guard, &note) {
                     tracing::warn!(%error, "no se pudo anotar el mutex abandonado");
                 }
             }
@@ -549,7 +559,7 @@ pub(super) fn with_mutex<T>(
 }
 
 /// Whether a cleanup is running, here or in another process (REQ-078).
-pub(super) fn is_busy(state: &AppState) -> IpcResult<bool> {
+pub(crate) fn is_busy(state: &AppState) -> IpcResult<bool> {
     if state.lock_cleanup_run().is_some() {
         return Ok(true);
     }
@@ -561,7 +571,7 @@ pub(super) fn is_busy(state: &AppState) -> IpcResult<bool> {
 }
 
 /// Marks a cleanup as running in this process until dropped.
-pub(super) struct RunSlot<'a> {
+pub(crate) struct RunSlot<'a> {
     state: &'a AppState,
 }
 
@@ -571,7 +581,7 @@ impl<'a> RunSlot<'a> {
     }
 
     /// [`RunSlot::take`] for another kind of work: closing the window treats each one its way.
-    pub(super) fn take_as(
+    pub(crate) fn take_as(
         state: &'a AppState,
         kind: RunKind,
         token: &CancelToken,

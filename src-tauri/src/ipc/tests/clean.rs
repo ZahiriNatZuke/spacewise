@@ -60,6 +60,7 @@ mod gain;
 mod history;
 mod manual;
 mod skipped;
+mod update;
 
 // ---- doubles ----------------------------------------------------------------------------------
 
@@ -1387,7 +1388,7 @@ fn with_fake_tasks() -> (Cx, Arc<FakeScheduler>) {
 
 // ---- "Borrar datos locales" also removes the current user's tasks (decision of 2026-12-02) -----
 
-/// A scheduler whose folder cannot be opened: `remove_all` fails as a whole.
+/// A scheduler whose folder cannot be opened: listing it fails as a whole.
 struct Untrusted;
 
 impl TaskScheduler for Untrusted {
@@ -1398,22 +1399,23 @@ impl TaskScheduler for Untrusted {
         unreachable!("not used")
     }
     fn list(&self) -> spacewise_scheduler::Result<Vec<spacewise_scheduler::TaskEntry>> {
-        unreachable!("not used")
-    }
-    fn delete(&self, _: &str) -> spacewise_scheduler::Result<bool> {
-        unreachable!("not used")
-    }
-    fn remove_all(&self) -> spacewise_scheduler::Result<spacewise_scheduler::RemoveReport> {
         Err(spacewise_scheduler::SchedulerError::UntrustedFolder {
             folder: r"Spacewise\S-1".to_owned(),
             owner: "S-1-5-21-9".to_owned(),
         })
     }
+    fn delete(&self, _: &str) -> spacewise_scheduler::Result<bool> {
+        unreachable!("not used")
+    }
+    fn remove_all(&self) -> spacewise_scheduler::Result<spacewise_scheduler::RemoveReport> {
+        unreachable!("not used")
+    }
 }
 
 #[test]
 fn delete_local_data_removes_the_users_tasks_and_never_another_users() {
-    let (cx, fake) = with_fake_tasks();
+    let (mut cx, fake) = with_fake_tasks();
+    state_mut(&mut cx).cli_path = Some(task("x").command);
     fake.plant(OWN_FOLDER, &task("one"));
     fake.plant(OWN_FOLDER, &task("two"));
     let other = r"Spacewise\S-1-5-21-1000-2000-3000-1002";
@@ -1426,9 +1428,39 @@ fn delete_local_data_removes_the_users_tasks_and_never_another_users() {
     assert_eq!(fake.names(other), vec!["theirs".to_owned()]);
 }
 
+// REQ-018 of the 0.8.1 review: the tasks of another copy of the same user stay, whether its CLI
+// exists or not; the ones of tasks.json go even when they point elsewhere.
+#[test]
+fn delete_local_data_leaves_the_tasks_of_another_copy() {
+    use spacewise_cleaner::env::CleanEnv;
+    use spacewise_cleaner::scheduled_store::{ScheduledStore, ScheduledTask};
+    let elsewhere = |id: &str| {
+        TaskDefinition::new(
+            id,
+            Path::new(r"D:\Tools\Spacewise\spacewise-cli.exe"),
+            Schedule::Daily { hour: 8, minute: 0 },
+        )
+        .unwrap()
+    };
+    let (mut cx, fake) = with_fake_tasks();
+    state_mut(&mut cx).cli_path = Some(task("x").command);
+    ScheduledStore::new(&CleanEnv::new(cx.state.data_dir.root()))
+        .save_tasks(&[ScheduledTask::new("moved", &["crashdumps"])])
+        .unwrap();
+    fake.plant(OWN_FOLDER, &task("one"));
+    fake.plant(OWN_FOLDER, &elsewhere("moved"));
+    fake.plant(OWN_FOLDER, &elsewhere("theirs"));
+
+    let report = crate::ipc::app::delete_local_data(&cx.state).expect("delete");
+    assert_eq!(report.tasks_removed, 2, "{report:?}");
+    assert_eq!(report.tasks_failed_count, 0, "{report:?}");
+    assert_eq!(fake.names(OWN_FOLDER), vec!["theirs".to_owned()]);
+}
+
 #[test]
 fn delete_local_data_goes_on_and_reports_when_a_task_cannot_be_removed() {
-    let (cx, fake) = with_fake_tasks();
+    let (mut cx, fake) = with_fake_tasks();
+    state_mut(&mut cx).cli_path = Some(task("x").command);
     fake.plant(OWN_FOLDER, &task("one"));
     fake.plant(OWN_FOLDER, &task("stuck"));
     fake.fail_on("stuck");

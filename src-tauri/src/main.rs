@@ -184,8 +184,9 @@ fn main() {
                 .then(|| state.cli_path.clone())
                 .flatten();
             let (scheduler, cli) = (Arc::clone(&state.scheduler), installed_cli);
+            let tasks = scheduled_ipc::store(&state);
             std::thread::spawn(move || {
-                scheduled_ipc::correct_at_startup(scheduler.as_ref(), cli.as_deref());
+                scheduled_ipc::correct_at_startup(scheduler.as_ref(), cli.as_deref(), &tasks);
             });
             // Before the window exists, so WebView2 has nothing locked yet (REQ-049).
             state.data_dir.finish_pending_webview_cleanup();

@@ -48,6 +48,8 @@ pub enum RunKind {
     Cleanup,
     /// Rules the helper runs with admin: the one that started goes on without the app.
     Elevated,
+    /// An accepted update, from its download to the installer: nothing is lost by closing.
+    Update,
 }
 
 /// The work that holds the cleanup slot.

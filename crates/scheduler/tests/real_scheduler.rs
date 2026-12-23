@@ -95,7 +95,8 @@ fn real_task_has_the_required_definition_and_is_cleaned_up() {
         "</Exec><Exec><Command>C:\\Windows\\System32\\whoami.exe</Command></Exec></Actions>",
     );
     s.register_raw_for_test("it-two", &two_actions).unwrap();
-    let report = correct_cli_paths(s, Path::new(CLI)).unwrap();
+    let owned = ["it-old", "it-two"].map(str::to_owned).into();
+    let report = correct_cli_paths(s, Path::new(CLI), &owned).unwrap();
     assert_eq!(report.corrected, vec!["it-old"]);
     assert_eq!(report.unreadable.len(), 1, "{report:?}");
     assert_eq!(report.unreadable[0].0, "it-two");

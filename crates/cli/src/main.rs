@@ -119,7 +119,16 @@ fn main() -> ExitCode {
         Command::Data { command } => data_command(&command),
         Command::Tasks { command } => {
             let scheduler = spacewise_scheduler::ComTaskScheduler::new();
-            match portable::run_tasks(installed, &command, &scheduler, &mut std::io::stdout()) {
+            // The final path, as the app writes it in the tasks.
+            let own_cli = std::env::current_exe().and_then(std::fs::canonicalize).ok();
+            let data = services::system_data_env().ok();
+            let owner = tasks::Owner::new(
+                own_cli,
+                data.as_ref()
+                    .map(spacewise_cleaner::env::CleanEnv::data_root),
+            );
+            let out = &mut std::io::stdout();
+            match portable::run_tasks(installed, &command, &scheduler, &owner, out) {
                 Ok(()) => ExitCode::SUCCESS,
                 Err(portable::TasksFail::Usage(m)) => usage(&m),
                 Err(portable::TasksFail::Failed(e)) => fail(&e),

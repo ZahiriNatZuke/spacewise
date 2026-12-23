@@ -16,7 +16,7 @@ use spacewise_scheduler::{
 use super::fixture;
 use crate::ipc::error::{ErrorCode, IpcError};
 use crate::scheduled_ipc::{
-    ApprovalDto, ScheduleDto, ScheduledInput, WeekdayDto, correct_at_startup,
+    ApprovalDto, ScheduleDto, ScheduledInput, WeekdayDto, correct_at_startup, count_stale,
     create_scheduled_impl, delete_scheduled_impl, get_scheduled_result_impl, list_scheduled_impl,
     mark_scheduled_result_seen_impl, update_scheduled_impl,
 };
@@ -154,6 +154,24 @@ fn store(state: &AppState) -> spacewise_cleaner::scheduled_store::ScheduledStore
     spacewise_cleaner::scheduled_store::ScheduledStore::new(&spacewise_cleaner::env::CleanEnv::new(
         state.data_dir.root(),
     ))
+}
+
+/// A `tasks.json` with these ids, in its own folder.
+fn tasks_of(
+    ids: &[&str],
+) -> (
+    tempfile::TempDir,
+    spacewise_cleaner::scheduled_store::ScheduledStore,
+) {
+    use spacewise_cleaner::scheduled_store::{ScheduledStore, ScheduledTask};
+    let dir = tempfile::tempdir().unwrap();
+    let store = ScheduledStore::new(&spacewise_cleaner::env::CleanEnv::new(dir.path()));
+    let tasks: Vec<ScheduledTask> = ids
+        .iter()
+        .map(|id| ScheduledTask::new(id, &["crashdumps"]))
+        .collect();
+    store.save_tasks(&tasks).unwrap();
+    (dir, store)
 }
 
 fn approved_files(state: &AppState) -> usize {
@@ -567,15 +585,74 @@ fn the_last_result_is_marked_as_seen_until_a_newer_run() {
     );
 }
 
+// REQ-022 of the 0.8.1 review: looking at a run in progress does not mark its result as seen; the
+// final one, with the same start, is still new.
+#[test]
+fn a_started_result_is_never_marked_as_seen() {
+    use spacewise_cleaner::scheduled_store::{Outcome, TaskResult};
+    let mut f = fixture();
+    with_double(&mut f.state);
+    let id = create_scheduled_impl(&f.state, &input())
+        .expect("create")
+        .id;
+    let store = store(&f.state);
+    let result = |outcome| TaskResult::new(&id, "2026-12-02T10:00:00Z", TaskMode::Clean, outcome);
+    let path = store.write_result(&result(Outcome::Started)).unwrap();
+    mark_scheduled_result_seen_impl(&f.state, &id).expect("nothing to mark is not an error");
+    let seen = || {
+        get_scheduled_result_impl(&f.state, &id)
+            .unwrap()
+            .unwrap()
+            .seen
+    };
+    assert!(!seen());
+
+    store
+        .rewrite_result(&path, &result(Outcome::Scanned))
+        .unwrap();
+    assert!(!seen(), "the final result of that run was never shown");
+    mark_scheduled_result_seen_impl(&f.state, &id).expect("mark");
+    assert!(seen());
+}
+
+// REQ-018 of the 0.8.1 review: the portable copy counts as broken its own tasks that another copy
+// took over, and not the tasks of that copy.
+#[test]
+fn the_portable_copy_counts_its_tasks_that_run_another_cli() {
+    const OTHER: &str = r"D:\Tools\Spacewise\spacewise-cli.exe";
+    let fake = FakeScheduler::new();
+    let owned = std::collections::BTreeSet::from(["mine".to_owned()]);
+    let stale = |exists: bool| {
+        count_stale(&fake.list().unwrap(), Some(Path::new(CLI)), &owned, &|_| {
+            exists
+        })
+    };
+    fake.plant(OWN_FOLDER, &weekly("mine", CLI));
+    fake.plant(OWN_FOLDER, &weekly("theirs", OTHER));
+    assert_eq!(stale(true), 0);
+    fake.plant(OWN_FOLDER, &weekly("mine", OTHER));
+    assert_eq!(stale(true), 1, "it exists, but it is not this copy");
+    // A moved folder: the CLI they point at is gone.
+    assert_eq!(stale(false), 2);
+}
+
 // REQ-070: at start-up an old CLI path is corrected and a foreign task is not touched.
 #[test]
 fn startup_corrects_the_cli_path_and_ignores_foreign_tasks() {
     let fake = FakeScheduler::new();
+    let (_dir, tasks) = tasks_of(&["vieja"]);
     fake.plant(OWN_FOLDER, &weekly("vieja", OLD_CLI));
+    // Another copy of the same user (its id is not in this tasks.json).
+    fake.plant(OWN_FOLDER, &weekly("portable", OLD_CLI));
     fake.plant("Otra", &weekly("ajena", OLD_CLI));
 
-    let report = correct_at_startup(&fake, Some(Path::new(CLI))).expect("report");
+    let report = correct_at_startup(&fake, Some(Path::new(CLI)), &tasks).expect("report");
     assert_eq!(report.corrected, vec!["vieja".to_owned()]);
+    assert_eq!(report.foreign, vec!["portable".to_owned()]);
+    assert_eq!(
+        fake.get("portable").unwrap().unwrap().command,
+        PathBuf::from(OLD_CLI)
+    );
     assert_eq!(
         fake.get("vieja").unwrap().unwrap().command,
         PathBuf::from(CLI)
@@ -587,8 +664,9 @@ fn startup_corrects_the_cli_path_and_ignores_foreign_tasks() {
 #[test]
 fn startup_without_cli_or_with_a_bad_path_does_not_fail() {
     let fake = FakeScheduler::new();
-    assert!(correct_at_startup(&fake, None).is_none());
-    assert!(correct_at_startup(&fake, Some(Path::new("relativa.exe"))).is_none());
+    let (_dir, tasks) = tasks_of(&[]);
+    assert!(correct_at_startup(&fake, None, &tasks).is_none());
+    assert!(correct_at_startup(&fake, Some(Path::new("relativa.exe")), &tasks).is_none());
 }
 
 // ---- T23 B2: the installed CLI comes from `InstallLocation`, never from the running exe ----
@@ -830,7 +908,7 @@ fn a_portable_copy_corrects_nothing_and_is_unsupported() {
         .finals
         .push((PathBuf::from(r"D:\Portable"), PathBuf::from(r"D:\Portable")));
     let cli = crate::scheduled_ipc::installed_cli_with(&probe);
-    assert!(correct_at_startup(&fake, cli.as_deref()).is_none());
+    assert!(correct_at_startup(&fake, cli.as_deref(), &tasks_of(&["vieja"]).1).is_none());
     assert!(
         fake.raw(OWN_FOLDER, "vieja")
             .unwrap()
@@ -844,10 +922,11 @@ fn a_portable_copy_corrects_nothing_and_is_unsupported() {
 fn startup_correction_waits_for_the_write_lock() {
     let fake = Arc::new(FakeScheduler::new());
     fake.plant(OWN_FOLDER, &weekly("vieja", OLD_CLI));
+    let (_dir, tasks) = tasks_of(&["vieja"]);
     let guard = crate::scheduled_ipc::lock_writes();
     let worker = {
         let fake = Arc::clone(&fake);
-        std::thread::spawn(move || correct_at_startup(fake.as_ref(), Some(Path::new(CLI))))
+        std::thread::spawn(move || correct_at_startup(fake.as_ref(), Some(Path::new(CLI)), &tasks))
     };
     std::thread::sleep(std::time::Duration::from_millis(300));
     assert!(

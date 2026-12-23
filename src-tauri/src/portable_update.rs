@@ -4,9 +4,10 @@
 //! network path of the app), checked against the updater's public key embedded in
 //! `tauri.conf.json` with the release's `.sig`, and the three executables are unpacked into
 //! `<portable>\update\`. Nothing next to the running executables changes then. At the next start,
-//! before any window or single-instance check, [`apply_staged`] swaps the executables: each one is
-//! renamed to `.old` and the new one moved in; if any step fails, every rename is undone and the
-//! old executables stay. The `update\` folder is removed either way.
+//! before any window or single-instance check, [`apply_staged`] swaps the executables one by one:
+//! each one is renamed to `.old` and the new one moved in; if any step fails, every rename is
+//! undone and the old executables stay. If the process dies halfway, the next start finishes or
+//! undoes the swap. Then the `update\` folder is removed.
 
 use std::io::{self, Read};
 use std::path::{Path, PathBuf};
@@ -18,8 +19,13 @@ use minisign_verify::{PublicKey, Signature};
 pub const UPDATE_DIR: &str = "update";
 /// Written last when staging, with the version: an update without it is incomplete.
 pub const READY_FILE: &str = "ready";
-/// The executables the portable zip carries and the swap replaces.
-pub const EXECUTABLES: [&str; 3] = ["Spacewise.exe", "spacewise-cli.exe", "spacewise-helper.exe"];
+/// What `ready` is renamed to when the swap starts: with it, some executables may be moved already.
+const SWAPPING_FILE: &str = "swapping";
+/// The executable the person starts.
+const APP_EXE: &str = "Spacewise.exe";
+/// The executables the portable zip carries and the swap replaces, in the order of the swap: the
+/// one the person starts goes last, so a cut leaves something to start in all but one instant.
+pub const EXECUTABLES: [&str; 3] = ["spacewise-cli.exe", "spacewise-helper.exe", APP_EXE];
 /// Suffix of the replaced executables, removed at the following start.
 const OLD_SUFFIX: &str = ".old";
 /// Largest executable accepted from the zip.
@@ -82,6 +88,12 @@ fn comment_field<'a>(trusted_comment: &'a str, name: &str) -> Option<&'a str> {
         .find_map(|field| field.strip_prefix(name))
 }
 
+/// Name of the installer of a release, as the bundler and `release.yml` build it.
+#[must_use]
+pub fn installer_name(version: &str) -> String {
+    format!("Spacewise_{version}_x64-setup.exe")
+}
+
 /// Checks `bytes` against `signature_b64` (the base64 text of the release's `.sig`, as the
 /// manifest carries it) with `pubkey_b64` (the base64 text of `tauri.conf.json`). Then, and only
 /// then, the trusted comment must name this very zip (`file:`) and, when it records one, this
@@ -95,6 +107,42 @@ pub fn verify_package(
     pubkey_b64: &str,
     version: &str,
 ) -> Result<(), PortableUpdateError> {
+    verify_named(
+        bytes,
+        signature_b64,
+        pubkey_b64,
+        &zip_name(version),
+        version,
+    )
+}
+
+/// [`verify_package`] for the installer of the installed build: `latest.json` is not signed, so an
+/// older installer with its own valid signature could be announced as a newer version (REQ-028).
+///
+/// # Errors
+/// As [`verify_package`].
+pub fn verify_installer(
+    bytes: &[u8],
+    signature_b64: &str,
+    pubkey_b64: &str,
+    version: &str,
+) -> Result<(), PortableUpdateError> {
+    verify_named(
+        bytes,
+        signature_b64,
+        pubkey_b64,
+        &installer_name(version),
+        version,
+    )
+}
+
+fn verify_named(
+    bytes: &[u8],
+    signature_b64: &str,
+    pubkey_b64: &str,
+    file_name: &str,
+    version: &str,
+) -> Result<(), PortableUpdateError> {
     let key_text = decode_text(pubkey_b64).ok_or(PortableUpdateError::BadKey)?;
     let key = PublicKey::decode(&key_text).map_err(|_| PortableUpdateError::BadKey)?;
     let sig_text = decode_text(signature_b64)
@@ -105,7 +153,7 @@ pub fn verify_package(
     key.verify(bytes, &signature, true)
         .map_err(|e| PortableUpdateError::BadSignature(e.to_string()))?;
     let comment = signature.trusted_comment();
-    if comment_field(comment, "file:") != Some(zip_name(version).as_str()) {
+    if comment_field(comment, "file:") != Some(file_name) {
         return Err(PortableUpdateError::WrongPackage);
     }
     if let Some(signed) = comment_field(comment, "version:")
@@ -217,7 +265,7 @@ impl SwapFs for SystemSwapFs {
 /// What [`apply_staged`] did.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ApplyOutcome {
-    /// No staged update.
+    /// No staged update, or only the rest of one that this process already belongs to.
     Nothing,
     /// The executables were replaced by this version.
     Applied(String),
@@ -246,30 +294,60 @@ pub fn remove_old(fs: &dyn SwapFs, exe_dir: &Path) {
 }
 
 /// Swaps the executables with the staged ones, all or nothing. Called at start-up, before any
-/// window, only in the portable build.
+/// window, only in the portable build. A swap that an earlier process left half done (it died) is
+/// finished here, or undone if it cannot be (REQ-033 of the 0.8.1 review).
 pub fn apply_staged(fs: &dyn SwapFs, exe_dir: &Path) -> ApplyOutcome {
     let dir = exe_dir.join(UPDATE_DIR);
     if !fs.exists(&dir) {
         remove_old(fs, exe_dir);
         return ApplyOutcome::Nothing;
     }
+    let started = fs.read_to_string(&dir.join(SWAPPING_FILE));
     let ready = fs.read_to_string(&dir.join(READY_FILE));
+    // 0.8.1 and earlier left no `swapping`: an executable moved out and not back in says it.
+    let half_done = started.is_some()
+        || ready.is_some()
+            && EXECUTABLES.iter().any(|name| {
+                let current = exe_dir.join(name);
+                !fs.exists(&current) && fs.exists(&old_name(&current))
+            });
     let complete = EXECUTABLES.iter().all(|n| fs.exists(&dir.join(n)));
-    let Some(version) = ready.map(|v| v.trim().to_owned()).filter(|_| complete) else {
+    let Some(version) = started
+        .or(ready)
+        .map(|v| v.trim().to_owned())
+        .filter(|_| complete || half_done)
+    else {
         let _ = fs.remove_dir_all(&dir);
         return ApplyOutcome::Discarded;
     };
     if staged_by_someone_else(fs, exe_dir, &dir) {
         tracing::warn!("la actualización preparada admite escritura de otras cuentas; se descarta");
-        let _ = fs.remove_dir_all(&dir);
+        if restore_missing(fs, exe_dir) {
+            let _ = fs.remove_dir_all(&dir);
+        }
         return ApplyOutcome::Discarded;
     }
-    remove_old(fs, exe_dir);
-    let outcome = match swap(fs, exe_dir, &dir) {
-        Ok(()) => ApplyOutcome::Applied(version),
+    // Gone from `update\` only when an earlier start moved it in: this process is already the new
+    // one, and starting it again would lead nowhere.
+    let relaunch = fs.exists(&dir.join(APP_EXE));
+    let result = if half_done {
+        Ok(())
+    } else {
+        remove_old(fs, exe_dir);
+        fs.rename(&dir.join(READY_FILE), &dir.join(SWAPPING_FILE))
+    }
+    .and_then(|()| swap(fs, exe_dir, &dir));
+    let outcome = match result {
+        Ok(()) if relaunch => ApplyOutcome::Applied(version),
+        Ok(()) => ApplyOutcome::Nothing,
         Err(error) => {
             tracing::warn!(%error, "no se pudo aplicar la actualización portable; se mantiene la versión actual");
-            ApplyOutcome::RolledBack(error.to_string())
+            let outcome = ApplyOutcome::RolledBack(error.to_string());
+            if !undo(fs, exe_dir, &dir) {
+                // Something is still missing: `update\` stays and the next start tries again.
+                return outcome;
+            }
+            outcome
         }
     };
     if let Err(error) = fs.remove_dir_all(&dir) {
@@ -287,40 +365,58 @@ fn staged_by_someone_else(fs: &dyn SwapFs, exe_dir: &Path, staged: &Path) -> boo
         && !(fs.closed_to_others(staged)
             && EXECUTABLES
                 .iter()
-                .all(|name| fs.closed_to_others(&staged.join(name))))
+                .map(|name| staged.join(name))
+                .all(|path| !fs.exists(&path) || fs.closed_to_others(&path)))
 }
 
+/// Moves the executables one by one, the main one last. An executable that is no longer in
+/// `staged` was moved in by an earlier start.
 fn swap(fs: &dyn SwapFs, exe_dir: &Path, staged: &Path) -> io::Result<()> {
-    let mut moved_out: Vec<PathBuf> = Vec::new();
-    let mut moved_in: Vec<PathBuf> = Vec::new();
-    let result = (|| {
-        for name in EXECUTABLES {
-            let current = exe_dir.join(name);
-            if fs.exists(&current) {
-                fs.rename(&current, &old_name(&current))?;
-                moved_out.push(current);
-            }
+    for name in EXECUTABLES {
+        let (current, new) = (exe_dir.join(name), staged.join(name));
+        if !fs.exists(&new) && fs.exists(&current) {
+            continue;
         }
-        for name in EXECUTABLES {
-            let current = exe_dir.join(name);
-            fs.rename(&staged.join(name), &current)?;
-            moved_in.push(current);
+        if fs.exists(&current) {
+            fs.rename(&current, &old_name(&current))?;
         }
-        Ok(())
-    })();
-    if result.is_err() {
-        for (current, name) in moved_in.iter().zip(EXECUTABLES) {
-            if let Err(error) = fs.rename(current, &staged.join(name)) {
-                tracing::error!(%error, "no se pudo deshacer un cambio de ejecutable");
-            }
-        }
-        for current in &moved_out {
-            if let Err(error) = fs.rename(&old_name(current), current) {
-                tracing::error!(%error, "no se pudo restaurar un ejecutable");
-            }
+        fs.rename(&new, &current)?;
+    }
+    Ok(())
+}
+
+/// Puts the old executables back, from what the folders hold. A new one that replaced nothing
+/// stays: there is no old one to put back. Returns whether none is missing.
+fn undo(fs: &dyn SwapFs, exe_dir: &Path, staged: &Path) -> bool {
+    for name in EXECUTABLES {
+        let (current, new) = (exe_dir.join(name), staged.join(name));
+        if !fs.exists(&new)
+            && fs.exists(&current)
+            && fs.exists(&old_name(&current))
+            && let Err(error) = fs.rename(&current, &new)
+        {
+            tracing::error!(%error, "no se pudo deshacer un cambio de ejecutable");
         }
     }
-    result
+    restore_missing(fs, exe_dir)
+}
+
+/// Brings back from `.old` every executable that is missing. Returns whether all of them that
+/// have a `.old` are in place.
+fn restore_missing(fs: &dyn SwapFs, exe_dir: &Path) -> bool {
+    let mut all = true;
+    for name in EXECUTABLES {
+        let current = exe_dir.join(name);
+        let old = old_name(&current);
+        if !fs.exists(&current)
+            && fs.exists(&old)
+            && let Err(error) = fs.rename(&old, &current)
+        {
+            tracing::error!(%error, "no se pudo restaurar un ejecutable");
+            all = false;
+        }
+    }
+    all
 }
 
 /// Start-up step of a portable copy: applies a staged update and, when the executables were
@@ -332,7 +428,7 @@ pub fn apply_at_start() {
     }
     let Some(dir) = exe_dir() else { return };
     if let ApplyOutcome::Applied(version) = apply_staged(&SystemSwapFs, &dir) {
-        let relaunch = std::process::Command::new(dir.join(EXECUTABLES[0]))
+        let relaunch = std::process::Command::new(dir.join(APP_EXE))
             .args(std::env::args_os().skip(1))
             .spawn();
         match relaunch {
@@ -360,6 +456,34 @@ mod tests {
     const SIG_A_OLD_VERSION: &str = "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVTK3ZPeVMrOEhpbld4WlBqL2kvck1HdGh1dTdCNzNtRjJKYlRyU1J6NkhJZlc1UVY0WndTT2RzT2p5V0g1QjZKWDZ1K0hDYzJyNU5KbkNtbHAxbm54NGpsdnlGUmZkcmdrPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzY1NTAwMDAwCWZpbGU6U3BhY2V3aXNlLTAuMy4wLXBvcnRhYmxlLXg2NC56aXAJdmVyc2lvbjowLjIuMQpranVCQzg5di9PSFVhdWhLWDkvbUcrNTE5MjVYTWhBbGxVY25PbmtkYWltV3ppN3pIZU5tbkpobkV6WlBXR05IdFh6UkZwNXlsVTNxdTdUeG1Wb2lDUT09Cg==";
     const SIG_B: &str = "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVTWTRpc1FzaE80M3FzQ21xaWI1aC9DNTFhZVIrclFqajhsRGlFWElRREFUMWtodU5jeVpoZzRMUno2U2JQTzhBdTNOOVZpVjJNUXh1UC9RdFFHcXZ5VGlqR1cvQ0tKOEFzPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzY1NTAwMDAwCWZpbGU6U3BhY2V3aXNlLTAuMy4wLXBvcnRhYmxlLXg2NC56aXAKazVNU1pXL2t6R3J4cTdXOXh5dmF5cUNhUmplcDFVbk1uVlpWQXpEODE2UDdVSHpnTzlwMlJJbm1qUDFyS29ONlU1MFBWWVNrQUZEZGJHNnY3OEZjQnc9PQo=";
     const SIG_B_AS_A: &str = "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVTK3ZPeVMrOEhpbmFzQ21xaWI1aC9DNTFhZVIrclFqajhsRGlFWElRREFUMWtodU5jeVpoZzRMUno2U2JQTzhBdTNOOVZpVjJNUXh1UC9RdFFHcXZ5VGlqR1cvQ0tKOEFzPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzY1NTAwMDAwCWZpbGU6U3BhY2V3aXNlLTAuMy4wLXBvcnRhYmxlLXg2NC56aXAKazVNU1pXL2t6R3J4cTdXOXh5dmF5cUNhUmplcDFVbk1uVlpWQXpEODE2UDdVSHpnTzlwMlJJbm1qUDFyS29ONlU1MFBWWVNrQUZEZGJHNnY3OEZjQnc9PQo=";
+
+    // Signed with another throwaway key: a comment with `version:9.9.9` and no `file:`.
+    const PUBKEY_C: &str = "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IEFDOEU4OEIzRDAyNzY5OUEKUldTc2pvaXowQ2RwbW5laVZKTVJQWXJ6eU9uQmF4NmNlbUhrblUvRzJiVVcxWFVic2pEWmJUS1kK";
+    const SIG_C_NO_FILE: &str = "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVTc2pvaXowQ2RwbWk1L3ZMRk9KYzB2eEI5bVRKNmlscHdJYzdaN21VQ2pvdjUrWHhFNklKY0FsMmY4bGJFS2tsZUNDQmIwNWkyTmFlcWtUMEY0d09kSkF6ZTJoU3U2TEFrPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzY1NTAwMDAwCXZlcnNpb246OS45LjkKNm1UTW5UK3kvU0JNVkhIYmw2MGdTTG1WdVdaMm5nQ3l0TTQyNEtTa013a3R5Qm03bUFXYW8xQjltd2JqdzlmUEJHOXNrclh2d096RUNyVFd4OVo0Q1E9PQo=";
+
+    /// REQ-028 of the 0.8.1 review: the published signatures (`file:`, no `version:`) are accepted
+    /// for the version they name; an older installer announced as a newer one is refused, and so
+    /// is the signature of the zip or one that names no file.
+    #[test]
+    fn an_installer_must_be_signed_with_the_name_of_its_version() {
+        let check = |sig, key, version| verify_installer(DATA, sig, key, version);
+        assert_eq!(check(SIG_A_OTHER_FILE, PUBKEY_A, "0.3.0"), Ok(()));
+        for (sig, key, version) in [
+            (SIG_A_OTHER_FILE, PUBKEY_A, "9.9.9"),
+            (SIG_A, PUBKEY_A, "0.3.0"),
+            (SIG_C_NO_FILE, PUBKEY_C, "9.9.9"),
+        ] {
+            assert_eq!(
+                check(sig, key, version),
+                Err(PortableUpdateError::WrongPackage),
+                "{version}"
+            );
+        }
+        assert!(matches!(
+            verify_installer(b"other bytes", SIG_A_OTHER_FILE, PUBKEY_A, "0.3.0"),
+            Err(PortableUpdateError::BadSignature(_))
+        ));
+    }
 
     /// REQ-101: a valid signature of this zip is accepted.
     #[test]
@@ -496,6 +620,8 @@ mod tests {
         fail_on: Option<u32>,
         /// Paths that other accounts can write; everything else is closed.
         open: Vec<PathBuf>,
+        /// The process dies right after this rename (a panic the test catches).
+        dies_after: Option<u32>,
     }
 
     impl MemFs {
@@ -510,6 +636,7 @@ mod tests {
                 renames: RefCell::new(0),
                 fail_on,
                 open: Vec::new(),
+                dies_after: None,
             }
         }
         fn open_to_others(mut self, paths: &[&str]) -> Self {
@@ -539,6 +666,10 @@ mod tests {
                 .remove(from)
                 .ok_or_else(|| io::Error::other("missing"))?;
             self.files.borrow_mut().insert(to.to_path_buf(), content);
+            assert!(
+                Some(*self.renames.borrow()) != self.dies_after,
+                "the process dies here"
+            );
             Ok(())
         }
         fn remove_file(&self, path: &Path) -> io::Result<()> {
@@ -634,11 +765,124 @@ mod tests {
         );
     }
 
+    /// The three executables, or `None` for a missing one.
+    fn installed(fs: &MemFs) -> [Option<String>; 3] {
+        [
+            fs.get(r"P\Spacewise.exe"),
+            fs.get(r"P\spacewise-cli.exe"),
+            fs.get(r"P\spacewise-helper.exe"),
+        ]
+    }
+
+    fn version(prefix: &str) -> [Option<String>; 3] {
+        ["app", "cli", "helper"].map(|name| Some(format!("{prefix} {name}")))
+    }
+
+    /// Runs a start that dies right after rename `at`, and leaves the files as they were then.
+    fn die_after(fs: &mut MemFs, at: u32) -> bool {
+        *fs.renames.borrow_mut() = 0;
+        fs.fail_on = None;
+        fs.dies_after = Some(at);
+        let died = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            apply_staged(fs, Path::new("P"))
+        }))
+        .is_err();
+        fs.dies_after = None;
+        *fs.renames.borrow_mut() = 0;
+        died
+    }
+
+    /// REQ-033 of the 0.8.1 review: whatever the rename after which the process dies, the next
+    /// start leaves the three executables of one version and no `update\`.
+    #[test]
+    fn a_swap_cut_after_any_rename_is_finished_by_the_next_start() {
+        let mut at = 0;
+        loop {
+            at += 1;
+            let mut fs = MemFs::with(&STAGED, None);
+            if !die_after(&mut fs, at) {
+                break;
+            }
+            let app_was_new = fs.get(r"P\Spacewise.exe").as_deref() == Some("new app");
+            let outcome = apply_staged(&fs, Path::new("P"));
+            assert_eq!(installed(&fs), version("new"), "{at}");
+            assert!(!fs.exists(Path::new(r"P\update")), "{at}");
+            // Started again only when this process is not the new one yet: never in a loop.
+            let expected = if app_was_new {
+                ApplyOutcome::Nothing
+            } else {
+                ApplyOutcome::Applied("0.3.0".to_owned())
+            };
+            assert_eq!(outcome, expected, "{at}");
+            assert_eq!(
+                apply_staged(&fs, Path::new("P")),
+                ApplyOutcome::Nothing,
+                "{at}"
+            );
+        }
+        assert!(at > 6, "only {at} renames were tried");
+    }
+
+    /// The main executable goes last: until the very end the old one is still there to start.
+    #[test]
+    fn the_main_executable_is_the_last_one_swapped() {
+        for at in 1..=5 {
+            let mut fs = MemFs::with(&STAGED, None);
+            assert!(die_after(&mut fs, at));
+            assert_eq!(
+                fs.get(r"P\Spacewise.exe").as_deref(),
+                Some("old app"),
+                "{at}"
+            );
+        }
+    }
+
+    /// A cut swap that cannot be finished either is undone: the three old executables are back.
+    #[test]
+    fn a_cut_swap_that_fails_again_is_undone() {
+        for at in 1..=6 {
+            for fail_on in 1..=6 {
+                let mut fs = MemFs::with(&STAGED, None);
+                assert!(die_after(&mut fs, at));
+                fs.fail_on = Some(fail_on);
+                let outcome = apply_staged(&fs, Path::new("P"));
+                let expected = match outcome {
+                    ApplyOutcome::Applied(_) => version("new"),
+                    ApplyOutcome::RolledBack(_) => version("old"),
+                    other => panic!("{at}/{fail_on}: {other:?}"),
+                };
+                assert_eq!(installed(&fs), expected, "{at}/{fail_on}");
+                assert!(!fs.exists(Path::new(r"P\update")), "{at}/{fail_on}");
+            }
+        }
+    }
+
+    /// 0.8.1 moved the three old executables out first and the new main one in first: a cut
+    /// there started the new app without the others, and dropped them with `update\`.
+    #[test]
+    fn a_swap_cut_by_an_earlier_version_is_finished_too() {
+        let fs = MemFs::with(
+            &[
+                (r"P\Spacewise.exe", "new app"),
+                (r"P\Spacewise.exe.old", "old app"),
+                (r"P\spacewise-cli.exe.old", "old cli"),
+                (r"P\spacewise-helper.exe.old", "old helper"),
+                (r"P\update\spacewise-cli.exe", "new cli"),
+                (r"P\update\spacewise-helper.exe", "new helper"),
+                (r"P\update\ready", "0.3.0"),
+            ],
+            None,
+        );
+        assert_eq!(apply_staged(&fs, Path::new("P")), ApplyOutcome::Nothing);
+        assert_eq!(installed(&fs), version("new"));
+        assert!(!fs.exists(Path::new(r"P\update")));
+    }
+
     /// REQ-101: a failure at any step of the swap leaves the old executables in place.
     #[test]
     fn req101_swap_failure_keeps_the_old_executables() {
-        // Renames: 1-3 old ones out, 4-6 new ones in.
-        for fail_on in 1..=6 {
+        // Renames: the mark of the start, then out and in for each executable.
+        for fail_on in 1..=7 {
             let fs = MemFs::with(&STAGED, Some(fail_on));
             let outcome = apply_staged(&fs, Path::new("P"));
             assert!(

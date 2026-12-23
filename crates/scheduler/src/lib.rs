@@ -24,5 +24,5 @@ pub use portable::{cli_is_missing, validate_portable_cli_path};
 pub use real::{ComTaskScheduler, TEST_FOLDER_PREFIX};
 pub use scheduler::{
     PathCorrection, RemoveReport, SPACEWISE_FOLDER, TaskEntry, TaskScheduler, correct_cli_paths,
-    remove_all,
+    paths_equal, remove_own,
 };

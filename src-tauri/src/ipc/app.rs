@@ -7,6 +7,7 @@ use super::error::{IpcError, IpcResult};
 use super::scan::RecommendationsChangedEvent;
 use super::validate;
 use crate::data_dir::DataMode;
+use crate::scheduled_ipc;
 use crate::settings::{self, Settings, SettingsError};
 use crate::state::AppState;
 
@@ -314,8 +315,8 @@ struct TasksOutcome {
     failed: Vec<String>,
 }
 
-/// Removes the tasks of the current user's `\Spacewise\<SID>\` folder through the same
-/// `remove_all` as `spacewise-cli tasks remove-all`. A failure never stops the deletion of the
+/// Removes the tasks of this copy from the user's `\Spacewise\<SID>\` folder through the same
+/// `remove_own` as `spacewise-cli tasks remove-all`. A failure never stops the deletion of the
 /// data: it is returned so the UI can report it.
 fn remove_user_tasks(state: &AppState) -> TasksOutcome {
     // The portable build removes only the tasks that run its own CLI (REQ-100): the folder may
@@ -323,7 +324,12 @@ fn remove_user_tasks(state: &AppState) -> TasksOutcome {
     if state.data_dir.mode() == DataMode::Portable {
         return remove_portable_tasks(state);
     }
-    match spacewise_scheduler::remove_all(state.scheduler.as_ref()) {
+    // Nor does the installed one remove the tasks of a portable copy (REQ-018 of the 0.8.1 review).
+    match spacewise_scheduler::remove_own(
+        state.scheduler.as_ref(),
+        scheduled_ipc::own_cli(state).as_deref(),
+        &scheduled_ipc::owned_ids(state),
+    ) {
         Ok(report) => TasksOutcome {
             removed: report.deleted as u64,
             failed: report

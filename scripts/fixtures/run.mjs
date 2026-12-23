@@ -56,6 +56,7 @@ const cases = [
   ['check-nsis-exec.mjs', 'nsis-exec/bad-data-update', 1],
   ['check-nsis-exec.mjs', 'nsis-exec/bad-data-recursive', 1],
   ['check-nsis-exec.mjs', 'nsis-exec/bad-tasks-hook', 1],
+  ['check-nsis-exec.mjs', 'nsis-exec/bad-wait-missing', 1],
 ];
 
 // Nombre de usuario ficticio: los checks lo leen del entorno y no debe aparecer en los ficheros.

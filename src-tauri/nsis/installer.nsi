@@ -553,6 +553,10 @@ Section Uninstall
     ExecWait '"$INSTDIR\spacewise-cli.exe" tasks remove-all' $0
     ; Exit 1 is a warning (some task could not be removed), not an error.
     DetailPrint "spacewise-cli tasks remove-all exit code: $0"
+    ; A task may have started while the "close the app" question waited: wait again, now that no new
+    ; one can start, so "data clear" finds the cleanup lock free and the CLI can be deleted.
+    ExecWait '"$INSTDIR\spacewise-cli.exe" wait-idle --timeout 60 --kill-on-timeout' $0
+    DetailPrint "spacewise-cli wait-idle exit code: $0"
   ${EndIf}
 
   ; REQ-030: with "delete app data" checked, the installed CLI also empties %LOCALAPPDATA%\Spacewise

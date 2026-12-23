@@ -11,6 +11,8 @@
 // Las tareas programadas se quitan (`tasks remove-all`) también ahí, después de
 // `CheckIfAppIsRunning` (cancelar ese diálogo no puede dejar la app sin sus tareas), antes de
 // `data clear` y fuera del modo actualización; ningún gancho `.nsh` las quita.
+// Entre ambas se repite `wait-idle`: una tarea pudo arrancar mientras ese diálogo esperaba, y ya
+// sin tareas no puede arrancar otra.
 // Uso: node scripts/check-nsis-exec.mjs [directorioRaiz]
 // Salida: 0 si todo está bien, 1 si hay algún fallo, 2 si el uso es incorrecto.
 
@@ -91,6 +93,16 @@ function dataClearFindings(rel, lines) {
       out.push(`${rel}: tasks remove-all exige $UpdateMode <> 1`);
     }
   }
+  const waitAgain = section.findIndex(
+    (l, i) =>
+      i > tasks &&
+      /ExecWait\s.*\$INSTDIR\\spacewise-cli\.exe"?\s+wait-idle\b.*--kill-on-timeout/i.test(l),
+  );
+  if (tasks >= 0 && waitAgain < 0) {
+    out.push(`${rel}: falta repetir "wait-idle" después de tasks remove-all`);
+  } else if (waitAgain >= 0 && !notUpdating.test(guardsAt(waitAgain))) {
+    out.push(`${rel}: la segunda espera wait-idle exige $UpdateMode <> 1`);
+  }
   const call = section.findIndex((l) =>
     /ExecWait\s.*\$INSTDIR\\spacewise-cli\.exe"?\s+data\s+clear\s+--yes\b/i.test(l),
   );
@@ -101,6 +113,7 @@ function dataClearFindings(rel, lines) {
   const removed = section.findIndex((l) => /^\s*Delete\s.*spacewise-cli\.exe/i.test(l));
   if (running < 0 || call < running) out.push(`${rel}: data clear va antes de CheckIfAppIsRunning`);
   if (tasks > call) out.push(`${rel}: tasks remove-all va después de data clear`);
+  if (waitAgain > call) out.push(`${rel}: la segunda espera wait-idle va después de data clear`);
   if (removed >= 0 && call > removed) out.push(`${rel}: data clear va después de borrar el CLI`);
   const guards = guardsAt(call);
   if (!/\$DeleteAppDataCheckboxState\s*=\s*1/.test(guards) || !notUpdating.test(guards)) {

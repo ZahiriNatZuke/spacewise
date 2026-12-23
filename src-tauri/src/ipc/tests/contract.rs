@@ -57,7 +57,7 @@ use crate::scheduled_ipc::{
     ApprovalDto, ScheduleDto, ScheduledDto, ScheduledInput, StaleTasksDto, WeekdayDto,
 };
 use crate::settings::Settings;
-use crate::updater_ipc::{UpdateInfoDto, UpdateStatus};
+use crate::updater_ipc::{UpdateInfoDto, UpdatePhase, UpdateProgressEvent, UpdateStatus};
 
 const UPDATE_VAR: &str = "SPACEWISE_UPDATE_CONTRACT";
 /// Never a real path: the example user of every fixture.
@@ -853,6 +853,19 @@ fn cases() -> Vec<Case> {
                 finished: Some(item(true)),
             },
         ),
+        case(
+            "update_progress_event",
+            &UpdateProgressEvent {
+                phase: UpdatePhase::Downloading,
+                received: 1024,
+                total: Some(4096),
+            },
+            Some(&UpdateProgressEvent {
+                phase: UpdatePhase::Installing,
+                received: 4096,
+                total: None,
+            }),
+        ),
         plain(
             "cleanup_output_event",
             &CleanupOutputEvent {
@@ -1153,7 +1166,9 @@ fn cases() -> Vec<Case> {
                 "task_mode": variants!(TaskMode => TaskMode::ScanOnly, TaskMode::Clean),
                 "task_outcome": variants!(TaskOutcome => TaskOutcome::Scanned,
                     TaskOutcome::Cleaned, TaskOutcome::Skipped, TaskOutcome::Invalid,
-                    TaskOutcome::Failed),
+                    TaskOutcome::Failed, TaskOutcome::Started),
+                "update_phase": variants!(UpdatePhase => UpdatePhase::Downloading,
+                    UpdatePhase::Installing),
                 "item_result": item_results().iter().map(token_root).collect::<Vec<_>>(),
                 "item_result_in_recycle_bin": in_recycle_bin_tokens(),
             }),

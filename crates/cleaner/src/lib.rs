@@ -14,6 +14,7 @@ pub mod env;
 pub mod ffi;
 pub mod language;
 pub mod live;
+pub mod local_data;
 pub mod lock;
 pub mod manual;
 pub mod oplog;

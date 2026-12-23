@@ -637,6 +637,7 @@
       "why": {
         "protected": "protégé : non supprimé",
         "excluded": "exclu par vous : non supprimé",
+        "recent": "utilisé au cours des dernières 24 heures : non supprimé",
         "cloud": "uniquement dans le cloud : n’occupe pas de place ici",
         "unreadable": "n’a pas pu être lu",
         "shared": "partagé avec un autre dossier : le supprimer ne libère rien",
@@ -817,6 +818,8 @@
       "skipped": "Ne s’est pas exécuté",
       "invalid": "La tâche n’était pas valide",
       "failed": "Échec",
+      "started": "En cours",
+      "interrupted": "Interrompue",
       "foundBytes": "{size} pourraient être libérés",
       "movedBytes": "{size} vers la Corbeille ({done} sur {total} éléments, {skipped} ignorés)",
       "reason": "Raison :",

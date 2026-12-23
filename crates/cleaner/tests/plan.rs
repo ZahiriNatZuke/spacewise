@@ -80,6 +80,7 @@ fn candidate(rule: &str, path: &Path, size: u64, method: Method, permanent: bool
         protected_inside: false,
         protected_entries: Vec::new(),
         excluded_entries: Vec::new(),
+        recent_entries: Vec::new(),
         nested_in: None,
     }
 }

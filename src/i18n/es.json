@@ -637,6 +637,7 @@
       "why": {
         "protected": "protegido: no se borra",
         "excluded": "excluido por ti: no se borra",
+        "recent": "usado en las últimas 24 horas: no se borra",
         "cloud": "solo está en la nube: no ocupa aquí",
         "unreadable": "no se pudo leer",
         "shared": "compartido con otra carpeta: borrarlo no libera espacio",
@@ -817,6 +818,8 @@
       "skipped": "No se ejecutó",
       "invalid": "La tarea no era válida",
       "failed": "Falló",
+      "started": "En curso",
+      "interrupted": "Interrumpida",
       "foundBytes": "{size} se podrían liberar",
       "movedBytes": "{size} a la Papelera ({done} de {total} elementos, {skipped} saltados)",
       "reason": "Motivo:",

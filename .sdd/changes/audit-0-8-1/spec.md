@@ -13,27 +13,27 @@ está en `findings/<parte>.md`; aquí cada requisito cita su clave.
 
 ### Qué se borra (motor de limpieza y reglas)
 
-- **REQ-001** — Un candidato que limpia una herramienta externa y tiene dentro entradas excluidas o protegidas no entra en el plan, ni en la app ni en `spacewise-cli`, y sale con su motivo.
+- **REQ-001** — Un candidato que limpia una herramienta externa y tiene dentro entradas excluidas o protegidas no entra en el plan, ni en la app ni en `spacewise-cli`, y sale con su motivo: `excluded_inside` si es por una exclusión de la persona, `protected_inside` si es por una zona protegida.
   - Request: «solucionar todo lo que hayas encontrado» (DELETE-1)
-  - Verify: test candidato `nuget-cache` con exclusión interior: fuera del plan en `src-tauri` y en `crates/cli`
+  - Verify: test candidato `nuget-cache` con exclusión interior y otro con entrada protegida interior: fuera del plan, cada uno con su motivo, en `src-tauri` y en `crates/cli`; cmd en T11, contar en esta PC cuántas cachés de herramientas quedan fuera por `protected_inside`
 - **REQ-002** — Mandar un duplicado a la Papelera se salta con `KeptCopyMissing` si la copia que se queda cambió de tamaño o de fecha de escritura desde la búsqueda.
   - Request: «solucionar todo lo que hayas encontrado» (DELETE-2)
   - Verify: test `crates/cleaner/tests/dupes.rs`: reescribir la copia conservada
-- **REQ-003** — La regla `user-temp` conserva las entradas de primer nivel de `%TEMP%` modificadas en las últimas 24 h, en la estimación, en la simulación y al ejecutar, y las cuenta como conservadas.
+- **REQ-003** — La regla `user-temp` conserva cada entrada de primer nivel de `%TEMP%` que sea reciente y la cuenta como conservada, en la estimación, en la simulación, en la lista de archivos (motivo `recent`) y al ejecutar, donde se vuelve a mirar. Reciente: la mayor entre su fecha de creación y de escritura cae en las últimas 24 h o en el futuro; en una carpeta, también si lo es cualquier cosa de dentro; y siempre que no se pueda leer la fecha.
   - Request: «solucionar todo lo que hayas encontrado» (DELETE-5)
-  - Verify: test un fichero de ahora se queda y otro de hace dos días sale, a la Papelera y en borrado definitivo
+  - Verify: test un fichero de ahora, un fichero creado ahora con fecha de escritura antigua, y una carpeta antigua con un fichero nuevo tres niveles abajo se quedan; un fichero y una carpeta de hace dos días salen; por Papelera y por borrado definitivo, y un error de lectura conserva
 - **REQ-004** — El freno de una tarea desatendida usa como referencia el mayor entre la mediana y lo aprobado en la vista previa vigente.
   - Request: «solucionar todo lo que hayas encontrado» (DELETE-3)
   - Verify: test `unattended.rs` con historial de 200 MB y vista previa de 1,5 GB: no se frena
 - **REQ-005** — «Liberar espacio» de la nube lista cada carpeta una sola vez por pasada.
   - Request: «solucionar todo lo que hayas encontrado» (DELETE-4)
   - Verify: test `PlaceholderFs` que cuenta listados: como mucho uno por carpeta y pasada
-- **REQ-006** — La regla de descargas de Steam solo propone `steamapps\downloading\<appid>` cuando no existe `steamapps\appmanifest_<appid>.acf`.
+- **REQ-006** — La regla de descargas de Steam solo propone `steamapps\downloading\<appid>` cuando `<appid>` es numérico, `steamapps` se pudo leer y no existe `steamapps\appmanifest_<appid>.acf`; el manifiesto se vuelve a mirar al ejecutar.
   - Request: «solucionar todo lo que hayas encontrado» (DELETE-6)
-  - Verify: test con y sin manifiesto
-- **REQ-007** — `Code\User\workspaceStorage` es `revisar` y no `regenerates`; la regla de Teams solo alcanza subcarpetas de caché; la de JetBrains solo `caches`, `index`, `log`, `tmp` y `jcef_cache`.
+  - Verify: test con y sin manifiesto, carpeta no numérica, `steamapps` ilegible, y manifiesto que aparece entre el análisis y la limpieza
+- **REQ-007** — `vscode-cache` sigue siendo `seguro` pero ya no alcanza `Code\User\workspaceStorage`, que pasa a una regla nueva `vscode-workspace-storage` (`revisar`, no `regenerates`); la regla de Teams solo alcanza subcarpetas de caché; la de JetBrains solo `caches`, `index`, `log`, `tmp` y `jcef_cache`. Ningún id de regla existente cambia de riesgo ni de método.
   - Request: «solucionar todo lo que hayas encontrado» (DELETE-7)
-  - Verify: test del seed: riesgo, `regenerates` y patrones de las tres reglas; `LocalHistory` no coincide
+  - Verify: test del seed: riesgo, `regenerates` y patrones de las cuatro reglas; `LocalHistory` no coincide; un `tasks.json` de la 0.8.1 con `vscode-cache` aprobada se carga entero
 - **REQ-008** — Un candidato que ya no existe o cuya ruta pasa de 260 caracteres no tumba la vista previa: el primero sale en `skipped` con su motivo y el resto se puede limpiar.
   - Request: «solucionar todo lo que hayas encontrado» (DELETE-8)
   - Verify: test borrar un candidato tras el análisis; ruta larga con prefijo
@@ -43,15 +43,15 @@ está en `findings/<parte>.md`; aquí cada requisito cita su clave.
 
 ### Herramientas externas
 
-- **REQ-010** — Un `pnpm.exe` autónomo cuya versión tiene lista de paquete en la tabla solo sale verificado si los ficheros de su carpeta coinciden con ella, y una aprobación manual deja de valer si cambia un fichero de `dist`.
+- **REQ-010** — Un `pnpm.exe` autónomo cuya versión tiene lista de paquete en la tabla solo sale verificado si `pnpm.exe`, los ficheros de esa lista y todo `dist\**` coinciden con ella (lo demás de la carpeta, como `store\` u otros ejecutables, no se lee ni se retiene), y una aprobación manual deja de valer si cambia un fichero de `dist`.
   - Request: «solucionar todo lo que hayas encontrado» (TOOLS-1)
-  - Verify: test `pnpm.exe` conocido con `dist/pnpm.mjs` cambiado: no verificado y sin aprobación
+  - Verify: test `pnpm.exe` conocido con `dist/pnpm.mjs` cambiado: no verificado y sin aprobación; con `store\` y otros ejecutables al lado: verificado y sin leerlos
 - **REQ-011** — «Detener» durante la verificación impide que la herramienta arranque.
   - Request: «solucionar todo lo que hayas encontrado» (TOOLS-3)
   - Verify: test verificador doble que cancela dentro de `verify`: el proceso falso nunca arranca
-- **REQ-012** — Elegir solo `%LOCALAPPDATA%\pnpm-cache` no lanza `pnpm store prune`: se borra como carpeta y no toca ningún almacén.
+- **REQ-012** — `%LOCALAPPDATA%\pnpm-cache` sale de `pnpm-store-prune` y pasa a una regla nueva `pnpm-metadata-cache`, `revisar` como hoy y solo a la Papelera, que la borra como carpeta sin lanzar `pnpm` ni tocar ningún almacén; `pnpm-store-prune` conserva su id, su riesgo y su método.
   - Request: «solucionar todo lo que hayas encontrado» (TOOLS-4)
-  - Verify: test el plan de `pnpm-cache` no lleva orden de herramienta
+  - Verify: test el plan de `pnpm-metadata-cache` no lleva orden de herramienta y la regla es `revisar`; id, riesgo y método de `pnpm-store-prune` no cambian
 - **REQ-013** — Verificar un paquete no copia la tabla de hashes.
   - Request: «solucionar todo lo que hayas encontrado» (TOOLS-2)
   - Verify: review la tabla va tras `Arc`; las pruebas de `verify.rs` siguen en verde
@@ -73,27 +73,27 @@ está en `findings/<parte>.md`; aquí cada requisito cita su clave.
 
 ### Tareas programadas, ayudante y CLI
 
-- **REQ-018** — La app instalada solo corrige o borra las tareas cuyo id está en su `tasks.json` o cuyo CLI ya no existe, y la portable cuenta como rotas las suyas que apuntan a otro CLI.
+- **REQ-018** — La app instalada y su desinstalador borran una tarea solo si apunta a su propio CLI o su id está en su `tasks.json`, y corrigen la ruta de una tarea solo si su id está en su `tasks.json`; la portable cuenta como rotas las tareas suyas que apuntan a otro CLI.
   - Request: «solucionar todo lo que hayas encontrado» (ELEV-1)
-  - Verify: test `FakeScheduler`: una tarea ajena con CLI existente queda igual tras el arranque y el borrado
-- **REQ-019** — Cerrar la ventana con una limpieza en curso pregunta con un diálogo nativo («Seguir limpiando» o «Parar y cerrar»), y cada regla elevada deja anotado su inicio antes de ejecutarse.
+  - Verify: test `FakeScheduler`: una tarea ajena (id fuera de `tasks.json`, otro CLI, exista o no) queda igual tras el arranque, tras «Borrar datos locales» y tras `tasks remove-all`; con `tasks.json` ausente, las que apuntan al CLI propio sí se borran
+- **REQ-019** — Cerrar la ventana con una limpieza en curso retiene el cierre y pregunta con un diálogo nativo, abierto fuera del hilo de la ventana («Seguir limpiando» o «Parar y cerrar»); «Parar y cerrar» cancela, espera al elemento en curso y cierra, y si lo que corre es una regla de administrador avisa de que esa terminará sola. Cada regla elevada deja anotado su inicio antes de ejecutarse, con un token que Historial y «lo ya limpiado» no cuentan como limpieza.
   - Request: «solucionar todo lo que hayas encontrado» (IPC-4, ELEV-2)
-  - Verify: test decisión de cierre como función pura; `run_elevated_rules` con doble que falla a mitad deja el inicio
+  - Verify: test decisión de cierre como función pura (sin limpieza no pregunta); `run_elevated_rules` con doble que falla a mitad deja el inicio; el token de inicio no suma en Historial; manual en la app compilada: cerrar con y sin limpieza
 - **REQ-020** — En una tarea programada, una herramienta que acaba con error o cortada cuenta como saltada, con aviso que nombra la regla.
   - Request: «solucionar todo lo que hayas encontrado» (ELEV-3)
   - Verify: test `crates/cli/src/tests.rs` con ejecutor que devuelve código 1
 - **REQ-021** — Una tarea programada que falla antes de arrancar el motor guarda un resultado `Failed` con su motivo.
   - Request: «solucionar todo lo que hayas encontrado» (ELEV-4)
   - Verify: test `settings.json` malformado: hay fichero de resultado
-- **REQ-022** — Una tarea programada escribe al empezar un resultado «interrumpida» que el final sustituye.
+- **REQ-022** — Una tarea programada escribe al empezar un resultado `started` que el resultado final sobrescribe en el mismo fichero; la interfaz lo enseña como «en curso» si empezó hace menos que el límite de la tarea (2 h) y como «interrumpida» si hace más, y la app nunca lo marca como visto.
   - Request: «solucionar todo lo que hayas encontrado» (ELEV-5)
-  - Verify: test tras empezar y no terminar, `latest_result` devuelve «interrumpida»
+  - Verify: test tras empezar y no terminar queda un solo fichero `started`; al terminar, ese mismo fichero lleva el resultado final; «en curso» o «interrumpida» como función pura de la fecha de inicio; ver un `started` no marca visto el final
 
 ### App y comandos
 
-- **REQ-023** — Si la carpeta de un marcador no existe al cargar, se conservan todos los ajustes (exclusiones, avisos, permiso de informes) y solo queda desactivada la regla de ese marcador.
+- **REQ-023** — Al cargar los ajustes, ningún problema de un marcador (carpeta ausente, dentro de una zona protegida, insegura) descarta el resto: se conservan exclusiones, avisos y permiso de informes, y solo queda desactivada la regla de ese marcador. Un marcador solo se valida de forma estricta cuando se elige con el selector nativo.
   - Request: «solucionar todo lo que hayas encontrado» (IPC-1)
-  - Verify: test fichero con exclusiones y marcador a carpeta ausente
+  - Verify: test fichero con exclusiones y marcador a carpeta ausente; y con marcador dentro de un Documentos movido de sitio (REQ-009): en los dos se conservan las exclusiones y `updates_enabled: false`
 - **REQ-024** — La lista de «elementos pequeños» del mapa se abre con los argumentos que manda la interfaz.
   - Request: «solucionar todo lo que hayas encontrado» (IPC-2)
   - Verify: test Rust con `depth` 1 y `small`; prueba de `Explorer` con un doble que valida como el motor
@@ -112,15 +112,15 @@ está en `findings/<parte>.md`; aquí cada requisito cita su clave.
 - **REQ-028** — La app instalada rechaza un instalador cuya firma no nombra el fichero `Spacewise_<versión anunciada>_x64-setup.exe`.
   - Request: «solucionar todo lo que hayas encontrado» (NET-1)
   - Verify: test firma válida de otro instalador con versión anunciada superior: rechazada
-- **REQ-029** — Tras aceptar una actualización, el diálogo vuelve con «Descargando…»; la descarga falla si pasa el tope de inactividad; no se instala con una limpieza en curso ni se empieza una limpieza mientras se instala.
+- **REQ-029** — Tras aceptar una actualización, el diálogo vuelve con «Descargando…» y su progreso; la descarga falla si pasa el tope de inactividad; la actualización toma el mismo bloqueo que las limpiezas (normal, de administrador y duplicados) antes de descargar y lo mantiene hasta instalar, desde un hilo propio y no a través de un `await`: con una limpieza en curso responde `Busy` sin preguntar, mientras descarga o instala ninguna limpieza empieza, y cerrar la ventana durante la descarga no enseña el diálogo de limpieza en curso.
   - Request: «solucionar todo lo que hayas encontrado» (NET-2, NET-6, UILOGIC-3)
-  - Verify: test diálogo visible con `installUpdate` pendiente; `install_impl` devuelve `Busy` con el bloqueo tomado
-- **REQ-030** — Desinstalar con la casilla de borrar datos quita también `%LOCALAPPDATA%\Spacewise`, sin seguir enlaces y nunca en modo actualización.
+  - Verify: test diálogo visible con `installUpdate` pendiente y un evento `update://progress`; `install_impl` devuelve `Busy` con el bloqueo tomado; `run_cleanup` devuelve `Busy` con la actualización en marcha; la decisión de cierre distingue limpieza de actualización
+- **REQ-030** — Desinstalar con la casilla de borrar datos vacía también `%LOCALAPPDATA%\Spacewise` con la orden `spacewise-cli data clear --yes`, que usa el mismo código que «Borrar datos locales», se niega si la carpeta de datos es un enlace o si el CLI es de una copia portable, y se llama después de comprobar que la app está cerrada y de `tasks remove-all`, nunca en modo actualización.
   - Request: «solucionar todo lo que hayas encontrado» (NET-7)
-  - Verify: review del desinstalador y de `check-nsis-exec.mjs`; test de la orden del CLI que borra los datos
-- **REQ-031** — El servicio de informes solo acepta lugares de carpetas reales del proyecto y el título del asunto no lleva texto del informe.
+  - Verify: test de la orden del CLI (borra, se niega con raíz enlazada, se niega en portable); review del orden en `installer.nsi` y de `check-nsis-exec.mjs`. La desinstalación real no se ejecuta en esta PC: borraría los datos del dueño
+- **REQ-031** — El título de un asunto del servicio de informes no lleva texto del informe (solo el tipo y 8 cifras de la huella); el lugar va dentro del bloque de código y solo se acepta si es de una carpeta real del proyecto o de la forma `dep:<crate>`.
   - Request: «solucionar todo lo que hayas encontrado» (NET-3)
-  - Verify: test `pnpm test:reports`: un lugar desconocido se rechaza y no aparece en el título
+  - Verify: test `pnpm test:reports`: un lugar de carpeta desconocida se rechaza, `dep:<crate>` se acepta, y ninguno aparece en el título
 - **REQ-032** — Las comprobaciones de los flujos rechazan `toJSON(secrets)` y `secrets: inherit` en cualquier trabajo, `pull_request_target`, claves entre comillas y pasos en línea, y las versiones exactas se miran en todos los `Cargo.toml`.
   - Request: «solucionar todo lo que hayas encontrado» (NET-4)
   - Verify: test un caso por forma en `check-signing-key.test.mjs` y en `scripts/fixtures/`
@@ -221,7 +221,7 @@ está en `findings/<parte>.md`; aquí cada requisito cita su clave.
 
 - **Given** una exclusión `%USERPROFILE%\.nuget\packages\mipaquete` y un análisis con el candidato `nuget-cache`
 - **When** la persona elige `nuget-cache` y abre la vista previa, o una tarea programada lo incluye
-- **Then** `dotnet nuget locals` no se ejecuta y el candidato sale fuera del plan con el motivo «contiene rutas que excluiste»
+- **Then** `dotnet nuget locals` no se ejecuta y el candidato sale fuera del plan con el motivo `excluded_inside` («contiene rutas que excluiste»)
 
 ### Scenario: disco externo desconectado al abrir la app
 
@@ -241,13 +241,15 @@ está en `findings/<parte>.md`; aquí cada requisito cita su clave.
 - En REQ-003, una entrada con fecha futura cuenta como reciente y se conserva.
 - En REQ-019, sin limpieza en curso, cerrar no pregunta nada (como hoy).
 - En REQ-028, las firmas ya publicadas (con `file:` y sin `version:`) siguen valiendo; una firma sin `file:` se rechaza.
-- En REQ-030, si la carpeta de datos es un enlace o una unión, no se sigue: se quita el enlace.
+- En REQ-030, si la carpeta de datos es un enlace o una unión, no se sigue ni se borra nada: la orden se niega, como hace hoy «Borrar datos locales».
+- En REQ-022, una versión anterior no entiende `started`: no hay vuelta a una versión anterior (el actualizador nunca baja de versión).
+- En REQ-025 y REQ-019, la unidad de red caída y el cierre con una limpieza de administrador real (UAC) no se pueden provocar en esta PC: quedan sin probar y se dice en `verification.md`.
 
 ## Non-functional requirements
 
 - Sin dependencias nuevas. Sin `unwrap`/`expect` fuera de pruebas; `unsafe` solo en `ffi`.
 - Todo texto nuevo en los cinco catálogos; todo cambio de interfaz visto en tema claro y oscuro.
-- Ningún cambio amplía lo que se borra, lo que sale a la red ni lo que corre como administrador.
+- Ningún cambio amplía lo que se borra, lo que sale a la red ni lo que corre como administrador. Única excepción declarada: `pnpm-metadata-cache` (REQ-012) manda a la Papelera la carpeta que la pantalla ya enseñaba como lo que se limpia, en vez de lanzar `pnpm store prune` sobre un almacén que la persona no eligió; sigue siendo `revisar`, sin marcar de entrada y fuera de las limpiezas programadas, como hoy.
 
 ## Non-goals
 

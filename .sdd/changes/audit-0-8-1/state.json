@@ -4,9 +4,9 @@
   "title": "Full review of 0.8.1 (interface, behaviour, performance, security, accessibility) and fixes for a new release",
   "mode": "standard",
   "traceability": "strict",
-  "status": "planning",
+  "status": "implementing",
   "createdAt": "2026-12-23T11:00:33.584Z",
-  "updatedAt": "2026-12-23T11:46:09.389Z",
+  "updatedAt": "2026-12-23T11:54:15.013Z",
   "gates": {
     "spec": {
       "status": "approved",
@@ -15,10 +15,10 @@
       "actor": "user"
     },
     "plan": {
-      "status": "pending",
-      "updatedAt": null,
-      "evidence": null,
-      "actor": null
+      "status": "approved",
+      "updatedAt": "2026-12-23T11:54:14.531Z",
+      "evidence": "Independent adversarial plan review (personal-sdd-plan-reviewer, 2026-12-23, two passes): 7 blocking findings in the first pass and 3 in the second, all folded into spec.md and plan.md; the reviewer stated the plan is approvable with those three corrections without another pass",
+      "actor": "user"
     },
     "quality": {
       "status": "pending",
@@ -75,6 +75,28 @@
       "to": "planning",
       "at": "2026-12-23T11:46:09.389Z",
       "reason": "Spec approved; plan written by file ownership"
+    },
+    {
+      "type": "transition",
+      "from": "planning",
+      "to": "plan-review",
+      "at": "2026-12-23T11:53:14.877Z",
+      "reason": "Plan rewritten after the first adversarial review (7 blocking findings folded in); second pass requested"
+    },
+    {
+      "type": "gate",
+      "gate": "plan",
+      "status": "approved",
+      "at": "2026-12-23T11:54:14.531Z",
+      "evidence": "Independent adversarial plan review (personal-sdd-plan-reviewer, 2026-12-23, two passes): 7 blocking findings in the first pass and 3 in the second, all folded into spec.md and plan.md; the reviewer stated the plan is approvable with those three corrections without another pass",
+      "actor": "user"
+    },
+    {
+      "type": "transition",
+      "from": "plan-review",
+      "to": "implementing",
+      "at": "2026-12-23T11:54:15.013Z",
+      "reason": "Plan gate approved; T0 (shared contract) first in the main session"
     }
   ]
 }

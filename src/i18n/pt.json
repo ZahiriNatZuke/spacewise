@@ -637,6 +637,7 @@
       "why": {
         "protected": "protegido: não é apagado",
         "excluded": "excluído por você: não é apagado",
+        "recent": "usado nas últimas 24 horas: não é apagado",
         "cloud": "só na nuvem: não ocupa espaço aqui",
         "unreadable": "não pôde ser lido",
         "shared": "compartilhado com outra pasta: apagá-lo não libera nada",
@@ -817,6 +818,8 @@
       "skipped": "Não foi executada",
       "invalid": "A tarefa não era válida",
       "failed": "Falhou",
+      "started": "Em andamento",
+      "interrupted": "Interrompida",
       "foundBytes": "{size} poderiam ser liberados",
       "movedBytes": "{size} para a Lixeira ({done} de {total} itens, {skipped} ignorados)",
       "reason": "Motivo:",

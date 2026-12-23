@@ -97,7 +97,12 @@
       "cleaned",
       "skipped",
       "invalid",
-      "failed"
+      "failed",
+      "started"
+    ],
+    "update_phase": [
+      "downloading",
+      "installing"
     ],
     "update_status": [
       "disabled",

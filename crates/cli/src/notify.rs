@@ -58,6 +58,8 @@ pub fn summary(result: &TaskResult, lang: Language) -> (String, String) {
                 .unwrap_or_else(|| t("toast.failed_default", &[]));
             lines.push(t("toast.failed", &[("reason", &reason)]));
         }
+        // A run that has only begun says nothing: its final result does.
+        Outcome::Started => {}
     }
     if result.items_skipped > 0 && result.outcome == Outcome::Cleaned {
         lines.push(t(

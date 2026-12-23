@@ -379,6 +379,9 @@ pub enum Outcome {
     Invalid,
     /// An internal error stopped the run.
     Failed,
+    /// The run began and has not written how it ended: it is still running, or Windows stopped
+    /// it (on battery, or past the time limit of the task). The final result replaces it.
+    Started,
 }
 
 /// A rule the brake stopped (REQ-068).

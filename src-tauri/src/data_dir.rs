@@ -46,14 +46,8 @@ pub struct DataDir {
     layout: shared::DataDirMode,
 }
 
-/// What "Borrar datos locales" did.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct DeleteReport {
-    pub removed_files: u64,
-    pub removed_dirs: u64,
-    /// Entries that could not be removed (for example the log that is open), with the reason.
-    pub failed: Vec<String>,
-}
+pub use spacewise_cleaner::local_data::DeleteReport;
+use spacewise_cleaner::local_data::{self, LocalDataError, is_link, remove_entry};
 
 impl DataDir {
     /// Default WebView2 profile of the installed layout: `%LOCALAPPDATA%\<identifier>`, a sibling of
@@ -236,36 +230,16 @@ impl DataDir {
     /// [`DataDirError::Unavailable`] when the root is missing is not an error (nothing to do);
     /// it fails only when the root is a reparse point, which is never entered.
     pub fn delete_local_data(&self, keep: &[&str]) -> Result<DeleteReport, DataDirError> {
-        let mut report = DeleteReport::default();
         let mut keep = keep.to_vec();
         if self.keeps_scheduled() {
             keep.push("scheduled");
         }
-        let meta = match fs::symlink_metadata(&self.root) {
-            Ok(m) => m,
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(report),
-            Err(e) => return Err(DataDirError::Unavailable(e.to_string())),
-        };
-        if is_link(&meta) {
-            return Err(DataDirError::Unavailable(
+        local_data::delete_contents(&self.root, &keep).map_err(|e| match e {
+            LocalDataError::RootIsLink => DataDirError::Unavailable(
                 "la carpeta de datos es un punto de reanálisis".to_owned(),
-            ));
-        }
-        let entries = match fs::read_dir(&self.root) {
-            Ok(e) => e,
-            Err(e) => return Err(DataDirError::Unavailable(e.to_string())),
-        };
-        for entry in entries.flatten() {
-            let name = entry.file_name();
-            if keep
-                .iter()
-                .any(|k| name.to_string_lossy().eq_ignore_ascii_case(k))
-            {
-                continue;
-            }
-            remove_entry(&entry.path(), &mut report);
-        }
-        Ok(report)
+            ),
+            LocalDataError::Unreadable(reason) => DataDirError::Unavailable(reason),
+        })
     }
 }
 
@@ -321,57 +295,6 @@ fn local_app_data() -> Result<PathBuf, DataDirError> {
 pub fn process_is_installed() -> bool {
     static INSTALLED: OnceLock<bool> = OnceLock::new();
     *INSTALLED.get_or_init(|| std::env::current_exe().is_ok_and(|exe| shared::is_installed(&exe)))
-}
-
-/// A symlink, junction or any other reparse point.
-fn is_link(meta: &fs::Metadata) -> bool {
-    #[cfg(windows)]
-    {
-        use std::os::windows::fs::MetadataExt;
-        const FILE_ATTRIBUTE_REPARSE_POINT: u32 = 0x400;
-        meta.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT != 0 || meta.is_symlink()
-    }
-    #[cfg(not(windows))]
-    {
-        meta.is_symlink()
-    }
-}
-
-fn remove_entry(path: &Path, report: &mut DeleteReport) {
-    let meta = match fs::symlink_metadata(path) {
-        Ok(m) => m,
-        Err(e) => {
-            report.failed.push(format!("{}: {e}", path.display()));
-            return;
-        }
-    };
-    if is_link(&meta) {
-        // Remove the link itself; its target is never touched or entered. A directory link
-        // needs `remove_dir`, a file link `remove_file`.
-        let result = fs::remove_file(path).or_else(|_| fs::remove_dir(path));
-        match result {
-            Ok(()) => report.removed_files += 1,
-            Err(e) => report.failed.push(format!("{}: {e}", path.display())),
-        }
-    } else if meta.is_dir() {
-        match fs::read_dir(path) {
-            Ok(entries) => {
-                for child in entries.flatten() {
-                    remove_entry(&child.path(), report);
-                }
-            }
-            Err(e) => report.failed.push(format!("{}: {e}", path.display())),
-        }
-        match fs::remove_dir(path) {
-            Ok(()) => report.removed_dirs += 1,
-            Err(e) => report.failed.push(format!("{}: {e}", path.display())),
-        }
-    } else {
-        match fs::remove_file(path) {
-            Ok(()) => report.removed_files += 1,
-            Err(e) => report.failed.push(format!("{}: {e}", path.display())),
-        }
-    }
 }
 
 #[cfg(test)]

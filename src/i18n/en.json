@@ -637,6 +637,7 @@
       "why": {
         "protected": "protected: not deleted",
         "excluded": "excluded by you: not deleted",
+        "recent": "used in the last 24 hours: not deleted",
         "cloud": "only in the cloud: takes no space here",
         "unreadable": "could not be read",
         "shared": "shared with another folder: deleting it frees nothing",
@@ -817,6 +818,8 @@
       "skipped": "Did not run",
       "invalid": "The task was not valid",
       "failed": "Failed",
+      "started": "Running",
+      "interrupted": "Interrupted",
       "foundBytes": "{size} could be freed",
       "movedBytes": "{size} to the Recycle Bin ({done} of {total} items, {skipped} skipped)",
       "reason": "Reason:",

@@ -8,6 +8,7 @@ const OUTCOME_LABEL: Record<TaskOutcome, MessageKey> = {
   skipped: 'schedule.result.skipped',
   invalid: 'schedule.result.invalid',
   failed: 'schedule.result.failed',
+  started: 'schedule.result.started',
 };
 
 /** Una línea con el resultado: qué pasó y cuánto espacio. */

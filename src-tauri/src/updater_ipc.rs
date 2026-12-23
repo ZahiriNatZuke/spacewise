@@ -26,6 +26,32 @@ use crate::state::AppState;
 use crate::updater::{self, UpdateError, UpdateOffer, Version};
 
 /// Longest wait for the manifest.
+/// Event with the progress of an update the person already accepted (REQ-029).
+#[allow(dead_code)]
+pub const UPDATE_PROGRESS_EVENT: &str = "update://progress";
+
+/// What the update is doing.
+// Emitted from REQ-029 on: remove the `allow` with the first use.
+#[allow(dead_code)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum UpdatePhase {
+    Downloading,
+    Installing,
+}
+
+/// Payload of [`UPDATE_PROGRESS_EVENT`]. The first one is sent once the native confirmation was
+/// accepted, so the window can show that the download is running.
+#[allow(dead_code)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+pub struct UpdateProgressEvent {
+    pub phase: UpdatePhase,
+    /// Bytes downloaded so far.
+    pub received: u64,
+    /// Size of the package, when the server says it.
+    pub total: Option<u64>,
+}
+
 const CHECK_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(20);
 
 /// What a check found, for the UI. `Failed` is information, not a blocking error (REQ-052).

@@ -53,6 +53,10 @@ pub struct Candidate {
     /// The topmost entries below [`Candidate::node`] that the user excluded (REQ-097): left out
     /// of the estimate and of the cleanup, like the protected ones.
     pub excluded_entries: Vec<NodeId>,
+    /// The topmost entries below [`Candidate::node`] that are too recent to clean (a rule with
+    /// `keep_newer_than_hours`): left out of the estimate and of the cleanup, like the protected
+    /// ones. What is recent is decided again when the cleanup runs.
+    pub recent_entries: Vec<NodeId>,
     /// Index (in [`CandidateReport::candidates`]) of the closest candidate that holds this one.
     /// Both show their own size, but a file in both frees space once: the totals of the report
     /// and of a selection count it for the outer one only (REQ-021).
@@ -378,6 +382,7 @@ pub fn build_candidates_with_stage(
                         protected_inside: false,
                         protected_entries: Vec::new(),
                         excluded_entries: Vec::new(),
+                        recent_entries: Vec::new(),
                         nested_in: None,
                     },
                     on_protected,

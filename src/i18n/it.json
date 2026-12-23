@@ -637,6 +637,7 @@
       "why": {
         "protected": "protetto: non viene eliminato",
         "excluded": "escluso da te: non viene eliminato",
+        "recent": "usato nelle ultime 24 ore: non viene eliminato",
         "cloud": "solo nel cloud: qui non occupa spazio",
         "unreadable": "non è stato possibile leggerlo",
         "shared": "condiviso con un’altra cartella: eliminarlo non libera nulla",
@@ -817,6 +818,8 @@
       "skipped": "Non eseguita",
       "invalid": "L’attività non era valida",
       "failed": "Non riuscita",
+      "started": "In corso",
+      "interrupted": "Interrotta",
       "foundBytes": "Si potrebbero liberare {size}",
       "movedBytes": "{size} nel Cestino ({done} di {total} elementi, {skipped} saltati)",
       "reason": "Motivo:",

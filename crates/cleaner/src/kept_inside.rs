@@ -522,7 +522,10 @@ mod tests {
         junction(&link, tmp.path());
         let by_link = link.join("cache");
         let inside = r"a\b";
-        for excluded in [by_link.join(inside), cache.join(inside)] {
+        // The temp folder can come in its 8.3 form (CI runners); the real name is the long one, as
+        // the system gives it and as an exclusion is kept.
+        let real = strip_verbatim(&fs::canonicalize(&cache).unwrap());
+        for excluded in [by_link.join(inside), real.join(inside)] {
             let excluded = text(&excluded);
             assert_eq!(
                 check(&by_link, std::slice::from_ref(&excluded)),

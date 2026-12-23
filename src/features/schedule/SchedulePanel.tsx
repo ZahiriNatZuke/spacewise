@@ -89,9 +89,18 @@ function worst(items: PreviewItemDto[]): Verification | null {
   return found;
 }
 
+/** Every page of candidates: a safe rule can sit after the biggest ones (REQ-036). */
+async function allCandidates(api: IpcApi, scanId: number): Promise<CandidateDto[]> {
+  const items: CandidateDto[] = [];
+  for (;;) {
+    const page = await api.getRecommendations(scanId, items.length, PAGE);
+    items.push(...page.items);
+    if (page.items.length === 0 || items.length >= page.total) return items;
+  }
+}
+
 async function loadRuleOptions(api: IpcApi, scanId: number): Promise<RuleOption[]> {
-  const page = await api.getRecommendations(scanId, 0, PAGE);
-  const safe = page.items.filter(
+  const safe = (await allCandidates(api, scanId)).filter(
     (c) => c.risk === 'seguro' && c.actionability.kind === 'executable',
   );
   if (safe.length === 0) return [];
@@ -179,6 +188,25 @@ export function SchedulePanel({ api, drive, scanId, onBack }: SchedulePanelProps
   const [confirmId, setConfirmId] = useState<string | null>(null);
   const [bannerOff, setBannerOff] = useState(false);
   const marked = useRef(new Set<string>());
+  const section = useRef<HTMLElement>(null);
+  const formTitle = useRef<HTMLHeadingElement>(null);
+  // What gets the focus once the screen is idle again: a `data-focus` name (REQ-045).
+  const pendingFocus = useRef<string | null>(null);
+
+  useEffect(() => {
+    if (editing !== null) formTitle.current?.focus();
+  }, [editing]);
+
+  useEffect(() => {
+    const name = pendingFocus.current;
+    if (name === null || busy) return;
+    pendingFocus.current = null;
+    const target =
+      section.current?.querySelector<HTMLElement>(`[data-focus="${name}"]`) ??
+      section.current?.querySelector<HTMLElement>('[data-tour="schedule-new"]') ??
+      section.current?.querySelector<HTMLElement>('#sched-title');
+    target?.focus();
+  });
 
   const refresh = useCallback(async () => setLoad(await loadTasks(api)), [api]);
 
@@ -214,7 +242,9 @@ export function SchedulePanel({ api, drive, scanId, onBack }: SchedulePanelProps
   // «sin ver» hasta que se vuelva a cargar el panel.
   useEffect(() => {
     for (const result of Object.values(results)) {
-      if (result === null || result.seen || marked.current.has(result.task_id)) continue;
+      // A run that has not finished is never marked: the final result keeps its `started_utc`.
+      if (result === null || result.seen || result.outcome === 'started') continue;
+      if (marked.current.has(result.task_id)) continue;
       marked.current.add(result.task_id);
       void (async () => {
         try {
@@ -231,7 +261,7 @@ export function SchedulePanel({ api, drive, scanId, onBack }: SchedulePanelProps
   const head = (
     <header className="clean-head">
       <div>
-        <h1 id="sched-title" tabIndex={-1}>
+        <h1 id="sched-title" data-focus="title" tabIndex={-1}>
           {t('schedule.title')}
         </h1>
         <p className="clean-meta">{t('schedule.intro')}</p>
@@ -271,7 +301,9 @@ export function SchedulePanel({ api, drive, scanId, onBack }: SchedulePanelProps
     setFailure(null);
     setEditing(task.id);
   };
+  const openerOf = (id: string) => (id === 'new' ? 'new' : `edit-${id}`);
   const close = () => {
+    if (editing !== null) pendingFocus.current = openerOf(editing);
     setEditing(null);
     setProblems([]);
     setFailure(null);
@@ -280,14 +312,16 @@ export function SchedulePanel({ api, drive, scanId, onBack }: SchedulePanelProps
   const submit = async (event: FormEvent) => {
     event.preventDefault();
     if (editing === null || busy) return;
-    const target = drive ?? tasks.find((x) => x.id === editing)?.target.charAt(0) ?? null;
+    const target = formDrive;
     if (target === null) {
       setFailure(t('schedule.error.noDrive'));
       return;
     }
     const previous = tasks.find((x) => x.id === editing)?.preview_bytes ?? {};
     const reference = { ...previous };
-    for (const option of options) {
+    // The scan is of the selected drive: for a task of another one it says nothing.
+    const scanned = target === drive ? options : [];
+    for (const option of scanned) {
       if (option.previewBytes !== null) reference[option.id] = option.previewBytes;
     }
     const built = buildInput(form, target, reference);
@@ -300,10 +334,10 @@ export function SchedulePanel({ api, drive, scanId, onBack }: SchedulePanelProps
     // en el análisis de esta sesión. El backend la resuelve por su id; nunca se envían rutas.
     const approve =
       built.input.mode === 'clean'
-        ? options.filter((o) => form.rules.includes(o.id)).flatMap((o) => o.candidateIds)
+        ? scanned.filter((o) => form.rules.includes(o.id)).flatMap((o) => o.candidateIds)
         : [];
     if (built.input.mode === 'clean') {
-      if (scanId === null) {
+      if (scanId === null || target !== drive) {
         setFailure(t('schedule.error.needScan'));
         return;
       }
@@ -314,6 +348,8 @@ export function SchedulePanel({ api, drive, scanId, onBack }: SchedulePanelProps
     }
     setBusy(true);
     setFailure(null);
+    // The button is disabled while saving, so the focus is given back to it if the form stays open.
+    pendingFocus.current = 'save';
     try {
       let input = built.input;
       if (input.mode === 'clean' && scanId !== null) {
@@ -335,6 +371,7 @@ export function SchedulePanel({ api, drive, scanId, onBack }: SchedulePanelProps
       }
       if (editing === 'new') await api.createScheduled(input);
       else await api.updateScheduled(editing, input);
+      pendingFocus.current = openerOf(editing);
       setEditing(null);
       await refresh();
     } catch (error) {
@@ -352,9 +389,11 @@ export function SchedulePanel({ api, drive, scanId, onBack }: SchedulePanelProps
     setFailure(null);
     try {
       await api.deleteScheduled(taskId);
+      pendingFocus.current = 'title';
       setConfirmId(null);
       await refresh();
     } catch (error) {
+      pendingFocus.current = `delete-${taskId}`;
       setConfirmId(null);
       setFailure(errorDetail(error) || t('schedule.error.delete'));
     } finally {
@@ -370,12 +409,14 @@ export function SchedulePanel({ api, drive, scanId, onBack }: SchedulePanelProps
     });
   };
 
+  const formDrive =
+    editing === 'new' ? drive : (tasks.find((x) => x.id === editing)?.target.charAt(0) ?? null);
   const ruleIds = [...new Set([...options.map((o) => o.id), ...form.rules])];
   const hasProblem = (p: FormProblem) => problems.includes(p);
   const brakeProblem = hasProblem('factor') || hasProblem('minGib') || hasProblem('runs');
 
   return (
-    <section className="sched" aria-labelledby="sched-title">
+    <section className="sched" aria-labelledby="sched-title" ref={section}>
       {head}
 
       {latest !== undefined && !bannerOff && (
@@ -466,10 +507,20 @@ export function SchedulePanel({ api, drive, scanId, onBack }: SchedulePanelProps
               <h3>{t('schedule.result.title')}</h3>
               <LastResult result={results[task.id] ?? null} nameOf={nameOf} />
               <div className="sched-actions">
-                <button type="button" disabled={busy} onClick={() => startEdit(task)}>
+                <button
+                  type="button"
+                  data-focus={`edit-${task.id}`}
+                  disabled={busy}
+                  onClick={() => startEdit(task)}
+                >
                   {t('schedule.edit')}
                 </button>
-                <button type="button" disabled={busy} onClick={() => setConfirmId(task.id)}>
+                <button
+                  type="button"
+                  data-focus={`delete-${task.id}`}
+                  disabled={busy}
+                  onClick={() => setConfirmId(task.id)}
+                >
                   {t('schedule.delete')}
                 </button>
               </div>
@@ -503,17 +554,25 @@ export function SchedulePanel({ api, drive, scanId, onBack }: SchedulePanelProps
       )}
 
       {editing === null && load.status === 'ready' && tasks.length > 0 && (
-        <button type="button" className="btn-primary" disabled={busy} onClick={startNew}>
+        <button
+          type="button"
+          className="btn-primary"
+          data-focus="new"
+          disabled={busy}
+          onClick={startNew}
+        >
           {t('schedule.new')}
         </button>
       )}
 
       {editing !== null && (
         <form className="sched-form" onSubmit={(e) => void submit(e)} noValidate>
-          <h2>{editing === 'new' ? t('schedule.formNew') : t('schedule.formEdit')}</h2>
-          {drive !== null && editing === 'new' && (
+          <h2 ref={formTitle} tabIndex={-1}>
+            {editing === 'new' ? t('schedule.formNew') : t('schedule.formEdit')}
+          </h2>
+          {formDrive !== null && (
             <p>
-              {t('schedule.drive')} <UntrustedText value={`${drive}:`} />
+              {t('schedule.drive')} <UntrustedText value={`${formDrive}:`} />
             </p>
           )}
 
@@ -682,7 +741,7 @@ export function SchedulePanel({ api, drive, scanId, onBack }: SchedulePanelProps
           )}
 
           <div className="sched-actions">
-            <button type="submit" className="btn-primary" disabled={busy}>
+            <button type="submit" className="btn-primary" data-focus="save" disabled={busy}>
               {t('schedule.save')}
             </button>
             <button type="button" disabled={busy} onClick={close}>

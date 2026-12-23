@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 
 import { useI18n, type MessageKey } from '../../i18n';
 import type { CandidateDto, ManualReportDto, NodeId, NodeView } from '../../ipc/types';
@@ -119,6 +119,22 @@ export function DetailPanel(props: Props) {
   const canSend =
     expertNode !== null && sendable(expertNode, rootId) && !props.sent.has(expertNode.id);
   const recycleHere = recycle !== null && recycle.nodeId === expertNode?.id ? recycle : null;
+  const panel = useRef<HTMLElement>(null);
+  // Set by the buttons of this panel that vanish once used, so the focus is not left behind
+  // (REQ-045): after sending, to what happened; after adding, to the way to the cleanup.
+  const sending = useRef(false);
+  const added = useRef(false);
+  const settled = recycle !== null && recycle.status !== 'working';
+  useEffect(() => {
+    if (!sending.current || !settled) return;
+    sending.current = false;
+    panel.current?.querySelector<HTMLElement>('[data-focus="recycled"]')?.focus();
+  }, [settled]);
+  useEffect(() => {
+    if (!added.current) return;
+    added.current = false;
+    panel.current?.querySelector<HTMLElement>('[data-focus="go-cleanup"]')?.focus();
+  }, [queued, picked]);
   let expertNote: MessageKey | null = null;
   // Una ruta excluida ya lleva su propia nota (REQ-097).
   if (expertNode !== null && expertNode.excluded !== true) {
@@ -135,13 +151,24 @@ export function DetailPanel(props: Props) {
       (picked === null ? defaultSelection([match]).has(match.id) : picked.includes(match.id));
     cleanup =
       executable && !chosen ? (
-        <button type="button" onClick={() => props.onAdd(match.id)}>
+        <button
+          type="button"
+          onClick={() => {
+            added.current = true;
+            props.onAdd(match.id);
+          }}
+        >
           {t('explorer.addToCleanup')}
         </button>
       ) : (
         <p className="explorer-detail-note">
           {executable ? t('explorer.alreadyQueued') : t('explorer.guideOnly')}{' '}
-          <button type="button" className="link-btn" onClick={props.onGoToCleanup}>
+          <button
+            type="button"
+            className="link-btn"
+            data-focus="go-cleanup"
+            onClick={props.onGoToCleanup}
+          >
             {t('explorer.goToCleanup')}
           </button>
         </p>
@@ -155,9 +182,9 @@ export function DetailPanel(props: Props) {
   const category = t(CATEGORY_LABEL[main]);
   const enterable = inView && canEnter(d);
   return (
-    <aside className="explorer-detail" aria-label={t('explorer.details')}>
+    <aside ref={panel} className="explorer-detail" aria-label={t('explorer.details')}>
       <div className="explorer-detail-head">
-        <h2 className="explorer-detail-name">
+        <h2 className="explorer-detail-name" tabIndex={-1}>
           {d.isOthers ? nameOf(d, t) : <UntrustedText value={d.name} />}
         </h2>
         <p className="explorer-detail-size">{bytes(d.bytes)}</p>
@@ -174,7 +201,12 @@ export function DetailPanel(props: Props) {
             {d.count > 0 && `${t('explorer.average', { size: bytes(d.bytes / d.count) })}. `}
             {t('explorer.othersNote')}{' '}
             {props.onList !== undefined && d.count > 0 && (
-              <button type="button" className="link-btn" onClick={() => props.onList?.(d.key)}>
+              <button
+                type="button"
+                className="link-btn"
+                data-focus="list-small"
+                onClick={() => props.onList?.(d.key)}
+              >
                 {t('explorer.listSmall', { count: d.count })}
               </button>
             )}
@@ -236,7 +268,10 @@ export function DetailPanel(props: Props) {
             <button
               type="button"
               disabled={recycle?.status === 'working'}
-              onClick={() => props.onSend(expertNode.id)}
+              onClick={() => {
+                sending.current = true;
+                props.onSend(expertNode.id);
+              }}
             >
               {recycleHere?.status === 'working' ? t('expert.recycling') : t('expert.recycle')}
             </button>
@@ -316,14 +351,14 @@ function RecycleMessage({ recycle }: { recycle: Exclude<Recycle, { status: 'work
   const { t, bytes, number } = useI18n();
   if (recycle.status === 'cancelled') {
     return (
-      <p className="explorer-detail-note" role="status">
+      <p className="explorer-detail-note" role="status" tabIndex={-1} data-focus="recycled">
         {t('expert.recycleCancelled')}
       </p>
     );
   }
   if (recycle.status === 'error') {
     return (
-      <p className="explorer-detail-note" role="alert">
+      <p className="explorer-detail-note" role="alert" tabIndex={-1} data-focus="recycled">
         <UntrustedText value={t('expert.recycleError', { reason: recycle.reason })} />
       </p>
     );
@@ -345,7 +380,7 @@ function RecycleMessage({ recycle }: { recycle: Exclude<Recycle, { status: 'work
             failed > 0 ? t('expert.failedInside', { size: bytes(failed) }) : null,
           ];
   return (
-    <p className="explorer-detail-note" role="status">
+    <p className="explorer-detail-note" role="status" tabIndex={-1} data-focus="recycled">
       {parts.filter((part) => part !== null).join(' ')}
     </p>
   );

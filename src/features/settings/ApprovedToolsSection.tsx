@@ -23,7 +23,14 @@ function fileName(path: string): string {
  * Herramientas que el usuario permitió (REQ-013). Retirar un permiso no borra nada: la herramienta
  * vuelve a pedirlo. Si la lista no se puede leer se dice; nunca se enseña como vacía.
  */
-export function ApprovedToolsSection({ api }: { api: IpcApi }) {
+export function ApprovedToolsSection({
+  api,
+  epoch = 0,
+}: {
+  api: IpcApi;
+  /** Changes when something else may have revoked permissions (deleting the local data). */
+  epoch?: number;
+}) {
   const { t, date } = useI18n();
   const [load, setLoad] = useState<Load>({ status: 'loading' });
   const [attempt, setAttempt] = useState(0);
@@ -45,7 +52,7 @@ export function ApprovedToolsSection({ api }: { api: IpcApi }) {
     return () => {
       alive = false;
     };
-  }, [api, attempt]);
+  }, [api, attempt, epoch]);
 
   // El botón pulsado ya no existe: el foco pasa al aviso.
   useEffect(() => {

@@ -9,9 +9,10 @@ import type { IpcApi, ScanHistoryDto } from '../../ipc/types';
 export function useScanHistory(
   api: IpcApi,
   mapId: number | null = null,
-): { history: ScanHistoryDto | null; failed: boolean } {
+): { history: ScanHistoryDto | null; failed: boolean; retry: () => void } {
   const [history, setHistory] = useState<ScanHistoryDto | null>(null);
   const [failed, setFailed] = useState(false);
+  const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
     let alive = true;
@@ -55,7 +56,11 @@ export function useScanHistory(
       alive = false;
       unlisten.forEach((fn) => fn());
     };
-  }, [api, mapId]);
+  }, [api, mapId, attempt]);
 
-  return { history, failed };
+  const retry = () => {
+    setFailed(false);
+    setAttempt((n) => n + 1);
+  };
+  return { history, failed, retry };
 }

@@ -21,7 +21,7 @@ interface Props {
  */
 export function CloudPanel({ letter, scanId }: Props) {
   const { t, bytes, number } = useI18n();
-  const { data, error, remeasure } = useCloudStorage();
+  const { data, error, measuring, remeasure } = useCloudStorage();
   const [freeUp, setFreeUp] = useState(false);
 
   if (error !== null) {
@@ -55,6 +55,11 @@ export function CloudPanel({ letter, scanId }: Props) {
           {t('cloud.remeasure')}
         </button>
       </header>
+      {measuring && (
+        <p role="status" className="cloud-note">
+          {t('cloud.screen.measuring')}
+        </p>
+      )}
       <ul className="cloud-roots">
         {roots.map((root) => (
           <li key={root.id} className="cloud-root">

@@ -6,6 +6,7 @@ import { I18nProvider } from '../../i18n';
 import { formatDateTime } from '../../i18n/format';
 import { createMockIpc, type MockIpc } from '../../ipc/mock';
 import type { ScheduledInput, TaskResultDto } from '../../ipc/types';
+import { startedState } from './LastResult';
 import { SchedulePanel } from './SchedulePanel';
 import { GIB, nextRun } from './model';
 
@@ -315,7 +316,7 @@ describe('resultado de la última ejecución', () => {
     const banner = await screen.findByRole('status');
     expect(banner.textContent).toContain('Última ejecución programada:');
     expect(banner.textContent).toContain('Limpieza hecha');
-    expect(banner.textContent).toContain('3 de 4 elementos');
+    expect(banner.textContent).toContain('Hechos: 3 de 4');
     await user.click(within(banner).getByRole('button', { name: 'Cerrar aviso' }));
     expect(screen.queryByRole('status')).toBeNull();
   });
@@ -442,5 +443,157 @@ describe('resultado sin ver y próxima ejecución', () => {
     );
     const shown = formatDateTime(new Date(nextRunUtc), 'es');
     expect(await screen.findByText(new RegExp(`Próxima ejecución: ${shown}`))).toBeTruthy();
+  });
+});
+
+describe('the task keeps its drive (REQ-035)', () => {
+  it('editing a D: task with C: selected saves D and shows the drive', async () => {
+    const mock = createMockIpc();
+    await mock.api.createScheduled({
+      drive: 'D',
+      schedule: { kind: 'daily', hour: 9, minute: 30 },
+    });
+    render(
+      <I18nProvider initial="es">
+        <SchedulePanel api={mock.api} drive="C" scanId={null} />
+      </I18nProvider>,
+    );
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole('button', { name: 'Editar' }));
+    expect(screen.getByText(/^Disco/).textContent).toContain('D:');
+    await user.click(screen.getByRole('button', { name: 'Guardar' }));
+    await waitFor(() => expect(calls(mock, 'update_scheduled')).toHaveLength(1));
+    expect((calls(mock, 'update_scheduled')[0]?.args.input as ScheduledInput).drive).toBe('D');
+  });
+
+  it('a clean D: task does not approve what was found on C:', async () => {
+    const mock = createMockIpc();
+    await mock.api.createScheduled({
+      drive: 'D',
+      schedule: { kind: 'daily', hour: 9, minute: 30 },
+    });
+    const { scan_id } = await mock.api.startScan('C');
+    render(
+      <I18nProvider initial="es">
+        <SchedulePanel api={mock.api} drive="C" scanId={scan_id} />
+      </I18nProvider>,
+    );
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole('button', { name: 'Editar' }));
+    await user.click(screen.getByRole('radio', { name: 'Limpiar' }));
+    await user.click(
+      await screen.findByRole('checkbox', { name: /Archivos temporales|Temporales/ }),
+    );
+    await user.click(screen.getByRole('button', { name: 'Guardar' }));
+    expect(await screen.findByText(/analiza el disco primero/)).toBeTruthy();
+    expect(calls(mock, 'update_scheduled')).toHaveLength(0);
+  });
+});
+
+describe('every candidate of the scan is read (REQ-036)', () => {
+  it('offers a safe rule that only shows up after the first 200 candidates', async () => {
+    const mock = createMockIpc();
+    const { scan_id } = await mock.api.startScan('C');
+    const base = await mock.api.getRecommendations(scan_id, 0, 200);
+    const sample = base.items.find((c) => c.rule_id === 'temp-usuario');
+    if (sample === undefined) throw new Error('the mock has no temp-usuario candidate');
+    const many = [
+      ...Array.from({ length: 200 }, (_, i) => ({
+        ...sample,
+        id: 1000 + i,
+        rule_id: 'big-review',
+        risk: 'revisar' as const,
+      })),
+      { ...sample, id: 2000 },
+    ];
+    const api = {
+      ...mock.api,
+      getRecommendations: async (_: number, offset: number, limit: number) => ({
+        ...base,
+        items: many.slice(offset, offset + limit),
+        total: many.length,
+      }),
+    };
+    render(
+      <I18nProvider initial="es">
+        <SchedulePanel api={api} drive="C" scanId={scan_id} />
+      </I18nProvider>,
+    );
+    await openNew(userEvent.setup());
+    expect(
+      await screen.findByRole('checkbox', { name: /Archivos temporales|Temporales/ }),
+    ).toBeTruthy();
+  });
+});
+
+describe('a started result (REQ-022)', () => {
+  const NOW = Date.parse('2026-12-01T15:00:00Z');
+  const ago = (minutes: number) => new Date(NOW - minutes * 60_000).toISOString();
+
+  it('is running for less than two hours and interrupted after that', () => {
+    expect(startedState(ago(0), NOW)).toBe('running');
+    expect(startedState(ago(119), NOW)).toBe('running');
+    expect(startedState(ago(120), NOW)).toBe('interrupted');
+    expect(startedState(ago(5000), NOW)).toBe('interrupted');
+    expect(startedState('not a date', NOW)).toBe('interrupted');
+  });
+
+  it.each([
+    ['En curso', 5],
+    ['Interrumpida', 300],
+  ])('is shown as «%s» and never marked as seen', async (label, minutes) => {
+    const mock = createMockIpc();
+    await mock.api.createScheduled({
+      drive: 'C',
+      schedule: { kind: 'daily', hour: 9, minute: 30 },
+    });
+    mock.controls.setScheduledResult('tarea-1', {
+      ...RESULT,
+      outcome: 'started',
+      started_utc: new Date(Date.now() - minutes * 60_000).toISOString(),
+      rules: [],
+      braked: [],
+      warnings: [],
+    });
+    render(
+      <I18nProvider initial="es">
+        <SchedulePanel api={mock.api} drive="C" scanId={null} />
+      </I18nProvider>,
+    );
+    expect((await screen.findAllByText(new RegExp(label))).length).toBeGreaterThan(0);
+    expect(calls(mock, 'mark_scheduled_result_seen')).toHaveLength(0);
+  });
+});
+
+describe('focus in the task flows (REQ-045)', () => {
+  it('goes to the form title on open and back to the button on cancel and save', async () => {
+    const { user } = await setup({ scan: false });
+    await openNew(user);
+    expect(document.activeElement).toBe(
+      screen.getByRole('heading', { name: 'Nueva tarea programada' }),
+    );
+    await user.click(screen.getByRole('button', { name: 'Cancelar' }));
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Nueva tarea' }));
+    await openNew(user);
+    await user.click(screen.getByRole('button', { name: 'Guardar' }));
+    await waitFor(() =>
+      expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Nueva tarea' })),
+    );
+    await user.click(screen.getByRole('button', { name: 'Editar' }));
+    expect(document.activeElement).toBe(screen.getByRole('heading', { name: /Editar/ }));
+    await user.click(screen.getByRole('button', { name: 'Cancelar' }));
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Editar' }));
+  });
+
+  it('goes to the page title after deleting a task', async () => {
+    const { user } = await setup({ scan: false });
+    await openNew(user);
+    await user.click(screen.getByRole('button', { name: 'Guardar' }));
+    await user.click(await screen.findByRole('button', { name: 'Borrar' }));
+    const dialog = screen.getByRole('dialog');
+    await user.click(within(dialog).getByRole('button', { name: 'Sí, borrar' }));
+    await waitFor(() =>
+      expect(document.activeElement).toBe(screen.getByRole('heading', { level: 1 })),
+    );
   });
 });

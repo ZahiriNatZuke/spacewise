@@ -43,6 +43,9 @@ const GROUP_LABEL: Record<Group, MessageKey> = {
   advanced: 'settings.group.advanced',
 };
 
+/** The control a setting was saved from: a rejection is shown next to it (REQ-047). */
+type SaveAt = 'theme' | 'accent' | 'material' | 'exclusions' | 'updates';
+
 type Load = { status: 'loading' } | { status: 'error' } | { status: 'ready'; dto: SettingsDto };
 
 /** Un grupo de ajustes con su título; el índice de la izquierda lleva a él. */
@@ -84,7 +87,7 @@ export function SettingsScreen() {
   const patternsForced = usePatternsShown() && !patterns;
   const [load, setLoad] = useState<Load>({ status: 'loading' });
   const [attempt, setAttempt] = useState(0);
-  const [saveError, setSaveError] = useState<string | null>(null);
+  const [saveError, setSaveError] = useState<{ at: SaveAt; reason: string } | null>(null);
   const update = useUpdateCheck(api);
   const appearance = useAppearance(api);
   const [confirming, setConfirming] = useState(false);
@@ -112,13 +115,13 @@ export function SettingsScreen() {
   }, [api, adopt, attempt]);
 
   /** Guarda y adopta lo que devuelve el backend; si lo rechaza, enseña su motivo y no cambia nada. */
-  const save = async (settings: Settings): Promise<boolean> => {
+  const save = async (settings: Settings, at: SaveAt): Promise<boolean> => {
     setSaveError(null);
     try {
       adopt(await api.setSettings({ ...settings, language: lang }));
       return true;
     } catch (e) {
-      setSaveError(reasonOf(e));
+      setSaveError({ at, reason: reasonOf(e) });
       return false;
     }
   };
@@ -170,16 +173,22 @@ export function SettingsScreen() {
   }
   const { settings, read_only, rejected, keeps_scheduled } = load.dto;
   const blocked = appearance?.blocked ?? null;
+  const errorAt = (at: SaveAt) =>
+    saveError?.at === at && (
+      <p id={`settings-error-${at}`} role="alert" className="settings-error">
+        <UntrustedText value={t('settings.saveError', { reason: saveError.reason })} />
+      </p>
+    );
   /** El tema se aplica al momento; si el backend no lo guarda, vuelve al anterior. */
   const chooseTheme = async (theme: ThemeChoice) => {
     const previous = settings.theme;
     setTheme(theme);
-    if (!(await save({ ...settings, theme }))) setTheme(previous);
+    if (!(await save({ ...settings, theme }, 'theme'))) setTheme(previous);
   };
   const chooseAccent = async (accent: AccentChoice) => {
     const previous = settings.accent;
     setAccent(accent);
-    if (!(await save({ ...settings, accent }))) setAccent(previous);
+    if (!(await save({ ...settings, accent }, 'accent'))) setAccent(previous);
   };
 
   return (
@@ -188,11 +197,6 @@ export function SettingsScreen() {
       {rejected !== null && (
         <p role="alert" className="settings-error">
           <UntrustedText value={t('settings.fileRejected', { reason: rejected })} />
-        </p>
-      )}
-      {saveError !== null && (
-        <p role="alert" className="settings-error">
-          <UntrustedText value={t('settings.saveError', { reason: saveError })} />
         </p>
       )}
 
@@ -246,7 +250,9 @@ export function SettingsScreen() {
                   }))}
                 />
               }
-            />
+            >
+              {errorAt('theme')}
+            </SettingRow>
             <SettingRow
               id="settings-accent"
               title={t('settings.accent.heading')}
@@ -263,7 +269,9 @@ export function SettingsScreen() {
                   }))}
                 />
               }
-            />
+            >
+              {errorAt('accent')}
+            </SettingRow>
             <SettingRow
               id="settings-material"
               title={t('settings.material.heading')}
@@ -273,7 +281,7 @@ export function SettingsScreen() {
                   labelledBy="settings-material"
                   value={settings.material}
                   disabled={read_only}
-                  onChange={(material) => void save({ ...settings, material })}
+                  onChange={(material) => void save({ ...settings, material }, 'material')}
                   options={MATERIALS.map((choice) => ({
                     value: choice,
                     label: t(`settings.material.${choice}`),
@@ -281,6 +289,7 @@ export function SettingsScreen() {
                 />
               }
             >
+              {errorAt('material')}
               {settings.material !== 'solid' && blocked !== null && (
                 <p role="status" className="settings-hint">
                   {t(`settings.material.blocked.${blocked}`)}
@@ -303,8 +312,13 @@ export function SettingsScreen() {
             />
           </SettingsGroup>
           <SettingsGroup name="cleaning" current={group === 'cleaning'}>
-            <ExclusionsSection settings={settings} readOnly={read_only} save={save} />
-            <ApprovedToolsSection api={api} />
+            <ExclusionsSection
+              settings={settings}
+              readOnly={read_only}
+              save={(next) => save(next, 'exclusions')}
+              error={saveError?.at === 'exclusions' ? saveError.reason : null}
+            />
+            <ApprovedToolsSection api={api} epoch={savedEpoch} />
             <SettingRow
               id="settings-schedule"
               title={t('schedule.title')}
@@ -329,14 +343,19 @@ export function SettingsScreen() {
                     aria-labelledby="settings-updates"
                     checked={settings.updates_enabled}
                     disabled={read_only}
+                    aria-invalid={saveError?.at === 'updates' || undefined}
+                    aria-describedby={
+                      saveError?.at === 'updates' ? 'settings-error-updates' : undefined
+                    }
                     onChange={(event) =>
-                      void save({ ...settings, updates_enabled: event.target.checked })
+                      void save({ ...settings, updates_enabled: event.target.checked }, 'updates')
                     }
                   />
                   {update.button}
                 </>
               }
             >
+              {errorAt('updates')}
               {update.result}
             </SettingRow>
           </SettingsGroup>

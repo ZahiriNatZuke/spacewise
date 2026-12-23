@@ -1,6 +1,6 @@
 // REQ-028 y REQ-029: la unidad virtual de la nube va aparte de los discos, con lo que ocupa en este
 // equipo, el enlace a la cuenta y un mapa que solo se mira.
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -154,6 +154,19 @@ describe('pantalla de la nube', () => {
     await user.click(await screen.findByRole('button', { name: 'Ver el mapa' }));
     expect((await screen.findByRole('alert')).textContent).toContain('Hay un análisis en marcha');
     expect(screen.getByRole('button', { name: 'Ver el mapa' })).toBeTruthy();
+  });
+
+  it('the progress of the map is announced by phase, not by file count (REQ-046)', async () => {
+    const user = userEvent.setup();
+    const mock = await open({ autoFinishScan: false });
+    await user.click(await screen.findByRole('button', { name: /Google Drive \(G:\)/ }));
+    await user.click(await screen.findByRole('button', { name: 'Ver el mapa' }));
+    const live = await screen.findByText(/^Leyendo/, { selector: '[role="status"]' });
+    act(() => mock.controls.emitProgress({ entries: 100 }));
+    const first = live.textContent;
+    act(() => mock.controls.emitProgress({ entries: 200 }));
+    expect(live.textContent).toBe(first);
+    expect(screen.getByText(/200/)).toBeTruthy();
   });
 
   it('con la nube elegida, las secciones de un disco no se activan ni cambian de disco', async () => {

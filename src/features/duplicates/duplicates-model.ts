@@ -32,16 +32,15 @@ export function canPick(
   picked: ReadonlySet<CopyKey>,
   removed: ReadonlySet<CopyKey>,
   expertOn: boolean,
+  /** `groupPicked(...).staying`, so a group is counted once and not once per copy (REQ-042). */
+  staying = groupPicked(group, index, picked, removed).staying,
 ): boolean {
   const key = copyKey(index, copy);
   if (removed.has(key)) return false;
   if (picked.has(key)) return true;
   if (group.copies[copy]?.tier === 'user_data' && !expertOn) return false;
-  const staying = group.copies.filter((_, c) => {
-    const other = copyKey(index, c);
-    return c !== copy && !picked.has(other) && !removed.has(other);
-  });
-  return staying.length > 0;
+  // This copy is one of those staying: another one has to stay besides it.
+  return staying > 1;
 }
 
 /** La orden para el backend: grupos y copias por índice, nunca rutas. */

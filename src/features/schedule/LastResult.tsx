@@ -11,6 +11,14 @@ const OUTCOME_LABEL: Record<TaskOutcome, MessageKey> = {
   started: 'schedule.result.started',
 };
 
+/** Longest a scheduled task may run before Windows cuts it (the task's `PT2H` limit). */
+const TASK_LIMIT_MS = 2 * 60 * 60 * 1000;
+
+/** A result still on `started` is running until the task's limit passes; after that it was cut. */
+export function startedState(startedUtc: string, now: number): 'running' | 'interrupted' {
+  return now - Date.parse(startedUtc) < TASK_LIMIT_MS ? 'running' : 'interrupted';
+}
+
 /** Una línea con el resultado: qué pasó y cuánto espacio. */
 export function useResultSummary() {
   const { t, bytes, dateTime } = useI18n();
@@ -28,7 +36,11 @@ export function useResultSummary() {
               skipped: result.items_skipped,
             })
           : '';
-    return [t(OUTCOME_LABEL[result.outcome]), detail, when].filter((p) => p !== '').join(' · ');
+    const label =
+      result.outcome === 'started' && startedState(result.started_utc, Date.now()) === 'interrupted'
+        ? 'schedule.result.interrupted'
+        : OUTCOME_LABEL[result.outcome];
+    return [t(label), detail, when].filter((p) => p !== '').join(' · ');
   };
 }
 

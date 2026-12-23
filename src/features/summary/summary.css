@@ -646,7 +646,10 @@
 
 .link-btn {
   display: inline;
-  min-height: 0;
+  /* At least 24 px to press (REQ-052). The negative margin gives back what the text does not
+     need, so nothing moves, inside a sentence or alone. */
+  min-height: var(--size-hit-min);
+  margin-block: min(0px, calc((1lh - var(--size-hit-min)) / 2));
   padding: 0;
   border: 0;
   background: none;

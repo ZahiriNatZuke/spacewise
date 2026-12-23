@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 
 import { useI18n } from '../../i18n';
 import type { Settings } from '../../ipc/types';
@@ -13,20 +13,40 @@ interface ExclusionsSectionProps {
   readOnly: boolean;
   /** Guarda en el backend; `false` si lo rechazó (el motivo lo enseña la pantalla). */
   save: (settings: Settings) => Promise<boolean>;
+  /** Why the last change of this list was rejected. */
+  error?: string | null;
 }
 
 /**
  * Exclusiones del usuario (REQ-097): rutas que se miden pero nunca se proponen para limpiar. El
  * backend valida y normaliza cada patrón al guardar; aquí solo se añaden y se quitan.
  */
-export function ExclusionsSection({ settings, readOnly, save }: ExclusionsSectionProps) {
+export function ExclusionsSection({
+  settings,
+  readOnly,
+  save,
+  error = null,
+}: ExclusionsSectionProps) {
   const { t } = useI18n();
   const [draft, setDraft] = useState('');
   const [busy, setBusy] = useState(false);
   const list = settings.exclusions;
   const full = list.length >= MAX_EXCLUSIONS;
+  const field = useRef<HTMLInputElement>(null);
+  const count = useRef<HTMLParagraphElement>(null);
+  const refocus = useRef(false);
+
+  // The field is disabled while saving and the removed row is gone: the focus goes back to the
+  // field, or to the count when the list is full (REQ-045).
+  useEffect(() => {
+    if (busy || !refocus.current) return;
+    refocus.current = false;
+    if (field.current?.disabled === false) field.current.focus();
+    else count.current?.focus();
+  });
 
   const store = async (exclusions: string[]): Promise<boolean> => {
+    refocus.current = true;
     setBusy(true);
     const ok = await save({ ...settings, exclusions });
     setBusy(false);
@@ -71,12 +91,15 @@ export function ExclusionsSection({ settings, readOnly, save }: ExclusionsSectio
         <label className="settings-field settings-grow">
           {t('settings.exclusions.label')}
           <input
+            ref={field}
             type="text"
             value={draft}
             spellCheck={false}
             maxLength={512}
             placeholder={t('settings.exclusions.placeholder')}
             disabled={readOnly || busy || full}
+            aria-invalid={error !== null || undefined}
+            aria-describedby={error !== null ? 'settings-error-exclusions' : undefined}
             onChange={(event) => setDraft(event.target.value)}
           />
         </label>
@@ -84,11 +107,16 @@ export function ExclusionsSection({ settings, readOnly, save }: ExclusionsSectio
           {t('settings.exclusions.add')}
         </button>
       </form>
+      {error !== null && (
+        <p id="settings-error-exclusions" role="alert" className="settings-error">
+          <UntrustedText value={t('settings.saveError', { reason: error })} />
+        </p>
+      )}
       <details className="settings-help">
         <summary>{t('settings.exclusions.syntaxTitle')}</summary>
         <p className="settings-hint">{t('settings.exclusions.syntax')}</p>
       </details>
-      <p className="settings-hint num" role="status">
+      <p className="settings-hint num" role="status" tabIndex={-1} ref={count}>
         {full
           ? t('settings.exclusions.full', { max: MAX_EXCLUSIONS })
           : t('settings.exclusions.count', { count: list.length, max: MAX_EXCLUSIONS })}

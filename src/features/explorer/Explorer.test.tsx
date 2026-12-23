@@ -45,7 +45,11 @@ const TREE: Record<number, NodeView> = {
 
 function fakeApi(): { api: IpcApi; getNode: ReturnType<typeof vi.fn> } {
   const getNode = vi.fn(
-    (_scan: number, id: number, _depth?: number, small?: boolean): Promise<ExplorerView> => {
+    (_scan: number, id: number, depth?: number, small?: boolean): Promise<ExplorerView> => {
+      // Like the engine: the depth goes from 3 to 8, and the small-item list ignores it (REQ-024).
+      if (small !== true && depth !== undefined && (depth < 3 || depth > 8)) {
+        return Promise.reject(new Error('depth out of range'));
+      }
       if (small === true) {
         const kids = [
           dir(41, 'Carpeta chica', 300 * 1024 ** 2, { more: true }),
@@ -122,7 +126,7 @@ describe('Explorer', () => {
     await ready();
     await user.click(piece(/^87 elementos/));
     await user.click(within(detail()).getByRole('button', { name: /Ver los 87 elementos/ }));
-    expect(getNode).toHaveBeenLastCalledWith(7, 1, 1, true);
+    expect(getNode).toHaveBeenLastCalledWith(7, 1, undefined, true);
     const list = await screen.findByRole('region', { name: /Elementos pequeños de Disco/ });
     expect(within(list).getByText('suelto.dat')).toBeTruthy();
     expect(within(list).getByText(/Y 5 más/)).toBeTruthy();
@@ -608,5 +612,21 @@ describe('Explorer: añadir a la limpieza', () => {
     expect(within(detail()).queryByRole('button', { name: 'Añadir a la limpieza' })).toBeNull();
     await user.click(within(detail()).getByRole('button', { name: 'Ir a Limpieza' }));
     expect(onGo).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('Explorer: focus (REQ-045)', () => {
+  it('goes back to the list link on leaving the small items', async () => {
+    const { user } = setup();
+    await ready();
+    await user.click(piece(/^87 elementos/));
+    await user.click(within(detail()).getByRole('button', { name: /Ver los 87 elementos/ }));
+    const list = await screen.findByRole('region', { name: /Elementos pequeños de Disco/ });
+    await user.click(within(list).getByRole('button', { name: 'Volver al mapa' }));
+    await waitFor(() =>
+      expect(document.activeElement).toBe(
+        within(detail()).getByRole('button', { name: /Ver los 87 elementos/ }),
+      ),
+    );
   });
 });

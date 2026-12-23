@@ -829,3 +829,16 @@ describe('análisis guardados (REQ-023, y REQ-083 y REQ-084 de la 0.3)', () => {
     expect(await screen.findByText(/no se pudo guardar porque el disco está lleno/)).toBeTruthy();
   });
 });
+
+describe('focus when an analysis starts (REQ-045)', () => {
+  it('moves to «Cancel», which replaces the button that was pressed', async () => {
+    const mock = createMockIpc({ autoFinishScan: false });
+    render(<App api={mock.api} language="es" />);
+    await userEvent.click(await screen.findByRole('button', { name: /Analizar ahora/ }));
+    await waitFor(() =>
+      expect(document.activeElement).toBe(
+        screen.getByRole('button', { name: 'Cancelar análisis' }),
+      ),
+    );
+  });
+});

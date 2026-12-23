@@ -178,6 +178,10 @@ describe('reasonOf', () => {
       'blocked',
       'error',
       'no_runner',
+      'tool_in_use',
+      'cancelled',
+      'excluded_inside',
+      'protected_inside',
     ]) {
       expect(reasonOf(`command_not_run:${why}`, null), why).not.toBeNull();
     }

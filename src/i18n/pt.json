@@ -425,7 +425,9 @@
         "error": "não foi possível iniciar a ferramenta",
         "no_runner": "esta limpeza não tem ferramenta para executar",
         "tool_in_use": "outro programa está usando este cache (por exemplo, um servidor MCP iniciado com uvx). Feche-o e tente de novo",
-        "cancelled": "você a interrompeu enquanto rodava; ela não terminou"
+        "cancelled": "você a interrompeu enquanto rodava; ela não terminou",
+        "excluded_inside": "dentro há algo que você excluiu nas Configurações e a ferramenta também apagaria isso",
+        "protected_inside": "dentro há algo protegido e a ferramenta também apagaria isso"
       }
     },
     "result": {
@@ -603,8 +605,8 @@
       "blocked": "Não pode ser limpo com {tool} agora. Quando você resolver a causa, volte, escolha e continue de novo.",
       "untrusted": "O Spacewise não conseguiu verificar que {tool} é confiável, então não o executará. Reinstale-o pelo site oficial e analise de novo.",
       "notInstalled": "{tool} não foi encontrado neste computador. Se você o instalar, analise de novo.",
-      "excludedInside": "Dentro há algo que excluiu nas Definições e a ferramenta também o apagaria: não é limpo.",
-      "protectedInside": "Dentro há algo protegido e a ferramenta também o apagaria: não é limpo.",
+      "excludedInside": "Dentro há algo que você excluiu nas Configurações e a ferramenta também apagaria isso: não é limpo.",
+      "protectedInside": "Dentro há algo protegido e a ferramenta também apagaria isso: não é limpo.",
       "gone": "Já não está onde estava quando o disco foi analisado. Analise outra vez.",
       "binTooBig": "A Lixeira de {drive} comporta no máximo {capacity} e você está enviando {size}. O que não couber, o Windows apaga de vez sem perguntar, inclusive parte do que você envia agora.",
       "binTooBigFix": "Você pode apagar de vez, ciente disso, ou voltar e enviar menos.",
@@ -653,7 +655,7 @@
       "unchecked": "Não foi possível verificar a ferramenta agora: ela é verificada de novo quando você continuar.",
       "ready": "O Spacewise limpa isto com {tool}, que está verificado.",
       "missing": "Não será limpo: {tool} não está instalado neste computador. Não entra na conta do total.",
-      "excludedInside": "Não vai ser limpo: dentro há algo que excluiu nas Definições. Não conta para o total.",
+      "excludedInside": "Não vai ser limpo: dentro há algo que você excluiu nas Configurações. Não conta para o total.",
       "protectedInside": "Não vai ser limpo: dentro há algo protegido. Não conta para o total.",
       "gone": "Não vai ser limpo: já não está onde estava na análise. Não conta para o total.",
       "approval": "O Spacewise ainda não reconhece esta versão de {tool}. Você pode permitir que ela seja usada; até lá, esta limpeza não entra na conta do total.",

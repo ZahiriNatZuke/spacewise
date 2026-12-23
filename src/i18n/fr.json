@@ -425,7 +425,9 @@
         "error": "l’outil n’a pas pu être démarré",
         "no_runner": "ce nettoyage n’a aucun outil à exécuter",
         "tool_in_use": "un autre programme utilise ce cache (par exemple, un serveur MCP lancé avec uvx). Fermez-le et réessayez",
-        "cancelled": "vous l’avez arrêté pendant son exécution ; il n’est pas allé au bout"
+        "cancelled": "vous l’avez arrêté pendant son exécution ; il n’est pas allé au bout",
+        "excluded_inside": "il contient un élément que vous avez exclu dans les Paramètres, et l’outil le supprimerait aussi",
+        "protected_inside": "il contient un élément protégé, et l’outil le supprimerait aussi"
       }
     },
     "result": {

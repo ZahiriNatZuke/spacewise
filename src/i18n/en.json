@@ -425,7 +425,9 @@
         "error": "the tool could not be started",
         "no_runner": "this cleanup has no tool to run",
         "tool_in_use": "another program is using this cache (for example, an MCP server started with uvx). Close it and try again",
-        "cancelled": "you stopped it while it ran; it did not finish"
+        "cancelled": "you stopped it while it ran; it did not finish",
+        "excluded_inside": "it holds something you excluded in Settings, and the tool would delete that too",
+        "protected_inside": "it holds something protected, and the tool would delete that too"
       }
     },
     "result": {

@@ -425,7 +425,9 @@
         "error": "la herramienta no se pudo iniciar",
         "no_runner": "esta limpieza no tiene una herramienta que ejecutar",
         "tool_in_use": "otro programa está usando esta caché (por ejemplo, un servidor MCP abierto con uvx). Ciérralo y vuelve a intentarlo",
-        "cancelled": "la paraste mientras corría; no terminó"
+        "cancelled": "la paraste mientras corría; no terminó",
+        "excluded_inside": "dentro hay algo que excluiste en Ajustes y la herramienta también lo borraría",
+        "protected_inside": "dentro hay algo protegido y la herramienta también lo borraría"
       }
     },
     "result": {

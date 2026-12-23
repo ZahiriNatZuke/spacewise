@@ -425,7 +425,9 @@
         "error": "non è stato possibile avviare lo strumento",
         "no_runner": "questa pulizia non ha nessuno strumento da eseguire",
         "tool_in_use": "un altro programma sta usando questa cache (per esempio un server MCP avviato con uvx). Chiudilo e riprova",
-        "cancelled": "l’hai fermata mentre era in corso; non è stata completata"
+        "cancelled": "l’hai fermata mentre era in corso; non è stata completata",
+        "excluded_inside": "contiene qualcosa che hai escluso nelle Impostazioni e lo strumento cancellerebbe anche quello",
+        "protected_inside": "contiene qualcosa di protetto e lo strumento cancellerebbe anche quello"
       }
     },
     "result": {

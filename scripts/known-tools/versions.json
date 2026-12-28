@@ -234,6 +234,20 @@
       "integrity": "sha512-3q6a4pKKUXx0tiL0aCmoYSZcAk2KJvCQDVUaiU8CaVG4w6i/oJzM2hUtNUra4p/eozZn9nrWsZwHlFClI5oocQ=="
     },
     {
+      "source": "pnpm",
+      "version": "12.30.0",
+      "published": "2026-12-16",
+      "url": "https://registry.npmjs.org/pnpm/-/pnpm-12.30.0.tgz",
+      "integrity": "sha512-p32HTC02ItToUkIa+Gf6fvEJODwkv5YWMQIY6JN9YsUg1qocIL10xbEC2Q+w0OXTrvq6t2WqXslTdq7ly6AhbA=="
+    },
+    {
+      "source": "pnpm",
+      "version": "12.30.1",
+      "published": "2026-12-17",
+      "url": "https://registry.npmjs.org/pnpm/-/pnpm-12.30.1.tgz",
+      "integrity": "sha512-0JdxXTt7A5M0KP4GdNvOvY/rpz0IoF2eAoATiEa0rv7PVti/gJ/KDNfnNi8o4Wy1/dX82e/9W0QmnamJXUrHqQ=="
+    },
+    {
       "source": "yarn-classic",
       "version": "1.22.22",
       "published": "2024-03-09",
@@ -325,6 +339,20 @@
       "integrity": "sha256:acd56d3aa1f34368c52f7f5d3230abdf3e17f43247c396c0096821f5219b5c6c"
     },
     {
+      "source": "uv",
+      "version": "0.13.16",
+      "published": "2026-12-16",
+      "url": "https://github.com/astral-sh/uv/releases/download/0.13.16/uv-x86_64-pc-windows-msvc.zip",
+      "integrity": "sha256:340717c4fb84fe07e4ffe8fa44c2108626992f7a0c8607dfe780ff7cb915c351"
+    },
+    {
+      "source": "uv",
+      "version": "0.13.17",
+      "published": "2026-12-16",
+      "url": "https://github.com/astral-sh/uv/releases/download/0.13.17/uv-x86_64-pc-windows-msvc.zip",
+      "integrity": "sha256:36f0b1614657755db8782842a627bc56f293a6275cfc5d14fa2d62b215646a55"
+    },
+    {
       "source": "pnpm-standalone",
       "version": "11.29.0",
       "published": "2026-11-22",
@@ -358,6 +386,13 @@
       "published": "2026-12-10",
       "url": "https://github.com/pnpm/pnpm/releases/download/v12.29.0/pnpm-win32-x64.zip",
       "integrity": "sha256:0b8b9573e705d006127853a4cc4f8214d549e112600ad07d0ac2041e2a197adb"
+    },
+    {
+      "source": "pnpm-standalone",
+      "version": "12.30.1",
+      "published": "2026-12-17",
+      "url": "https://github.com/pnpm/pnpm/releases/download/v12.30.1/pnpm-win32-x64.zip",
+      "integrity": "sha256:90e7697be80a6ccc0d34cdd5cf69594060979a920553e4e0f8459edb44cd05ac"
     },
     {
       "source": "node-npm",
@@ -406,6 +441,14 @@
       "npm": "11.21.3",
       "url": "https://nodejs.org/dist/v26.15.0/node-v26.15.0-win-x64.zip",
       "integrity": "sha256:879421a4c4fc4c77a55c8e12ac1e1dadb3c4d4a52292d89d86a853468ba97f53"
+    },
+    {
+      "source": "node-npm",
+      "version": "26.15.1",
+      "published": "2026-12-17",
+      "npm": "11.21.3",
+      "url": "https://nodejs.org/dist/v26.15.1/node-v26.15.1-win-x64.zip",
+      "integrity": "sha256:d2547f11d5f9b9d227c73ae32ce7c47ea9acfdf1fe77421268909c5e0c37de1e"
     }
   ]
 }
